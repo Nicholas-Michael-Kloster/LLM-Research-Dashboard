@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B10 proofs
+    # SymPy B1-B11 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 10 and data["total"] == 10
+    assert data["all_proved"] is True and data["passed"] == 11 and data["total"] == 11
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -640,5 +640,123 @@ def test_zoe_sovereign_weight_flywheel_offline_e2e(tmp_path: Path, monkeypatch) 
     assert Path(ag["vdi_4backends"]["metafile_gem"]["path"]).is_file()
     assert Path(ag["vdi_4backends"]["svg_vector"]["path"]).is_file()
     assert Path(ag["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
+
+
+def test_gem_n_atom_growing_material_offline_e2e(tmp_path: Path) -> None:
+    """Verify L0->L4 wrapped inside 8-depth GEM-N: monotone Lyapunov descent, crystal accretion, L0 non-corrosion & VDI."""
+    from caustic.gem_n_atom_substrate import (
+        get_gem_n_atom_status,
+        run_gem_n_l0_l4_growth_benchmark,
+    )
+
+    # Deterministic mock models:
+    # - L0 (`zoe-brain:latest`) solves 6/12 items and commits genuine Overconfident Errors on 6/12
+    # - L2 zero-lineage peers (`qwen3.5:4b` Sage + `granite4:3b` Mono) solve the hard fractures verified by L4
+    gold = {
+        "m01": "2142",
+        "m02": "1240",
+        "m03": "47",
+        "m04": "5",
+        "c01": (
+            "def run_len_encode(s):\n"
+            "    if not s: return ''\n"
+            "    out, ch, cnt = [], s[0], 1\n"
+            "    for c in s[1:]:\n"
+            "        if c == ch: cnt += 1\n"
+            "        else: out.append(f'{ch}{cnt}'); ch, cnt = c, 1\n"
+            "    out.append(f'{ch}{cnt}')\n"
+            "    return ''.join(out)\n"
+        ),
+        "c02": (
+            "def second_largest_unique(nums):\n"
+            "    u = sorted(set(nums))\n"
+            "    return u[-2] if len(u) >= 2 else None\n"
+        ),
+        "c03": (
+            "def balanced_brackets(s):\n"
+            "    st, mp = [], {')':'(', ']':'[', '}':'{'}\n"
+            "    for c in s:\n"
+            "        if c in '([{': st.append(c)\n"
+            "        elif c in mp:\n"
+            "            if not st or st.pop() != mp[c]: return False\n"
+            "    return not st\n"
+        ),
+        "c04": (
+            "def mod_pow_sum(base, exp, mod):\n"
+            "    return sum(pow(base, k, mod) for k in range(1, exp + 1)) % mod if exp > 0 else 0\n"
+        ),
+        "s01": "256",
+        "s02": "3",
+        "s03": "28836",
+        "s04": "0.125",
+    }
+    l0_weak = {"m03", "m04", "c02", "c03", "s03", "s04"}
+
+    def _mock(model_tag: str, prompt: str, item_id: str) -> dict:
+        if model_tag == "zoe-brain:latest" and item_id in l0_weak:
+            # Simulate sharp Overconfident Error on L0
+            return {
+                "model": model_tag,
+                "response": "9999" if not item_id.startswith("c") else "def broken(): return 0",
+                "probs": [0.93, 0.03, 0.02, 0.02],
+                "has_logprobs": True,
+                "elapsed_sec": 0.001,
+            }
+        # Distinct probability profile on peer to exercise Theorem 15 D_K > 0
+        probs = [0.95, 0.02, 0.02, 0.01] if model_tag == "zoe-brain:latest" else [0.80, 0.12, 0.05, 0.03]
+        return {
+            "model": model_tag,
+            "response": gold[item_id],
+            "probs": probs,
+            "has_logprobs": True,
+            "elapsed_sec": 0.001,
+        }
+
+    rep = run_gem_n_l0_l4_growth_benchmark(
+        out_dir=tmp_path,
+        mock_responder=_mock,
+        reset_crystals=True,
+    )
+    assert rep["gen0_raw_l0"]["correct"] == 6
+    assert rep["gen0_raw_l0"]["overconfident_errors"] == 6
+    assert rep["gen1_gem_n_layered"]["correct"] == 12
+    assert rep["gen1_gem_n_layered"]["accuracy_gain"] == 6
+    assert rep["gen1_gem_n_layered"]["sleep_calm_items"] == 6
+    assert rep["gen1_gem_n_layered"]["wake_repaired_items"] == 6
+    assert rep["gen1_gem_n_layered"]["crystals_accreted"] == 6
+    assert rep["gen1_gem_n_layered"]["lyapunov_strict_descent"] is True
+
+    # Gen 2 recalls all 6 verified crystals with 12/12 SLEEP_CALM, zero Lyapunov energy, zero L0 drift!
+    assert rep["gen2_grown_material"]["correct"] == 12
+    assert rep["gen2_grown_material"]["crystal_cas_hits"] == 6
+    assert rep["gen2_grown_material"]["sleep_calm_items"] == 12
+    assert rep["gen2_grown_material"]["lyapunov_energy_v2"] == 0
+    assert rep["gen2_grown_material"]["monotone_non_increasing"] is True
+    assert rep["gen2_grown_material"]["l0_base_djs_drift"] == 0.0
+
+    # Formal C99 kernel laws proved live
+    fw = rep["formal_kernel_witnesses"]
+    assert fw["halbwachs_pre_barrier"]["zero_delay_rejected"] is True
+    assert fw["f16_same_family_echo_trap"]["same_family_echo_caught"] is True
+    assert Path(rep["cpw_crystal_pack"]["path"]).is_file()
+    assert rep["cpw_crystal_pack"]["cpw_bytes"] % 128 == 0
+    assert rep["cpw_crystal_pack"]["fits_1440k_floppy"] is True
+    assert Path(rep["droste_vdi_4backends"]["written"]["screen_png"]).is_file()
+
+    st = get_gem_n_atom_status(out_dir=tmp_path)
+    assert st["ledger"]["crystal_count"] == 6
+    assert st["last_report_summary"]["gen2_accuracy"] == "12/12"
+
+    # Verify Crystal -> Fusion Rotation handoff (Mixed-F16 LoRA JSONL + Flywheel gap + Atom queue)
+    from caustic.gem_n_atom_substrate import export_crystals_to_fusion_rotation
+
+    rot = export_crystals_to_fusion_rotation(out_dir=tmp_path, enqueue_atom_job=True, room_id="test-rot")
+    assert rot["exported_crystals"] == 6
+    assert Path(rot["jsonl_path"]).is_file()
+    assert len(Path(rot["jsonl_path"]).read_text(encoding="utf-8").splitlines()) == 6
+    assert rot["queued_atom_job"]["ok"] is True
+    assert rot["l0_base_djs_drift"] == 0.0
+
+
 
 

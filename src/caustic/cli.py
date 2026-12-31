@@ -4524,8 +4524,11 @@ def build_parser() -> argparse.ArgumentParser:
             "atom-run",
             "atom-queue",
             "atom-gem",
+            "gem-n-grow",
+            "gem-n-status",
+            "gem-n-rotate",
         ],
-        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, or 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-gem).",
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory, or GEM-N growing substrate (gem-n-grow, gem-n-status, gem-n-rotate).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -4623,6 +4626,28 @@ def build_parser() -> argparse.ArgumentParser:
     bp_p.add_argument("--top-p", type=float, default=0.90, help="Baseline top-p threshold for `bench`.")
     bp_p.add_argument("--min-p", type=float, default=0.05, help="Baseline min-p threshold for `bench`.")
     bp_p.add_argument("--json", action="store_true")
+
+    sc_p = sub.add_parser(
+        "self-correct",
+        help="GEM Layered Self-Correction Engine (L2 Cross-Family + L3 Lyapunov/OM + L4 Python/SymPy Verifier).",
+    )
+    sc_p.add_argument(
+        "sc_action",
+        nargs="?",
+        default="bench",
+        choices=["bench", "tasks", "prove"],
+        help="Action: bench (paired L0 vs L2+L3+L4 benchmark), tasks (list suite), or prove (SymPy theorems).",
+    )
+    sc_p.add_argument("--primary", default="zoe-brain:v1", help="Primary local model or partner ID (default: zoe-brain:v1).")
+    sc_p.add_argument("--peer", default="qwen3.5:4b", help="Distinct-lineage cross-family peer (gamma_ID = 0).")
+    sc_p.add_argument("--max-tasks", type=int, default=10, help="Number of benchmark tasks to run (1..10).")
+    sc_p.add_argument("--max-rounds", type=int, default=3, help="Bounded Halbwachs retry budget (1..4).")
+    sc_p.add_argument("--no-peer-rescue", action="store_true", help="Disable Round-2 direct peer synthesis (critique only).")
+    sc_p.add_argument("--out-jsonl", default="", help="Optional output path for verified LoRA JSONL harvest.")
+    sc_p.add_argument("--out", default="", help="Optional output path for full JSON receipt report.")
+    sc_p.add_argument("--ollama-base", default="http://127.0.0.1:11434", help="Ollama loopback base URL.")
+    sc_p.add_argument("--timeout", type=int, default=180, help="Per-call Ollama timeout in seconds.")
+    sc_p.add_argument("--json", action="store_true")
 
     lr_p = sub.add_parser(
         "lora",
@@ -7398,6 +7423,78 @@ def cmd_bandpass(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_self_correct(args: argparse.Namespace) -> int:
+    from .layered_self_correct import (
+        DEFAULT_LAYERED_BENCHMARK_TASKS,
+        run_layered_self_correction_benchmark,
+    )
+
+    act = str(getattr(args, "sc_action", "bench") or "bench")
+    if act == "tasks":
+        items = [
+            {
+                "id": t["id"],
+                "domain": t["domain"],
+                "verifier_kind": t["verifier_kind"],
+                "title": t["title"],
+                "n_tests": len(t.get("tests") or []),
+            }
+            for t in DEFAULT_LAYERED_BENCHMARK_TASKS
+        ]
+        if args.json:
+            print(json.dumps({"n_tasks": len(items), "tasks": items}, indent=2))
+        else:
+            for i, it in enumerate(items, 1):
+                print(f"  {i:2d}. {it['id']} [{it['domain']}/{it['verifier_kind']}] ({it['n_tests']} tests) - {it['title']}")
+        return 0
+
+    if act == "prove":
+        proof_script = Path(__file__).resolve().parent.parent.parent / "proofs" / "verify_layered_self_correct_theorems.py"
+        if not proof_script.is_file():
+            print(f"error: proof script not found: {proof_script}", file=sys.stderr)
+            return 2
+        proc = subprocess.run([sys.executable, str(proof_script)] + (["--json"] if args.json else []), capture_output=False)
+        return int(proc.returncode)
+
+    max_n = max(1, min(len(DEFAULT_LAYERED_BENCHMARK_TASKS), int(getattr(args, "max_tasks", 10) or 10)))
+    tasks = DEFAULT_LAYERED_BENCHMARK_TASKS[:max_n]
+
+    def _prog(ev: dict[str, Any]) -> None:
+        if not args.json:
+            print(f"  [{ev.get('stage')}] {ev.get('message')}", flush=True)
+
+    res = run_layered_self_correction_benchmark(
+        primary_model=str(args.primary),
+        peer_model=str(args.peer),
+        tasks=tasks,
+        max_rounds=int(args.max_rounds),
+        allow_peer_candidate=not bool(args.no_peer_rescue),
+        ollama_base=str(args.ollama_base),
+        timeout_s=int(args.timeout),
+        out_jsonl=str(args.out_jsonl).strip() or None,
+        out_report=str(args.out).strip() or None,
+        on_progress=_prog,
+    )
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        sm = res["summary"]
+        print(
+            f"[self-correct bench] {res['primary']['model']} ({res['primary']['lineage']}) <-> "
+            f"{res['peer']['model']} ({res['peer']['lineage']}) | gamma_ID=0:{res['gamma_id_independent']}"
+        )
+        print(
+            f"  L0 Baseline: {sm['l0_verified_count']}/{sm['n_tasks']} ({sm['l0_pass_rate']*100:.1f}%) -> "
+            f"Layered L2+L3+L4: {sm['layered_verified_count']}/{sm['n_tasks']} ({sm['layered_pass_rate']*100:.1f}%)"
+        )
+        print(
+            f"  McNemar b01={sm['mcnemar_b01_repaired']} b10={sm['mcnemar_b10_regressed']} p={sm['mcnemar_exact_p']:.4f} | "
+            f"V: {sm['mean_lyapunov_v_initial']:.3f} -> {sm['mean_lyapunov_v_final']:.3f} | "
+            f"abstained={sm['abstained_unresolved']} | harvested={sm['harvested_lora_pairs']} ({res['dataset_jsonl']})"
+        )
+    return 0
+
+
 def cmd_brain_cpm(args: argparse.Namespace) -> int:
     from .gem_cpm_mpm_brain import (
         DEFAULT_OUTPUT_DIR,
@@ -7677,6 +7774,85 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
             )
             for k, v in res_ag["vdi_4backends"].items():
                 print(f"  VDI {k:18s}: {v['path']} ({v['bytes']:,} B)")
+        return 0
+    if act == "gem-n-status":
+        from .gem_n_atom_substrate import get_gem_n_atom_status
+
+        st_gn = get_gem_n_atom_status(out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(st_gn, indent=2))
+        else:
+            lg = st_gn["ledger"]
+            print(
+                f"Nuclide Research ||| GEM-N x 9-Sister Atom Growing Substrate: "
+                f"backend={st_gn['c99_gem_n_backend']} | depths=8 | "
+                f"gen={lg['generation']} | crystals={lg['crystal_count']} | L0_drift={lg['l0_base_djs_drift']}"
+            )
+            if st_gn.get("last_report_summary"):
+                lr = st_gn["last_report_summary"]
+                print(
+                    f"  Last Run: L0={lr['gen0_accuracy']} -> GEM-N={lr['gen1_accuracy']} -> "
+                    f"Grown={lr['gen2_accuracy']} | V_curve={lr['energy_curve']} | accreted={lr['crystals_accreted']}"
+                )
+        return 0
+    if act == "gem-n-grow":
+        from .gem_n_atom_substrate import run_gem_n_l0_l4_growth_benchmark
+
+        rep_gn = run_gem_n_l0_l4_growth_benchmark(
+            out_dir=out_dir,
+            reset_crystals=bool(getattr(args, "apply", False)),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_gn, indent=2))
+        else:
+            g0 = rep_gn["gen0_raw_l0"]
+            g1 = rep_gn["gen1_gem_n_layered"]
+            g2 = rep_gn["gen2_grown_material"]
+            cpw = rep_gn["cpw_crystal_pack"]
+            print(
+                f"Nuclide Research ||| GEM-N x 9-Sister Atom Growth Proof ({rep_gn['elapsed_sec']}s) "
+                f"[backend={rep_gn['c99_gem_n_backend']}]:"
+            )
+            print(
+                f"  Gen 0 Raw L0   : {g0['accuracy']} | OCE={g0['overconfident_errors']} | "
+                f"F45a={g0['f45a_traps']} | V0={g0['lyapunov_energy_v0']}"
+            )
+            print(
+                f"  Gen 1 GEM-N L4 : {g1['accuracy']} (+{g1['accuracy_gain']}) | sleep={g1['sleep_calm_items']} | "
+                f"wake={g1['wake_repaired_items']} | accreted={g1['crystals_accreted']} | "
+                f"mean_DK={g1['mean_d_k_discordance']} | V1={g1['lyapunov_energy_v1']}"
+            )
+            print(
+                f"  Gen 2 Grown    : {g2['accuracy']} | CAS_hits={g2['crystal_cas_hits']} | "
+                f"sleep={g2['sleep_calm_items']} | V_curve={g2['monotone_energy_curve']} | "
+                f"L0_DJS_drift={g2['l0_base_djs_drift']}"
+            )
+            print(
+                f"  CP/M Crystal   : {cpw['path']} ({cpw['cpw_bytes']} B, {cpw['cpm_128b_sectors']} sectors, "
+                f"CRC={cpw['crc32_hex']}, floppy={cpw['fits_1440k_floppy']})"
+            )
+        return 0
+    if act == "gem-n-rotate":
+        from .gem_n_atom_substrate import export_crystals_to_fusion_rotation
+
+        rot = export_crystals_to_fusion_rotation(
+            out_dir=out_dir,
+            enqueue_atom_job=bool(getattr(args, "apply", False)),
+            room_id=str(getattr(args, "room_id", "") or "gem-n-rotation"),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rot, indent=2))
+        else:
+            nxt = rot["next_rotation_target"]
+            print(
+                f"Nuclide Research ||| GEM-N -> Fusion Rotation Handoff: "
+                f"crystals={rot['exported_crystals']} -> {rot['jsonl_path']} ({rot['jsonl_bytes']} B)"
+            )
+            print(
+                f"  Gaps Logged: {rot['flywheel_gaps_logged']} ({rot['unresolved_domains']}) | "
+                f"Next Target: sister={nxt['sister_id']} domain={nxt['domain']} | "
+                f"Queued={bool(rot.get('queued_atom_job'))}"
+            )
         return 0
     if act == "status":
         snap = load_cached_brain_snapshot(out_dir=out_dir)
@@ -9263,6 +9439,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "brain-cpm": cmd_brain_cpm,
         "partners": cmd_partners,
         "bandpass": cmd_bandpass,
+        "self-correct": cmd_self_correct,
         "fuse": cmd_fuse,
         "lora": cmd_lora,
         "mcp": cmd_mcp,
