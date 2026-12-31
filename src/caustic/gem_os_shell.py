@@ -1146,6 +1146,21 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         supports_popout=True,
     ),
     GemAppSpec(
+        id="research_partner",
+        label="Sanctuary",
+        page=2,
+        accent="pink",
+        category="app",
+        keywords=(
+            "sanctuary", "research", "partner", "ai", "self-author", "room",
+            "portrait", "emblem", "voice", "lume", "terminal", "velvet",
+            "ollama", "model", "workspace", "studio", "theme",
+        ),
+        cli_hint="gem-sanctuary",
+        description="Model-Authored Research Partner Sanctuary: invite any local model or CLI agent to design its own visual stage, palette, Lume voice, skinned terminal, and GEM workspace.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
         id="lume",
         label="Lume",
         page=2,

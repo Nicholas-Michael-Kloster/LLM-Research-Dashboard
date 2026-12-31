@@ -43,13 +43,13 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) == 102
+    assert len(GEM_APP_CATALOG) == 103
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 16 Security, CAC Verifier, SYSTAT, Comms, Tracking, Settings; Page 2 = 17 1989 GEM Suite & Studio apps; Page 3 = 25 AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, Hugging Face, GitHub, Model Safety, SafeConvert & Everyome Apps; Page 4 = 29 Full Desktop OS, App Center, Software Updater, Profiles, Office Suite & Cisco/Fortinet NetSec apps
+    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 16 Security, CAC Verifier, SYSTAT, Comms, Tracking, Settings; Page 2 = 18 1989 GEM Suite, Sanctuary & Studio apps; Page 3 = 25 AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, Hugging Face, GitHub, Model Safety, SafeConvert & Everyome Apps; Page 4 = 29 Full Desktop OS, App Center, Software Updater, Profiles, Office Suite & Cisco/Fortinet NetSec apps
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 16
-    assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 17
+    assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 18
     assert len([s for s in GEM_APP_CATALOG if s.page == 3]) == 25
     assert len([s for s in GEM_APP_CATALOG if s.page == 4]) == 29
     for s in GEM_APP_CATALOG:
@@ -60,7 +60,7 @@ def test_catalog_integrity_and_zero_em_dashes() -> None:
         "live", "graphs", "wordchart", "decks", "systat", "comms", "tracking", "cac_verifier",
         "publisher", "artline", "draw", "scan", "first_word", "sid_debug",
         "app_library", "idea_vault", "capture", "live_monitor", "presentation_team",
-        "vdi", "help", "terminal", "zoe", "lume", "dr_suite",
+        "vdi", "help", "terminal", "zoe", "research_partner", "lume", "dr_suite",
         "antigravity", "gemini", "youtube", "google_play", "apple_app_store",
         "graphene_app_store", "claude", "codex", "perplexity", "grok", "copilot",
         "tiktok", "x_com", "instagram", "doordash", "ebay", "amazon", "white_house",

@@ -1391,6 +1391,28 @@ def _draw_presentation_glyph(
         cr.line_to(p + w * 0.72, cy)
         cr.stroke()
 
+    elif app_id == "research_partner":
+        # Sanctuary pointed cathedral arch enclosing a faceted AI prism + voice halo
+        cr.set_line_width(max(1.4, s * 0.044))
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.14, p + w * 0.88)
+        cr.line_to(p + w * 0.14, p + w * 0.44)
+        cr.curve_to(p + w * 0.14, p + w * 0.20, cx, p + w * 0.10, cx, p + w * 0.08)
+        cr.curve_to(cx, p + w * 0.10, p + w * 0.86, p + w * 0.20, p + w * 0.86, p + w * 0.44)
+        cr.line_to(p + w * 0.86, p + w * 0.88)
+        cr.close_path()
+        cr.stroke()
+        # Inner faceted AI prism
+        cr.move_to(cx, p + w * 0.26)
+        cr.line_to(p + w * 0.70, p + w * 0.54)
+        cr.line_to(cx, p + w * 0.80)
+        cr.line_to(p + w * 0.30, p + w * 0.54)
+        cr.close_path()
+        _fill_or_stroke(acc)
+        # Luminous harmonic core dot
+        cr.arc(cx, p + w * 0.54, max(1.6, w * 0.075), 0.0, 2.0 * math.pi)
+        _fill_or_stroke(ink)
+
     elif app_id == "capture":
         # Classic viewfinder brackets + central record dot + stereo audio bars
         cr.set_line_width(max(1.4, s * 0.048))
@@ -2987,6 +3009,26 @@ def _draw_optical_glyph(
         cr.set_source_rgb(*fg)
         cr.arc(cx, cy, w * 0.08, 0.0, 2.0 * math.pi)
         cr.fill()
+    elif app_id == "research_partner":
+        # Optical sanctuary arch + glowing faceted prism + harmonic core
+        cr.set_source_rgb(*fg)
+        cr.move_to(p + w * 0.14, p + w * 0.88)
+        cr.line_to(p + w * 0.14, p + w * 0.44)
+        cr.curve_to(p + w * 0.14, p + w * 0.18, cx, p + w * 0.10, cx, p + w * 0.08)
+        cr.curve_to(cx, p + w * 0.10, p + w * 0.86, p + w * 0.18, p + w * 0.86, p + w * 0.44)
+        cr.line_to(p + w * 0.86, p + w * 0.88)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(cx, p + w * 0.26)
+        cr.line_to(p + w * 0.70, p + w * 0.54)
+        cr.line_to(cx, p + w * 0.80)
+        cr.line_to(p + w * 0.30, p + w * 0.54)
+        cr.close_path()
+        cr.fill()
+        cr.set_source_rgb(*fg)
+        cr.arc(cx, p + w * 0.54, w * 0.08, 0.0, 2.0 * math.pi)
+        cr.fill()
     elif app_id == "capture":
         # Optical viewfinder frame + pink record core + stereo audio waveform
         cr.set_source_rgb(*fg)
@@ -3649,6 +3691,7 @@ BUILTIN_APP_ICON_FILES: dict[str, Path] = {
     "everyome": _ICONS_DIR / "everyome-app-icon.png",
     "oreilly_learn": _ICONS_DIR / "gem-oreilly-app-icon.png",
     "gem_oreilly": _ICONS_DIR / "gem-oreilly-app-icon.png",
+    "research_partner": _ICONS_DIR / "sanctuary-app-icon.png",
     **BUILTIN_BRAND_ICON_FILES,
 }
 

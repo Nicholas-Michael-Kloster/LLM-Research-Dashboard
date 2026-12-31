@@ -352,6 +352,151 @@ def _tool_gem_trace_query(args: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _tool_gem_partner_list(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_research_partner import ResearchPartnerStore, discover_partner_models
+
+    root = Path(str(args["store_dir"])).expanduser() if args.get("store_dir") else None
+    st = ResearchPartnerStore(root_dir=root)
+    active = st.get_active_partner()
+    return {
+        "ok": True,
+        "contract": GEM_MCP_CONTRACT,
+        "active_partner_id": active["partner_id"] if active else "",
+        "partners": [
+            {
+                "partner_id": p["partner_id"],
+                "partner_name": p["partner_name"],
+                "sanctuary_title": p["sanctuary_title"],
+                "model_id": p["model_id"],
+                "authored_by": p["authored_by"],
+                "revision": p["revision"],
+                "architecture": p["visual_stage"]["architecture"],
+                "voice_id": p["voice"]["voice_id"],
+                "wcag_fg_bg_ratio": p["palette"]["wcag_fg_bg_ratio"],
+                "autonomy_tier": p["host_controls"]["autonomy_tier"],
+                "allow_gem_shell_styling": p["host_controls"]["allow_gem_shell_styling"],
+            }
+            for p in st.list_partners()
+        ],
+        "discovered_models": discover_partner_models(probe_ollama=bool(args.get("probe_ollama", False))),
+        "constitutional": constitutional_metadata(),
+    }
+
+
+def _tool_gem_partner_summon(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_research_partner import DEFAULT_OLLAMA_URL, ResearchPartnerStore
+
+    model_id = str(args.get("model_id") or "").strip()
+    if not model_id:
+        raise ValueError("model_id is required")
+    root = Path(str(args["store_dir"])).expanduser() if args.get("store_dir") else None
+    st = ResearchPartnerStore(root_dir=root)
+    return st.summon_model_partner(
+        model_id,
+        backend=str(args.get("backend") or "ollama"),
+        endpoint_url=str(args.get("endpoint_url") or DEFAULT_OLLAMA_URL),
+        cli_mode=str(args.get("cli_mode") or "partner_shell"),
+        live_llm=bool(args.get("live_llm", False)),
+        redesign_partner_id=str(args.get("redesign_partner_id") or ""),
+        redesign_note=str(args.get("redesign_note") or ""),
+    )
+
+
+def _tool_gem_partner_self_author(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_research_partner import ResearchPartnerStore
+
+    pid = str(args.get("partner_id") or "").strip()
+    updates = args.get("updates")
+    if not pid or not isinstance(updates, Mapping):
+        raise ValueError("partner_id and updates object are required")
+    root = Path(str(args["store_dir"])).expanduser() if args.get("store_dir") else None
+    st = ResearchPartnerStore(root_dir=root)
+    ok, msg, saved = st.apply_model_self_author(
+        pid,
+        updates,
+        authored_by=str(args.get("authored_by") or "mcp_agent_self_edit"),
+        enforce_autonomy=True,
+    )
+    return {
+        "ok": ok,
+        "message": msg,
+        "partner": saved,
+        "constitutional": constitutional_metadata(),
+    }
+
+
+def _tool_gem_partner_style_gem(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_research_partner import ResearchPartnerStore
+
+    action = str(args.get("action") or "apply").strip().lower()
+    root = Path(str(args["store_dir"])).expanduser() if args.get("store_dir") else None
+    prefs_p = Path(str(args["prefs_path"])).expanduser() if args.get("prefs_path") else None
+    st = ResearchPartnerStore(root_dir=root, prefs_path=prefs_p)
+    if action == "restore":
+        return st.restore_gem_default_style()
+    pid = str(args.get("partner_id") or "").strip()
+    if not pid:
+        active = st.get_active_partner()
+        pid = active["partner_id"] if active else ""
+    if not pid:
+        return {"ok": False, "error": "No partner_id specified or active."}
+    return st.apply_partner_style_to_gem(pid, force_human_approval=False)
+
+
+def _tool_gem_partner_mood_shift(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_research_partner import ResearchPartnerStore, infer_conversation_mood, shift_partner_mood
+
+    root = Path(str(args["store_dir"])).expanduser() if args.get("store_dir") else None
+    st = ResearchPartnerStore(root_dir=root)
+    pid = str(args.get("partner_id") or "").strip()
+    mood = str(args.get("mood") or "remix").strip().lower()
+    reason = str(args.get("reason") or "").strip()
+    if mood == "auto" and args.get("conversation_text"):
+        inf = infer_conversation_mood(str(args.get("conversation_text") or ""))
+        mood = str(inf.get("mood") or "remix")
+        reason = reason or str(inf.get("reason") or "")
+    custom_pal = args.get("custom_palette") if isinstance(args.get("custom_palette"), Mapping) else None
+    return shift_partner_mood(
+        st,
+        pid,
+        mood,
+        custom_palette=custom_pal,
+        architecture=str(args.get("architecture") or "").strip(),
+        caption=str(args.get("caption") or "").strip(),
+        reason=reason,
+        authored_by=str(args.get("authored_by") or "mcp_mood_shift"),
+        enforce_autonomy=False,
+    )
+
+
+def _tool_gem_partner_desktop_sync(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_desktop_presence import DesktopPresenceManager
+    from .gem_research_partner import ResearchPartnerStore
+
+    root = Path(str(args["store_dir"])).expanduser() if args.get("store_dir") else None
+    st = ResearchPartnerStore(root_dir=root)
+    mgr = DesktopPresenceManager(st)
+    action = str(args.get("action") or "status").strip().lower()
+    dry_run = bool(args.get("dry_run", False))
+    if action == "status":
+        return mgr.status()
+    if action == "restore":
+        return mgr.restore_original_desktop(dry_run=dry_run, notify=not dry_run)
+    if action == "sync":
+        if not mgr.is_enabled() and not bool(args.get("human_approved", False)):
+            return {
+                "ok": False,
+                "error": "Whole-Computer Desktop Mode is currently OFF. Enable via Sanctuary UI or CLI (`gem-dashboard sanctuary desktop enable`) before agent sync.",
+                "constitutional": constitutional_metadata(),
+            }
+        return mgr.apply_partner_to_desktop(
+            str(args.get("partner_id") or "").strip(),
+            dry_run=dry_run,
+            notify=not dry_run,
+        )
+    raise ValueError(f"Unknown desktop action: {action}")
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -513,6 +658,106 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_trace_query,
+    },
+    {
+        "name": "gem_partner_list",
+        "description": "List all Model-Authored Research Partner Sanctuaries in GEM along with active partner metadata, WCAG contrast scores, and discovered local models.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "probe_ollama": {"type": "boolean", "default": False},
+                "store_dir": {"type": "string", "description": "Optional custom research_partners directory."},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_partner_list,
+    },
+    {
+        "name": "gem_partner_summon",
+        "description": "Invite a local model or CLI agent to design (or redesign) its own Research Partner Sanctuary in GEM (palette, visual architecture, 10x16 emblem, Lume voice, charter).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model_id": {"type": "string", "description": "Local model or CLI ID (e.g. 'gemma4:e4b', 'claire:q8', 'cli:agy')."},
+                "backend": {"type": "string", "default": "ollama"},
+                "endpoint_url": {"type": "string", "default": "http://127.0.0.1:11434"},
+                "cli_mode": {"type": "string", "default": "partner_shell"},
+                "live_llm": {"type": "boolean", "default": False},
+                "redesign_partner_id": {"type": "string", "default": ""},
+                "redesign_note": {"type": "string", "default": ""},
+                "store_dir": {"type": "string"},
+            },
+            "required": ["model_id"],
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_partner_summon,
+    },
+    {
+        "name": "gem_partner_self_author",
+        "description": "Allow an AI agent to live-edit its own Sanctuary manifest (palette, visual_stage, voice, divider_style, typography, charter) when host autonomy >= L2. Host controls and constitutional flags remain immutable.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "partner_id": {"type": "string"},
+                "updates": {"type": "object", "description": "Model-owned Sanctuary fields to update."},
+                "authored_by": {"type": "string", "default": "mcp_agent_self_edit"},
+                "store_dir": {"type": "string"},
+            },
+            "required": ["partner_id", "updates"],
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_partner_self_author,
+    },
+    {
+        "name": "gem_partner_style_gem",
+        "description": "Apply a partner's self-authored palette, terminal theme, and Canvas mood across GEM (requires host L3 + opt-in) or restore GEM default style from checkpoint.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["apply", "restore"], "default": "apply"},
+                "partner_id": {"type": "string", "default": ""},
+                "store_dir": {"type": "string"},
+                "prefs_path": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_partner_style_gem,
+    },
+    {
+        "name": "gem_partner_mood_shift",
+        "description": "Dynamically shift a Research Partner Sanctuary's color palette, visual architecture, divider motif, and spoken caption to match conversation mood, register, or just for fun (WCAG AA >= 4.5:1 guaranteed; never alters host_controls).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "partner_id": {"type": "string", "default": "", "description": "Target partner ID (defaults to active Sanctuary)."},
+                "mood": {"type": "string", "default": "remix", "description": "Preset mood (nocturne, analytical, creative, deep_focus, playful, solar, verify, remix, or auto)."},
+                "conversation_text": {"type": "string", "default": "", "description": "Optional text for mood='auto' inference."},
+                "custom_palette": {"type": "object", "description": "Optional custom hex palette overrides (auto-verified for WCAG AA >= 4.5:1)."},
+                "architecture": {"type": "string", "default": ""},
+                "caption": {"type": "string", "default": ""},
+                "reason": {"type": "string", "default": ""},
+                "authored_by": {"type": "string", "default": "mcp_mood_shift"},
+                "store_dir": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_partner_mood_shift,
+    },
+    {
+        "name": "gem_partner_desktop_sync",
+        "description": "Inspect, sync, or restore GEM Whole-Computer Desktop Sanctuary Presence (generative wallpaper, GNOME accent color, and Ubuntu Dock harmony with automatic SHA-384 rollback checkpoint; requires human opt-in to enable).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["status", "sync", "restore"], "default": "status"},
+                "partner_id": {"type": "string", "default": ""},
+                "dry_run": {"type": "boolean", "default": False},
+                "human_approved": {"type": "boolean", "default": False},
+                "store_dir": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_partner_desktop_sync,
     },
 ]
 

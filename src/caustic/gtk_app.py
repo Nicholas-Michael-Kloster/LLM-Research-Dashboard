@@ -861,6 +861,11 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._agy_tap_id = GLib.timeout_add_seconds(2, self._poll_agy_live_tap)
         GLib.idle_add(lambda: (self._poll_btw_badge(), False)[1])
         GLib.idle_add(self.refresh_model_rack)
+        if (
+            not os.environ.get("PYTEST_CURRENT_TEST")
+            and bool(self.prefs.get("startup_into_sanctuary", False))
+        ):
+            GLib.idle_add(lambda: (self.activate_shell_app("research_partner"), False)[1])
 
     @property
     def steerer(self) -> Any:
@@ -1061,6 +1066,10 @@ class CausticWindow(Gtk.ApplicationWindow):
     @property
     def gem_zoe_app_view(self) -> Any:
         return self._ensure_bp_panel("zoe")
+
+    @property
+    def gem_research_partner_view(self) -> Any:
+        return self._ensure_bp_panel("research_partner")
 
     @property
     def gem_lume_app_view(self) -> Any:
@@ -2924,6 +2933,34 @@ class CausticWindow(Gtk.ApplicationWindow):
             save_prefs(self.prefs)
         return bid
 
+    def _apply_partner_style_live(self, partner: dict[str, Any]) -> None:
+        """Apply a partner's approved shell & terminal palette cleanly in the live GEM window."""
+        try:
+            gs = partner.get("gem_shell_style") or {}
+            if gs.get("icon_pack"):
+                self.set_icon_pack(str(gs["icon_pack"]), persist=False)
+            if gs.get("canvas_backdrop"):
+                self.set_canvas_backdrop(str(gs["canvas_backdrop"]), persist=False)
+            fresh = load_prefs()
+            if isinstance(fresh.get("terminal"), dict):
+                self.prefs["terminal"] = fresh["terminal"]
+                if getattr(self, "terminal_pane", None) is not None and hasattr(self.terminal_pane, "apply_prefs"):
+                    self.terminal_pane.apply_prefs(fresh["terminal"])
+        except Exception:
+            pass
+
+    def _restore_partner_style_live(self) -> None:
+        """Reload GEM's reverted checkpoint preferences cleanly across the live window."""
+        try:
+            fresh = load_prefs()
+            self.prefs.update(fresh)
+            self.set_icon_pack(str(fresh.get("shell_icon_pack") or "presentation_obsidian"), persist=False)
+            self.set_canvas_backdrop(str(fresh.get("shell_canvas_backdrop") or "clean"), persist=False)
+            if getattr(self, "terminal_pane", None) is not None and hasattr(self.terminal_pane, "apply_prefs"):
+                self.terminal_pane.apply_prefs(fresh.get("terminal") or {})
+        except Exception:
+            pass
+
     def choose_custom_app_icon(self, app_id: str) -> str | None:
         spec = GEM_APP_BY_ID.get(app_id)
         title = f"Choose Custom Image for {spec.label if spec else app_id}"
@@ -3053,7 +3090,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -3521,7 +3558,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -3548,7 +3585,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -3568,6 +3605,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_storage_view.refresh_all()
             elif aid == "zoe" and hasattr(self, "gem_zoe_app_view"):
                 self.gem_zoe_app_view.refresh()
+            elif aid == "research_partner" and hasattr(self, "gem_research_partner_view"):
+                self.gem_research_partner_view.refresh()
             elif aid == "lume" and hasattr(self, "gem_lume_app_view"):
                 lv = self.gem_lume_app_view
                 lv.refresh()
@@ -3764,6 +3803,30 @@ class CausticWindow(Gtk.ApplicationWindow):
             if not ok:
                 base = os.environ.get("ZOE_APP_URL", DEFAULT_ZOE_BASE_URL).rstrip("/")
                 self.open_browser_window(initial_url=f"{base}/", force_new=False, persistent_profile=False, agent_handoff=False)
+        elif aid == "research_partner":
+            from .gem_research_partner_ui import RESEARCH_PARTNER_CSS, GemResearchPartnerView
+
+            win = Gtk.Window(title="GEM Research Partner Sanctuary")
+            win.set_default_size(1440, 860)
+            rpv = GemResearchPartnerView(
+                lume_engine=self.lume_engine,
+                env_provider=self._agent_env,
+                cwd=self.agent_cwd,
+                on_status=self._set_research_status,
+                on_activate_app=self.activate_shell_app,
+                on_apply_gem_style=self._apply_partner_style_live,
+                on_restore_gem_style=self._restore_partner_style_live,
+            )
+            prov = Gtk.CssProvider()
+            prov.load_from_data(RESEARCH_PARTNER_CSS.encode("utf-8"))
+            Gtk.StyleContext.add_provider_for_screen(
+                Gdk.Screen.get_default(),
+                prov,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+            )
+            win.add(rpv.widget)
+            win.show_all()
+            win.present()
         elif aid == "lume":
             from .gem_lume_app_view import launch_native_lume_gui
 
@@ -4044,6 +4107,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "storage": ("Storage", "blue"),
             "terminal": ("Terminal", "blue"),
             "zoe": ("Zoe \u00b7 Creative Intelligence", "pink"),
+            "research_partner": ("Sanctuary", "pink"),
             "lume": ("Lume", "pink"),
             "dr_suite": ("DR Suite", "blue"),
             "antigravity": ("Antigravity", "blue"),
@@ -4109,6 +4173,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "storage": "storage",
             "terminal": "terminal",
             "zoe": "zoe",
+            "research_partner": "research_partner",
             "lume": "lume",
             "dr_suite": "dr_suite",
             "antigravity": "antigravity",
@@ -5199,6 +5264,28 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, ZOE_APP_CSS + "\n" + SILICON_CONTROLS_CSS
 
+        def _build_research_partner_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_research_partner_ui import RESEARCH_PARTNER_CSS, GemResearchPartnerView
+
+            def _emit_turn_to_session(ev: dict[str, Any]) -> None:
+                try:
+                    self.session.append_event("partner_sanctuary", ev)
+                except Exception:
+                    pass
+
+            v = GemResearchPartnerView(
+                lume_engine=self.lume_engine,
+                env_provider=self._agent_env,
+                cwd=self.agent_cwd,
+                on_status=self._set_research_status,
+                on_activate_app=self.activate_shell_app,
+                on_popout=lambda: self.popout_shell_app("research_partner"),
+                on_apply_gem_style=self._apply_partner_style_live,
+                on_restore_gem_style=self._restore_partner_style_live,
+                on_emit_session_event=_emit_turn_to_session,
+            )
+            return v, v.widget, RESEARCH_PARTNER_CSS
+
         def _build_lume_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_lume_app_view import LUME_APP_CSS, GemLumeAppView
             v = GemLumeAppView(
@@ -5478,6 +5565,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_storage = _make_lazy_host("storage", _build_storage_panel)
         self._page_bp_terminal = _make_lazy_host("terminal", _build_terminal_panel)
         self._page_bp_zoe = _make_lazy_host("zoe", _build_zoe_panel)
+        self._page_bp_research_partner = _make_lazy_host("research_partner", _build_research_partner_panel)
         self._page_bp_lume = _make_lazy_host("lume", _build_lume_panel)
         self._page_bp_dr_suite = _make_lazy_host("dr_suite", _build_dr_suite_panel)
         self._page_bp_antigravity = _make_lazy_host("antigravity", _build_antigravity_panel)
@@ -5579,6 +5667,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("storage", "Storage", self._page_bp_storage, "blue"),
             ("terminal", "Terminal", self._page_bp_terminal, "blue"),
             ("zoe", "Zoe", self._page_bp_zoe, "pink"),
+            ("research_partner", "Sanctuary", self._page_bp_research_partner, "pink"),
             ("lume", "Lume", self._page_bp_lume, "pink"),
             ("dr_suite", "DR Suite", self._page_bp_dr_suite, "blue"),
             ("antigravity", "Antigravity", self._page_bp_antigravity, "blue"),

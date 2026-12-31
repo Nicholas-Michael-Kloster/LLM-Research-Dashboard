@@ -4708,6 +4708,33 @@ def build_parser() -> argparse.ArgumentParser:
     st_netsec.add_argument("--subpath", default="", help="Optional rclone folder subpath for rclone-list.")
     st_netsec.add_argument("--profiles-path", default="", help="Optional custom VPN profiles JSON path.")
     st_netsec.add_argument("--json", action="store_true")
+
+    st_sanc = sub.add_parser(
+        "sanctuary",
+        help="Model-Authored Research Partner Sanctuary: invite local models to design their own GEM Sanctuary.",
+    )
+    st_sanc.add_argument(
+        "sanctuary_action",
+        nargs="?",
+        default="list",
+        choices=["list", "summon", "show", "self-author", "mood", "desktop", "hud", "room", "style-gem", "restore-gem", "export", "import", "smoke", "delete"],
+        help="Action: list, summon, show, self-author, mood, desktop, hud, room, style-gem, restore-gem, export, import, smoke, or delete.",
+    )
+    st_sanc.add_argument("target", nargs="?", default="", help="Model ID (summon), mood ID (mood), desktop op (enable|sync|restore|status|daemon), partner ID, or bundle file path.")
+    st_sanc.add_argument("--dry-run", action="store_true", help="Render artifacts without mutating OS desktop settings.")
+    st_sanc.add_argument("--partner-id", default="", help="Optional explicit partner ID for mood shift.")
+    st_sanc.add_argument("--caption", default="", help="Optional spoken caption override for mood shift.")
+    st_sanc.add_argument("--architecture", default="", help="Optional visual architecture override for mood shift.")
+    st_sanc.add_argument("--backend", default="ollama", choices=["ollama", "openai_loopback", "cli"])
+    st_sanc.add_argument("--endpoint", default="http://127.0.0.1:11434")
+    st_sanc.add_argument("--live", action="store_true", help="Invoke live local model for summon/smoke.")
+    st_sanc.add_argument("--note", default="", help="Optional research focus note for summon/redesign.")
+    st_sanc.add_argument("--updates-json", default="", help="JSON string or path for self-author updates.")
+    st_sanc.add_argument("--output", default="", help="Output file path for export or room --screenshot.")
+    st_sanc.add_argument("--full-stage", action="store_true", help="Launch Sanctuary room directly in Full Stage mode.")
+    st_sanc.add_argument("--store-dir", default="", help="Optional custom research_partners directory.")
+    st_sanc.add_argument("--force-approve", action="store_true", help="Explicit human approval for style-gem.")
+    st_sanc.add_argument("--json", action="store_true")
     return ap
 
 
@@ -8248,6 +8275,223 @@ def cmd_netsec(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_sanctuary(args: argparse.Namespace) -> int:
+    from .gem_research_partner import (
+        ResearchPartnerStore,
+        export_partner_bundle,
+        import_partner_bundle,
+        infer_conversation_mood,
+        run_partner_smoke_rubric,
+        shift_partner_mood,
+    )
+
+    root = Path(args.store_dir).expanduser() if getattr(args, "store_dir", "") else None
+    st = ResearchPartnerStore(root_dir=root)
+    action = str(getattr(args, "sanctuary_action", "list") or "list").strip().lower()
+    target = str(getattr(args, "target", "") or "").strip()
+
+    if action == "list":
+        partners = st.list_partners()
+        active = st.get_active_partner()
+        out = {
+            "ok": True,
+            "active_partner_id": active["partner_id"] if active else "",
+            "count": len(partners),
+            "partners": partners,
+        }
+        if args.json:
+            print(json.dumps(out, indent=2))
+        else:
+            for p in partners:
+                mark = "*" if active and p["partner_id"] == active["partner_id"] else " "
+                print(
+                    f"{mark} {p['partner_id']:26s} | {p['sanctuary_title']:28s} | model={p['model_id']} | "
+                    f"voice={p['voice']['voice_id']} | WCAG={p['palette']['wcag_fg_bg_ratio']}:1"
+                )
+        return 0
+
+    if action == "summon":
+        model_id = target or "gemma4:e4b"
+        res = st.summon_model_partner(
+            model_id,
+            backend=str(getattr(args, "backend", "ollama") or "ollama"),
+            endpoint_url=str(getattr(args, "endpoint", "http://127.0.0.1:11434") or "http://127.0.0.1:11434"),
+            live_llm=bool(getattr(args, "live", False)),
+            redesign_note=str(getattr(args, "note", "") or ""),
+        )
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            p = res["partner"]
+            print(
+                f"Summoned {p['sanctuary_title']} ({p['partner_id']}) by {p['authored_by']} "
+                f"[arch={p['visual_stage']['architecture']}, voice={p['voice']['voice_id']}, WCAG={p['palette']['wcag_fg_bg_ratio']}:1]"
+            )
+        return 0
+
+    if action == "show":
+        p = st.get_partner(target) if target else st.get_active_partner()
+        if p is None:
+            print(json.dumps({"ok": False, "error": "Partner not found."}) if args.json else "Partner not found.")
+            return 1
+        print(json.dumps(p, indent=2) if args.json else f"{p['sanctuary_title']} ({p['partner_id']}) - {p['design_note']}")
+        return 0
+
+    if action == "self-author":
+        pid = target or (st.get_active_partner() or {}).get("partner_id", "")
+        raw_u = str(getattr(args, "updates_json", "") or "").strip()
+        if not pid or not raw_u:
+            print(json.dumps({"ok": False, "error": "Provide partner_id and --updates-json."}))
+            return 1
+        if Path(raw_u).is_file():
+            updates = json.loads(Path(raw_u).read_text(encoding="utf-8"))
+        else:
+            updates = json.loads(raw_u)
+        ok, msg, saved = st.apply_model_self_author(pid, updates, authored_by="cli_agent_self_edit", enforce_autonomy=True)
+        out = {"ok": ok, "message": msg, "partner": saved}
+        print(json.dumps(out, indent=2) if args.json else msg)
+        return 0 if ok else 1
+
+    if action == "mood":
+        pid = str(getattr(args, "partner_id", "") or "").strip() or (st.get_active_partner() or {}).get("partner_id", "")
+        mood_req = target or "remix"
+        note_txt = str(getattr(args, "note", "") or "").strip()
+        if mood_req == "auto" and note_txt:
+            inferred = infer_conversation_mood(note_txt)
+            mood_req = str(inferred.get("mood") or "remix")
+            note_txt = str(inferred.get("reason") or note_txt)
+        res = shift_partner_mood(
+            st,
+            pid,
+            mood_req,
+            architecture=str(getattr(args, "architecture", "") or "").strip(),
+            caption=str(getattr(args, "caption", "") or "").strip(),
+            reason=note_txt,
+            authored_by="cli_mood_shift",
+            enforce_autonomy=False,
+        )
+        print(
+            json.dumps(res, indent=2)
+            if args.json
+            else (
+                f"Shifted {res['partner']['sanctuary_title']} to {res['mood']} mood (WCAG {res['wcag_fg_bg_ratio']}:1)"
+                if res.get("ok")
+                else str(res.get("error") or "Mood shift failed.")
+            )
+        )
+        return 0 if res.get("ok") else 1
+
+    if action == "style-gem":
+        pid = target or (st.get_active_partner() or {}).get("partner_id", "")
+        res = st.apply_partner_style_to_gem(pid, force_human_approval=bool(getattr(args, "force_approve", False)))
+        print(json.dumps(res, indent=2) if args.json else (f"Styled GEM with {res.get('sanctuary_title')}" if res.get("ok") else res.get("error")))
+        return 0 if res.get("ok") else 1
+
+    if action == "restore-gem":
+        res = st.restore_gem_default_style()
+        print(json.dumps(res, indent=2) if args.json else "Restored GEM default style.")
+        return 0 if res.get("ok") else 1
+
+    if action == "export":
+        pid = target or (st.get_active_partner() or {}).get("partner_id", "")
+        out_p = str(getattr(args, "output", "") or f"{pid}.partner.zip")
+        res = export_partner_bundle(st, pid, out_p)
+        print(json.dumps(res, indent=2) if args.json else (f"Exported {res.get('path')}" if res.get("ok") else res.get("error")))
+        return 0 if res.get("ok") else 1
+
+    if action == "import":
+        if not target:
+            print(json.dumps({"ok": False, "error": "Provide bundle path to import."}))
+            return 1
+        res = import_partner_bundle(st, target, set_active=True)
+        print(json.dumps(res, indent=2) if args.json else (f"Imported {res['partner']['sanctuary_title']}" if res.get("ok") else res.get("error")))
+        return 0 if res.get("ok") else 1
+
+    if action == "smoke":
+        p = st.get_partner(target) if target else st.get_active_partner()
+        if p is None:
+            return 1
+        rep = run_partner_smoke_rubric(p, live_model=bool(getattr(args, "live", False)))
+        print(json.dumps(rep, indent=2) if args.json else f"Smoke rubric ok={rep['ok']} ({len(rep['checks'])} checks)")
+        return 0 if rep.get("ok") else 1
+
+    if action == "delete":
+        ok = st.delete_partner(target)
+        print(json.dumps({"ok": ok, "partner_id": target}) if args.json else (f"Deleted {target}" if ok else f"Not found: {target}"))
+        return 0 if ok else 1
+
+    if action == "desktop":
+        from .gem_desktop_presence import DesktopPresenceManager, run_desktop_presence_daemon
+
+        mgr = DesktopPresenceManager(st)
+        op = (target or "status").strip().lower()
+        pid = str(getattr(args, "partner_id", "") or "").strip()
+        dry = bool(getattr(args, "dry_run", False))
+        if op in ("enable", "sync", "on"):
+            res = mgr.apply_partner_to_desktop(pid, dry_run=dry, notify=not dry)
+            print(
+                json.dumps(res, indent=2)
+                if args.json
+                else f"Synced whole computer to {res['sanctuary_title']} ({res['mood']} mood, {res['gnome_accent']} GNOME accent)."
+            )
+            return 0 if res.get("ok") else 1
+        if op in ("restore", "off", "disable"):
+            res = mgr.restore_original_desktop(dry_run=dry, notify=not dry)
+            print(
+                json.dumps(res, indent=2)
+                if args.json
+                else f"Restored original desktop settings ({res.get('restored_count', 0)} keys)."
+            )
+            return 0
+        if op == "daemon":
+            return run_desktop_presence_daemon(store=st, sync_on_start=not dry)
+        res = mgr.status()
+        print(
+            json.dumps(res, indent=2)
+            if args.json
+            else f"Desktop presence enabled={res['enabled']} partner={res['active_partner_id']} mood={res['active_mood']} accent={res['gnome_accent']}"
+        )
+        return 0
+
+    if action == "hud":
+        from .gem_desktop_presence import launch_sanctuary_spotlight_hud
+
+        return launch_sanctuary_spotlight_hud(
+            store=st,
+            screenshot_out=str(getattr(args, "output", "") or ""),
+        )
+
+    if action == "room":
+        from .gem_research_partner_ui import launch_standalone_sanctuary_window
+
+        return launch_standalone_sanctuary_window(
+            partner_id=target,
+            store=st,
+            screenshot_out=str(getattr(args, "output", "") or ""),
+            full_stage=bool(getattr(args, "full_stage", False)),
+        )
+
+    return 1
+
+
+def main_sanctuary(argv: Sequence[str] | None = None) -> int:
+    """Direct entrypoint for `gem-sanctuary` launching the standalone Sanctuary window."""
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    if not raw or raw[0].startswith("-"):
+        return main(["sanctuary", "room", *raw])
+    return main(["sanctuary", *raw])
+
+
+def main_sanctuary_desktop(argv: Sequence[str] | None = None) -> int:
+    """Direct entrypoint for `gem-sanctuary-desktop` (daemon, enable, restore, status, hud)."""
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    if not raw:
+        return main(["sanctuary", "desktop", "daemon"])
+    if raw[0] == "hud":
+        return main(["sanctuary", "hud", *raw[1:]])
+    return main(["sanctuary", "desktop", *raw])
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -8405,6 +8649,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "cac": cmd_cac,
         "security": cmd_security,
         "netsec": cmd_netsec,
+        "sanctuary": cmd_sanctuary,
     }[args.cmd](args)
 
 

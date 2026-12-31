@@ -2230,6 +2230,7 @@ F1_CONTEXT_MAP: dict[str, str] = {
     "settings:terminal": "configure-lume-accessibility",
     "terminal": "configure-lume-accessibility",
     "zoe": "creative-and-kernel-studios",
+    "research_partner": "creative-and-kernel-studios",
     "lume": "configure-lume-accessibility",
     "dr_suite": "creative-and-kernel-studios",
     "antigravity": "configure-lume-accessibility",

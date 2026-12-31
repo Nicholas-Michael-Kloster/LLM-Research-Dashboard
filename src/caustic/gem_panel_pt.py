@@ -111,6 +111,7 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("settings", "Settings", "settings", "SETTNGPT", "blue", "agent_deck", "GEM Shell configuration, icon packs, Lume & 9-Law spatial proof."),
     # Full GEM OS v2.8.3 - v2.9.2 Integrated Desktop, AI, Science & Productivity Spaces
     PanelPtSpec("zoe", "Zoe", "studio", "ZOEPT", "pink", "agent_deck", "Zoe Creative Intelligence Studio, Full GEM Access & transparent Silicon Controls."),
+    PanelPtSpec("research_partner", "Sanctuary", "studio", "SANCTPT", "pink", "agent_deck", "Model-Authored Research Partner Sanctuary: AI-designed stage, Lume voice, skinned VTE terminal & GEM style bridge."),
     PanelPtSpec("lume", "Lume", "studio", "LUMEPT", "pink", "agent_deck", "Lume Voice Studio: C++20/CUDA neural TTS, 120+ voices, 5-band EQ & local dictation."),
     PanelPtSpec("dr_suite", "DR Suite", "studio", "DRSUITPT", "blue", "agent_deck", "Digital Research GEM Suite: Artline 2.0 formulas, 21 DR icons & bundled source archive."),
     PanelPtSpec("gemini", "Gemini", "operate", "GEMINIPT", "blue", "agent_deck", "Google Gemini workspace launched inside GEM isolated WebKit2GTK Browser."),
@@ -188,6 +189,9 @@ def normalize_panel_id(panel_id: str | None) -> str:
         "matrix": "discordance",
         "monitor": "live_monitor",
         "vault": "idea_vault",
+        "sanctuary": "research_partner",
+        "partner": "research_partner",
+        "partners": "research_partner",
         "cern": "cern_hci",
         "storage_vault": "storage",
         "disk": "storage",
