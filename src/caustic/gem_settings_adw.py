@@ -481,14 +481,14 @@ def make_action_row(
         tbox.pack_start(s_lbl, False, False, 0)
     inner.pack_start(tbox, True, True, 0)
 
-    if suffix is not None:
-        suffix.set_valign(Gtk.Align.CENTER)
-        inner.pack_end(suffix, False, False, 0)
     if show_chevron:
         chev = make_symbolic_icon("go-next-symbolic", size=15)
         chev.set_valign(Gtk.Align.CENTER)
         chev.get_style_context().add_class("gem-adw-chevron")
         inner.pack_end(chev, False, False, 0)
+    if suffix is not None:
+        suffix.set_valign(Gtk.Align.CENTER)
+        inner.pack_end(suffix, False, False, 0)
 
     if on_click is not None:
         btn = Gtk.Button()

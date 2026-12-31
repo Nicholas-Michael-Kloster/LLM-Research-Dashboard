@@ -352,20 +352,12 @@ def build_os_settings_panel(
         return wifi_panel.widget, lambda: wifi_panel.refresh(rescan=False)
 
     if category == "network":
-        box_w, probe_fn = _make_live_probe_box(
-            ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"],
-            initial_text="Local loopback & host network interfaces managed by NetworkManager.",
-            empty_text="No active interfaces reported.",
-        )
-        return wrap_page(
-            "Network",
-            "Wired interfaces, VPN tunnels, and proxy status (GEM Intercept Proxy binds strictly to 127.0.0.1:8790).",
-            "settings",
-            (
-                pref_card("Active Interfaces", "Live NetworkManager device table.", box_w, stacked=True),
-                pref_card("VPN & Wired Configuration", "Configure Ethernet, WireGuard/Mullvad, or system proxies.", _gcc_btn("Open System Network...", "network")),
-            ),
-        ), lambda: probe_fn(False)
+        from .gem_network_settings import UbuntuNetworkSettingsPanel
+
+        pin_btn = make_pin_button("settings") if make_pin_button is not None else None
+        net_panel = UbuntuNetworkSettingsPanel(pin_button=pin_btn)
+        net_panel.widget._network_panel = net_panel
+        return net_panel.widget, net_panel.refresh
 
     if category == "bluetooth":
         box_w, probe_fn = _make_live_probe_box(
