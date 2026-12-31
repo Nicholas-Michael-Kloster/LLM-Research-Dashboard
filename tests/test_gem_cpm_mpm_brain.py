@@ -1426,6 +1426,40 @@ def test_cycle16_bitpacked_256b_mach_v2_and_cycle18_lever2_harvest(tmp_path: Pat
     assert man["train_holdout_overlap"] == 0
     assert man["jsonl_valid"] is True
 
+    # Verify Cycle 18 disjoint unseen eval + 4-backend VDI renderer (0 train/eval overlap, 0 ellipses)
+    from caustic.gem_n_lever2_selfplay_lora import (
+        evaluate_cycle18_lever2_before_after,
+        render_cycle18_lever2_vdi_4backends,
+    )
+
+    def _mock_c18(tag: str, prompt: str, tid: str, num_predict: int = 210) -> dict:
+        if "before" in tid:
+            return {"response": "```python\ndef solve():\n    return 0\n```"}
+        return {"response": "```python\ndef solve():\n    return 15\n```"}
+
+    ev18 = evaluate_cycle18_lever2_before_after(
+        before_tag="qwen2.5:0.5b",
+        after_tag="zoe-lever2:latest",
+        train_item_ids=man["harvested_item_ids"],
+        gsm8k_override=[{"id": "gsm8k_0050", "question": "7 + 8?", "gold_num": 15.0}],
+        humaneval_override=[],
+        query_fn=_mock_c18,
+        run_heldout_djs=False,
+    )
+    assert ev18["train_eval_overlap"] == 0
+    assert ev18["before_passed"] == 0 and ev18["after_passed"] == 1 and ev18["b01_wins"] == 1
+    vdi18 = render_cycle18_lever2_vdi_4backends(
+        {
+            "corpus": man,
+            "f14_retention": {"q4_0_mean_cosine": 0.61, "f16_mean_cosine": 0.99998},
+            "cpw_delta": {"cpw_bytes": 235520, "mean_delta_cosine": 0.9999},
+            "unseen_eval": {**ev18, "heldout_djs": {"mean_djs": 0.04, "before_correct": 6, "after_correct": 8, "total": 16}},
+        },
+        tmp_path / "c18_vdi",
+    )
+    assert vdi18["ellipse_count"] == 0
+    assert Path(vdi18["png_path"]).is_file()
+
 
 def test_cycle17_resumable_sharded_marathon_idempotency(tmp_path: Path) -> None:
     """Verify Cycle 17 ResumableWaveCache replay + sharded Full-314 marathon aggregation & VDI 4-backend plate."""
