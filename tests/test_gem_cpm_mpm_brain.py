@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B18 proofs
+    # SymPy B1-B23 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 19 and data["total"] == 19
+    assert data["all_proved"] is True and data["passed"] == 23 and data["total"] == 23
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -1231,5 +1231,283 @@ def test_zoe_upgrade_and_layered_auto_ask_offline_e2e(tmp_path: Path) -> None:
     assert r_gen["woke_parent"] is True
     assert "Peer zero-lineage check" in r_gen["peer_second_opinion"]
     assert r_gen["l0_base_djs_drift"] == 0.0
+
+
+def test_cycle15_brier_hedge_weighting_and_blind_edge_repair_e2e(tmp_path: Path) -> None:
+    """Verify Theorem B20 weighting (fixes gsm8k_0021 weak-pair trap), Theorem B21 AST firewall, and full Cycle 15 E2E."""
+    from caustic.gem_n_cycle15_adversarial import (
+        VENDOR_CRITIC_MISTRAL,
+        extract_safe_blind_asserts,
+        resolve_weighted_gsm8k_consensus_v2,
+        run_cycle15_adversarial_gauntlet,
+    )
+    from caustic.gem_n_public_gauntlet import (
+        VENDOR_MONO_IBM,
+        VENDOR_SAGE_ALIBABA,
+        VENDOR_WAKE_MICROSOFT,
+        VENDOR_ZOE_GOOGLE,
+    )
+
+    # 1. Theorem B20: Exact replay of gsm8k_0021 trap (zoe=2, granite=2, qwen=8, phi4=14 -> phi4 wins!)
+    c_trap = resolve_weighted_gsm8k_consensus_v2({"zoe": 2.0, "granite": 2.0, "qwen": 8.0, "phi4": 14.0})
+    assert c_trap["value"] == 14.0
+    assert c_trap["is_split"] is True  # margin 2.2 - 1.8 = 0.4 < 1.5 -> triggers adversarial critique!
+
+    # 2. Theorem B20: 3 independent small vendors (zoe + qwen + granite = 2.9 > 2.2) STILL override lone phi4
+    c_three = resolve_weighted_gsm8k_consensus_v2({"zoe": 5.0, "qwen": 5.0, "granite": 5.0, "phi4": 9.0})
+    assert c_three["value"] == 5.0
+    assert c_three["is_split"] is False
+
+    # 3. Theorem B21: AST firewall blocks unsafe assertions/imports while allowing literal checks
+    raw_asserts = (
+        "```python\n"
+        "assert foo([]) == []\n"
+        "assert foo(__import__('os').system('echo x')) == 0\n"
+        "assert other_fn(1) == 2\n"
+        "assert foo([1, 1, 2]) == [1, 2]\n"
+        "```\n"
+    )
+    parsed = extract_safe_blind_asserts(raw_asserts, "foo")
+    assert len(parsed) == 2
+    assert parsed[0]["call_expr"] == "foo([])"
+    assert parsed[1]["call_expr"] == "foo([1, 1, 2])"
+
+    # 4. Full offline Cycle 15 5-vendor blind gauntlet E2E (0 oracle leaks, C99 AES + 4-backend VDI + .CPW)
+    gsm_mock_items = [
+        {"id": "gsm8k_0025", "row_idx": 25, "question": "Two easy items: 3 + 4?", "gold_num": 7.0},
+        {"id": "gsm8k_0026", "row_idx": 26, "question": "Hard trap item with split council.", "gold_num": 14.0},
+    ]
+    he_mock_items = [
+        {
+            "id": "HumanEval/25",
+            "task_id": "HumanEval/25",
+            "entry_point": "dedup_sorted",
+            "prompt": (
+                "from typing import List\n\n"
+                "def dedup_sorted(xs: List[int]) -> List[int]:\n"
+                "    \"\"\"Return sorted unique integers.\n"
+                "    >>> dedup_sorted([3, 1, 2])\n"
+                "    [1, 2, 3]\n"
+                "    \"\"\"\n"
+            ),
+            "test": "def check(candidate):\n    assert candidate([3, 1, 2]) == [1, 2, 3]\n    assert candidate([2, 2, 1]) == [1, 2]\n    assert candidate([]) == []\n",
+        }
+    ]
+
+    def _mock_query(model_tag: str, prompt: str, tag_id: str, num_predict: int) -> dict:
+        if tag_id == "gsm_raw:gsm8k_0025":
+            return {"model": model_tag, "response": "FINAL_ANSWER: 7", "probs": [0.95, 0.05], "elapsed_sec": 0.01}
+        if tag_id == "gsm_raw:gsm8k_0026":
+            return {"model": model_tag, "response": "FINAL_ANSWER: 2", "probs": [0.91, 0.09], "elapsed_sec": 0.01}
+        if tag_id == "gsm_pot:gsm8k_0025":
+            return {"model": model_tag, "response": "```python\ndef solve():\n    return 7\n```", "probs": [0.96, 0.04], "elapsed_sec": 0.01}
+        if tag_id == "gsm_pot:gsm8k_0026":
+            if model_tag in (VENDOR_ZOE_GOOGLE, VENDOR_MONO_IBM):
+                return {"model": model_tag, "response": "```python\ndef solve():\n    return 2\n```", "probs": [0.8, 0.2], "elapsed_sec": 0.01}
+            if model_tag == VENDOR_SAGE_ALIBABA:
+                return {"model": model_tag, "response": "```python\ndef solve():\n    return 8\n```", "probs": [0.7, 0.3], "elapsed_sec": 0.01}
+            return {"model": model_tag, "response": "```python\ndef solve():\n    return 14\n```", "probs": [0.95, 0.05], "elapsed_sec": 0.01}
+        if tag_id.startswith("gsm_crit_"):
+            return {"model": model_tag, "response": "```python\ndef solve():\n    assert 14 > 2\n    return 14\n```", "probs": [0.97, 0.03], "elapsed_sec": 0.01}
+        if tag_id.startswith("he_synth:"):
+            return {"model": model_tag, "response": "```python\nassert dedup_sorted([2, 2, 1]) == [1, 2]\nassert dedup_sorted([]) == []\n```", "probs": [0.95, 0.05], "elapsed_sec": 0.01}
+        if tag_id == "he:HumanEval/25":
+            if model_tag in (VENDOR_ZOE_GOOGLE, VENDOR_MONO_IBM):
+                # Passes 1 public doctest [3, 1, 2] but fails duplicate edge case [2, 2, 1]!
+                return {"model": model_tag, "response": "```python\ndef dedup_sorted(xs):\n    return sorted(xs)\n```", "probs": [0.85, 0.15], "elapsed_sec": 0.01}
+            return {"model": model_tag, "response": "```python\ndef dedup_sorted(xs):\n    return sorted(set(xs))\n```", "probs": [0.96, 0.04], "elapsed_sec": 0.01}
+        if tag_id.startswith(("he_rep_", "he_crit_")):
+            return {"model": model_tag, "response": "```python\ndef dedup_sorted(xs):\n    return sorted(set(xs))\n```", "probs": [0.98, 0.02], "elapsed_sec": 0.01}
+        raise AssertionError(f"Unexpected mock query: {model_tag} {tag_id}")
+
+    rep = run_cycle15_adversarial_gauntlet(
+        n_gsm8k=2,
+        n_humaneval=1,
+        offset=25,
+        out_dir=tmp_path / "c15",
+        query_fn=_mock_query,
+        gsm8k_items_override=gsm_mock_items,
+        humaneval_items_override=he_mock_items,
+    )
+    assert rep["oracle_queries_during_inference"] == 0
+    assert rep["dataset_offset"] == 25
+    assert rep["combined"]["arm_a_passed"] == 1
+    assert rep["combined"]["arm_b_passed"] == 3
+    assert rep["combined"]["b01_wins"] == 2 and rep["combined"]["b10_losses"] == 0
+    assert rep["adversarial_critique"]["gsm_critiqued"] == 1
+    assert rep["adversarial_critique"]["mistral_invocations"] >= 1
+    assert rep["adversarial_critique"]["synth_edge_asserts_total"] == 2
+    assert rep["c99_gem_aes_ipc"]["aes_ipc_verified"] is True
+    assert rep["gem_n_tower"]["l0_base_djs_drift"] == 0.0
+    assert rep["cpw_crystal_pack"]["crystals"] == 2
+    assert Path(rep["vdi_4backends"]["png_path"]).is_file()
+    assert Path(rep["vdi_4backends"]["gem_path"]).is_file()
+    assert Path(rep["vdi_4backends"]["svg_path"]).is_file()
+    assert Path(rep["vdi_4backends"]["pbm_path"]).is_file()
+
+
+def test_cycle16_bitpacked_256b_mach_v2_and_cycle18_lever2_harvest(tmp_path: Path) -> None:
+    """Verify Cycle 16 256-byte bit-packed C99 Mach Swarm v2 (0-LSB parity + VDI) and Cycle 18 zero-label D_K harvest."""
+    from caustic.gem_n_atom_substrate import GemNCrystalLedger
+    from caustic.gem_n_lever2_selfplay_lora import harvest_zero_label_dk_discordant_corpus
+    from caustic.gem_n_mach_v2_cycle16 import run_cycle16_c99_mach_v2
+
+    rep16 = run_cycle16_c99_mach_v2(
+        out_dir=tmp_path / "c16",
+        ladder=(1000, 10000),
+        threads=2,
+        reserve_mib=512,
+        build_dir=tmp_path / "bin",
+    )
+    assert rep16["compact_tower_bytes"] == 256
+    assert rep16["compression_vs_cycle14"] > 9.9
+    assert rep16["ram_compression_vs_python"] == 225280.0
+    assert rep16["max_live_sessions_passed"] == 10000
+    assert rep16["max_live_c99_cells_passed"] == 80000
+    assert rep16["all_halbwachs_pre_verified"] is True
+    assert rep16["all_aes_ipc_verified"] is True
+    assert rep16["all_zero_lsb_parity_verified"] is True
+    assert rep16["all_simultaneous_live_ok"] is True
+    assert rep16["vdi_4backends"]["svg_vector"]["ellipse_count"] == 0
+    assert Path(rep16["vdi_4backends"]["argb32_png"]["path"]).is_file()
+
+    # Cycle 18 zero-label D_K discordant harvest with strict zero-overlap holdout firewall
+    lroot = tmp_path / "c18_root"
+    led = GemNCrystalLedger(out_dir=lroot / "public_gauntlet")
+    led.accrete_monolayer(
+        item_id="gsm8k_0001",
+        domain="math",
+        prompt="Compute 6 * 7.",
+        verified_response="42",
+        verifier_reason="blind_ast_agree",
+        source_model="5vendor",
+        source_sister="zoe+sage",
+        d_k_discordance=0.12,
+        lyapunov_before=2560,
+        lyapunov_after=0,
+        pre_arm_token="c" * 24,
+        pot_code="def solve():\n    return 6 * 7",
+    )
+    led.accrete_monolayer(
+        item_id="HumanEval/2",
+        domain="coding",
+        prompt="def double_num(x: int) -> int:\n    '''Return 2*x.'''\n",
+        verified_response="def double_num(x: int) -> int:\n    return 2 * x\n",
+        verifier_reason="blind_doctest_agree",
+        source_model="5vendor",
+        source_sister="zoe+sage",
+        d_k_discordance=0.14,
+        lyapunov_before=2560,
+        lyapunov_after=0,
+        pre_arm_token="e" * 24,
+    )
+    led.accrete_monolayer(
+        item_id="gsm8k_0099",
+        domain="math",
+        prompt="Held-out item must never enter train corpus.",
+        verified_response="99",
+        verifier_reason="blind_ast_agree",
+        source_model="5vendor",
+        source_sister="zoe+sage",
+        d_k_discordance=0.12,
+        lyapunov_before=2560,
+        lyapunov_after=0,
+        pre_arm_token="d" * 24,
+    )
+    man = harvest_zero_label_dk_discordant_corpus(
+        root_dir=lroot,
+        out_jsonl=tmp_path / "lever2.jsonl",
+        exclude_ids=["gsm8k_0099"],
+        min_d_k=0.05,
+    )
+    assert man["oracle_gold_labels_used"] == 0
+    assert man["harvested_rows"] == 2
+    assert man["harvested_item_ids"] == ["HumanEval/2", "gsm8k_0001"]
+    assert man["train_holdout_overlap"] == 0
+    assert man["jsonl_valid"] is True
+
+
+def test_cycle17_resumable_sharded_marathon_idempotency(tmp_path: Path) -> None:
+    """Verify Cycle 17 ResumableWaveCache replay + sharded Full-314 marathon aggregation & VDI 4-backend plate."""
+    from caustic.gem_n_cycle17_full314 import ResumableWaveCache, run_cycle17_full314_marathon
+
+    call_log: list[tuple[str, str]] = []
+
+    def _mock_llm(model_tag: str, prompt: str, tag_id: str, num_predict: int = 210) -> dict:
+        call_log.append((model_tag, tag_id))
+        if tag_id.startswith("gsm_raw:"):
+            return {"response": "Final answer: 1", "elapsed_sec": 0.01}
+        if tag_id.startswith("gsm_pot:") or tag_id.startswith("gsm_crit"):
+            ans = 10 if "0000" in tag_id else 20
+            return {"response": f"```python\ndef solve():\n    return {ans}\n```", "elapsed_sec": 0.01}
+        if tag_id.startswith("he_synth:"):
+            return {"response": "```python\nassert add_one(0) == 1\nassert add_one(-1) == 0\n```", "elapsed_sec": 0.01}
+        if "zoe-brain" in model_tag:
+            return {"response": "```python\ndef add_one(x):\n    return x\n```", "elapsed_sec": 0.01}
+        return {"response": "```python\ndef add_one(x):\n    return x + 1\n```", "elapsed_sec": 0.01}
+
+    # 1. Verify ResumableWaveCache atomic write + 0-call replay on restart
+    cache_file = tmp_path / "wave_cache.jsonl"
+    c1 = ResumableWaveCache(cache_file, shard_label="test", inner_query_fn=_mock_llm, verbose=False)
+    r1 = c1("zoe-brain:latest", "p1", "gsm_raw:gsm8k_0000", 210)
+    assert c1.live_calls == 1 and c1.cache_hits == 0 and "1" in r1["response"]
+    c2 = ResumableWaveCache(cache_file, shard_label="test", inner_query_fn=_mock_llm, verbose=False)
+    r2 = c2("zoe-brain:latest", "p1", "gsm_raw:gsm8k_0000", 210)
+    assert c2.live_calls == 0 and c2.cache_hits == 1 and r2["response"] == r1["response"]
+
+    # 2. Verify 2-shard marathon runs cleanly, seals aggregate + 4-backend VDI, and skips on resume
+    mock_shards = [
+        {"shard_id": 0, "name": "shard_00_off000", "offset": 0, "n_gsm8k": 1, "n_humaneval": 1},
+        {"shard_id": 1, "name": "shard_01_off025", "offset": 25, "n_gsm8k": 1, "n_humaneval": 0},
+    ]
+    gsm_over = {
+        0: [{"id": "gsm8k_0000", "row_idx": 0, "question": "5 + 5?", "gold_answer_raw": "#### 10", "gold_num": 10.0}],
+        25: [{"id": "gsm8k_0025", "row_idx": 25, "question": "10 + 10?", "gold_answer_raw": "#### 20", "gold_num": 20.0}],
+    }
+    he_over = {
+        0: [{
+            "id": "HumanEval/0",
+            "task_id": "HumanEval/0",
+            "prompt": "def add_one(x: int) -> int:\n    '''Return x + 1.\n    >>> add_one(2)\n    3\n    '''\n",
+            "entry_point": "add_one",
+            "test": "def check(candidate):\n    assert candidate(2) == 3\n    assert candidate(-1) == 0\n",
+        }],
+        25: [],
+    }
+    call_log.clear()
+    agg1 = run_cycle17_full314_marathon(
+        root_dir=tmp_path / "mroot",
+        shards_override=mock_shards,
+        query_fn=_mock_llm,
+        gsm8k_override_by_offset=gsm_over,
+        humaneval_override_by_offset=he_over,
+        sync_zoe_after_each_shard=False,
+        verbose=False,
+    )
+    first_calls = len(call_log)
+    assert first_calls > 0
+    assert agg1["oracle_queries_during_inference"] == 0
+    assert agg1["shards_completed"] == 2
+    assert agg1["combined"]["total_items"] == 3
+    assert agg1["combined"]["arm_a_passed"] == 0
+    assert agg1["combined"]["arm_b_passed"] == 3
+    assert agg1["vdi_4backends"]["ellipse_count"] == 0
+    assert Path(agg1["vdi_4backends"]["png_path"]).is_file()
+
+    # Re-running the same marathon must execute ZERO additional model calls!
+    agg2 = run_cycle17_full314_marathon(
+        root_dir=tmp_path / "mroot",
+        shards_override=mock_shards,
+        query_fn=_mock_llm,
+        gsm8k_override_by_offset=gsm_over,
+        humaneval_override_by_offset=he_over,
+        sync_zoe_after_each_shard=False,
+        verbose=False,
+    )
+    assert len(call_log) == first_calls
+    assert agg2["shards_completed"] == 2
+
+
+
 
 

@@ -1295,7 +1295,9 @@ def run_cycle12_public_gauntlet(
             votes["granite"] = gsm_granite_pot[iid]["pred"]
         if iid in gsm_phi4_pot:
             votes["phi4"] = gsm_phi4_pot[iid]["pred"]
-        cons = resolve_blind_gsm8k_consensus(votes)
+        from .gem_n_cycle15_adversarial import resolve_weighted_gsm8k_consensus_v2
+
+        cons = resolve_weighted_gsm8k_consensus_v2(votes)
         # Fallback to Arm A raw scalar ONLY if all L4 PoT AST runs failed
         final_val = cons["value"] if cons["value"] is not None else gsm_arm_a[iid]["pred"]
         gsm_arm_b_commits[iid] = {
@@ -1894,7 +1896,9 @@ def ask_zoe_layered_verified(
                 r_p = _call(v_wake_heavy, p, "zoe_math_pot:phi4", 210)
                 ex_p = execute_pot_gsm8k_sandbox(r_p["response"])
                 votes["phi4"] = ex_p["value"] if ex_p.get("ok") else None
-        cons = resolve_blind_gsm8k_consensus(votes)
+        from .gem_n_cycle15_adversarial import resolve_weighted_gsm8k_consensus_v2
+
+        cons = resolve_weighted_gsm8k_consensus_v2(votes)
         val = cons["value"]
         formatted = (str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.10g}") if val is not None else ""
         accreted = False
@@ -2078,6 +2082,10 @@ def upgrade_zoe_brain_substrate(
     c12_ledger_p = root / "public_gauntlet" / "GEM_N_CRYSTAL_LEDGER.json"
     if c12_ledger_p.is_file():
         source_paths.append(("cycle12_blind_gauntlet", c12_ledger_p))
+    for c15_p in sorted(root.glob("cycle15_unseen_off*/GEM_N_CRYSTAL_LEDGER.json")):
+        source_paths.append((c15_p.parent.name, c15_p))
+    for c17_p in sorted(root.glob("cycle17_full314/shard_*/GEM_N_CRYSTAL_LEDGER.json")):
+        source_paths.append((f"cycle17_{c17_p.parent.name}", c17_p))
 
     ingested_new = 0
     duplicates_skipped = 0
@@ -2140,6 +2148,10 @@ def upgrade_zoe_brain_substrate(
         ("cycle12_blind_gauntlet", "public_gauntlet/CYCLE12_PUBLIC_GAUNTLET_REPORT.json"),
         ("cycle13_500pid_stress", "stress_50x_forge/CYCLE13_50X_STRESS_REPORT.json"),
         ("cycle14_c99_mach_swarm", "stress_50x_forge/CYCLE14_MACH_SWARM_REPORT.json"),
+        ("cycle15_unseen_adversarial", "cycle15_unseen_off25/CYCLE15_UNSEEN_ADVERSARIAL_REPORT.json"),
+        ("cycle16_c99_mach_swarm_v2", "stress_50x_forge/CYCLE16_MACH_V2_REPORT.json"),
+        ("cycle17_full314_marathon", "cycle17_full314/CYCLE17_FULL314_AGGREGATE_REPORT.json"),
+        ("cycle18_lever2_selfplay_lora", "cycle18_lever2_selfplay/CYCLE18_LEVER2_SELFPLAY_REPORT.json"),
     ):
         rp = root / rel_p
         if rp.is_file():
@@ -2150,7 +2162,7 @@ def upgrade_zoe_brain_substrate(
                     "path": str(rp),
                     "sha384": str(rd.get("sha384") or "")[:24],
                 }
-                if key_name == "cycle12_blind_gauntlet":
+                if key_name in ("cycle12_blind_gauntlet", "cycle15_unseen_adversarial", "cycle17_full314_marathon"):
                     sealed_cycles[key_name]["combined"] = rd.get("combined")
                     sealed_cycles[key_name]["gsm8k"] = {
                         k: rd["gsm8k"][k] for k in ("arm_a_passed", "arm_b_passed", "total", "mcnemar_p") if k in rd.get("gsm8k", {})
@@ -2158,7 +2170,7 @@ def upgrade_zoe_brain_substrate(
                     sealed_cycles[key_name]["humaneval"] = {
                         k: rd["humaneval"][k] for k in ("arm_a_passed", "arm_b_passed", "total", "mcnemar_p") if k in rd.get("humaneval", {})
                     }
-                elif key_name == "cycle14_c99_mach_swarm":
+                elif key_name in ("cycle14_c99_mach_swarm", "cycle16_c99_mach_swarm_v2"):
                     sealed_cycles[key_name]["max_live_sessions_passed"] = rd.get("max_live_sessions_passed")
                     sealed_cycles[key_name]["max_live_c99_cells_passed"] = rd.get("max_live_c99_cells_passed")
             except Exception:
@@ -2173,9 +2185,9 @@ def upgrade_zoe_brain_substrate(
     default_cfg: dict[str, Any] = {}
     if update_default_config:
         note = (
-            f"Zoe v{active_ver} upgraded with GEM-N L0->L4 4-vendor consensus, "
+            f"Zoe v{active_ver} upgraded with GEM-N L0->L4 v2 5-vendor Brier-Hedge consensus, "
             f"{after_count} SHA-384 verified crystals ({cpw_master['cpw_bytes']} B CP/M .CPW), "
-            f"{len(l1_overlays)} L1 .CPW overlays, 19/19 SymPy B1-B19, and 0.0 L0 drift."
+            f"{len(l1_overlays)} L1 .CPW overlays, 21/21 SymPy B1-B21, and 0.0 L0 drift."
         )
         default_cfg = set_default_creative_intelligence(
             DEFAULT_ZOE_CREATIVE_SPEC,

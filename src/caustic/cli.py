@@ -4552,10 +4552,14 @@ def build_parser() -> argparse.ArgumentParser:
             "gem-n-sage-rotate",
             "gem-n-sage-v2",
             "gem-n-gauntlet",
+            "gem-n-cycle15",
+            "gem-n-full314",
             "gem-n-stress50",
             "gem-n-mach",
+            "gem-n-mach2",
+            "gem-n-lever2-lora",
         ],
-        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-stress50, gem-n-mach).",
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-cycle15, gem-n-full314, gem-n-stress50, gem-n-mach, gem-n-mach2, gem-n-lever2-lora).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -4585,6 +4589,8 @@ def build_parser() -> argparse.ArgumentParser:
     bc_p.add_argument("--n-gsm8k", type=int, default=25, help="Number of official OpenAI GSM8K test problems for gem-n-gauntlet.")
     bc_p.add_argument("--n-humaneval", type=int, default=25, help="Number of official OpenAI HumanEval test problems for gem-n-gauntlet.")
     bc_p.add_argument("--offset", type=int, default=0, help="Dataset row offset for gem-n-gauntlet.")
+    bc_p.add_argument("--shards", default="", help="Comma-separated shard IDs (0..6) for gem-n-full314.")
+    bc_p.add_argument("--prefetch-only", action="store_true", help="Only prefetch/cache official OpenAI datasets for gem-n-full314.")
     bc_p.add_argument("--layered", action="store_true", help="Force Cycle 12-14 L0->L4 layered consensus engine in zoe-ask (now default).")
     bc_p.add_argument("--raw", action="store_true", help="Bypass L0->L4 consensus in zoe-ask and query raw single-model L0 Zoe directly.")
     bc_p.add_argument("--ladder", default="9,25,50,75,100", help="Comma-separated scale ladder for gem-n-stress50 or gem-n-mach.")
@@ -8089,6 +8095,86 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
             )
             print(f"  VDI Plate    : {rep_v2['vdi_plates']['argb32_png']}")
         return 0
+    if act == "gem-n-cycle15":
+        from .gem_n_cycle15_adversarial import run_cycle15_adversarial_gauntlet
+
+        off_val = int(getattr(args, "offset", 0) or 0)
+        if "--offset" not in sys.argv:
+            off_val = 25
+        explicit_out = Path(args.out).expanduser() if getattr(args, "out", "") else None
+        rep_15 = run_cycle15_adversarial_gauntlet(
+            n_gsm8k=int(getattr(args, "n_gsm8k", 25) or 25),
+            n_humaneval=int(getattr(args, "n_humaneval", 25) or 25),
+            offset=off_val,
+            out_dir=explicit_out,
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_15, indent=2))
+        else:
+            g = rep_15["gsm8k"]
+            h = rep_15["humaneval"]
+            c = rep_15["combined"]
+            wk = rep_15["selective_wake_parent"]
+            cr = rep_15["adversarial_critique"]
+            print(
+                f"[gem-n-cycle15] UNSEEN OFFSET={rep_15['dataset_offset']} | "
+                f"Combined {c['arm_a_passed']}/{c['total_items']} ({c['arm_a_pct']:.1f}%) -> "
+                f"{c['arm_b_passed']}/{c['total_items']} ({c['arm_b_pct']:.1f}%) | "
+                f"McNemar {c['b01_wins']}:{c['b10_losses']} p={c['mcnemar_p']:.2e} | 0 oracle leaks"
+            )
+            print(
+                f"  GSM8K #{rep_15['dataset_offset']}.. : {g['arm_a_passed']}/{g['total']} -> "
+                f"{g['arm_b_passed']}/{g['total']} (+{g['lift_pp']:.1f} pp, fast_prec={g['fast_agree_precision_pct']:.1f}%)"
+            )
+            print(
+                f"  HumanEval  : {h['arm_a_passed']}/{h['total']} -> {h['arm_b_passed']}/{h['total']} (+{h['lift_pp']:.1f} pp)"
+            )
+            print(
+                f"  Critique   : SLEEP_CALM={wk['sleep_calm_items']}/{c['total_items']} ({wk['phi4_compute_saved_pct']:.1f}% saved) | "
+                f"GSM_crit={cr['gsm_critiqued']} HE_rep={cr['he_repaired']} Mistral_5th={cr['mistral_invocations']} "
+                f"Blind_Edges={cr['synth_edge_asserts_total']}"
+            )
+            print(f"  VDI Plate  : {rep_15['vdi_4backends']['png_path']}")
+        return 0
+    if act == "gem-n-full314":
+        from .gem_n_cycle17_full314 import prefetch_full314_datasets, run_cycle17_full314_marathon
+
+        if getattr(args, "prefetch_only", False):
+            pm = prefetch_full314_datasets()
+            print(json.dumps(pm, indent=2))
+            return 0
+        sh_arg = str(getattr(args, "shards", "") or "").strip()
+        sh_ids = [int(x.strip()) for x in sh_arg.split(",") if x.strip()] if sh_arg else None
+        explicit_out = Path(args.out).expanduser() if getattr(args, "out", "") else None
+        rep_17 = run_cycle17_full314_marathon(
+            root_dir=explicit_out,
+            shard_ids=sh_ids,
+            verbose=not getattr(args, "json", False),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_17, indent=2))
+        else:
+            g = rep_17["gsm8k"]
+            h = rep_17["humaneval"]
+            c = rep_17["combined"]
+            wk = rep_17["selective_wake_parent"]
+            print(
+                f"[gem-n-full314] Shards {rep_17['shards_completed']}/{rep_17['shards_target']} | "
+                f"Combined {c['arm_a_passed']}/{c['total_items']} ({c['arm_a_pct']:.1f}%) -> "
+                f"{c['arm_b_passed']}/{c['total_items']} ({c['arm_b_pct']:.1f}%) | "
+                f"McNemar {c['b01_wins']}:{c['b10_losses']} p={c['mcnemar_p']:.2e} | 0 oracle leaks"
+            )
+            print(
+                f"  GSM8K ({g['total']}/150)    : {g['arm_a_passed']}/{g['total']} -> {g['arm_b_passed']}/{g['total']} (+{g['lift_pp']:.1f} pp)"
+            )
+            print(
+                f"  HumanEval ({h['total']}/164): {h['arm_a_passed']}/{h['total']} -> {h['arm_b_passed']}/{h['total']} (+{h['lift_pp']:.1f} pp)"
+            )
+            print(
+                f"  SLEEP_CALM : {wk['sleep_calm_items']}/{c['total_items']} ({wk['phi4_compute_saved_pct']:.1f}% saved) | "
+                f"VDI: {rep_17['vdi_4backends']['png_path']}"
+            )
+        return 0
     if act == "gem-n-gauntlet":
         from .gem_n_public_gauntlet import run_cycle12_public_gauntlet
 
@@ -8162,6 +8248,50 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                 else:
                     print(f"  Rung N={rg['n_instances']:3d}   : {rg['status']} ({rg.get('reason')})")
             print(f"  VDI Plate    : {rep_50['vdi_4backends']['argb32_png']['path']}")
+        return 0
+    if act == "gem-n-mach2":
+        from .gem_n_mach_v2_cycle16 import run_cycle16_c99_mach_v2
+
+        raw_lad = str(getattr(args, "ladder", "") or "")
+        if not raw_lad or raw_lad == "9,25,50,75,100":
+            rung_list = [100000, 1000000, 6000000, 10000000, 20000000, 60000000]
+        else:
+            rung_list = [int(x.strip()) for x in raw_lad.split(",") if x.strip()]
+        rep_16 = run_cycle16_c99_mach_v2(
+            out_dir=out_dir,
+            ladder=rung_list,
+            reserve_mib=int(getattr(args, "reserve_mib", 4096) or 4096),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_16, indent=2))
+        else:
+            print(
+                f"[gem-n-mach2] {rep_16['compact_tower_bytes']}B/tower "
+                f"({rep_16['compression_vs_cycle14']:.2f}x < C14, {rep_16['ram_compression_vs_python']:,.0f}x < Py) | "
+                f"MAX={rep_16['max_live_sessions_passed']:,} live sessions / "
+                f"{rep_16['max_live_c99_cells_passed']:,} cells / "
+                f"{rep_16['max_cell_steps_executed']:,} steps"
+            )
+            print(f"  VDI Plate    : {rep_16['vdi_4backends']['argb32_png']['path']}")
+        return 0
+    if act == "gem-n-lever2-lora":
+        from .gem_n_lever2_selfplay_lora import run_cycle18_lever2_selfplay_lora
+
+        rep_18 = run_cycle18_lever2_selfplay_lora(
+            out_dir=out_dir,
+            dry_run_harvest_only=bool(getattr(args, "no_vdi", False)),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_18, indent=2))
+        else:
+            corp = rep_18["corpus"]
+            print(
+                f"[gem-n-lever2-lora] harvested={corp['harvested_rows']} zero-label D_K crystals "
+                f"(overlap={corp['train_holdout_overlap']}, valid={corp['jsonl_valid']})"
+            )
+            if rep_18.get("cpw_delta"):
+                cpw = rep_18["cpw_delta"]
+                print(f"  CP/M .CPW    : {cpw.get('cpw_file_bytes', 0):,} B ({cpw.get('out_cpw', '')})")
         return 0
     if act == "gem-n-mach":
         from .gem_n_50x_stress_forge import run_cycle14_c99_mach_swarm

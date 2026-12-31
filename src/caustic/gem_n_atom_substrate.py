@@ -1235,6 +1235,7 @@ class GemNCrystalLedger:
             "crystal_key": key,
             "item_id": item_id,
             "domain": domain,
+            "prompt": str(prompt or ""),
             "verified_response": verified_response,
             "verifier_reason": verifier_reason,
             "source_model": source_model,
