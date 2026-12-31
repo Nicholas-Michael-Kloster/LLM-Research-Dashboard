@@ -4720,7 +4720,10 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["list", "summon", "show", "self-author", "mood", "desktop", "hud", "room", "style-gem", "restore-gem", "export", "import", "smoke", "delete"],
         help="Action: list, summon, show, self-author, mood, desktop, hud, room, style-gem, restore-gem, export, import, smoke, or delete.",
     )
-    st_sanc.add_argument("target", nargs="?", default="", help="Model ID (summon), mood ID (mood), desktop op (enable|sync|restore|status|daemon|hotkeys|remix|pin|pins), partner ID, or bundle path.")
+    st_sanc.add_argument("target", nargs="?", default="", help="Model ID (summon), mood ID (mood), desktop op (enable|sync|restore|status|daemon|hotkeys|remix|pin|pins|wallpaper-env), partner ID, or bundle path.")
+    st_sanc.add_argument("--theme", default="ruby", choices=["ruby", "obsidian", "classic"], help="VDI palette for live GEM Wallpaper Presentation Environment.")
+    st_sanc.add_argument("--monitor", type=int, default=0, help="Monitor index for live GEM Wallpaper Presentation Environment.")
+    st_sanc.add_argument("--surface", default="aes_vdi", choices=["aes_vdi", "rome_os", "sanctuary"], help="Initial surface for live GEM Wallpaper.")
     st_sanc.add_argument("--tag", default="spark", help="Tag for Shared Space pin (spark, focus, mood, question, note).")
     st_sanc.add_argument("--author", default="You", help="Author label for Shared Space pin.")
     st_sanc.add_argument("--dry-run", action="store_true", help="Render artifacts without mutating OS desktop settings.")
@@ -8480,6 +8483,16 @@ def cmd_sanctuary(args: argparse.Namespace) -> int:
             return 0
         if op == "daemon":
             return run_desktop_presence_daemon(store=st, sync_on_start=not dry)
+        if op in ("wallpaper-env", "wallpaper", "present"):
+            from .gem_desktop_presence import launch_gem_wallpaper_presentation_env
+
+            return launch_gem_wallpaper_presentation_env(
+                theme=str(getattr(args, "theme", "ruby") or "ruby"),
+                monitor_index=int(getattr(args, "monitor", 0) or 0),
+                start_surface=str(getattr(args, "surface", "aes_vdi") or "aes_vdi"),
+                store=st,
+                screenshot_out=str(getattr(args, "output", "") or ""),
+            )
         res = mgr.status()
         print(
             json.dumps(res, indent=2)
@@ -8518,13 +8531,19 @@ def main_sanctuary(argv: Sequence[str] | None = None) -> int:
 
 
 def main_sanctuary_desktop(argv: Sequence[str] | None = None) -> int:
-    """Direct entrypoint for `gem-sanctuary-desktop` (daemon, enable, restore, status, hud)."""
+    """Direct entrypoint for `gem-sanctuary-desktop` (daemon, enable, restore, status, hud, wallpaper-env)."""
     raw = list(argv) if argv is not None else sys.argv[1:]
     if not raw:
         return main(["sanctuary", "desktop", "daemon"])
     if raw[0] == "hud":
         return main(["sanctuary", "hud", *raw[1:]])
     return main(["sanctuary", "desktop", *raw])
+
+
+def main_gem_wallpaper(argv: Sequence[str] | None = None) -> int:
+    """Direct entrypoint for `gem-wallpaper` launching the live interactive GEM Presentation Environment on the desktop layer."""
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    return main(["sanctuary", "desktop", "wallpaper-env", *raw])
 
 
 def main(argv: Sequence[str] | None = None) -> int:

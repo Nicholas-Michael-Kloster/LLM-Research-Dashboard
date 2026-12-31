@@ -35,6 +35,7 @@ proofs = ["sympy>=1.12"]
 gem-dashboard = "caustic.cli:main"
 gem-sanctuary = "caustic.cli:main_sanctuary"
 gem-sanctuary-desktop = "caustic.cli:main_sanctuary_desktop"
+gem-wallpaper = "caustic.cli:main_gem_wallpaper"
 gem-omr = "caustic.cli:main"
 gem-omr-gui = "caustic.gtk_app:main"
 zoe-mode = "zoe_mode.cli:main"

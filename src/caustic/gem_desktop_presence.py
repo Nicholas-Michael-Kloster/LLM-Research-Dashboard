@@ -1803,6 +1803,341 @@ def launch_sanctuary_spotlight_hud(
     return 0
 
 
+# Ruby Velvet 16-color VDI 3.1 LUT (1000-scale RGB) for live GEM Wallpaper Presentation Environment
+RUBY_VELVET_VDI_RGB1000: dict[int, tuple[int, int, int]] = {
+    0: (98, 22, 46),       # Window client velvet (#19060C)
+    1: (1000, 894, 914),   # Warm bone ink (#FFE4E9)
+    2: (980, 320, 420),    # Bright Ruby (#FA526B)
+    3: (120, 780, 560),    # Verified Mint (#1FC78F)
+    4: (863, 78, 235),     # Crimson Ruby primary (#DC143C)
+    5: (1000, 420, 616),   # Rose Highlight (#FF6B9D)
+    6: (980, 680, 140),    # Warm Gold (#FAAD24)
+    7: (1000, 420, 616),   # Optical Rose (#FF6B9D)
+    8: (290, 20, 86),      # Window chrome / velvet bar (#4A0516)
+    9: (51, 0, 31),        # Deep Velvet Nocturne desktop (#0D0008)
+    10: (145, 16, 55),     # Menu bar (#25040E)
+    11: (184, 24, 71),     # Inset card (#2F0612)
+    12: (545, 39, 184),    # Deep Ruby Accent (#8B0A2F)
+    13: (830, 620, 690),   # Muted Rose Slate (#D49EB0)
+    14: (545, 39, 184),    # Crisp Ruby Border (#8B0A2F)
+    15: (78, 12, 35),      # Slide Stage (#140309)
+}
+
+
+def apply_vdi_wallpaper_theme(aes_view: Any, theme_name: str = "ruby") -> str:
+    """Apply Ruby Velvet, Obsidian, or Classic Teal palette live into the C99 VDI 3.1 LUT."""
+    t = str(theme_name or "ruby").strip().lower()
+    desk = getattr(aes_view, "desktop", None)
+    if desk is None:
+        return t
+    if t == "classic":
+        if desk.theme != "classic":
+            desk.execute_action("vdi:theme")
+    elif t == "obsidian":
+        if desk.theme != "obsidian":
+            desk.execute_action("vdi:theme")
+    else:
+        t = "ruby"
+        desk.theme = "obsidian"
+        for idx, (r, g, b) in RUBY_VELVET_VDI_RGB1000.items():
+            desk.vdi.vs_color(desk._wk_handle, idx, r, g, b)
+        desk.render()
+    try:
+        aes_view._refresh_surface()
+    except Exception:
+        pass
+    return t
+
+
+def launch_gem_wallpaper_presentation_env(
+    *,
+    theme: str = "ruby",
+    monitor_index: int = 0,
+    start_surface: str = "aes_vdi",
+    store: ResearchPartnerStore | None = None,
+    screenshot_out: str = "",
+) -> int:
+    """Launch a LIVE interactive GEM Presentation Environment on the desktop wallpaper layer.
+
+    Uses X11/XWayland `_NET_WM_WINDOW_TYPE_DESKTOP` (`Gdk.WindowTypeHint.DESKTOP`),
+    pinned behind all normal application windows (`keep_below`, `stick`,
+    `skip_taskbar`, `skip_pager`, undecorated) so the desktop itself becomes an
+    interactive Digital Research GEM AES + VDI 3.1 + Presentation Team 2.0 +
+    GEM Rome OS workstation. Normal app windows stack cleanly above it.
+    """
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+
+    from .gem_aes_vdi_wm import AES_VDI_WM_CSS, GemAesVdiPresentationView
+    from .gem_research_partner_ui import RESEARCH_PARTNER_CSS, render_partner_window_icon_pixbuf
+
+    os.environ.setdefault("DISPLAY", ":0")
+    GLib.set_prgname("com.nuclide.gem.wallpaper")
+    GLib.set_application_name("GEM Wallpaper Presentation Environment")
+
+    st = store or ResearchPartnerStore()
+    active_p = st.get_active_partner() or st.list_partners()[0]
+
+    screen = Gdk.Screen.get_default()
+    if screen is not None:
+        prov = Gtk.CssProvider()
+        wp_css = (
+            RESEARCH_PARTNER_CSS
+            + "\n"
+            + AES_VDI_WM_CSS
+            + """
+            .gem-wp-bar {
+                padding: 4px 10px;
+                border-bottom: 1px solid alpha(#ec4899, 0.35);
+                background: linear-gradient(90deg, alpha(#dc143c, 0.16), alpha(#0b0b0d, 0.08), alpha(#3b82f6, 0.14));
+            }
+            .gem-wp-dock-spacer {
+                min-height: 62px;
+                padding: 0 12px;
+                border-top: 1px solid alpha(@theme_fg_color, 0.10);
+            }
+            """
+        )
+        prov.load_from_data(wp_css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    display = Gdk.Display.get_default()
+    n_mon = display.get_n_monitors() if display is not None else 1
+    mon_idx = max(0, min(int(monitor_index), max(0, n_mon - 1)))
+    mon = display.get_monitor(mon_idx) if display is not None else None
+    if mon is not None:
+        wa = mon.get_workarea()
+        wx, wy, ww, wh = int(wa.x), int(wa.y), max(1024, int(wa.width)), max(680, int(wa.height))
+    else:
+        wx, wy, ww, wh = 0, 32, 1920, 1048
+
+    win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+    win.set_title("GEM Wallpaper · Presentation Environment (AES + VDI 3.1 + Rome OS)")
+    win.set_wmclass("com.nuclide.gem.wallpaper", "GEM Wallpaper")
+    win.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+    win.set_decorated(False)
+    win.set_skip_taskbar_hint(True)
+    win.set_skip_pager_hint(True)
+    win.set_keep_below(True)
+    win.stick()
+    win.set_default_size(ww, wh)
+    win.resize(ww, wh)
+    win.move(wx, wy)
+    try:
+        pb = render_partner_window_icon_pixbuf(active_p, size=96)
+        if pb is not None:
+            win.set_icon(pb)
+    except Exception:
+        pass
+
+    root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+    win.add(root)
+
+    # 1. Slim Live Presentation Environment Switcher Strip
+    top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    top.get_style_context().add_class("gem-wp-bar")
+
+    brand = Gtk.Label(label="◆ GEM WALLPAPER · PRESENTATION ENVIRONMENT")
+    brand.get_style_context().add_class("gem-rp-title")
+    top.pack_start(brand, False, False, 4)
+
+    stack = Gtk.Stack()
+    stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+    stack.set_transition_duration(140)
+    stack.set_vexpand(True)
+    stack.set_hexpand(True)
+
+    mounted: dict[str, Any] = {}
+    tab_btns: dict[str, Any] = {}
+
+    # Surface 1 (Default): Real C99 GEM AES + VDI 3.1 + Presentation Team 2.0
+    vdi_w = max(1120, ww - 16)
+    vdi_h = max(620, wh - 154)
+    aes_view = GemAesVdiPresentationView(
+        width=vdi_w,
+        height=vdi_h,
+        app_id="wallpaper_pt",
+        app_label="GEM Wallpaper · Presentation Team",
+        restore_state=False,
+    )
+    aes_view.desktop.execute_action("layout:tile")
+    apply_vdi_wallpaper_theme(aes_view, theme)
+    try:
+        spath = aes_view.start_rpc_server()
+        aes_view.desktop._log_ipc(f"WALLPAPER RPC 0600: {spath.name}")
+        aes_view._refresh_surface()
+    except Exception:
+        pass
+    stack.add_named(aes_view.widget, "aes_vdi")
+    mounted["aes_vdi"] = aes_view
+
+    def _ensure_rome() -> None:
+        if "rome_os" in mounted:
+            return
+        from .gem_rome_os_view import GemRomeOsView
+
+        rv = GemRomeOsView()
+        stack.add_named(rv.widget, "rome_os")
+        rv.widget.show_all()
+        mounted["rome_os"] = rv
+
+    def _ensure_sanctuary() -> None:
+        if "sanctuary" in mounted:
+            return
+        from .gem_research_partner_ui import GemResearchPartnerView
+
+        sv = GemResearchPartnerView(store=st, auto_spawn_terminal=False)
+        stack.add_named(sv.widget, "sanctuary")
+        sv.widget.show_all()
+        mounted["sanctuary"] = sv
+
+    def _switch_surface(name: str) -> None:
+        if name == "rome_os":
+            _ensure_rome()
+        elif name == "sanctuary":
+            _ensure_sanctuary()
+        stack.set_visible_child_name(name)
+        for k, b in tab_btns.items():
+            ctx = b.get_style_context()
+            if k == name:
+                ctx.add_class("gem-rp-chip-active")
+            else:
+                ctx.remove_class("gem-rp-chip-active")
+
+    for sid, slbl in (
+        ("aes_vdi", "AES + VDI + Presentation Team"),
+        ("rome_os", "GEM Rome OS (:8774)"),
+        ("sanctuary", "Sanctuary Desk"),
+    ):
+        tb = Gtk.Button(label=slbl)
+        tb.set_relief(Gtk.ReliefStyle.NONE)
+        tb.get_style_context().add_class("gem-rp-chip")
+        tb.connect("clicked", lambda _w, k=sid: _switch_surface(k))
+        top.pack_start(tb, False, False, 0)
+        tab_btns[sid] = tb
+
+    # Right Controls: VDI Palette (Ruby | Obsidian | Classic) + HUD + Open GEM + Exit Wallpaper
+    b_exit = Gtk.Button(label="Exit Wallpaper Mode")
+    b_exit.set_relief(Gtk.ReliefStyle.NONE)
+    b_exit.set_tooltip_text("Close the interactive GEM wallpaper layer and return to static wallpaper (Ctrl+Shift+Q)")
+    b_exit.get_style_context().add_class("gem-rp-btn-stop")
+    b_exit.connect("clicked", lambda *_: win.close())
+    top.pack_end(b_exit, False, False, 0)
+
+    b_gem = Gtk.Button(label="Open Full GEM")
+    b_gem.set_relief(Gtk.ReliefStyle.NONE)
+    b_gem.get_style_context().add_class("gem-rp-btn")
+    b_gem.connect(
+        "clicked",
+        lambda *_: subprocess.Popen(
+            _resolve_bin("gem-dashboard") + ["gui"] if _resolve_bin("gem-dashboard")[0].endswith("gem-dashboard") else [sys.executable, "-m", "caustic.cli", "gui"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ),
+    )
+    top.pack_end(b_gem, False, False, 0)
+
+    b_hud = Gtk.Button(label="HUD (Super+Alt+S)")
+    b_hud.set_relief(Gtk.ReliefStyle.NONE)
+    b_hud.get_style_context().add_class("gem-rp-btn-primary")
+    b_hud.connect(
+        "clicked",
+        lambda *_: subprocess.Popen(
+            [*_resolve_bin("gem-sanctuary-desktop"), "hud"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ),
+    )
+    top.pack_end(b_hud, False, False, 0)
+
+    pal_btns: dict[str, Any] = {}
+
+    def _set_vdi_pal(pname: str) -> None:
+        applied = apply_vdi_wallpaper_theme(aes_view, pname)
+        for pk, pb_w in pal_btns.items():
+            ctx = pb_w.get_style_context()
+            if pk == applied:
+                ctx.add_class("gem-rp-chip-active")
+            else:
+                ctx.remove_class("gem-rp-chip-active")
+
+    for pname, plbl in (("classic", "Classic Teal"), ("obsidian", "Obsidian"), ("ruby", "Ruby Velvet")):
+        pb_btn = Gtk.Button(label=plbl)
+        pb_btn.set_relief(Gtk.ReliefStyle.NONE)
+        pb_btn.get_style_context().add_class("gem-rp-chip")
+        pb_btn.connect("clicked", lambda _w, pk=pname: _set_vdi_pal(pk))
+        top.pack_end(pb_btn, False, False, 0)
+        pal_btns[pname] = pb_btn
+
+    root.pack_start(top, False, False, 0)
+    root.pack_start(stack, True, True, 0)
+
+    # Bottom clearance bar so Ubuntu Dock floats cleanly without covering GEM's bottom controls
+    dock_spacer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    dock_spacer.get_style_context().add_class("gem-wp-dock-spacer")
+    sp_lbl = Gtk.Label(
+        label="Nuclide Research ||| · Live Interactive GEM Wallpaper Presentation Environment (C99 AES + VDI 3.1 + Presentation Team 2.0 + Rome OS) · Advisory Local Stack",
+        xalign=0.0,
+    )
+    sp_lbl.set_opacity(0.68)
+    dock_spacer.pack_start(sp_lbl, True, True, 0)
+    root.pack_start(dock_spacer, False, False, 0)
+
+    _set_vdi_pal(theme)
+    _switch_surface(start_surface if start_surface in ("aes_vdi", "rome_os", "sanctuary") else "aes_vdi")
+
+    def _on_key(_w: Any, ev: Any) -> bool:
+        ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
+        shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
+        if ctrl and shift and ev.keyval in (Gdk.KEY_Q, Gdk.KEY_q):
+            win.close()
+            return True
+        return False
+
+    def _on_destroy(*_a: Any) -> None:
+        try:
+            aes_view.desktop.save_app_state()
+        except Exception:
+            pass
+        try:
+            aes_view.stop_rpc_server()
+        except Exception:
+            pass
+        sv = mounted.get("sanctuary")
+        if sv is not None:
+            try:
+                sv.stop()
+            except Exception:
+                pass
+        Gtk.main_quit()
+
+    win.connect("key-press-event", _on_key)
+    win.connect("destroy", _on_destroy)
+    win.show_all()
+    win.move(wx, wy)
+
+    if screenshot_out:
+        def _snap() -> bool:
+            alloc = win.get_allocation()
+            sw, sh = max(ww, alloc.width), max(wh, alloc.height)
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sw, sh)
+            cr = cairo.Context(surf)
+            cr.set_source_rgb(0.051, 0.0, 0.031)
+            cr.paint()
+            win.draw(cr)
+            surf.write_to_png(screenshot_out)
+            win.close()
+            return False
+
+        GLib.timeout_add(900, _snap)
+
+    Gtk.main()
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Native GNOME Top-Bar System Tray Daemon (org.kde.StatusNotifierItem via Gio)
 # ---------------------------------------------------------------------------
@@ -1921,6 +2256,8 @@ def run_desktop_presence_daemon(
             (2, {"type": "separator"}),
             (10, {"label": "Ask / Pin on Shared HUD (Super+Alt+S)"}),
             (11, {"label": "Open Full Sanctuary Desk"}),
+            (14, {"label": "Launch Live GEM Wallpaper (AES+VDI+PT)"}),
+            (15, {"label": "Stop Live GEM Wallpaper"}),
             (13, {"label": "Open ~/Shared-Space Folder"}),
             (12, {"type": "separator"}),
         ]
@@ -2041,6 +2378,10 @@ def run_desktop_presence_daemon(
                     _spawn_cmd([*_resolve_bin("gem-sanctuary-desktop"), "hud"])
                 elif iid == 11:
                     _spawn_cmd(_resolve_bin("gem-sanctuary"))
+                elif iid == 14:
+                    _spawn_cmd(["systemctl", "--user", "start", "gem-wallpaper-env.service"])
+                elif iid == 15:
+                    _spawn_cmd(["systemctl", "--user", "stop", "gem-wallpaper-env.service"])
                 elif iid == 13:
                     mgr.sync_shared_space_files()
                     _spawn_cmd(["xdg-open", str(mgr.shared_space_dir)])

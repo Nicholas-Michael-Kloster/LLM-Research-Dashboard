@@ -12,7 +12,9 @@ import pytest
 from caustic.cli import main as cli_main
 from caustic.gem_desktop_presence import (
     DESKTOP_PRESENCE_CONTRACT,
+    RUBY_VELVET_VDI_RGB1000,
     DesktopPresenceManager,
+    apply_vdi_wallpaper_theme,
     gnome_accent_for_partner,
     render_desktop_wallpaper,
 )
@@ -410,9 +412,12 @@ def test_whole_computer_desktop_presence_wallpaper_checkpoint_and_mcp(tmp_path: 
     assert int.from_bytes(raw[16:20], "big") == 1280
     assert int.from_bytes(raw[20:24], "big") == 720
 
-    # Hotkey dry-run
+    # Hotkey dry-run & Live GEM Wallpaper Presentation Environment Ruby VDI LUT
     hk = mgr.install_global_hotkeys(dry_run=True)
     assert hk["ok"] is True and hk["bindings"]["hud"] == "<Super><Alt>s"
+    assert len(RUBY_VELVET_VDI_RGB1000) == 16
+    assert RUBY_VELVET_VDI_RGB1000[9] == (51, 0, 31)
+    assert apply_vdi_wallpaper_theme(object(), "ruby") == "ruby"
 
     # 3. MCP opt-in boundary: agent cannot enable desktop presence without human opt-in
     r_blk = call_mcp_tool("gem_partner_desktop_sync", {"action": "sync", "store_dir": str(tmp_path / "desk_store"), "dry_run": True})
