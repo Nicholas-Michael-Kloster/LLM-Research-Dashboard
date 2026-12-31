@@ -296,34 +296,41 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     background: alpha(@theme_fg_color, 0.12);
 }
 .gem-os-settings-rail {
-    border-right: 1px solid alpha(@theme_fg_color, 0.10);
-    padding: 10px 8px;
+    padding: 4px 8px 14px 8px;
 }
 .gem-os-settings-nav {
-    padding: 8px 11px;
-    border-radius: 9px;
-    border: 1px solid transparent;
-    border-left: 2px solid transparent;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: none;
     background: transparent;
     background-image: none;
     box-shadow: none;
+    color: alpha(@theme_fg_color, 0.88);
     font-weight: 500;
+    font-size: 13px;
+}
+.gem-os-settings-nav label,
+.gem-os-settings-nav image {
+    color: alpha(@theme_fg_color, 0.88);
 }
 .gem-os-settings-nav:hover {
     background: alpha(@theme_fg_color, 0.065);
+    color: @theme_fg_color;
 }
 .gem-os-settings-nav-active {
-    background: alpha(@theme_fg_color, 0.068);
-    border-color: alpha(@theme_fg_color, 0.12);
-    border-left: 2px solid #60A5FA;
-    font-weight: 700;
+    background: alpha(@theme_fg_color, 0.125);
+    color: @theme_fg_color;
+    font-weight: 600;
+}
+.gem-os-settings-nav-active label,
+.gem-os-settings-nav-active image {
+    color: @theme_fg_color;
 }
 .gem-os-settings-card {
     padding: 13px 16px;
     border-radius: 12px;
-    border: 1px solid alpha(@theme_fg_color, 0.11);
-    border-left: 2px solid alpha(#60A5FA, 0.56);
-    background: alpha(@theme_fg_color, 0.032);
+    border: 1px solid alpha(@theme_fg_color, 0.08);
+    background: alpha(@theme_fg_color, 0.055);
 }
 .gem-os-settings-kicker {
     font-size: 10px;
@@ -2374,7 +2381,7 @@ class GemWorkspace:
     ws_id: int
     page: str = "canvas"
     dash_subpage: str = "overview"
-    settings_cat: str = "dock"
+    settings_cat: str = "wifi"
     chip_filter: str = "by_model"
     layout_mode: str = "bp_right"
     selected_seq: int | None = None
@@ -2454,7 +2461,7 @@ class GemWorkspaceManager:
         page: str,
         *,
         dash_subpage: str = "overview",
-        settings_cat: str = "dock",
+        settings_cat: str = "wifi",
         workspace_index: int | None = None,
     ) -> GemWorkspace:
         idx = self.active_index if workspace_index is None else max(0, min(int(workspace_index), len(self.workspaces) - 1))
@@ -2465,7 +2472,7 @@ class GemWorkspaceManager:
         ws.active_app_id = str(app_id or "live")
         ws.page = str(page or "live")
         ws.dash_subpage = str(dash_subpage or "overview")
-        ws.settings_cat = str(settings_cat or "dock")
+        ws.settings_cat = str(settings_cat or "wifi")
         if was_empty:
             self.workspaces.append(self._new_ws(page="", active_app_id="", is_empty=True))
         self._ensure_invariants()
@@ -5100,8 +5107,13 @@ class GemSettingsView:
         self._spatial_proof_lbl: Any = None
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.widget.get_style_context().add_class("gem-os-settings-root")
         self._nav_buttons: dict[str, Any] = {}
+        self._nav_labels: dict[str, str] = {}
+        self._nav_separators: list[Any] = []
         self._pin_buttons: dict[str, Any] = {}
+        self._pin_buttons_all: list[tuple[str, Any]] = []
+        self._wifi_panel: Any = None
         self._layout_buttons: dict[str, Any] = {}
         self._look_pack_buttons: dict[str, Any] = {}
         self._backdrop_buttons: dict[str, Any] = {}
@@ -5121,16 +5133,44 @@ class GemSettingsView:
         self._canvas_summary_lbl: Any = None
         self._suppress_controls = False
 
-        # Scrollable left navigation rail covering all 22 OS categories + GEM workbench categories
+        # Ubuntu-style left navigation sidebar with top search bar + centered Settings title
+        rail_outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        rail_outer.set_size_request(242, -1)
+        rail_outer.get_style_context().add_class("gem-adw-rail-wrap")
+
+        rail_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        rail_hdr.get_style_context().add_class("gem-adw-rail-hdr")
+        self._rail_search_toggle = Gtk.ToggleButton()
+        self._rail_search_toggle.set_relief(Gtk.ReliefStyle.NONE)
+        self._rail_search_toggle.set_can_focus(False)
+        self._rail_search_toggle.set_tooltip_text("Search Settings")
+        self._rail_search_toggle.get_style_context().add_class("gem-adw-icon-btn")
+        self._rail_search_toggle.add(_symbolic_icon("system-search-symbolic", 15))
+        rail_title = Gtk.Label(label="Settings")
+        rail_title.get_style_context().add_class("gem-adw-rail-title")
+        rail_hdr.pack_start(self._rail_search_toggle, False, False, 0)
+        rail_hdr.set_center_widget(rail_title)
+        rail_outer.pack_start(rail_hdr, False, False, 0)
+
+        self._rail_search_entry = Gtk.SearchEntry()
+        self._rail_search_entry.set_placeholder_text("Search settings...")
+        self._rail_search_entry.get_style_context().add_class("gem-adw-rail-search")
+        self._rail_search_entry.set_no_show_all(True)
+        self._rail_search_entry.hide()
+        self._rail_search_entry.connect("changed", self._on_rail_search_changed)
+        self._rail_search_toggle.connect("toggled", self._on_rail_search_toggled)
+        rail_outer.pack_start(self._rail_search_entry, False, False, 0)
+
         rail_sw = Gtk.ScrolledWindow()
         rail_sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        rail_sw.set_size_request(192, -1)
         rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         rail.get_style_context().add_class("gem-os-settings-rail")
         sep_before = {"displays", "apps", "mouse_touchpad", "accessibility", "layout"}
         for key, label, _app_id, sym_icon in self.CATEGORIES:
             if key in sep_before:
-                rail.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+                sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+                rail.pack_start(sep, False, False, 5)
+                self._nav_separators.append(sep)
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
@@ -5142,14 +5182,16 @@ class GemSettingsView:
                     acc.set_description(f"GEM Settings category: {label}")
             except Exception:
                 pass
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=11)
             row.pack_start(_symbolic_icon(sym_icon, 16), False, False, 0)
             row.pack_start(Gtk.Label(label=label, xalign=0), True, True, 0)
             btn.add(row)
             btn.connect("clicked", lambda _b, k=key: self.select_category(k))
             rail.pack_start(btn, False, False, 0)
             self._nav_buttons[key] = btn
+            self._nav_labels[key] = label
         rail_sw.add(rail)
+        rail_outer.pack_start(rail_sw, True, True, 0)
 
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
@@ -5179,6 +5221,7 @@ class GemSettingsView:
                 os_cat,
                 wrap_page=self._wrap_page,
                 pref_card=self._pref_card,
+                make_pin_button=self._make_pin_button,
                 on_select_wallpaper=self._on_select_wallpaper,
                 get_current_wallpaper=self._get_current_wallpaper,
                 on_clear_wallpaper=self._on_clear_wallpaper,
@@ -5186,49 +5229,69 @@ class GemSettingsView:
                 get_hf_status=self._get_hf_status,
                 get_github_status=self._get_github_status,
             )
+            if os_cat == "wifi":
+                self._wifi_panel = getattr(page_w, "_wifi_panel", None)
             self.stack.add_named(page_w, os_cat)
             self._os_panel_syncers[os_cat] = sync_fn
 
-        self.widget.pack_start(rail_sw, False, False, 0)
+        self.widget.pack_start(rail_outer, False, False, 0)
         self.widget.pack_start(self.stack, True, True, 0)
-        self.select_category("dock")
+        self.widget.show_all()
+        self.select_category("wifi")
+
+    def _on_rail_search_toggled(self, toggle_btn: Any) -> None:
+        active = bool(toggle_btn.get_active())
+        sc = toggle_btn.get_style_context()
+        if active:
+            sc.add_class("gem-adw-icon-btn-active")
+            self._rail_search_entry.set_no_show_all(False)
+            self._rail_search_entry.show()
+            self._rail_search_entry.grab_focus()
+        else:
+            sc.remove_class("gem-adw-icon-btn-active")
+            self._rail_search_entry.set_text("")
+            self._rail_search_entry.hide()
+
+    def _on_rail_search_changed(self, entry: Any) -> None:
+        q = str(entry.get_text() or "").strip().lower()
+        for sep in self._nav_separators:
+            sep.set_visible(not bool(q))
+        for key, btn in self._nav_buttons.items():
+            lbl = self._nav_labels.get(key, key).lower()
+            btn.set_visible((not q) or (q in lbl) or (q in key.lower()))
+
+    def _make_pin_button(self, pin_app_id: str) -> Any | None:
+        if pin_app_id not in GEM_APP_BY_ID:
+            return None
+        Gtk = self._Gtk
+        pbtn = Gtk.Button(label="Pin to Bar")
+        pbtn.set_can_focus(False)
+        pbtn.set_valign(Gtk.Align.CENTER)
+        pbtn.get_style_context().add_class("gem-adw-pin-btn")
+        pbtn.connect("clicked", lambda _b, aid=pin_app_id: (self._on_toggle_pin(aid), self.sync()))
+        self._pin_buttons[pin_app_id] = pbtn
+        self._pin_buttons_all.append((pin_app_id, pbtn))
+        return pbtn
 
     def _wrap_page(self, title: str, subtitle: str, pin_app_id: str, rows: Sequence[Any]) -> Any:
         Gtk = self._Gtk
+        from .gem_settings_adw import make_clamp_bin, make_page_header
+
+        page_outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        pbtn = self._make_pin_button(pin_app_id)
+        hdr, _, _ = make_page_header(title, subtitle, pin_button=pbtn)
+        page_outer.pack_start(hdr, False, False, 0)
+
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        outer.set_border_width(16)
-
-        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-        k_lbl = Gtk.Label(label="GEM SYSTEM SETTINGS", xalign=0)
-        k_lbl.get_style_context().add_class("gem-os-settings-kicker")
-        t_lbl = Gtk.Label(label=title, xalign=0)
-        t_lbl.get_style_context().add_class("gem-os-settings-title")
-        s_lbl = Gtk.Label(label=subtitle, xalign=0)
-        s_lbl.set_line_wrap(True)
-        s_lbl.set_max_width_chars(46)
-        s_lbl.get_style_context().add_class("gem-os-settings-sub")
-        tbox.pack_start(k_lbl, False, False, 0)
-        tbox.pack_start(t_lbl, False, False, 0)
-        tbox.pack_start(s_lbl, False, False, 0)
-        hdr.pack_start(tbox, True, True, 0)
-
-        if pin_app_id in GEM_APP_BY_ID:
-            pbtn = Gtk.Button(label="Pin to Bar")
-            pbtn.set_can_focus(False)
-            pbtn.set_valign(Gtk.Align.CENTER)
-            pbtn.get_style_context().add_class("gem-os-seg-btn")
-            pbtn.connect("clicked", lambda _b, aid=pin_app_id: (self._on_toggle_pin(aid), self.sync()))
-            hdr.pack_end(pbtn, False, False, 0)
-            self._pin_buttons[pin_app_id] = pbtn
-
-        outer.pack_start(hdr, False, False, 4)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        outer.set_margin_top(6)
+        outer.set_margin_bottom(28)
         for r in rows:
             outer.pack_start(r, False, False, 0)
-        sw.add(outer)
-        return sw
+        sw.add(make_clamp_bin(outer, max_width=620, margin_h=24))
+        page_outer.pack_start(sw, True, True, 0)
+        return page_outer
 
     def _pref_card(self, title: str, subtitle: str, control: Any, *, stacked: bool = False) -> Any:
         Gtk = self._Gtk
@@ -5670,7 +5733,7 @@ class GemSettingsView:
         )
 
     def select_category(self, key: str) -> None:
-        target = key if key in self._nav_buttons else "dock"
+        target = key if key in self._nav_buttons else "wifi"
         self.stack.set_visible_child_name(target)
         for k, btn in self._nav_buttons.items():
             sc = btn.get_style_context()
@@ -5737,7 +5800,7 @@ class GemSettingsView:
             sc = btn.get_style_context()
             sc.add_class("gem-os-seg-btn-active") if lk == cur_layout else sc.remove_class("gem-os-seg-btn-active")
 
-        for aid, btn in self._pin_buttons.items():
+        for aid, btn in self._pin_buttons_all:
             pinned = aid in pins_set
             btn.set_label("Pinned on Bar" if pinned else "Pin to Bar")
             sc = btn.get_style_context()

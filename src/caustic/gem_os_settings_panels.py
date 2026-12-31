@@ -27,13 +27,14 @@ import time
 from typing import Any, Callable
 
 from .gem_icon_packs import BUILT_IN_WALLPAPERS, resolve_wallpaper_path
+from .gem_settings_adw import ADW_SETTINGS_CSS
 
 _WALLPAPER_THUMB_CACHE: OrderedDict[tuple[str, int, int, int], Any] = OrderedDict()
 _WALLPAPER_THUMB_CACHE_MAX = 64
 _PROBE_CACHE: dict[tuple[str, ...], tuple[float, str]] = {}
 _PROBE_TTL_SEC = 15.0
 
-OS_SETTINGS_CSS = """
+OS_SETTINGS_CSS = ADW_SETTINGS_CSS + """
 .gem-wp-thumb-btn {
     padding: 4px;
     border-radius: 10px;
@@ -286,6 +287,7 @@ def build_os_settings_panel(
     *,
     wrap_page: Callable[[str, str, str, Any], Any],
     pref_card: Callable[..., Any],
+    make_pin_button: Callable[[str], Any | None] | None = None,
     on_select_wallpaper: Callable[[str], None] | None = None,
     get_current_wallpaper: Callable[[], str] | None = None,
     on_clear_wallpaper: Callable[[], None] | None = None,
@@ -342,21 +344,12 @@ def build_os_settings_panel(
         return vbox, _refresh
 
     if category == "wifi":
-        box_w, probe_fn = _make_live_probe_box(
-            ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"],
-            initial_text="Select Wi-Fi or click Refresh in a live desktop session to scan nearby networks.",
-            empty_text="No Wi-Fi adapter detected or idle.",
-            max_lines=10,
-        )
-        return wrap_page(
-            "Wi-Fi",
-            "Inspect wireless connectivity via NetworkManager (nmcli) or manage saved Wi-Fi networks.",
-            "settings",
-            (
-                pref_card("Visible Wi-Fi Networks", "Read-only NetworkManager scan summary.", box_w, stacked=True),
-                pref_card("System Wi-Fi Manager", "Open standard OS Wi-Fi controls to join secured networks.", _gcc_btn("Open System Wi-Fi...", "wifi")),
-            ),
-        ), lambda: probe_fn(False)
+        from .gem_wifi_settings import UbuntuWifiSettingsPanel
+
+        pin_btn = make_pin_button("settings") if make_pin_button is not None else None
+        wifi_panel = UbuntuWifiSettingsPanel(pin_button=pin_btn)
+        wifi_panel.widget._wifi_panel = wifi_panel
+        return wifi_panel.widget, lambda: wifi_panel.refresh(rescan=False)
 
     if category == "network":
         box_w, probe_fn = _make_live_probe_box(

@@ -2979,7 +2979,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         if aid in ("fuzzer", "attest"):
             return ("fuzzer", "overview", "dock")
         if aid == "settings":
-            return ("settings", "overview", "dock")
+            return ("settings", "overview", "wifi")
         if aid.startswith("settings:"):
             return ("settings", "overview", aid.split(":", 1)[1])
         return ("live", "overview", "dock")
@@ -3509,7 +3509,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid == "settings":
             self.bp_tabs.set_active("settings")
             if hasattr(self, "gem_settings_view"):
-                self.gem_settings_view.sync()
+                self.gem_settings_view.select_category("wifi")
         elif aid.startswith("settings:"):
             cat = aid.split(":", 1)[1]
             self.bp_tabs.set_active("settings")
