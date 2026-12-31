@@ -4523,13 +4523,17 @@ def build_parser() -> argparse.ArgumentParser:
             "atom-status",
             "atom-run",
             "atom-queue",
+            "atom-drain",
+            "atom-hf-receipt",
             "atom-gem",
             "gem-n-grow",
+            "gem-n-generalize",
             "gem-n-status",
             "gem-n-rotate",
             "gem-n-dance",
+            "gem-n-sage-rotate",
         ],
-        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory, or GEM-N growing substrate (gem-n-grow, gem-n-status, gem-n-rotate, gem-n-dance).",
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -4544,6 +4548,10 @@ def build_parser() -> argparse.ArgumentParser:
     bc_p.add_argument("--repo", default="", help="Explicit public Hugging Face repo ID for flywheel-run.")
     bc_p.add_argument("--filename", default="", help="Explicit GGUF filename inside --repo for flywheel-run.")
     bc_p.add_argument("--blend-t", type=float, default=0.25, help="SLERP blend weight t for flywheel fusion (default 0.25).")
+    bc_p.add_argument("--blend-grid", default="", help="Optional comma-separated adaptive SLERP blend_t grid (e.g. 0.15,0.25,0.35).")
+    bc_p.add_argument("--gate-before-cpw", action="store_true", help="Run promotion gates before SVD .CPW compression to skip slow packs on rejects.")
+    bc_p.add_argument("--extended-exam", action="store_true", help="Use the 32-item extended stratified held-out exam for promotion gating.")
+    bc_p.add_argument("--max-jobs", type=int, default=1, help="Max pending jobs to process in atom-drain.")
     bc_p.add_argument("--version", type=int, default=1, help="Target version vN for flywheel-rollback.")
     bc_p.add_argument("--prompt", default="", help="Prompt for zoe-ask local zero-subscription Creative Intelligence query.")
     bc_p.add_argument("--a-tau", type=int, default=2, help="Accessible volume A_tau for flywheel-gap.")
@@ -7605,6 +7613,8 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
     if act == "flywheel-run":
         from .zoe_weight_flywheel import run_zoe_flywheel_cycle
 
+        bg_raw = str(getattr(args, "blend_grid", "") or "").strip()
+        bg_vals = [float(x.strip()) for x in bg_raw.split(",") if x.strip()] if bg_raw else None
         res_fw = run_zoe_flywheel_cycle(
             out_dir=out_dir,
             domain=str(getattr(args, "domain", "") or ""),
@@ -7613,9 +7623,12 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
             local_candidate_gguf=Path(args.spec_gguf).expanduser() if getattr(args, "spec_gguf", "") else None,
             seed_q8_gguf=Path(args.base_gguf).expanduser() if getattr(args, "base_gguf", "") else None,
             blend_t=float(getattr(args, "blend_t", 0.25)),
+            blend_t_grid=bg_vals,
             svd_rank=int(getattr(args, "svd_rank", 32)),
             deadzone=int(getattr(args, "deadzone", 1)),
             keep_staging=bool(getattr(args, "keep_staging", False)),
+            gate_before_cpw=bool(getattr(args, "gate_before_cpw", False)),
+            use_extended_exam=bool(getattr(args, "extended_exam", False)),
         )
         if getattr(args, "json", False):
             print(json.dumps(res_fw, indent=2))
@@ -7719,6 +7732,8 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
         from .zoe_weight_flywheel import run_sister_flywheel_cycle
 
         sid = str(getattr(args, "sister", "zoe") or "zoe").strip().lower()
+        bg_raw = str(getattr(args, "blend_grid", "") or "").strip()
+        bg_vals = [float(x.strip()) for x in bg_raw.split(",") if x.strip()] if bg_raw else None
         res_sr = run_sister_flywheel_cycle(
             sid,
             out_dir=out_dir,
@@ -7728,8 +7743,11 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
             local_candidate_gguf=Path(args.spec_gguf).expanduser() if getattr(args, "spec_gguf", "") else None,
             seed_q8_gguf=Path(args.base_gguf).expanduser() if getattr(args, "base_gguf", "") else None,
             blend_t=float(getattr(args, "blend_t", 0.25)),
+            blend_t_grid=bg_vals,
             svd_rank=int(getattr(args, "svd_rank", 32)),
             deadzone=int(getattr(args, "deadzone", 1)),
+            gate_before_cpw=bool(getattr(args, "gate_before_cpw", False)),
+            use_extended_exam=bool(getattr(args, "extended_exam", False)),
         )
         if getattr(args, "json", False):
             print(json.dumps(res_sr, indent=2))
@@ -7737,10 +7755,40 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
             cyc = res_sr["cycle"]
             orb = res_sr["atom_orbital"]
             print(
-                f"Atom Orbital [{orb['name']} {orb['coord']} | {orb['backbone_arch']}] "
-                f"promoted={cyc['promoted']} v{cyc['active_version_after']} | "
+                f"Atom Orbital [{orb['name']} {orb['coord']} | {orb['backbone_arch']} | tag={res_sr['ollama_name']}] "
+                f"promoted={cyc['promoted']} v{cyc['active_version_after']} (t={cyc['blend_t']}) | "
                 f"CPW={cyc['cpw_human']} ({cyc['cpw_ratio']}x) | evicted={cyc['evicted_human']}"
             )
+        return 0
+    if act == "atom-drain":
+        from .zoe_weight_flywheel import drain_factory_queue
+
+        bg_raw = str(getattr(args, "blend_grid", "") or "").strip()
+        bg_vals = [float(x.strip()) for x in bg_raw.split(",") if x.strip()] if bg_raw else (0.15, 0.25, 0.35)
+        sid_filter = str(getattr(args, "sister", "") or "").strip().lower()
+        res_dr = drain_factory_queue(
+            str(getattr(args, "room_id", "atom-worker") or "atom-worker"),
+            max_jobs=int(getattr(args, "max_jobs", 1) or 1),
+            sister_ids=(sid_filter,) if sid_filter and sid_filter != "zoe" else None,
+            out_dir=out_dir,
+            blend_t_grid=bg_vals,
+            gate_before_cpw=True,
+            dry_run=not bool(getattr(args, "apply", False)),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(res_dr, indent=2))
+        else:
+            print(f"Atom Queue Drain (dry_run={not bool(getattr(args, 'apply', False))}): processed={res_dr['processed_count']} | queue_after={res_dr['queue_after']}")
+        return 0
+    if act == "atom-hf-receipt":
+        from .zoe_weight_flywheel import export_flywheel_hf_receipt
+
+        res_hf = export_flywheel_hf_receipt(out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(res_hf, indent=2))
+        else:
+            rec = res_hf["receipt"]
+            print(f"Frontal-Lobe HF Factory Receipt -> {res_hf['path']} (cycles={rec['total_cycles']}, promoted={rec['total_promoted']}, sha384={rec['receipt_sha384'][:16]})")
         return 0
     if act == "atom-queue":
         from .zoe_weight_flywheel import claim_factory_job, get_atom_factory_status, submit_factory_job
@@ -7835,6 +7883,19 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                 f"CRC={cpw['crc32_hex']}, floppy={cpw['fits_1440k_floppy']})"
             )
         return 0
+    if act == "gem-n-generalize":
+        from .gem_n_atom_substrate import run_isomorphic_generalization_eval
+
+        iso = run_isomorphic_generalization_eval(out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(iso, indent=2))
+        else:
+            print(
+                f"Nuclide Research ||| GEM-N Unseen Isomorphic Generalization ({iso['elapsed_sec']}s): "
+                f"raw_L0={iso['raw_l0_accuracy']} -> skill_PoT={iso['skill_pot_accuracy']} (+{iso['out_of_sample_gain']}) | "
+                f"exact_CAS_hits={iso['exact_cas_hits']} (zero_memorization={iso['zero_memorization_verified']})"
+            )
+        return 0
     if act == "gem-n-rotate":
         from .gem_n_atom_substrate import export_crystals_to_fusion_rotation
 
@@ -7886,6 +7947,49 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                 f"Master LoRA JSONL: {rep_d['fusion_rotation_master']['record_count']} records"
             )
             print(f"  VDI Plate    : {rep_d['vdi_4backends']['argb32_png']['path']}")
+        return 0
+    if act == "gem-n-sage-rotate":
+        from .gem_n_sage_lora_rotation import run_sage_mixed_f16_lora_rotation
+
+        rep_s = run_sage_mixed_f16_lora_rotation(out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(rep_s, indent=2))
+        else:
+            f14 = rep_s["f14_q5_audit"]
+            cpw = rep_s["cpw_delta_pack"]
+            ev = rep_s.get("live_eval") or {}
+            sp = ev.get("splits") or {}
+            ex = ev.get("heldout_exam_16") or {}
+            tw = ev.get("gem_n_tower_replay") or {}
+            print(f"Nuclide Research ||| Cycle 9 Sage Mixed-F16 LoRA Rotation ({rep_s['elapsed_sec']}s):")
+            print(
+                f"  F14 Retention: Q4_0={f14['mean_q4_0_cos_retention']:.4f} | "
+                f"Q5_0={f14['mean_q5_0_cos_retention']:.4f} | "
+                f"Mixed-F16={f14['mean_f16_cos_retention']:.6f}"
+            )
+            print(
+                f"  C99 CSPC .CPW: {cpw['cpw_file_bytes']:,} B ({cpw['cpm_128b_sectors']} sectors, "
+                f"{cpw['compression_ratio_vs_base_gguf']}x vs base, cos={cpw['mean_delta_cos']:.5f}, "
+                f"CRC={cpw['cpw_crc32c_hex']})"
+            )
+            if sp:
+                print(
+                    f"  Sage Slice   : {sp['sage_cycle8_slice_before']['passed']}/4 -> {sp['sage_cycle8_slice_after']['passed']}/4 | "
+                    f"Crystals (8): {sp['crystal_distilled_before']['passed']}/8 -> {sp['crystal_distilled_after']['passed']}/8 | "
+                    f"Unseen (3): {sp['unseen_holdout_before']['passed']}/3 -> {sp['unseen_holdout_after']['passed']}/3"
+                )
+            if tw:
+                print(
+                    f"  GEM-N Tower  : V={tw['before']['lyapunov_energy']} -> {tw['after']['lyapunov_energy']} "
+                    f"(dV={tw['lyapunov_delta']}, monotone={tw['monotone_descent']})"
+                )
+            if ex:
+                print(
+                    f"  16-HeldOut   : {ex['before_correct']}/16 -> {ex['after_correct']}/16 "
+                    f"(b01={ex['b01_new_wins']}, b10={ex['b10_regressions']}, D_JS={ex['mean_djs']:.4f}, "
+                    f"F45a={ex['f45a_hidden_tail_before']}->{ex['f45a_hidden_tail_after']})"
+                )
+            print(f"  VDI Plate    : {rep_s['vdi_plates']['argb32_png']}")
         return 0
     if act == "status":
         snap = load_cached_brain_snapshot(out_dir=out_dir)

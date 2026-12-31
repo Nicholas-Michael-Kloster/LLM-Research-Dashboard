@@ -642,6 +642,34 @@ def run_cross_family_selfplay_round(
     def _partner_rt(p: Mapping[str, Any]) -> dict[str, Any]:
         return dict(p.get("runtime_params") or {})
 
+    def _call_sp_query(model_tag: str, prompt_text: str, *, temperature: float, top_p: float, num_ctx: int) -> dict[str, Any]:
+        try:
+            return qfn(
+                model_tag,
+                prompt_text,
+                temperature=temperature,
+                top_p=top_p,
+                num_ctx=num_ctx,
+                tau=tau,
+                ollama_base=ollama_base,
+            )
+        except TypeError:
+            return qfn(
+                model_tag,
+                prompt_text,
+                temperature=temperature,
+                top_p=top_p,
+                think=False,
+                tau=tau,
+                ollama_base=ollama_base,
+            )
+
+    def _sp_text(resp: Mapping[str, Any]) -> str:
+        val = resp.get("response")
+        if val is None:
+            val = resp.get("content")
+        return str(val or "").strip()
+
     episodes: list[dict[str, Any]] = []
     harvested_rows: list[dict[str, Any]] = []
     repaired_wins = 0
@@ -662,16 +690,14 @@ def run_cross_family_selfplay_round(
             f"[{idx + 1}/{n_total}] Generator {gen_p['name']} ({gen_p['vendor_family']}) drafting '{seed.get('title', seed.get('id'))}'...",
             idx / max(1, n_total),
         )
-        draft_resp = qfn(
+        draft_resp = _call_sp_query(
             gen_tag,
             str(seed.get("prompt") or ""),
             temperature=float(gen_rt.get("temperature", 0.35)),
             top_p=float(gen_rt.get("top_p", 0.90)),
             num_ctx=int(gen_rt.get("num_ctx", 2048)),
-            tau=tau,
-            ollama_base=ollama_base,
         )
-        draft_text = str(draft_resp.get("response") or "").strip()
+        draft_text = _sp_text(draft_resp)
         v0 = verify_selfplay_candidate(draft_text, seed)
 
         final_text = draft_text
@@ -696,16 +722,14 @@ def run_cross_family_selfplay_round(
                 f"Draft response:\n{draft_text}\n\n"
                 "List concise, actionable fixes (zero U+2014 em dashes, zero hype)."
             )
-            crit_resp = qfn(
+            crit_resp = _call_sp_query(
                 ver_tag,
                 crit_prompt,
                 temperature=float(ver_rt.get("temperature", 0.25)),
                 top_p=float(ver_rt.get("top_p", 0.90)),
                 num_ctx=int(ver_rt.get("num_ctx", 2048)),
-                tau=tau,
-                ollama_base=ollama_base,
             )
-            critique_text = str(crit_resp.get("response") or "").strip()
+            critique_text = _sp_text(crit_resp)
             critique_optics = dict(crit_resp.get("optics") or {})
 
             _emit(
@@ -719,16 +743,14 @@ def run_cross_family_selfplay_round(
                 f"Independent cross-family critique:\n{critique_text}\n\n"
                 "Produce a clean, corrected final answer satisfying every requirement with zero hype and zero U+2014 em dashes."
             )
-            rev_resp = qfn(
+            rev_resp = _call_sp_query(
                 gen_tag,
                 rev_prompt,
                 temperature=max(0.15, float(gen_rt.get("temperature", 0.35)) - 0.1),
                 top_p=float(gen_rt.get("top_p", 0.90)),
                 num_ctx=int(gen_rt.get("num_ctx", 2048)),
-                tau=tau,
-                ollama_base=ollama_base,
             )
-            rev_text = str(rev_resp.get("response") or "").strip()
+            rev_text = _sp_text(rev_resp)
             v1 = verify_selfplay_candidate(rev_text, seed)
             rounds_used = 2
             if v1["score"] >= v0["score"] or v1["verified"]:
