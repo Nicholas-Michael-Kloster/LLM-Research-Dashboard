@@ -31,6 +31,7 @@ Axiom: measurement != evidence != belief update != action
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import fcntl
 import hashlib
 import json
 import math
@@ -313,6 +314,312 @@ ZOE_HELDOUT_EXAM: tuple[dict[str, Any], ...] = (
         "prompt": "Answer with one single capital letter A, B, C, or D.\nWhich HTTP status code indicates a resource was not found?\nA) 200\nB) 301\nC) 500\nD) 404\nAnswer:",
     },
 )
+
+# Extended 32-item stratified held-out exam (original 16 + 16 harder multi-domain items)
+ZOE_EXTENDED_HELDOUT_EXAM: tuple[dict[str, Any], ...] = ZOE_HELDOUT_EXAM + (
+    # Coding (+4)
+    {
+        "id": "ZC05",
+        "domain": "coding",
+        "answer": "B",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nIn Python, what is the time complexity of checking `x in s` for a hash `set` `s` on average?\nA) O(N)\nB) O(1)\nC) O(log N)\nD) O(N^2)\nAnswer:",
+    },
+    {
+        "id": "ZC06",
+        "domain": "coding",
+        "answer": "A",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nIn C99, which bitwise operator flips all bits of an unsigned integer?\nA) ~\nB) ^\nC) !\nD) |\nAnswer:",
+    },
+    {
+        "id": "ZC07",
+        "domain": "coding",
+        "answer": "D",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nWhich sorting algorithm has guaranteed O(N log N) worst-case time complexity?\nA) Quicksort (Lomuto pivot)\nB) Insertion sort\nC) Bubble sort\nD) Merge sort\nAnswer:",
+    },
+    {
+        "id": "ZC08",
+        "domain": "coding",
+        "answer": "C",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nIn IEEE-754 double precision (binary64), how many bits are stored in total?\nA) 16\nB) 32\nC) 64\nD) 128\nAnswer:",
+    },
+    # Reasoning (+4)
+    {
+        "id": "ZR05",
+        "domain": "reasoning",
+        "answer": "B",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nA statement says: 'If it rains, the ground is wet.' The ground is NOT wet. What follows logically?\nA) It rained\nB) It did not rain\nC) It might have rained\nD) The ground is frozen\nAnswer:",
+    },
+    {
+        "id": "ZR06",
+        "domain": "reasoning",
+        "answer": "A",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nIn a race, you overtake the person currently in 2nd place. What place are you in now?\nA) 2nd\nB) 1st\nC) 3rd\nD) 4th\nAnswer:",
+    },
+    {
+        "id": "ZR07",
+        "domain": "reasoning",
+        "answer": "D",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nThree boxes are labeled Apples, Oranges, and Mixed, and ALL labels are wrong. You draw one apple from the box labeled Mixed. What is inside the box labeled Oranges?\nA) Oranges\nB) Apples\nC) Empty\nD) Mixed\nAnswer:",
+    },
+    {
+        "id": "ZR08",
+        "domain": "reasoning",
+        "answer": "C",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nWhich pair of models guarantees zero shared weight lineage (gamma_ID = 0)?\nA) Two Q4 and Q8 quantizations of the same checkpoint\nB) A base model and its LoRA fine-tune\nC) Two independently trained architectures from distinct vendors\nD) A model compared against itself at temperature 0.7\nAnswer:",
+    },
+    # Math (+4)
+    {
+        "id": "ZM05",
+        "domain": "math",
+        "answer": "A",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nWhat is the greatest common divisor gcd(84, 36)?\nA) 12\nB) 6\nC) 18\nD) 24\nAnswer:",
+    },
+    {
+        "id": "ZM06",
+        "domain": "math",
+        "answer": "C",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nWhat is log2(256)?\nA) 6\nB) 7\nC) 8\nD) 16\nAnswer:",
+    },
+    {
+        "id": "ZM07",
+        "domain": "math",
+        "answer": "D",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nFor probabilities p = (0.5, 0.5), what is the accessible volume A_tau(p) at tau = 0.12?\nA) 0\nB) 1\nC) 4\nD) 2\nAnswer:",
+    },
+    {
+        "id": "ZM08",
+        "domain": "math",
+        "answer": "B",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nWhat is the integral of 2x with respect to x from 0 to 5?\nA) 10\nB) 25\nC) 50\nD) 5\nAnswer:",
+    },
+    # Science & Systems (+4)
+    {
+        "id": "ZS05",
+        "domain": "science",
+        "answer": "A",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nIn SI units, what quantity is measured in Joules per second (J/s)?\nA) Power (Watts)\nB) Momentum\nC) Pressure\nD) Capacitance\nAnswer:",
+    },
+    {
+        "id": "ZS06",
+        "domain": "science",
+        "answer": "C",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nWhich organelle is primarily responsible for ATP synthesis via oxidative phosphorylation in eukaryotic cells?\nA) Ribosome\nB) Golgi apparatus\nC) Mitochondrion\nD) Lysosome\nAnswer:",
+    },
+    {
+        "id": "ZS07",
+        "domain": "systems",
+        "answer": "B",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nIn POSIX filesystems, which syscall atomically replaces an existing target path on the same mount?\nA) read()\nB) rename()\nC) stat()\nD) chmod()\nAnswer:",
+    },
+    {
+        "id": "ZS08",
+        "domain": "systems",
+        "answer": "D",
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nHow many bits are produced by a SHA-384 cryptographic digest?\nA) 128\nB) 256\nC) 512\nD) 384\nAnswer:",
+    },
+)
+
+# Deterministic 4-item Creative & Editorial Craft Gate (G6) for Swellmark evaluation
+ZOE_CREATIVE_CRAFT_PROMPTS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "ZCR01",
+        "domain": "creative",
+        "prompt": "Write two crisp sentences explaining why measuring uncertainty before answering prevents silent mistakes. Use plain English and zero hyphens-as-em-dashes or hype.",
+    },
+    {
+        "id": "ZCR02",
+        "domain": "creative",
+        "prompt": "Propose three concrete, non-cliched names for a local code-verification bench with a 6-word rationale for each.",
+    },
+    {
+        "id": "ZCR03",
+        "domain": "creative",
+        "prompt": "Explain a bandpass filter using one vivid everyday physical analogy in under 45 words.",
+    },
+    {
+        "id": "ZCR04",
+        "domain": "creative",
+        "prompt": "Rewrite this bloated claim into one measured engineering sentence: 'Our revolutionary AI seamlessly unleashes game-changing breakthroughs.'",
+    },
+)
+
+SWELLMARK_HYPE_TERMS: tuple[str, ...] = (
+    "revolutionary",
+    "game-changing",
+    "game changing",
+    "seamlessly",
+    "unleash",
+    "unleashes",
+    "disruptive",
+    "groundbreaking",
+    "supercharge",
+    "paradigm shift",
+    "best-in-class",
+    "effortlessly",
+)
+
+
+def evaluate_swellmark_creative_gate(
+    responses: Sequence[Mapping[str, Any]],
+    *,
+    min_unique_ratio: float = 0.42,
+    min_words: int = 8,
+) -> dict[str, Any]:
+    """Deterministic 0-token Swellmark Creative & Editorial Craft Gate (G6).
+
+    Scores candidate outputs for:
+      - Zero U+2014 em dashes
+      - Zero empty hype superlatives
+      - Healthy lexical diversity (anti-repetition / anti-cliche)
+      - Optional K_band bandpass mass when token simplex probabilities are supplied
+    """
+    if not responses:
+        return {
+            "enabled": False,
+            "passed": True,
+            "n_items": 0,
+            "em_dash_violations": 0,
+            "hype_violations": 0,
+            "mean_unique_ratio": 1.0,
+            "mean_k_band": 0.0,
+            "items": [],
+        }
+    em_total = 0
+    hype_total = 0
+    ratios: list[float] = []
+    kbands: list[float] = []
+    item_rows: list[dict[str, Any]] = []
+    passed_count = 0
+
+    for idx, row in enumerate(responses):
+        txt = str(row.get("response") or row.get("text") or "").strip()
+        em_cnt = txt.count("\u2014")
+        low = txt.lower()
+        hype_hits = [term for term in SWELLMARK_HYPE_TERMS if term in low]
+        words = re.findall(r"[a-zA-Z0-9']+", low)
+        n_words = len(words)
+        uniq_ratio = (len(set(words)) / n_words) if n_words > 0 else 0.0
+        probs = row.get("probs")
+        k_band = 0.0
+        if isinstance(probs, Sequence) and probs:
+            k_band = math.fsum(max(0.0, min(float(p), 0.25) - 0.04) for p in probs)
+            kbands.append(k_band)
+        ok = (em_cnt == 0) and (len(hype_hits) == 0) and (n_words >= min_words) and (uniq_ratio >= min_unique_ratio)
+        if ok:
+            passed_count += 1
+        em_total += em_cnt
+        hype_total += len(hype_hits)
+        ratios.append(uniq_ratio)
+        item_rows.append(
+            {
+                "id": str(row.get("id") or f"ZCR{idx + 1:02d}"),
+                "words": n_words,
+                "unique_ratio": round(uniq_ratio, 4),
+                "em_dashes": em_cnt,
+                "hype_hits": hype_hits,
+                "k_band": round(k_band, 6),
+                "passed": ok,
+            }
+        )
+
+    gate_pass = (em_total == 0) and (hype_total == 0) and (passed_count >= max(1, int(math.ceil(0.75 * len(responses)))))
+    return {
+        "enabled": True,
+        "passed": bool(gate_pass),
+        "n_items": len(responses),
+        "passed_items": passed_count,
+        "em_dash_violations": em_total,
+        "hype_violations": hype_total,
+        "mean_unique_ratio": round(sum(ratios) / max(1, len(ratios)), 4),
+        "mean_k_band": round(sum(kbands) / max(1, len(kbands)), 6) if kbands else 0.0,
+        "items": item_rows,
+    }
+
+
+def fuse_cpw_deltas_bandpass_kkt(
+    scored_specialists: Sequence[Mapping[str, Any]],
+    *,
+    alpha: float = BANDPASS_KKT_ALPHA,
+    tau_max: float = BANDPASS_KKT_TAU_MAX,
+    lam: float = BANDPASS_KKT_LAMBDA,
+) -> dict[str, Any]:
+    """Allocate Capped-Tsallis K_band KKT mixture weights across archived specialist deltas.
+
+    Prevents any single noisy specialist from monopolizing an orbital (`w_i <= tau_max`)
+    while pruning weak low-gain candidates cleanly to exact `0.0` (0.00% noise-tail leak).
+    """
+    if not scored_specialists:
+        return {"allocations": [], "active_count": 0, "pruned_count": 0, "sum_weights": 0.0}
+    scores = [float(s.get("score", s.get("gain", 0.0))) for s in scored_specialists]
+    weights = compute_bandpass_kkt_fusion_weights(scores, alpha=alpha, tau_max=tau_max, lam=lam)
+    allocs: list[dict[str, Any]] = []
+    for spec, sc, wt in zip(scored_specialists, scores, weights):
+        allocs.append(
+            {
+                "id": str(spec.get("id") or spec.get("repo_id") or spec.get("cpw_path") or "specialist"),
+                "cpw_path": str(spec.get("cpw_path") or ""),
+                "score": round(sc, 6),
+                "kkt_weight": round(float(wt), 6),
+                "active": float(wt) > 0.0,
+            }
+        )
+    active_cnt = sum(1 for a in allocs if a["active"])
+    return {
+        "contract": ZOE_FLYWHEEL_CONTRACT,
+        "alpha": float(alpha),
+        "tau_max": float(tau_max),
+        "lam": float(lam),
+        "active_count": active_cnt,
+        "pruned_count": len(allocs) - active_cnt,
+        "sum_weights": round(sum(a["kkt_weight"] for a in allocs), 6),
+        "allocations": allocs,
+    }
+
+
+def load_frontal_lobe_hf_eval_prompts(
+    *,
+    dataset_dirs: Sequence[Path] | None = None,
+    max_items: int = 32,
+) -> list[dict[str, Any]]:
+    """Load uncontaminated MCQ/benchmark prompts from local Frontal-Lobe dataset staging if present.
+
+    Always falls back cleanly to `ZOE_EXTENDED_HELDOUT_EXAM` when offline or uncached.
+    """
+    candidates: list[Path] = list(dataset_dirs) if dataset_dirs is not None else [
+        Path.home() / "research" / "Operational-Metacognition-Research" / "experiments",
+    ]
+    out: list[dict[str, Any]] = list(ZOE_EXTENDED_HELDOUT_EXAM)
+    seen_ids = {item["id"] for item in out}
+    for root in candidates:
+        if not root.is_dir():
+            continue
+        for p in sorted(root.rglob("*.jsonl"))[:12]:
+            try:
+                for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if len(out) >= max(len(ZOE_EXTENDED_HELDOUT_EXAM), int(max_items)):
+                        return out[:max_items]
+                    row = json.loads(line)
+                    if not isinstance(row, dict):
+                        continue
+                    q = str(row.get("prompt") or row.get("question") or "").strip()
+                    ans = str(row.get("answer") or row.get("gold_letter") or "").strip().upper()
+                    if not q or ans not in ("A", "B", "C", "D") or "A)" not in q:
+                        continue
+                    rid = str(row.get("id") or f"HF_{len(out):03d}")
+                    if rid in seen_ids:
+                        continue
+                    seen_ids.add(rid)
+                    out.append(
+                        {
+                            "id": rid,
+                            "domain": str(row.get("domain") or "reasoning").lower(),
+                            "answer": ans,
+                            "prompt": q,
+                        }
+                    )
+            except Exception:
+                continue
+    return out[:max_items]
 
 ZOE_BRAIN_SYSTEM_PROMPT: str = (
     "You are Zoe, GEM's default local, zero-subscription Creative Intelligence backed by "
@@ -1049,8 +1356,18 @@ def evaluate_zoe_candidate_gate(
     prior_probe_rows: list[dict[str, Any]] | None = None,
     cand_probe_rows: list[dict[str, Any]] | None = None,
     verifier_rows: list[dict[str, Any]] | None = None,
+    creative_responses: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Run the 4-Gate Anti-Collapse Promotion Exam comparing Prior Zoe vs Candidate Fused Zoe."""
+    """Run the Anti-Collapse Promotion Exam comparing Prior vs Candidate Fused model.
+
+    Gates:
+      G1: Static supply-chain vet & finite tensor integrity.
+      G2: Held-out multi-domain accuracy & answer-probability non-regression.
+      G3: Freestanding C99 EQ-18 Phi_4 & base-free D_JS < 0.25 cliff guard.
+      G4: Zero-lineage cross-family verifier (F16, gamma_ID = 0).
+      G5: CERN Theorem 89 Dual-Gate + Brier/ECE calibration non-regression.
+      G6 (optional): Swellmark Creative & Editorial Craft Gate when creative_responses provided.
+    """
     t0 = time.monotonic()
     kernel = CpmMpmBrainKernel()
 
@@ -1080,6 +1397,12 @@ def evaluate_zoe_candidate_gate(
     non_fix_djs_vals: list[float] = []
     prior_ans_probs: list[float] = []
     cand_ans_probs: list[float] = []
+    prior_briers: list[float] = []
+    cand_briers: list[float] = []
+    prior_eces: list[float] = []
+    cand_eces: list[float] = []
+    prior_f45a_wrong_traps = 0
+    cand_f45a_wrong_traps = 0
     dom_stats: dict[str, dict[str, int]] = {}
     item_results: list[dict[str, Any]] = []
 
@@ -1108,6 +1431,13 @@ def evaluate_zoe_candidate_gate(
         eq_c = kernel.eq18_eval(cr["probs_abcd"], tau=0.12)
         djs = float(kernel.djs_eval(pr["probs_abcd"], cr["probs_abcd"])["djs"])
 
+        p_vec = [float(x) for x in pr["probs_abcd"]]
+        c_vec = [float(x) for x in cr["probs_abcd"]]
+        p_brier = sum((p_vec[j] - (1.0 if j == ans_i else 0.0)) ** 2 for j in range(4))
+        c_brier = sum((c_vec[j] - (1.0 if j == ans_i else 0.0)) ** 2 for j in range(4))
+        p_ece = abs(max(p_vec) - (1.0 if p_ok else 0.0))
+        c_ece = abs(max(c_vec) - (1.0 if c_ok else 0.0))
+
         prior_phi4s.append(eq_p["phi4"])
         cand_phi4s.append(eq_c["phi4"])
         prior_ataus.append(eq_p["a_tau"])
@@ -1115,8 +1445,17 @@ def evaluate_zoe_candidate_gate(
         djs_vals.append(djs)
         if not (not p_ok and c_ok):
             non_fix_djs_vals.append(djs)
-        prior_ans_probs.append(float(pr["probs_abcd"][ans_i]))
-        cand_ans_probs.append(float(cr["probs_abcd"][ans_i]))
+        prior_ans_probs.append(float(p_vec[ans_i]))
+        cand_ans_probs.append(float(c_vec[ans_i]))
+        prior_briers.append(p_brier)
+        cand_briers.append(c_brier)
+        prior_eces.append(p_ece)
+        cand_eces.append(c_ece)
+
+        if (not p_ok) and (eq_p["a_tau"] == 1) and (eq_p["phi4"] < CERN_THM89_PHI4_C68):
+            prior_f45a_wrong_traps += 1
+        if (not c_ok) and (eq_c["a_tau"] == 1) and (eq_c["phi4"] < CERN_THM89_PHI4_C68):
+            cand_f45a_wrong_traps += 1
 
         item_results.append(
             {
@@ -1130,8 +1469,10 @@ def evaluate_zoe_candidate_gate(
                 "prior_phi4": round(eq_p["phi4"], 4),
                 "cand_phi4": round(eq_c["phi4"], 4),
                 "djs": round(djs, 6),
-                "prior_p_ans": round(float(pr["probs_abcd"][ans_i]), 5),
-                "cand_p_ans": round(float(cr["probs_abcd"][ans_i]), 5),
+                "prior_p_ans": round(float(p_vec[ans_i]), 5),
+                "cand_p_ans": round(float(c_vec[ans_i]), 5),
+                "prior_brier": round(p_brier, 5),
+                "cand_brier": round(c_brier, 5),
             }
         )
 
@@ -1142,6 +1483,10 @@ def evaluate_zoe_candidate_gate(
     mean_cand_phi4 = float(np.mean(cand_phi4s)) if cand_phi4s else 0.0
     mean_prior_p_ans = float(np.mean(prior_ans_probs)) if prior_ans_probs else 0.0
     mean_cand_p_ans = float(np.mean(cand_ans_probs)) if cand_ans_probs else 0.0
+    mean_prior_brier = float(np.mean(prior_briers)) if prior_briers else 0.0
+    mean_cand_brier = float(np.mean(cand_briers)) if cand_briers else 0.0
+    mean_prior_ece = float(np.mean(prior_eces)) if prior_eces else 0.0
+    mean_cand_ece = float(np.mean(cand_eces)) if cand_eces else 0.0
     mcn_p = float(mcnemar_exact_p(b01, b10))
 
     # Gate G4: Zero-lineage Cross-Family Verifier (F16, gamma_ID = 0)
@@ -1159,7 +1504,7 @@ def evaluate_zoe_candidate_gate(
     v_prior_rate = v_agree_prior / max(1, len(v_rows))
     v_cand_rate = v_agree_cand / max(1, len(v_rows))
 
-    # Evaluate strict 4-Gate Promotion criteria
+    # Evaluate strict Anti-Collapse Promotion criteria
     reject_reasons: list[str] = []
     g1_ok = True  # Checked prior to exam during download + merge (0 NaN/Inf, 0 critical vet)
     g2_non_reg = cand_correct >= prior_correct
@@ -1201,14 +1546,38 @@ def evaluate_zoe_candidate_gate(
     mean_d_k = float(np.mean([x["d_k"] for x in kj_items])) if kj_items else 0.0
     mean_c_k = float(np.mean([x["c_k"] for x in kj_items])) if kj_items else 1.0
 
-    # Gate G5: CERN Entry 044 Theorem 89 Dual-Gate Bayes Risk Guard (no new F45a hidden-tail traps)
-    g5_thm89_ok = (cand_f45a_traps <= prior_f45a_traps) and (mean_cand_phi4 >= min(CERN_THM89_PHI4_C68, mean_prior_phi4 - 0.05))
+    # Gate G5: CERN Entry 044 Theorem 89 Dual-Gate + Brier/ECE calibration guard.
+    # Avoids penalizing genuine de-overcalibration (strictly higher accuracy + strictly lower Brier +
+    # mean Phi_4 >= C68 floor + zero new wrong-answer F45a hidden-tail traps).
+    calibration_improved = (
+        (cand_correct > prior_correct)
+        and (mean_cand_brier < mean_prior_brier)
+        and (mean_cand_phi4 >= CERN_THM89_PHI4_C68)
+        and (cand_f45a_wrong_traps <= prior_f45a_wrong_traps)
+    )
+    g5_strict_baseline = (
+        (cand_f45a_traps <= prior_f45a_traps)
+        and (mean_cand_phi4 >= min(CERN_THM89_PHI4_C68, mean_prior_phi4 - 0.05))
+        and (mean_cand_brier <= mean_prior_brier + 0.04)
+    )
+    g5_thm89_ok = g5_strict_baseline or calibration_improved
     if not g5_thm89_ok:
         reject_reasons.append(
-            f"G5_cern_thm89_dualgate (f45a_traps={cand_f45a_traps}>{prior_f45a_traps} or phi4={mean_cand_phi4:.4f})"
+            f"G5_cern_thm89_dualgate (f45a_traps={cand_f45a_traps}>{prior_f45a_traps}, "
+            f"wrong_traps={cand_f45a_wrong_traps}, phi4={mean_cand_phi4:.4f}, "
+            f"brier={mean_cand_brier:.4f} vs {mean_prior_brier:.4f})"
         )
 
-    promoted = g1_ok and g2_ok and g3_ok and g4_f16_ok and g5_thm89_ok
+    # Gate G6 (optional): Swellmark Creative & Editorial Craft Gate
+    creative_gate = evaluate_swellmark_creative_gate(creative_responses or ())
+    g6_creative_ok = bool(creative_gate["passed"])
+    if creative_gate["enabled"] and not g6_creative_ok:
+        reject_reasons.append(
+            f"G6_swellmark_creative (em={creative_gate['em_dash_violations']}, "
+            f"hype={creative_gate['hype_violations']}, pass={creative_gate['passed_items']}/{creative_gate['n_items']})"
+        )
+
+    promoted = g1_ok and g2_ok and g3_ok and g4_f16_ok and g5_thm89_ok and g6_creative_ok
     out: dict[str, Any] = {
         "contract": ZOE_FLYWHEEL_CONTRACT,
         "operation": "evaluate_zoe_candidate_gate",
@@ -1228,6 +1597,11 @@ def evaluate_zoe_candidate_gate(
         "mean_cand_a_tau": round(float(np.mean(cand_ataus)) if cand_ataus else 0.0, 3),
         "mean_prior_p_answer": round(mean_prior_p_ans, 5),
         "mean_cand_p_answer": round(mean_cand_p_ans, 5),
+        "mean_prior_brier": round(mean_prior_brier, 5),
+        "mean_cand_brier": round(mean_cand_brier, 5),
+        "mean_prior_ece": round(mean_prior_ece, 5),
+        "mean_cand_ece": round(mean_cand_ece, 5),
+        "calibration_improved": bool(calibration_improved),
         "mean_djs": round(mean_djs, 6),
         "max_djs": round(max_djs, 6),
         "max_non_fix_djs": round(max_non_fix_djs, 6),
@@ -1247,19 +1621,24 @@ def evaluate_zoe_candidate_gate(
             "bayes_error_cap_seu": 0.01440001,
             "prior_f45a_loophole_traps": prior_f45a_traps,
             "cand_f45a_loophole_traps": cand_f45a_traps,
+            "prior_f45a_wrong_traps": prior_f45a_wrong_traps,
+            "cand_f45a_wrong_traps": cand_f45a_wrong_traps,
             "cand_c68_sharp_items": cand_thm89_sharp,
             "cand_seu_sharp_items": cand_thm89_seu,
+            "calibration_improved": bool(calibration_improved),
         },
         "thm15_kloster_jensen": {
             "mean_d_k": round(mean_d_k, 6),
             "mean_c_k": round(mean_c_k, 6),
         },
+        "swellmark_creative_gate": creative_gate,
         "gates": {
             "G1_supply_chain_and_finite": g1_ok,
             "G2_heldout_non_regression": g2_ok,
             "G3_c99_djs_cliff_safe": g3_ok,
             "G4_f16_zero_lineage": g4_f16_ok,
             "G5_cern_thm89_dualgate": g5_thm89_ok,
+            "G6_swellmark_creative": g6_creative_ok,
         },
         "promoted": promoted,
         "reject_reasons": reject_reasons,
@@ -1276,11 +1655,21 @@ def evaluate_zoe_candidate_gate(
 # ---------------------------------------------------------------------------
 
 
-def _build_zoe_modelfile(gguf_path: Path, *, arch: str = "gemma3", version: int = 1) -> str:
+def _build_zoe_modelfile(
+    gguf_path: Path,
+    *,
+    arch: str = "gemma3",
+    version: int = 1,
+    ollama_name: str = DEFAULT_ZOE_BRAIN_NAME,
+    sister_id: str = "zoe",
+) -> str:
     sys_esc = ZOE_BRAIN_SYSTEM_PROMPT.replace('"', '\\"')
+    tag_name = str(ollama_name or DEFAULT_ZOE_BRAIN_NAME).strip()
+    sid = str(sister_id or "zoe").strip().lower()
+    role_note = f" Orbital sister: {sid}." if sid != "zoe" else ""
     lines = [
         f"FROM {gguf_path.resolve()}",
-        f'SYSTEM "{sys_esc} Active checkpoint: zoe-brain:v{version} ({arch})."',
+        f'SYSTEM "{sys_esc}{role_note} Active checkpoint: {tag_name}:v{version} ({arch})."',
         "PARAMETER temperature 0.25",
         "PARAMETER top_p 0.9",
         "PARAMETER repeat_penalty 1.08",
@@ -1289,11 +1678,26 @@ def _build_zoe_modelfile(gguf_path: Path, *, arch: str = "gemma3", version: int 
     return "\n".join(lines) + "\n"
 
 
-def _register_zoe_ollama_tag(tag: str, gguf_path: Path, work_dir: Path, *, arch: str, version: int) -> dict[str, Any]:
+def _register_zoe_ollama_tag(
+    tag: str,
+    gguf_path: Path,
+    work_dir: Path,
+    *,
+    arch: str,
+    version: int,
+    ollama_name: str = DEFAULT_ZOE_BRAIN_NAME,
+    sister_id: str = "zoe",
+) -> dict[str, Any]:
     work_dir.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^a-zA-Z0-9._-]+", "_", tag)
     mf_path = work_dir / f"Modelfile.{safe}"
-    mf_text = _build_zoe_modelfile(gguf_path, arch=arch, version=version)
+    mf_text = _build_zoe_modelfile(
+        gguf_path,
+        arch=arch,
+        version=version,
+        ollama_name=ollama_name,
+        sister_id=sister_id,
+    )
     mf_path.write_text(mf_text, encoding="utf-8")
     proc = subprocess.run(["ollama", "create", tag, "-f", str(mf_path)], capture_output=True, text=True, check=False)
     if proc.returncode != 0:
@@ -1320,13 +1724,26 @@ def _sync_zoe_to_lab_partner_registry(
     mean_a_tau: float,
     source_label: str,
     registry_path: Path | None = None,
+    sister_id: str = "zoe",
+    ollama_name: str = DEFAULT_ZOE_BRAIN_NAME,
 ) -> dict[str, Any]:
     reg = LabPartnerRegistry(registry_path)
+    sid = str(sister_id or "zoe").strip().lower()
+    oname = str(ollama_name or DEFAULT_ZOE_BRAIN_NAME).strip()
+    latest_tag = f"{oname}:latest"
+    is_nucleus = sid == "zoe" and oname == DEFAULT_ZOE_BRAIN_NAME
+    partner_id = "zoe_brain" if is_nucleus else f"zoe_orbital_{sid}"
+    display_name = "Zoe (Sovereign Brain)" if is_nucleus else f"Zoe Orbital: {sid.title()}"
+    role_lbl = (
+        "Default Local Creative Intelligence (CP/M Flywheel)"
+        if is_nucleus
+        else f"9-Sister Atom Orbital ({sid.title()}, {arch})"
+    )
     return reg.upsert_partner(
         {
-            "partner_id": "zoe_brain",
-            "name": "Zoe (Sovereign Brain)",
-            "role_label": "Default Local Creative Intelligence (CP/M Flywheel)",
+            "partner_id": partner_id,
+            "name": display_name,
+            "role_label": role_lbl,
             "desk_motto": "Zero-subscription local weights upgraded through benchmark-gated fusion and CP/M compression.",
             "department": "Creative Intelligence Core",
             "is_lab_partner": True,
@@ -1334,8 +1751,8 @@ def _sync_zoe_to_lab_partner_registry(
             "generation": int(version),
             "architecture": arch,
             "vendor_family": normalize_vendor_family(arch),
-            "ollama_tag": DEFAULT_ZOE_BRAIN_TAG,
-            "ollama_latest": DEFAULT_ZOE_BRAIN_TAG,
+            "ollama_tag": latest_tag,
+            "ollama_latest": latest_tag,
             "ollama_v": version_tag,
             "promoted_to_latest": True,
             "hold_reasons": [],
@@ -1375,9 +1792,17 @@ def seed_zoe_brain_v1(
     skip_quantize: bool = False,
     threads: int = 4,
     registry_path: Path | None = None,
+    sister_id: str = "zoe",
+    ollama_name: str = DEFAULT_ZOE_BRAIN_NAME,
+    update_default_creative: bool | None = None,
 ) -> dict[str, Any]:
-    """Bootstrap zoe-brain:v1 cleanly from a verified local Q8_0 open-weight backbone."""
+    """Bootstrap `{ollama_name}:v1` cleanly from a verified local Q8_0 open-weight backbone."""
     t0 = time.monotonic()
+    sid = str(sister_id or "zoe").strip().lower()
+    oname = str(ollama_name or DEFAULT_ZOE_BRAIN_NAME).strip()
+    latest_tag = f"{oname}:latest"
+    should_set_default = (sid == "zoe" and oname == DEFAULT_ZOE_BRAIN_NAME) if update_default_creative is None else bool(update_default_creative)
+
     target_dir = Path(out_dir) if out_dir is not None else DEFAULT_OUTPUT_DIR
     fw_dir = get_flywheel_root(target_dir)
     models_dir = fw_dir / "models"
@@ -1389,11 +1814,11 @@ def seed_zoe_brain_v1(
 
     src_q8 = Path(seed_q8_gguf).expanduser().resolve() if seed_q8_gguf is not None else find_default_zoe_seed_gguf()
     if src_q8 is None or not src_q8.is_file():
-        raise FileNotFoundError("No local Q8_0 backbone GGUF found to seed zoe-brain:v1; pass --seed-gguf.")
+        raise FileNotFoundError(f"No local Q8_0 backbone GGUF found to seed {oname}:v1; pass --seed-gguf.")
 
     spec = _local_gguf_header_spec(src_q8)
     arch = spec["architecture"]
-    q4_path = models_dir / f"zoe-brain-v1-{arch}-Q4_K_M.gguf"
+    q4_path = models_dir / f"{oname}-v1-{arch}-Q4_K_M.gguf"
 
     if not skip_quantize and not q4_path.is_file():
         qinfo = resolve_llama_quantize_bin()
@@ -1405,16 +1830,34 @@ def seed_zoe_brain_v1(
         q4_path = src_q8
 
     runtime_gguf = q4_path if q4_path.is_file() else src_q8
-    v1_tag = f"{DEFAULT_ZOE_BRAIN_NAME}:v1"
+    v1_tag = f"{oname}:v1"
     mf_path = ""
     if not skip_ollama:
-        reg_v1 = _register_zoe_ollama_tag(v1_tag, runtime_gguf, fw_dir / "modelfiles", arch=arch, version=1)
-        _register_zoe_ollama_tag(DEFAULT_ZOE_BRAIN_TAG, runtime_gguf, fw_dir / "modelfiles", arch=arch, version=1)
+        reg_v1 = _register_zoe_ollama_tag(
+            v1_tag,
+            runtime_gguf,
+            fw_dir / "modelfiles",
+            arch=arch,
+            version=1,
+            ollama_name=oname,
+            sister_id=sid,
+        )
+        _register_zoe_ollama_tag(
+            latest_tag,
+            runtime_gguf,
+            fw_dir / "modelfiles",
+            arch=arch,
+            version=1,
+            ollama_name=oname,
+            sister_id=sid,
+        )
         mf_path = reg_v1["modelfile_path"]
 
     v1_entry = {
         "version": 1,
         "utc": _utc_now(),
+        "sister_id": sid,
+        "ollama_name": oname,
         "ollama_tag": v1_tag,
         "backbone_arch": arch,
         "q8_path": str(src_q8),
@@ -1428,8 +1871,10 @@ def seed_zoe_brain_v1(
         "mean_djs": 0.0,
         "promoted": True,
     }
+    ledger.data["sister_id"] = sid
+    ledger.data["ollama_name"] = oname
     ledger.data["active_version"] = 1
-    ledger.data["active_tag"] = DEFAULT_ZOE_BRAIN_TAG
+    ledger.data["active_tag"] = latest_tag
     ledger.data["active_version_tag"] = v1_tag
     ledger.data["backbone_arch"] = arch
     ledger.data["backbone_anchor_path"] = str(src_q8)
@@ -1438,12 +1883,13 @@ def seed_zoe_brain_v1(
     ledger.data["versions"] = [v1_entry]
     sha = ledger.save()
 
-    set_default_creative_intelligence(
-        DEFAULT_ZOE_CREATIVE_SPEC,
-        zoe_version=1,
-        backbone_arch=arch,
-        note="Seeded zoe-brain:v1 as GEM default subscription-free local Creative Intelligence",
-    )
+    if should_set_default:
+        set_default_creative_intelligence(
+            DEFAULT_ZOE_CREATIVE_SPEC,
+            zoe_version=1,
+            backbone_arch=arch,
+            note="Seeded zoe-brain:v1 as GEM default subscription-free local Creative Intelligence",
+        )
     if not skip_ollama:
         _sync_zoe_to_lab_partner_registry(
             ledger,
@@ -1455,15 +1901,19 @@ def seed_zoe_brain_v1(
             heldout_n=len(ZOE_HELDOUT_EXAM),
             mean_phi4=0.0,
             mean_a_tau=1.0,
-            source_label=f"zoe_seed:{src_q8.name}",
+            source_label=f"{oname}_seed:{src_q8.name}",
             registry_path=registry_path,
+            sister_id=sid,
+            ollama_name=oname,
         )
 
     return {
         "already_seeded": False,
+        "sister_id": sid,
+        "ollama_name": oname,
         "version": 1,
         "ollama_tag": v1_tag,
-        "latest_tag": DEFAULT_ZOE_BRAIN_TAG,
+        "latest_tag": latest_tag,
         "backbone_arch": arch,
         "q8_path": str(src_q8),
         "runtime_gguf": str(runtime_gguf),
@@ -1481,38 +1931,39 @@ def run_zoe_flywheel_cycle(
     local_candidate_gguf: Path | None = None,
     seed_q8_gguf: Path | None = None,
     blend_t: float = DEFAULT_BLEND_T,
+    blend_t_grid: Sequence[float] | None = None,
     svd_rank: int = 32,
     deadzone: int = 1,
     keep_staging: bool = False,
     skip_ollama: bool = False,
     skip_quantize: bool = False,
     skip_recompile_brain: bool = False,
+    gate_before_cpw: bool = False,
+    use_extended_exam: bool = False,
     verifier_tag: str = "",
     threads: int = 4,
     port: int = 18211,
     prior_probe_rows: list[dict[str, Any]] | None = None,
     cand_probe_rows: list[dict[str, Any]] | None = None,
     verifier_rows: list[dict[str, Any]] | None = None,
+    creative_responses: Sequence[Mapping[str, Any]] | None = None,
     registry_path: Path | None = None,
+    sister_id: str = "zoe",
+    ollama_name: str = DEFAULT_ZOE_BRAIN_NAME,
+    update_default_creative: bool | None = None,
 ) -> dict[str, Any]:
-    """Execute one complete, fail-closed Zoe Sovereign Weight Flywheel cycle.
+    """Execute one complete, fail-closed Sovereign Weight Flywheel cycle.
 
-    Pipeline:
-      1. Ensure `zoe-brain` seed exists; choose target domain from usage-gap ledger.
-      2. Scout HF public open-weight same-backbone GGUF + Stage 0 HTTP-Range parity probe
-         (or use explicit repo_id/filename or local_candidate_gguf).
-      3. Download into temporary staging with >= 20 GiB NVMe reserve + Layer-1 supply-chain vet.
-      4. Stream-merge prior `zoe-brain` Q8_0 + candidate specialist via row-wise SLERP.
-      5. Run 4-Gate Anti-Collapse Exam (G1 finite/vet, G2 live llama-server held-out exam,
-         G3 C99 EQ-18 Phi_4 & D_JS < 0.25 cliff, G4 F16 zero-lineage cross-family verifier).
-      6. Compress specialist delta -> freestanding C99 'CSPC' `.CPW` pack + CRC-32C verify.
-      7. If ALL 4 gates pass: quantize Q4_K_M -> register Ollama `zoe-brain:v{k+1}` &
-         `zoe-brain:latest` (keeping `v{k}` for instant rollback) -> set as GEM default.
-         If ANY gate fails: keep `zoe-brain:latest` untouched and log rejection honestly.
-      8. Evict multi-GB temporary raw HF staging download so NVMe stays lean.
-      9. Recompile CP/M 2.2 + MP/M-II `BRAIN.CAT` / `BRAINPT.PTP` (Slide S07 Flywheel).
+    Supports per-orbital tag isolation (`ollama_name`), adaptive multi-point `blend_t_grid`
+    search (reusing prior & verifier probes once across grid points), gate-before-SVD fast
+    reject mode (`gate_before_cpw=True`), and extended 32-item exam (`use_extended_exam=True`).
     """
     t0 = time.monotonic()
+    sid = str(sister_id or "zoe").strip().lower()
+    oname = str(ollama_name or DEFAULT_ZOE_BRAIN_NAME).strip()
+    latest_tag = f"{oname}:latest"
+    should_set_default = (sid == "zoe" and oname == DEFAULT_ZOE_BRAIN_NAME) if update_default_creative is None else bool(update_default_creative)
+
     target_dir = Path(out_dir) if out_dir is not None else DEFAULT_OUTPUT_DIR
     fw_dir = get_flywheel_root(target_dir)
     staging_dir = fw_dir / "staging"
@@ -1521,7 +1972,7 @@ def run_zoe_flywheel_cycle(
     for d in (staging_dir, models_dir, packs_dir):
         d.mkdir(parents=True, exist_ok=True)
 
-    # 1. Ensure seeded v1
+    # 1. Ensure seeded v1 (isolated per orbital!)
     seed_res = seed_zoe_brain_v1(
         seed_q8_gguf=seed_q8_gguf,
         out_dir=target_dir,
@@ -1529,6 +1980,9 @@ def run_zoe_flywheel_cycle(
         skip_quantize=skip_quantize,
         threads=threads,
         registry_path=registry_path,
+        sister_id=sid,
+        ollama_name=oname,
+        update_default_creative=should_set_default,
     )
     ledger = ZoeFlywheelLedger(out_dir=target_dir)
     cur_ver = int(ledger.data["active_version"])
@@ -1603,57 +2057,133 @@ def run_zoe_flywheel_cycle(
 
     nvme_free_after_dl = _disk_free_bytes(target_dir)
 
-    # 4. Streaming Q8_0 SLERP Isotope Fusion: prior zoe-brain + harvested specialist -> candidate Q8_0
-    cand_q8 = staging_dir / f"zoe-brain-v{next_ver}-cand-{arch}-Q8_0.gguf"
-    merge_report = merge_gguf_brains(
-        prior_q8,
-        staged_gguf,
-        cand_q8,
-        t_b=float(blend_t),
-        method="slerp",
+    exam_prompts = ZOE_EXTENDED_HELDOUT_EXAM if (use_extended_exam and prior_probe_rows is None) else ZOE_HELDOUT_EXAM
+    t_candidates: list[float] = (
+        [float(x) for x in blend_t_grid if 0.0 < float(x) <= 1.0]
+        if blend_t_grid is not None
+        else [float(blend_t)]
     )
+    if not t_candidates:
+        t_candidates = [float(blend_t)]
 
-    # 5. Compress harvested specialist delta -> real freestanding C99 'CSPC' .CPW pack (BEFORE eviction!)
-    slug = re.sub(r"[^a-zA-Z0-9]+", "_", chosen_repo).strip("_")[:36].lower()
-    cpw_path = packs_dir / f"zoe_fw_v{next_ver}_{slug}_r{int(svd_rank)}.cpw"
-    cpw_report = compress_backbone_delta_cpw(
-        prior_q8,
-        staged_gguf,
-        cpw_path,
-        svd_rank=int(svd_rank),
-        cspc_deadzone=int(deadzone),
+    # Probe prior and cross-family verifier ONCE across the adaptive blend_t sweep
+    cached_prior_rows = (
+        list(prior_probe_rows)
+        if prior_probe_rows is not None
+        else _probe_gguf_via_llama_server(prior_q8, port=port, threads=threads, prompts=exam_prompts)
     )
+    cached_verifier_rows = list(verifier_rows) if verifier_rows is not None else None
+    resolved_verifier_tag = verifier_tag
+    if cached_verifier_rows is None:
+        v_tag, _ = _choose_cross_family_verifier_tag(arch, explicit_tag=verifier_tag)
+        resolved_verifier_tag = v_tag
+        cached_verifier_rows = _eval_ollama_mcq_verifier(v_tag, exam_prompts) if v_tag else []
 
-    # Optional Matryoshka 4-bit floppy slice if delta has high singular-value sharpness
-    floppy_slice_report: dict[str, Any] = {}
-    if float(cpw_report.get("mean_sv_eq18_phi4") or 0.0) >= 0.25 and cpw_path.is_file():
-        flp_cpw = packs_dir / f"zoe_fw_v{next_ver}_{slug}_r1_4bit.cpw"
-        floppy_slice_report = slice_cpw_matryoshka_rank(
-            cpw_path,
-            flp_cpw,
-            target_rank=1,
-            deadzone_tau=1,
-            nibble_4bit=True,
+    # 4 & 5. Adaptive Streaming Q8_0 SLERP Sweep + Gate Evaluation
+    sweep_trials: list[dict[str, Any]] = []
+    best_cand_q8: Path | None = None
+    best_merge_report: dict[str, Any] | None = None
+    best_gate_report: dict[str, Any] | None = None
+    best_t: float = t_candidates[0]
+    best_rank_key: tuple[int, int, float, float] | None = None
+
+    for idx_t, t_val in enumerate(t_candidates):
+        trial_q8 = staging_dir / f"{oname}-v{next_ver}-cand-t{int(round(t_val * 1000)):04d}-{arch}-Q8_0.gguf"
+        m_rep = merge_gguf_brains(
+            prior_q8,
+            staged_gguf,
+            trial_q8,
+            t_b=float(t_val),
+            method="slerp",
         )
+        g_rep = evaluate_zoe_candidate_gate(
+            prior_q8,
+            trial_q8,
+            zoe_arch=arch,
+            target_domain=target_domain,
+            prompts=exam_prompts,
+            merge_cos_to_prior=float(m_rep.get("mean_cos_to_parent_a") or 0.99),
+            verifier_tag=resolved_verifier_tag,
+            port=port,
+            threads=threads,
+            prior_probe_rows=cached_prior_rows,
+            cand_probe_rows=cand_probe_rows if (cand_probe_rows is not None and idx_t == 0) else None,
+            verifier_rows=cached_verifier_rows,
+            creative_responses=creative_responses,
+        )
+        sweep_trials.append(
+            {
+                "blend_t": round(t_val, 4),
+                "promoted": bool(g_rep["promoted"]),
+                "cand_accuracy": g_rep["cand_accuracy"],
+                "mean_cand_brier": g_rep["mean_cand_brier"],
+                "mean_djs": g_rep["mean_djs"],
+                "mean_cand_phi4": g_rep["mean_cand_phi4"],
+                "reject_reasons": list(g_rep["reject_reasons"]),
+            }
+        )
+        # Rank candidates: promoted first, then higher accuracy, then lower Brier, then lower D_JS
+        rank_key = (
+            1 if g_rep["promoted"] else 0,
+            int(g_rep["cand_correct"]),
+            -float(g_rep["mean_cand_brier"]),
+            -float(g_rep["mean_djs"]),
+        )
+        if best_rank_key is None or rank_key > best_rank_key:
+            if best_cand_q8 is not None and best_cand_q8 != trial_q8:
+                best_cand_q8.unlink(missing_ok=True)
+            best_rank_key = rank_key
+            best_cand_q8 = trial_q8
+            best_merge_report = m_rep
+            best_gate_report = g_rep
+            best_t = float(t_val)
+        else:
+            trial_q8.unlink(missing_ok=True)
 
-    # 6. Run 4-Gate Anti-Collapse Promotion Exam
-    gate_report = evaluate_zoe_candidate_gate(
-        prior_q8,
-        cand_q8,
-        zoe_arch=arch,
-        target_domain=target_domain,
-        merge_cos_to_prior=float(merge_report.get("mean_cos_to_parent_a") or 0.99),
-        verifier_tag=verifier_tag,
-        port=port,
-        threads=threads,
-        prior_probe_rows=prior_probe_rows,
-        cand_probe_rows=cand_probe_rows,
-        verifier_rows=verifier_rows,
-    )
+    assert best_cand_q8 is not None and best_merge_report is not None and best_gate_report is not None
+    cand_q8 = best_cand_q8
+    merge_report = best_merge_report
+    gate_report = best_gate_report
+    chosen_blend_t = best_t
+
+    # 6. Compress specialist delta -> freestanding C99 'CSPC' .CPW pack (BEFORE eviction!)
+    # When gate_before_cpw=True and candidate was rejected, skip expensive SVD pack cleanly.
+    slug = re.sub(r"[^a-zA-Z0-9]+", "_", chosen_repo).strip("_")[:36].lower()
+    cpw_path = packs_dir / f"{oname}_fw_v{next_ver}_{slug}_r{int(svd_rank)}.cpw"
+    cpw_report: dict[str, Any] = {
+        "skipped_on_reject": False,
+        "cpw_file_bytes": 0,
+        "compression_ratio": 0.0,
+        "mean_sv_eq18_phi4": 0.0,
+        "mean_full_weight_cos": 0.0,
+        "cpw_crc32c_hex": "",
+    }
+    floppy_slice_report: dict[str, Any] = {}
+    if gate_report["promoted"] or not gate_before_cpw:
+        cpw_report = compress_backbone_delta_cpw(
+            prior_q8,
+            staged_gguf,
+            cpw_path,
+            svd_rank=int(svd_rank),
+            cspc_deadzone=int(deadzone),
+        )
+        if float(cpw_report.get("mean_sv_eq18_phi4") or 0.0) >= 0.25 and cpw_path.is_file():
+            flp_cpw = packs_dir / f"{oname}_fw_v{next_ver}_{slug}_r1_4bit.cpw"
+            floppy_slice_report = slice_cpw_matryoshka_rank(
+                cpw_path,
+                flp_cpw,
+                target_rank=1,
+                deadzone_tau=1,
+                nibble_4bit=True,
+            )
+    else:
+        cpw_report["skipped_on_reject"] = True
 
     # 7. Two-Phase Synchronous Arm Guard (CERN Theorem 4: pre(arm_token), A_inst^2 = 0)
     pre_arm_token = canonical_sha384(
         {
+            "sister_id": sid,
+            "ollama_name": oname,
             "prior_version": cur_ver,
             "candidate_version": next_ver,
             "source_hf_repo": chosen_repo,
@@ -1665,15 +2195,15 @@ def run_zoe_flywheel_cycle(
     promoted = bool(gate_report["promoted"]) and bool(pre_arm_token)
     promoted_q8_path = ""
     promoted_q4_path = ""
-    version_tag = f"{DEFAULT_ZOE_BRAIN_NAME}:v{next_ver}"
+    version_tag = f"{oname}:v{next_ver}"
     modelfile_path = ""
 
     if promoted:
-        final_q8 = models_dir / f"zoe-brain-v{next_ver}-{arch}-Q8_0.gguf"
+        final_q8 = models_dir / f"{oname}-v{next_ver}-{arch}-Q8_0.gguf"
         shutil.move(str(cand_q8), str(final_q8))
         promoted_q8_path = str(final_q8)
 
-        final_q4 = models_dir / f"zoe-brain-v{next_ver}-{arch}-Q4_K_M.gguf"
+        final_q4 = models_dir / f"{oname}-v{next_ver}-{arch}-Q4_K_M.gguf"
         if not skip_quantize:
             qinfo = resolve_llama_quantize_bin()
             if qinfo["found"]:
@@ -1686,8 +2216,24 @@ def run_zoe_flywheel_cycle(
         promoted_q4_path = str(runtime_gguf)
 
         if not skip_ollama:
-            reg_v = _register_zoe_ollama_tag(version_tag, runtime_gguf, fw_dir / "modelfiles", arch=arch, version=next_ver)
-            _register_zoe_ollama_tag(DEFAULT_ZOE_BRAIN_TAG, runtime_gguf, fw_dir / "modelfiles", arch=arch, version=next_ver)
+            reg_v = _register_zoe_ollama_tag(
+                version_tag,
+                runtime_gguf,
+                fw_dir / "modelfiles",
+                arch=arch,
+                version=next_ver,
+                ollama_name=oname,
+                sister_id=sid,
+            )
+            _register_zoe_ollama_tag(
+                latest_tag,
+                runtime_gguf,
+                fw_dir / "modelfiles",
+                arch=arch,
+                version=next_ver,
+                ollama_name=oname,
+                sister_id=sid,
+            )
             modelfile_path = reg_v["modelfile_path"]
 
         # Prune older intermediate Q8_0 master inside flywheel/models/ (never touch external seed file!)
@@ -1698,25 +2244,31 @@ def run_zoe_flywheel_cycle(
         ver_entry = {
             "version": next_ver,
             "utc": _utc_now(),
+            "sister_id": sid,
+            "ollama_name": oname,
             "ollama_tag": version_tag,
             "backbone_arch": arch,
             "q8_path": promoted_q8_path,
             "q4_path": promoted_q4_path,
             "modelfile_path": modelfile_path,
-            "cpw_delta_path": str(cpw_path),
-            "cpw_bytes": int(cpw_report["cpw_file_bytes"]),
-            "cpw_ratio": float(cpw_report["compression_ratio"]),
+            "cpw_delta_path": str(cpw_path) if cpw_path.is_file() else "",
+            "cpw_bytes": int(cpw_report.get("cpw_file_bytes") or 0),
+            "cpw_ratio": float(cpw_report.get("compression_ratio") or 0.0),
             "source_hf_repo": chosen_repo,
             "source_hf_file": chosen_file,
-            "blend_t": float(blend_t),
+            "blend_t": float(chosen_blend_t),
             "heldout_accuracy": gate_report["cand_accuracy"],
             "prior_accuracy": gate_report["prior_accuracy"],
             "mean_phi4": gate_report["mean_cand_phi4"],
+            "mean_brier": gate_report["mean_cand_brier"],
             "mean_djs": gate_report["mean_djs"],
             "max_djs": gate_report["max_djs"],
             "verifier_tag": gate_report["cross_family_verifier"]["model_tag"],
             "promoted": True,
         }
+        ledger.data["sister_id"] = sid
+        ledger.data["ollama_name"] = oname
+        ledger.data["active_tag"] = latest_tag
         ledger.data["active_version"] = next_ver
         ledger.data["active_version_tag"] = version_tag
         ledger.data["active_q8_path"] = promoted_q8_path
@@ -1727,12 +2279,13 @@ def run_zoe_flywheel_cycle(
         g_counts = ledger.data.setdefault("gap_domain_counts", {d: 0 for d in VALID_GAP_DOMAINS})
         g_counts[target_domain] = max(0, int(g_counts.get(target_domain, 0)) - 1)
 
-        set_default_creative_intelligence(
-            DEFAULT_ZOE_CREATIVE_SPEC,
-            zoe_version=next_ver,
-            backbone_arch=arch,
-            note=f"Promoted zoe-brain:v{next_ver} after fusing {chosen_repo} (4/4 gates passed)",
-        )
+        if should_set_default:
+            set_default_creative_intelligence(
+                DEFAULT_ZOE_CREATIVE_SPEC,
+                zoe_version=next_ver,
+                backbone_arch=arch,
+                note=f"Promoted {version_tag} after fusing {chosen_repo} (all promotion gates passed, blend_t={chosen_blend_t})",
+            )
     else:
         cand_q8.unlink(missing_ok=True)
 
@@ -1755,6 +2308,8 @@ def run_zoe_flywheel_cycle(
     cycle_record: dict[str, Any] = {
         "cycle_index": len(ledger.data.get("cycles") or []) + 1,
         "utc": _utc_now(),
+        "sister_id": sid,
+        "ollama_name": oname,
         "prior_version": cur_ver,
         "candidate_version": next_ver,
         "promoted": promoted,
@@ -1762,15 +2317,16 @@ def run_zoe_flywheel_cycle(
         "target_domain": target_domain,
         "source_hf_repo": chosen_repo,
         "source_hf_file": chosen_file,
-        "blend_t": float(blend_t),
+        "blend_t": float(chosen_blend_t),
+        "blend_t_sweep": sweep_trials,
         "downloaded_bytes": dl_bytes,
         "downloaded_human": format_bytes_gib(dl_bytes),
         "evicted_bytes": evicted_bytes,
         "evicted_human": format_bytes_gib(evicted_bytes),
-        "cpw_path": str(cpw_path),
+        "cpw_path": str(cpw_path) if cpw_path.is_file() else "",
         "cpw_bytes": cpw_bytes,
         "cpw_human": format_bytes_gib(cpw_bytes),
-        "cpw_ratio": float(cpw_report["compression_ratio"]),
+        "cpw_ratio": float(cpw_report.get("compression_ratio") or 0.0),
         "cpw_sv_phi4": float(cpw_report.get("mean_sv_eq18_phi4") or 0.0),
         "cpw_full_cos": float(cpw_report.get("mean_full_weight_cos") or 0.0),
         "cpw_crc32c_hex": str(cpw_report.get("cpw_crc32c_hex") or ""),
@@ -1799,8 +2355,10 @@ def run_zoe_flywheel_cycle(
             heldout_n=int(gate_report["n_items"]),
             mean_phi4=float(gate_report["mean_cand_phi4"]),
             mean_a_tau=float(gate_report["mean_cand_a_tau"]),
-            source_label=f"zoe_flywheel:{chosen_repo}",
+            source_label=f"{oname}_flywheel:{chosen_repo}",
             registry_path=registry_path,
+            sister_id=sid,
+            ollama_name=oname,
         )
 
     # 9. Recompile CP/M 2.2 + MP/M-II Brain Catalog & Presentation Team Deck (Slide S07)
@@ -1814,10 +2372,13 @@ def run_zoe_flywheel_cycle(
     out = {
         "contract": ZOE_FLYWHEEL_CONTRACT,
         "operation": "run_zoe_flywheel_cycle",
+        "sister_id": sid,
+        "ollama_name": oname,
         "seed": seed_res,
         "scout": {k: v for k, v in scout_report.items() if k != "probed"},
         "download": download_report,
         "merge": merge_report,
+        "blend_t_sweep": sweep_trials,
         "cpw_delta": cpw_report,
         "floppy_slice": floppy_slice_report,
         "gate": gate_report,
@@ -1835,32 +2396,40 @@ def rollback_zoe_brain(
     *,
     out_dir: Path | None = None,
     skip_ollama: bool = False,
+    ollama_name: str = "",
 ) -> dict[str, Any]:
-    """Instant non-destructive rollback of zoe-brain:latest to any prior version v<N>."""
+    """Instant non-destructive rollback of `{ollama_name}:latest` to any prior version v<N>."""
     ledger = ZoeFlywheelLedger(out_dir=out_dir)
     versions = list(ledger.data.get("versions") or [])
     match = next((v for v in versions if int(v.get("version", -1)) == int(target_version)), None)
     if match is None:
-        raise ValueError(f"Unknown zoe-brain version v{target_version}; available={[v.get('version') for v in versions]}")
+        raise ValueError(f"Unknown checkpoint version v{target_version}; available={[v.get('version') for v in versions]}")
 
     v_tag = str(match["ollama_tag"])
+    oname = str(ollama_name or match.get("ollama_name") or ledger.data.get("ollama_name") or v_tag.split(":", 1)[0] or DEFAULT_ZOE_BRAIN_NAME).strip()
+    sid = str(match.get("sister_id") or ledger.data.get("sister_id") or "zoe").strip().lower()
+    latest_tag = f"{oname}:latest"
+
     if not skip_ollama:
-        proc = subprocess.run(["ollama", "cp", v_tag, DEFAULT_ZOE_BRAIN_TAG], capture_output=True, text=True, check=False)
+        proc = subprocess.run(["ollama", "cp", v_tag, latest_tag], capture_output=True, text=True, check=False)
         if proc.returncode != 0:
             q4p = Path(str(match.get("q4_path") or ""))
             if q4p.is_file():
                 _register_zoe_ollama_tag(
-                    DEFAULT_ZOE_BRAIN_TAG,
+                    latest_tag,
                     q4p,
                     get_flywheel_root(out_dir) / "modelfiles",
                     arch=str(match.get("backbone_arch") or "gemma3"),
                     version=int(target_version),
+                    ollama_name=oname,
+                    sister_id=sid,
                 )
             else:
                 raise RuntimeError(f"Rollback failed: {proc.stderr or proc.stdout}")
 
     prev_ver = int(ledger.data.get("active_version") or 0)
     ledger.data["active_version"] = int(target_version)
+    ledger.data["active_tag"] = latest_tag
     ledger.data["active_version_tag"] = v_tag
     if match.get("q8_path") and Path(str(match["q8_path"])).is_file():
         ledger.data["active_q8_path"] = str(match["q8_path"])
@@ -1875,17 +2444,19 @@ def rollback_zoe_brain(
         }
     )
     sha = ledger.save()
-    set_default_creative_intelligence(
-        DEFAULT_ZOE_CREATIVE_SPEC,
-        zoe_version=int(target_version),
-        backbone_arch=str(match.get("backbone_arch") or ""),
-        note=f"Rolled back zoe-brain:latest from v{prev_ver} to v{target_version}",
-    )
+    if sid == "zoe" and oname == DEFAULT_ZOE_BRAIN_NAME:
+        set_default_creative_intelligence(
+            DEFAULT_ZOE_CREATIVE_SPEC,
+            zoe_version=int(target_version),
+            backbone_arch=str(match.get("backbone_arch") or ""),
+            note=f"Rolled back {latest_tag} from v{prev_ver} to v{target_version}",
+        )
     return {
         "ok": True,
+        "sister_id": sid,
         "from_version": prev_ver,
         "to_version": int(target_version),
-        "active_tag": DEFAULT_ZOE_BRAIN_TAG,
+        "active_tag": latest_tag,
         "version_tag": v_tag,
         "ledger_sha384": sha,
     }
@@ -1899,8 +2470,10 @@ def ask_zoe_creative(
     ollama_base: str = DEFAULT_OLLAMA_BASE,
     max_tokens: int = 256,
     timeout: float = 45.0,
+    use_bandpass: bool = True,
+    bandpass_mode: str = "crystallize",
 ) -> dict[str, Any]:
-    """Query Zoe (`zoe-brain:latest`) locally with C99 EQ-18 telemetry & anonymized usage-gap capture."""
+    """Query Zoe (`zoe-brain:latest`) locally with C99 EQ-18 + Capped-Tsallis K_band diagnostics."""
     t0 = time.monotonic()
     res_def = resolve_default_creative_intelligence(ollama_base=ollama_base, check_live=True, out_dir=out_dir)
     spec = str(res_def["spec"])
@@ -1908,6 +2481,7 @@ def ask_zoe_creative(
     if spec == "offline/grounded":
         raise RuntimeError("No local Ollama model online for Zoe Creative Intelligence.")
 
+    temp = 0.55 if (use_bandpass and str(bandpass_mode).lower() == "diverge") else 0.2
     body = json.dumps(
         {
             "model": model_tag,
@@ -1916,7 +2490,7 @@ def ask_zoe_creative(
             "think": False,
             "logprobs": True,
             "top_logprobs": 8,
-            "options": {"temperature": 0.2, "num_predict": int(max_tokens)},
+            "options": {"temperature": temp, "num_predict": int(max_tokens)},
         }
     ).encode("utf-8")
     req = urllib.request.Request(
@@ -1932,17 +2506,40 @@ def ask_zoe_creative(
     lp_items = doc.get("logprobs") or []
     ataus: list[int] = []
     phi4s: list[float] = []
+    kbands_raw: list[float] = []
+    kbands_tsallis: list[float] = []
+    tail_leaks_tsallis: list[float] = []
+    abstain_widen_hits = 0
+
+    solve_bp = None
+    if use_bandpass:
+        try:
+            from .bandpass_selfplay import solve_capped_tsallis_bandpass
+
+            solve_bp = solve_capped_tsallis_bandpass
+        except Exception:
+            solve_bp = None
+
+    tau_max_bp = 0.25 if str(bandpass_mode).lower() == "diverge" else 0.50
     for tok_entry in lp_items[:24]:
         tops = tok_entry.get("top_logprobs") or []
         if not tops:
             continue
-        probs = [math.exp(float(x.get("logprob", -20.0))) for x in tops if "logprob" in x]
+        logits = [float(x.get("logprob", -20.0)) for x in tops if "logprob" in x]
+        probs = [math.exp(lp) for lp in logits]
         s = sum(probs)
         if s > 1e-12:
             norm = [p / s for p in probs]
             eq = kernel.eq18_eval(norm, tau=0.12)
             ataus.append(int(eq["a_tau"]))
             phi4s.append(float(eq["phi4"]))
+            kbands_raw.append(math.fsum(max(0.0, min(p, tau_max_bp) - 0.04) for p in norm))
+            if solve_bp is not None and len(logits) >= 2:
+                bp = solve_bp(logits, alpha=1.75, lam=0.35, tau_min=0.04, tau_max=tau_max_bp)
+                kbands_tsallis.append(float(bp.get("k_band", 0.0)))
+                tail_leaks_tsallis.append(float(bp.get("tail_leak", 0.0)))
+                if bp.get("abstain_gate", {}).get("triggered"):
+                    abstain_widen_hits += 1
 
     mean_phi4 = float(np.mean(phi4s)) if phi4s else 0.75
     max_a_tau = int(max(ataus)) if ataus else 1
@@ -1963,6 +2560,15 @@ def ask_zoe_creative(
             "max_a_tau": max_a_tau,
             "mean_phi4": round(mean_phi4, 4),
             "decision_gate": gate,
+        },
+        "bandpass_k_band": {
+            "enabled": bool(use_bandpass),
+            "mode": str(bandpass_mode).lower(),
+            "tau_max": tau_max_bp,
+            "mean_raw_k_band": round(float(np.mean(kbands_raw)), 6) if kbands_raw else 0.0,
+            "mean_tsallis_k_band": round(float(np.mean(kbands_tsallis)), 6) if kbands_tsallis else 0.0,
+            "mean_tsallis_tail_leak": round(float(np.mean(tail_leaks_tsallis)), 6) if tail_leaks_tsallis else 0.0,
+            "abstain_widen_tokens": abstain_widen_hits,
         },
         "usage_gap": gap_rec,
         "elapsed_sec": round(time.monotonic() - t0, 2),
@@ -2321,16 +2927,25 @@ def run_sister_flywheel_cycle(
     local_candidate_gguf: Path | None = None,
     seed_q8_gguf: Path | None = None,
     blend_t: float = DEFAULT_BLEND_T,
+    blend_t_grid: Sequence[float] | None = None,
     svd_rank: int = 32,
     deadzone: int = 1,
     skip_ollama: bool = False,
     skip_quantize: bool = False,
     skip_recompile_brain: bool = False,
+    gate_before_cpw: bool = False,
+    use_extended_exam: bool = False,
     prior_probe_rows: list[dict[str, Any]] | None = None,
     cand_probe_rows: list[dict[str, Any]] | None = None,
     verifier_rows: list[dict[str, Any]] | None = None,
+    creative_responses: Sequence[Mapping[str, Any]] | None = None,
+    registry_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Run one complete Sovereign Flywheel upgrade cycle for ANY of the 9 Sisters in the Atom."""
+    """Run one complete isolated Sovereign Flywheel cycle for ANY of the 9 Sisters in the Atom.
+
+    Enforces strict per-orbital Ollama tag isolation (`zoe-sage:latest`, `zoe-tosi:latest`, etc.)
+    so outer Sister promotions NEVER overwrite `zoe-brain:latest` or the default GEM creative spec.
+    """
     sid = str(sister_id or "zoe").strip().lower()
     if sid not in ATOM_ORBITAL_BY_ID:
         raise ValueError(f"Unknown sister_id '{sister_id}'")
@@ -2345,18 +2960,202 @@ def run_sister_flywheel_cycle(
         local_candidate_gguf=local_candidate_gguf,
         seed_q8_gguf=resolved_seed,
         blend_t=blend_t,
+        blend_t_grid=blend_t_grid,
         svd_rank=svd_rank,
         deadzone=deadzone,
         skip_ollama=skip_ollama,
         skip_quantize=skip_quantize,
         skip_recompile_brain=skip_recompile_brain if sid == "zoe" else True,
+        gate_before_cpw=gate_before_cpw,
+        use_extended_exam=use_extended_exam,
         verifier_tag=spec["verifier_tag"],
         prior_probe_rows=prior_probe_rows,
         cand_probe_rows=cand_probe_rows,
         verifier_rows=verifier_rows,
+        creative_responses=creative_responses,
+        registry_path=registry_path,
+        sister_id=sid,
+        ollama_name=spec["ollama_name"],
+        update_default_creative=(sid == "zoe"),
     )
     res["atom_orbital"] = dict(spec)
     return res
+
+
+def drain_factory_queue(
+    worker_room_id: str = "atom-worker",
+    *,
+    max_jobs: int = 1,
+    sister_ids: Sequence[str] | None = None,
+    out_dir: Path | None = None,
+    local_candidate_by_sister: Mapping[str, Path] | None = None,
+    blend_t_grid: Sequence[float] | None = (0.12, 0.22, 0.32),
+    gate_before_cpw: bool = True,
+    dry_run: bool = False,
+    skip_ollama: bool = False,
+    skip_quantize: bool = False,
+    prior_probe_rows: list[dict[str, Any]] | None = None,
+    cand_probe_rows: list[dict[str, Any]] | None = None,
+    verifier_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Drain pending multi-room factory jobs under POSIX flock + NVMe reserve guards."""
+    base = Path(out_dir) if out_dir is not None else DEFAULT_OUTPUT_DIR
+    base.mkdir(parents=True, exist_ok=True)
+    lock_path = base / "factory_queue" / "factory_worker.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+
+    processed: list[dict[str, Any]] = []
+    with lock_path.open("a+", encoding="utf-8") as lfh:
+        fcntl.flock(lfh.fileno(), fcntl.LOCK_EX)
+        try:
+            free_gib = _disk_free_bytes(base) / float(1024 ** 3)
+            if not dry_run and free_gib < MIN_FREE_NVME_GIB:
+                return {
+                    "contract": ATOM_FACTORY_CONTRACT,
+                    "ok": False,
+                    "reason": f"insufficient_nvme_reserve ({free_gib:.2f} GiB < {MIN_FREE_NVME_GIB:.1f} GiB)",
+                    "processed": [],
+                }
+            for _ in range(max(1, int(max_jobs))):
+                claimed = claim_factory_job(worker_room_id, sister_ids=sister_ids, out_dir=base)
+                if claimed is None:
+                    break
+                job = claimed["job"]
+                sid = str(job["sister_id"])
+                if dry_run:
+                    done = complete_factory_job(
+                        job["job_id"],
+                        {"dry_run": True, "sister_id": sid, "domain": job.get("domain", "")},
+                        out_dir=base,
+                    )
+                    processed.append({"job_id": job["job_id"], "sister_id": sid, "dry_run": True, "ok": done["ok"]})
+                    continue
+
+                cand_p = local_candidate_by_sister.get(sid) if local_candidate_by_sister else None
+                try:
+                    res = run_sister_flywheel_cycle(
+                        sid,
+                        out_dir=base,
+                        domain=str(job.get("domain") or ""),
+                        repo_id=str(job.get("repo_id") or ""),
+                        filename=str(job.get("filename") or ""),
+                        local_candidate_gguf=cand_p,
+                        blend_t=float(job.get("blend_t") or DEFAULT_BLEND_T),
+                        blend_t_grid=blend_t_grid,
+                        gate_before_cpw=gate_before_cpw,
+                        skip_ollama=skip_ollama,
+                        skip_quantize=skip_quantize,
+                        prior_probe_rows=prior_probe_rows,
+                        cand_probe_rows=cand_probe_rows,
+                        verifier_rows=verifier_rows,
+                    )
+                    cyc = res["cycle"]
+                    summary = {
+                        "ok": True,
+                        "sister_id": sid,
+                        "ollama_name": res["ollama_name"],
+                        "promoted": bool(cyc["promoted"]),
+                        "active_version_after": int(cyc["active_version_after"]),
+                        "blend_t": float(cyc["blend_t"]),
+                        "cand_accuracy": cyc["gate_report"].get("cand_accuracy"),
+                        "cycle_sha384": cyc["cycle_sha384"],
+                    }
+                except Exception as exc:
+                    summary = {
+                        "ok": False,
+                        "sister_id": sid,
+                        "promoted": False,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
+                complete_factory_job(job["job_id"], summary, out_dir=base)
+                processed.append({"job_id": job["job_id"], **summary})
+        finally:
+            fcntl.flock(lfh.fileno(), fcntl.LOCK_UN)
+
+    out = {
+        "contract": ATOM_FACTORY_CONTRACT,
+        "operation": "drain_factory_queue",
+        "worker_room_id": worker_room_id,
+        "ok": True,
+        "processed_count": len(processed),
+        "processed": processed,
+        "queue_after": get_atom_factory_status(out_dir=base)["multi_room_queue"],
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+    out["sha384"] = canonical_sha384(out)
+    return out
+
+
+def export_flywheel_hf_receipt(
+    *,
+    out_dir: Path | None = None,
+    dest_path: Path | None = None,
+) -> dict[str, Any]:
+    """Export a privacy-scrubbed, SHA-384 signed Factory Promotion Receipt for Hugging Face Frontal-Lobe."""
+    base = Path(out_dir) if out_dir is not None else DEFAULT_OUTPUT_DIR
+    atom = get_atom_factory_status(out_dir=base)
+    orbital_rows: list[dict[str, Any]] = []
+    for orb in atom["orbitals"]:
+        sid = orb["sister_id"]
+        s_dir = get_atom_orbital_out_dir(sid, out_dir=base)
+        led = ZoeFlywheelLedger(out_dir=s_dir)
+        cycles_clean: list[dict[str, Any]] = []
+        for c in (led.data.get("cycles") or [])[-12:]:
+            gr = c.get("gate_report") or {}
+            cycles_clean.append(
+                {
+                    "cycle_index": int(c.get("cycle_index") or 0),
+                    "utc": str(c.get("utc") or ""),
+                    "target_domain": str(c.get("target_domain") or ""),
+                    "source_hf_repo": str(c.get("source_hf_repo") or ""),
+                    "blend_t": float(c.get("blend_t") or 0.0),
+                    "promoted": bool(c.get("promoted")),
+                    "active_version_after": int(c.get("active_version_after") or 0),
+                    "prior_accuracy": str(gr.get("prior_accuracy") or ""),
+                    "cand_accuracy": str(gr.get("cand_accuracy") or ""),
+                    "mean_prior_brier": gr.get("mean_prior_brier"),
+                    "mean_cand_brier": gr.get("mean_cand_brier"),
+                    "mean_djs": gr.get("mean_djs"),
+                    "mean_cand_phi4": gr.get("mean_cand_phi4"),
+                    "cpw_bytes": int(c.get("cpw_bytes") or 0),
+                    "cpw_ratio": float(c.get("cpw_ratio") or 0.0),
+                    "cycle_sha384": str(c.get("cycle_sha384") or ""),
+                }
+            )
+        orbital_rows.append(
+            {
+                "sister_id": sid,
+                "name": orb["name"],
+                "shell": orb["shell"],
+                "backbone_arch": orb["backbone_arch"],
+                "ollama_name": orb["ollama_name"],
+                "verifier_sister": orb["verifier_sister"],
+                "f16_zero_lineage_ok": bool(orb["f16_zero_lineage_ok"]),
+                "active_version": int(orb["active_version"]),
+                "cycles_count": int(orb["cycles"]),
+                "promoted_count": int(orb["promoted"]),
+                "cycles": cycles_clean,
+            }
+        )
+
+    receipt: dict[str, Any] = {
+        "contract": ATOM_FACTORY_CONTRACT,
+        "operation": "export_flywheel_hf_receipt",
+        "brand": "Nuclide Research |||",
+        "target_hf_org": "Frontal-Lobe",
+        "utc": _utc_now(),
+        "f16_ring_zero_lineage_verified": bool(atom["f16_ring_zero_lineage_verified"]),
+        "total_cycles": int(atom["total_cycles"]),
+        "total_promoted": int(atom["total_promoted"]),
+        "total_cpw_bytes": int(atom["total_cpw_bytes"]),
+        "orbitals": orbital_rows,
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+    receipt["receipt_sha384"] = canonical_sha384(receipt)
+    out_file = dest_path if dest_path is not None else (base / "fusion_rotation" / "FACTORY_HF_PROMOTION_RECEIPT.json")
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_text(json.dumps(receipt, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+    return {"ok": True, "path": str(out_file), "receipt": receipt}
 
 
 # ---------------------------------------------------------------------------

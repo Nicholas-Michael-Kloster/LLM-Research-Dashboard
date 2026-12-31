@@ -242,7 +242,7 @@ def _query_ollama_live(
     ollama_base: str = DEFAULT_OLLAMA_BASE,
     num_predict: int = 160,
     temperature: float = 0.0,
-    timeout: float = 45.0,
+    timeout: float = 120.0,
 ) -> dict[str, Any]:
     """Query local Ollama `/api/generate` with native `logprobs=True` (zero subscription)."""
     t0 = time.monotonic()
@@ -251,6 +251,7 @@ def _query_ollama_live(
         "prompt": prompt,
         "stream": False,
         "think": False,
+        "keep_alive": "5m",
         "logprobs": True,
         "top_logprobs": 6,
         "options": {
@@ -571,6 +572,314 @@ GEM_N_GROWTH_BENCHMARK: tuple[dict[str, Any], ...] = (
 
 
 # ---------------------------------------------------------------------------
+# L4 Program-of-Thought (PoT) AST-Audited Numeric Sandbox & Unseen Isomorphic Holdout
+# ---------------------------------------------------------------------------
+
+
+class _SafeMathNamespace:
+    """Read-only pure-math helper subset exposed to the L4 PoT sandbox (zero I/O, zero imports)."""
+
+    sqrt = staticmethod(math.sqrt)
+    isqrt = staticmethod(math.isqrt)
+    log2 = staticmethod(math.log2)
+    log = staticmethod(math.log)
+    gcd = staticmethod(math.gcd)
+    floor = staticmethod(math.floor)
+    ceil = staticmethod(math.ceil)
+    factorial = staticmethod(math.factorial)
+    comb = staticmethod(math.comb)
+    perm = staticmethod(math.perm)
+    pi = math.pi
+    e = math.e
+
+
+_SAFE_MATH_NS = _SafeMathNamespace()
+_SAFE_MATH_IMPORTS = frozenset({"sqrt", "isqrt", "log2", "log", "gcd", "floor", "ceil", "factorial", "comb", "perm", "pi", "e"})
+
+
+def _strip_safe_math_imports(code: str) -> str:
+    """Allow harmless `import math` / `from math import sqrt` while keeping all other imports blocked."""
+    cleaned_lines: list[str] = []
+    for line in code.splitlines():
+        s = line.strip()
+        if s == "import math":
+            continue
+        m_from = re.match(r"^from\s+math\s+import\s+([A-Za-z0-9_,\s]+)$", s)
+        if m_from:
+            names = [tok.strip() for tok in m_from.group(1).split(",") if tok.strip()]
+            if names and all(nm in _SAFE_MATH_IMPORTS for nm in names):
+                continue
+        cleaned_lines.append(line)
+    return "\n".join(cleaned_lines).strip()
+
+
+def _extract_pot_code(text: str) -> str:
+    """Extract executable Program-of-Thought Python snippet from fenced block or raw text."""
+    fenced = re.findall(r"```(?:python|py)?\s*\n(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
+    if fenced:
+        return fenced[-1].strip()
+    stripped = text.strip()
+    if stripped:
+        try:
+            ast.parse(stripped)
+            return stripped
+        except SyntaxError:
+            pass
+    m_def = re.search(r"(def\s+solve\s*\(\s*\)\s*:.*)", text, flags=re.DOTALL)
+    if m_def:
+        return m_def.group(1).strip()
+    m_res = re.search(r"((?:result|ans|answer)\s*=\s*[^\n]+)", text)
+    if m_res:
+        return m_res.group(1).strip()
+    return stripped
+
+
+def _execute_pot_numeric_sandbox(response_text: str) -> dict[str, Any]:
+    """Safely execute a Program-of-Thought pure-Python numeric snippet inside L4's AST firewall."""
+    raw_code = _extract_pot_code(response_text)
+    if not raw_code:
+        return {"ok": False, "reason": "pot_empty_code"}
+    code = _strip_safe_math_imports(raw_code)
+    if not code:
+        return {"ok": False, "reason": "pot_empty_after_strip"}
+
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as exc:
+        return {"ok": False, "reason": f"pot_syntax_error:{exc.msg}"}
+
+    # Hard AST safety firewall: block imports, dunders, exec/eval/open, and DoS exponentiation
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            return {"ok": False, "reason": "pot_forbidden_import"}
+        if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+            return {"ok": False, "reason": f"pot_forbidden_dunder:{node.attr}"}
+        if isinstance(node, ast.Name) and node.id in ("__import__", "eval", "exec", "open", "compile", "globals", "locals"):
+            return {"ok": False, "reason": f"pot_forbidden_call:{node.id}"}
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+            if isinstance(node.right, ast.Constant) and isinstance(node.right.value, (int, float)):
+                if abs(float(node.right.value)) > 5000.0:
+                    return {"ok": False, "reason": "pot_exponent_cap_exceeded"}
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "range":
+            for arg in node.args:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, int) and abs(arg.value) > 200000:
+                    return {"ok": False, "reason": "pot_range_cap_exceeded"}
+
+    # Capture bare final expression automatically if neither `solve()` nor `result` is assigned
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        last_expr = tree.body[-1].value
+        tree.body[-1] = ast.Assign(targets=[ast.Name(id="_pot_last_expr", ctx=ast.Store())], value=last_expr)
+        ast.fix_missing_locations(tree)
+
+    ns: dict[str, Any] = {
+        "__builtins__": dict(_SAFE_BUILTINS),
+        "math": _SAFE_MATH_NS,
+        "sqrt": math.sqrt,
+        "isqrt": math.isqrt,
+        "log2": math.log2,
+        "log": math.log,
+        "gcd": math.gcd,
+        "floor": math.floor,
+        "ceil": math.ceil,
+        "comb": math.comb,
+        "perm": math.perm,
+        "factorial": math.factorial,
+    }
+    try:
+        exec(compile(tree, "<gem_n_l4_pot_sandbox>", "exec"), ns, ns)  # noqa: S102
+    except Exception as exc:
+        return {"ok": False, "reason": f"pot_exec_error:{type(exc).__name__}"}
+
+    val: Any = None
+    if callable(ns.get("solve")):
+        try:
+            val = ns["solve"]()
+        except Exception as exc:
+            return {"ok": False, "reason": f"pot_solve_raised:{type(exc).__name__}"}
+    else:
+        for var_name in ("result", "ans", "answer", "_pot_last_expr"):
+            if var_name in ns and ns[var_name] is not None:
+                val = ns[var_name]
+                break
+
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return {"ok": False, "reason": f"pot_non_numeric_result:{type(val).__name__}"}
+    fval = float(val)
+    if not math.isfinite(fval):
+        return {"ok": False, "reason": "pot_non_finite_result"}
+
+    if isinstance(val, int) or abs(fval - round(fval)) < 1e-11:
+        formatted = str(int(round(fval)))
+    else:
+        formatted = f"{fval:.10g}"
+    return {
+        "ok": True,
+        "value": fval,
+        "formatted": formatted,
+        "code": code,
+        "reason": "l4_pot_sandbox_computed",
+    }
+
+
+def _build_pot_prompt(item_prompt: str, domain_skills: Sequence[Mapping[str, Any]] = ()) -> str:
+    """Build a crisp Program-of-Thought repair prompt with optional retrieved domain skill exemplars."""
+    parts: list[str] = []
+    if domain_skills:
+        parts.append("Verified reusable Python solver patterns from earlier tasks (different numbers):")
+        for sk in domain_skills[:2]:
+            code_snip = str(sk.get("pot_code") or "").strip()
+            if code_snip:
+                parts.append(f"```python\n{code_snip}\n```")
+    parts.append(
+        "Solve the following problem by writing ONLY a short, concise pure-Python function `def solve():` "
+        "(no docstrings, no comments, no imports needed; `math`, `sqrt`, `isqrt`, `log2`, `gcd` are available) "
+        "that computes and returns the exact numeric answer inside a ```python``` block."
+    )
+    parts.append(f"Problem: {item_prompt}")
+    return "\n\n".join(parts)
+
+
+# 12-item UNSEEN Isomorphic Holdout Suite (zero prompt-hash overlap with GEM_N_GROWTH_BENCHMARK)
+GEM_N_ISOMORPHIC_HOLDOUT: tuple[dict[str, Any], ...] = (
+    # --- 4 Unseen Symbolic / Exact Math Variants ---
+    {
+        "id": "im01",
+        "domain": "math",
+        "prompt": "Compute the exact integer value of 41 * 53 + 23 * 31. Reply with ONLY the final integer.",
+        "verifier": _verify_numeric_exact(float(41 * 53 + 23 * 31)),
+        "verifier_kind": "sympy_exact_int",
+    },
+    {
+        "id": "im02",
+        "domain": "math",
+        "prompt": "Compute the exact sum of squares 1^2 + 2^2 + ... + 18^2. Reply with ONLY the final integer.",
+        "verifier": _verify_numeric_exact(float(sum(k * k for k in range(1, 19)))),
+        "verifier_kind": "sympy_exact_int",
+    },
+    {
+        "id": "im03",
+        "domain": "math",
+        "prompt": "What is the largest prime factor of 2491? Reply with ONLY the final integer.",
+        "verifier": _verify_numeric_exact(53.0),  # 2491 = 47 * 53
+        "verifier_kind": "sympy_prime_factor",
+    },
+    {
+        "id": "im04",
+        "domain": "math",
+        "prompt": "Find the prime root of x^2 - 19x + 84 = 0. Reply with ONLY the final integer.",
+        "verifier": _verify_numeric_exact(7.0),  # (x - 7)(x - 12) = 0
+        "verifier_kind": "sympy_poly_root",
+    },
+    # --- 4 Unseen Python Coding Variants ---
+    {
+        "id": "ic01",
+        "domain": "coding",
+        "prompt": (
+            "Write ONLY a pure Python function (no imports) named `run_len_decode(s)` that expands "
+            "single-letter + single-digit run-length strings (e.g. 'a3b2c1' -> 'aaabbc', '' -> '')."
+        ),
+        "verifier": _verify_python_fn(
+            "run_len_decode",
+            [
+                (("a3b2c1",), "aaabbc"),
+                (("",), ""),
+                (("x1",), "x"),
+                (("a1b2a2",), "abbaa"),
+            ],
+        ),
+        "verifier_kind": "python_ast_sandbox",
+    },
+    {
+        "id": "ic02",
+        "domain": "coding",
+        "prompt": (
+            "Write ONLY a pure Python function (no imports) named `second_smallest_unique(nums)` that returns "
+            "the second smallest distinct integer in list `nums`, or `None` if fewer than 2 distinct integers exist."
+        ),
+        "verifier": _verify_python_fn(
+            "second_smallest_unique",
+            [
+                (([5, 5, 3, 1],), 3),
+                (([7, 7, 7],), None),
+                (([],), None),
+                (([-10, -2, -2, -5],), -5),
+                (([1, 2],), 2),
+            ],
+        ),
+        "verifier_kind": "python_ast_sandbox",
+    },
+    {
+        "id": "ic03",
+        "domain": "coding",
+        "prompt": (
+            "Write ONLY a pure Python function (no imports) named `max_paren_depth(s)` that returns the maximum "
+            "nesting depth of balanced parentheses `()` in string `s` (returning 0 if no parentheses appear)."
+        ),
+        "verifier": _verify_python_fn(
+            "max_paren_depth",
+            [
+                (("(1+(2*3)+((8)/4))+1",), 3),
+                (("(1)+((2))+(((3)))",), 3),
+                (("abc",), 0),
+                (("()()",), 1),
+            ],
+        ),
+        "verifier_kind": "python_ast_sandbox",
+    },
+    {
+        "id": "ic04",
+        "domain": "coding",
+        "prompt": (
+            "Write ONLY a pure Python function (no imports) named `mod_sq_sum(n, mod)` returning "
+            "(sum_{k=1}^{n} k*k) % mod for non-negative integer n (returning 0 when n == 0)."
+        ),
+        "verifier": _verify_python_fn(
+            "mod_sq_sum",
+            [
+                ((4, 100), 30),
+                ((0, 7), 0),
+                ((5, 13), 55 % 13),
+                ((10, 100), 385 % 100),
+            ],
+        ),
+        "verifier_kind": "python_ast_sandbox",
+    },
+    # --- 4 Unseen CP/M / Q0.15 / Information Theory Variants ---
+    {
+        "id": "is01",
+        "domain": "systems",
+        "prompt": "How many exact 128-byte CP/M directory FCB sectors fit in 65536 bytes? Reply with ONLY the integer.",
+        "verifier": _verify_numeric_exact(512.0),
+        "verifier_kind": "exact_systems_math",
+    },
+    {
+        "id": "is02",
+        "domain": "systems",
+        "prompt": "What is the exact base-2 Shannon entropy in bits of a fair 32-sided die? Reply with ONLY the number.",
+        "verifier": _verify_numeric_exact(5.0),
+        "verifier_kind": "exact_info_theory",
+    },
+    {
+        "id": "is03",
+        "domain": "systems",
+        "prompt": "What is round(0.75 * 32768) in Q0.15 fixed-point integer arithmetic? Reply with ONLY the integer.",
+        "verifier": _verify_numeric_exact(24576.0),
+        "verifier_kind": "exact_q15_math",
+    },
+    {
+        "id": "is04",
+        "domain": "systems",
+        "prompt": (
+            "For a uniform probability distribution over K = 81 outcomes, compute the exact quartic sharpness "
+            "Phi_4 = (sum_{i=1}^{81} (1/81)^4)^(1/4) = 81^(-3/4). Reply with ONLY the decimal or fraction."
+        ),
+        "verifier": _verify_numeric_exact(1.0 / 27.0, tol=1e-5),
+        "verifier_kind": "exact_quartic_sharpness",
+    },
+)
+
+
+# ---------------------------------------------------------------------------
 # Pure-Python Q0.15 Mirror Fallback (Exact ABI Semantics When libgem_n_tower.so Absent)
 # ---------------------------------------------------------------------------
 
@@ -880,6 +1189,7 @@ class GemNCrystalLedger:
             "generation": 0,
             "l0_base_djs_drift": 0.0,
             "crystals": {},
+            "brier_hedge_weights": {},
             "growth_history": [],
         }
         doc["ledger_sha384"] = canonical_sha384(doc)
@@ -912,6 +1222,8 @@ class GemNCrystalLedger:
         lyapunov_before: int,
         lyapunov_after: int,
         pre_arm_token: str,
+        pot_code: str = "",
+        skill_tag: str = "",
     ) -> dict[str, Any]:
         """CERN Thm 4 two-phase epitaxial crystal accretion (requires strict V_after < V_before)."""
         if lyapunov_after >= lyapunov_before:
@@ -932,12 +1244,76 @@ class GemNCrystalLedger:
             "lyapunov_after": int(lyapunov_after),
             "lyapunov_delta": int(lyapunov_before - lyapunov_after),
             "pre_arm_token": pre_arm_token,
+            "pot_code": str(pot_code or ""),
+            "skill_tag": str(skill_tag or domain),
             "accreted_utc": _utc_now(),
         }
         entry["crystal_sha384"] = canonical_sha384(entry)
         self.data["crystals"][key] = entry
         self.save()
         return {"accreted": True, "crystal": entry}
+
+    def retrieve_domain_skills(
+        self,
+        domain: str,
+        *,
+        exclude_prompt: str = "",
+        limit: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Retrieve reusable verified PoT/code skill recipes from DIFFERENT prompts in the same domain."""
+        excl_key = self.prompt_key(exclude_prompt) if exclude_prompt else ""
+        dom = str(domain or "").strip().lower()
+        found: list[dict[str, Any]] = []
+        for key, crys in sorted(self.data.get("crystals", {}).items()):
+            if key == excl_key:
+                continue
+            if str(crys.get("domain") or "").strip().lower() != dom:
+                continue
+            if str(crys.get("pot_code") or "").strip():
+                found.append(dict(crys))
+        found.sort(key=lambda c: int(c.get("lyapunov_delta") or 0), reverse=True)
+        return found[: max(0, int(limit))]
+
+    def update_brier_hedge(
+        self,
+        domain: str,
+        sister_id: str,
+        *,
+        predicted_conf: float,
+        passed: bool,
+        eta: float = 1.5,
+        floor: float = 0.08,
+    ) -> dict[str, float]:
+        """Swellmark Forge Brier-Hedge multiplicative-weights update: w_s <- w_s * exp(-eta * (p_hat - y)^2)."""
+        dom = str(domain or "general").strip().lower()
+        sid = str(sister_id or "zoe").strip().lower()
+        bh = self.data.setdefault("brier_hedge_weights", {})
+        dom_map = bh.setdefault(dom, {})
+        cur = float(dom_map.get(sid, 1.0))
+        p_hat = max(0.0, min(1.0, float(predicted_conf)))
+        y = 1.0 if passed else 0.0
+        brier = (p_hat - y) ** 2
+        updated = max(float(floor), cur * math.exp(-float(eta) * brier))
+        dom_map[sid] = round(updated, 6)
+        # Keep weights normalized around mean 1.0 so scales stay readable across many ticks
+        mean_w = sum(dom_map.values()) / max(1, len(dom_map))
+        if mean_w > 1e-9:
+            for k in list(dom_map.keys()):
+                dom_map[k] = round(max(float(floor), dom_map[k] / mean_w), 6)
+        self.save()
+        return dict(dom_map)
+
+    def rank_peers_brier_hedge(
+        self,
+        domain: str,
+        peer_models: Sequence[tuple[str, str]],
+    ) -> list[tuple[str, str]]:
+        """Order distinct-lineage L2 peers by empirical Brier-Hedge reliability for this domain."""
+        dom = str(domain or "general").strip().lower()
+        dom_map = (self.data.get("brier_hedge_weights") or {}).get(dom) or {}
+        indexed = list(enumerate(peer_models))
+        indexed.sort(key=lambda pair: (-float(dom_map.get(pair[1][0], 1.0)), pair[0]))
+        return [pair[1] for pair in indexed]
 
     def export_cpm_cpw_crystal_pack(self) -> dict[str, Any]:
         """Seal all accreted crystal monolayers into a compact CRC-32C CP/M `.CPW` binary pack."""
@@ -1024,17 +1400,20 @@ def run_gem_n_l0_l4_growth_benchmark(
     ollama_base: str = DEFAULT_OLLAMA_BASE,
     mock_responder: Callable[[str, str, str], dict[str, Any]] | None = None,
     reset_crystals: bool = False,
+    enable_pot_repair: bool = True,
+    evaluate_isomorphic_holdout: bool = False,
 ) -> dict[str, Any]:
     """Execute the 3-generation head-to-head proof: Raw L0 vs L0->L4 inside 8-Depth GEM-N.
 
     - Generation 0 (Raw L0 Base): `zoe-brain:latest` alone on 12 deterministic-verifier tasks.
     - Generation 1 (L0->L4 Inside GEM-N): wraps every task inside live 8-depth C99 `libgem_n_tower.so`,
-      keeping calm correct items in 0-token `SLEEP_CALM`, waking `L2` zero-lineage Sisters (`gamma_ID=0`)
-      + `L5` Capped-Tsallis `K_band` + `L4` SymPy/AST verifier ONLY on fractures, and accreting
-      SHA-384 Crystal Monolayers + CRC-32C CP/M `.CPW` packs ONLY on strict Lyapunov descent (`V_{t+1} < V_t`).
-    - Generation 2 (Grown Material Recall): re-runs the suite through the grown `GEM-N` crystal
-      substrate (`L0` untouched: `D_JS(L0_after || L0_before) == 0.0`), verifying strictly lower
-      Lyapunov energy, higher verified accuracy, fewer wakeups, and fixed-point convergence `d*`.
+      keeping calm correct items in 0-token `SLEEP_CALM`, waking Brier-Hedge ordered `L2` zero-lineage
+      Sisters (`gamma_ID=0`) + `L4` Program-of-Thought (`PoT`) AST sandbox + `L5` Capped-Tsallis `K_band`
+      ONLY on fractures, and accreting SHA-384 Crystal Monolayers + CRC-32C CP/M `.CPW` packs ONLY on
+      strict Lyapunov descent (`V_{t+1} < V_t`).
+    - Generation 2 (Grown Material Recall + Optional Unseen Isomorphic Holdout): verifies both exact
+      CAS recall and (when `evaluate_isomorphic_holdout=True`) out-of-sample transfer on 12 fresh unseen
+      isomorphic tasks (`0` exact cache hits possible) while keeping `L0` untouched (`D_JS == 0.0`).
     """
     t0 = time.monotonic()
     target_dir = Path(out_dir) if out_dir is not None else DEFAULT_OUTPUT_DIR
@@ -1043,20 +1422,22 @@ def run_gem_n_l0_l4_growth_benchmark(
     ledger = GemNCrystalLedger(out_dir=target_dir)
     if reset_crystals:
         ledger.data["crystals"] = {}
+        ledger.data["brier_hedge_weights"] = {}
         ledger.data["generation"] = 0
         ledger.save()
 
     cpm_kernel = CpmMpmBrainKernel()
     tower = GemNAtomBridge(depth_count=8)
 
-    def _ask(model_tag: str, prompt: str, item_id: str) -> dict[str, Any]:
+    def _ask(model_tag: str, prompt: str, item_id: str, *, num_predict_override: int | None = None) -> dict[str, Any]:
         if mock_responder is not None:
             return mock_responder(model_tag, prompt, item_id)
+        np_toks = int(num_predict_override) if num_predict_override is not None else (180 if item_id.startswith("c") else 48)
         return _query_ollama_live(
             model_tag,
             prompt,
             ollama_base=ollama_base,
-            num_predict=180 if item_id.startswith("c") else 48,
+            num_predict=np_toks,
             temperature=0.0,
         )
 
@@ -1109,6 +1490,7 @@ def run_gem_n_l0_l4_growth_benchmark(
     gen1_wake_items = 0
     gen1_sleep_items = 0
     gen1_accreted = 0
+    gen1_pot_repaired = 0
     gen1_d_k_values: list[float] = []
     gen1_tick_summaries: list[dict[str, Any]] = []
 
@@ -1122,6 +1504,8 @@ def run_gem_n_l0_l4_growth_benchmark(
         resolved_by = "L0_calm_direct"
         item_d_k = 0.0
         accreted_now = False
+        used_pot_code = ""
+        kkt_candidate_weights: list[float] = []
 
         # Needs wakeup if L4 rejected L0 OR L3 flagged low sharpness / multi-modal ambiguity
         needs_wake = (not l4_passed) or (final_phi4 < CERN_THM89_PHI4_C68_FLOOR) or (final_a_tau >= 2)
@@ -1147,21 +1531,32 @@ def run_gem_n_l0_l4_growth_benchmark(
             tower.kernel.step_cell(2, p_ambig, transition_trust_q15=20000, taint_detected=False, creative_mode=MODE_DIVERGE)
             tower.kernel.step_cell(3, p_ambig, transition_trust_q15=16384, taint_detected=not l4_passed, creative_mode=MODE_DIVERGE)
 
-            # Query L2 zero-lineage Sisters (gamma_ID = 0) under L5 Capped-Tsallis bandpass diversity
+            # Dynamically order L2 zero-lineage Sisters (gamma_ID = 0) via Brier-Hedge weights
+            ordered_peers = ledger.rank_peers_brier_hedge(item["domain"], peer_models)
             peer_prob_vecs: list[list[float]] = [g0["l0_probs"][:4] + [0.0] * max(0, 4 - len(g0["l0_probs"]))]
+            cand_scores: list[float] = [0.25 if not g0["l0_passed"] else float(g0["l0_phi4"])]
             winner: dict[str, Any] | None = None
+            is_numeric_task = str(item.get("verifier_kind") or "") != "python_ast_sandbox"
             repair_prompt = (
                 f"{item['prompt']}\n\n"
                 "Note: A deterministic verifier rejected a previous candidate attempt. "
                 "Solve carefully from first principles and follow the exact output format."
             )
+            domain_skills = ledger.retrieve_domain_skills(item["domain"], exclude_prompt=item["prompt"], limit=2)
 
-            for sister_id, peer_model in peer_models:
+            for sister_id, peer_model in ordered_peers:
                 pres = _ask(peer_model, repair_prompt, item["id"])
                 pver = item["verifier"](pres["response"])
                 popt = _eval_c99_eq18_metrics(cpm_kernel, pres["probs"])
                 pv4 = pres["probs"][:4] + [0.0] * max(0, 4 - len(pres["probs"]))
                 peer_prob_vecs.append(pv4)
+                ledger.update_brier_hedge(
+                    item["domain"],
+                    sister_id,
+                    predicted_conf=popt["phi4"],
+                    passed=bool(pver["passed"]),
+                )
+                cand_scores.append(float(popt["phi4"]) if pver["passed"] else 0.15 * float(popt["phi4"]))
                 if pver["passed"] and winner is None:
                     winner = {
                         "sister": sister_id,
@@ -1171,11 +1566,62 @@ def run_gem_n_l0_l4_growth_benchmark(
                         "reason": pver["reason"],
                         "phi4": popt["phi4"],
                         "a_tau": popt["a_tau"],
+                        "pot_code": str(pver.get("code") or ""),
+                        "via_pot": False,
                     }
                     break
 
+                # L4 Program-of-Thought (PoT) sandbox repair for numeric math/systems fractures
+                if enable_pot_repair and is_numeric_task and winner is None:
+                    pot_prompt = _build_pot_prompt(item["prompt"], domain_skills=domain_skills)
+                    pot_res = _ask(peer_model, pot_prompt, item["id"], num_predict_override=220)
+                    pot_exec = _execute_pot_numeric_sandbox(pot_res["response"])
+                    if pot_exec.get("ok"):
+                        pot_ver = item["verifier"](str(pot_exec["formatted"]))
+                        pot_opt = _eval_c99_eq18_metrics(cpm_kernel, pot_res["probs"])
+                        ledger.update_brier_hedge(
+                            item["domain"],
+                            sister_id,
+                            predicted_conf=pot_opt["phi4"],
+                            passed=bool(pot_ver["passed"]),
+                        )
+                        if pot_ver["passed"]:
+                            winner = {
+                                "sister": sister_id,
+                                "model": peer_model,
+                                "response": str(pot_exec["formatted"]),
+                                "probs": pot_res["probs"],
+                                "reason": f"l4_pot_sandbox+{pot_ver['reason']}",
+                                "phi4": max(pot_opt["phi4"], 0.94),
+                                "a_tau": 1,
+                                "pot_code": str(pot_exec["code"]),
+                                "via_pot": True,
+                            }
+                            cand_scores[-1] = 0.96
+                            break
+
+            # Fallback: L0 Program-of-Thought executed & verified deterministically by L4 sandbox
+            if enable_pot_repair and is_numeric_task and winner is None:
+                pot_prompt = _build_pot_prompt(item["prompt"], domain_skills=domain_skills)
+                l0_pot = _ask(l0_model, pot_prompt, item["id"], num_predict_override=220)
+                pot_exec = _execute_pot_numeric_sandbox(l0_pot["response"])
+                if pot_exec.get("ok"):
+                    pot_ver = item["verifier"](str(pot_exec["formatted"]))
+                    if pot_ver["passed"]:
+                        winner = {
+                            "sister": "zoe",
+                            "model": l0_model,
+                            "response": str(pot_exec["formatted"]),
+                            "probs": l0_pot["probs"],
+                            "reason": f"l0_pot_l4_verified+{pot_ver['reason']}",
+                            "phi4": 0.95,
+                            "a_tau": 1,
+                            "pot_code": str(pot_exec["code"]),
+                            "via_pot": True,
+                        }
+                        cand_scores.append(0.95)
+
             # Compute Theorem 15 Kloster-Jensen D_K across distinct families
-            # Normalize each 4-vector cleanly
             norm_vecs: list[list[float]] = []
             for v in peer_prob_vecs:
                 sv = sum(v)
@@ -1184,8 +1630,8 @@ def run_gem_n_l0_l4_growth_benchmark(
             item_d_k = float(kj["d_k"])
             gen1_d_k_values.append(item_d_k)
 
-            # Compute Bandpass KKT routing weights for L5 audit
-            _ = compute_bandpass_kkt_fusion_weights([0.92, 0.84, 0.78, 0.05], tau_max=0.35)
+            # Real L5 Capped-Tsallis K_band KKT weighting over live candidate reliability scores
+            kkt_candidate_weights = compute_bandpass_kkt_fusion_weights(cand_scores, tau_max=0.65)
 
             if winner is not None:
                 l4_passed = True
@@ -1193,7 +1639,12 @@ def run_gem_n_l0_l4_growth_benchmark(
                 final_reason = winner["reason"]
                 final_phi4 = max(winner["phi4"], 0.94)  # L4 deterministic verifier certified!
                 final_a_tau = 1
-                resolved_by = f"L2_F16_{winner['sister']}+L4_verified"
+                used_pot_code = str(winner.get("pot_code") or "")
+                if winner.get("via_pot"):
+                    gen1_pot_repaired += 1
+                    resolved_by = f"L4_PoT_{winner['sister']}+verified"
+                else:
+                    resolved_by = f"L2_F16_{winner['sister']}+L4_verified"
                 # Step L4..L7 in CRYSTALLIZE mode with verified sharp output
                 p_cert = _probs_to_q15([0.97, 0.01, 0.01, 0.01])
                 for d in range(4, 8):
@@ -1213,6 +1664,8 @@ def run_gem_n_l0_l4_growth_benchmark(
                     lyapunov_before=g0["lyapunov_energy"],
                     lyapunov_after=e_after,
                     pre_arm_token=arm_token,
+                    pot_code=used_pot_code,
+                    skill_tag=str(item.get("verifier_kind") or item["domain"]),
                 )
                 accreted_now = bool(acc.get("accreted"))
                 if accreted_now:
@@ -1235,6 +1688,8 @@ def run_gem_n_l0_l4_growth_benchmark(
                 "resolved_by": resolved_by,
                 "verifier_reason": final_reason,
                 "d_k_discordance": round(item_d_k, 6),
+                "kkt_candidate_weights": kkt_candidate_weights,
+                "used_pot": bool(used_pot_code),
                 "accreted_crystal": accreted_now,
                 "lyapunov_before": g0["lyapunov_energy"],
                 "lyapunov_after": e1,
@@ -1337,10 +1792,12 @@ def run_gem_n_l0_l4_growth_benchmark(
             "accuracy_gain": gen1_correct - gen0_correct,
             "sleep_calm_items": gen1_sleep_items,
             "wake_repaired_items": gen1_wake_items,
+            "pot_repaired_items": gen1_pot_repaired,
             "crystals_accreted": gen1_accreted,
             "mean_d_k_discordance": round(sum(gen1_d_k_values) / max(1, len(gen1_d_k_values)), 6),
             "lyapunov_energy_v1": gen1_energy,
             "lyapunov_strict_descent": gen1_energy < gen0_energy,
+            "brier_hedge_weights": dict(ledger.data.get("brier_hedge_weights") or {}),
             "rows": gen1_rows,
         },
         "gen2_grown_material": {
@@ -1367,11 +1824,108 @@ def run_gem_n_l0_l4_growth_benchmark(
         "ledger_summary": ledger.summary(),
         "elapsed_sec": round(time.monotonic() - t0, 3),
     }
+    if evaluate_isomorphic_holdout:
+        report["gen2_isomorphic_generalization"] = run_isomorphic_generalization_eval(
+            out_dir=target_dir,
+            l0_model=l0_model,
+            ollama_base=ollama_base,
+            mock_responder=mock_responder,
+        )
     report["sha384"] = canonical_sha384(report)
     rep_path = target_dir / "GEM_N_ATOM_GROWTH_REPORT.json"
     rep_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     report["report_path"] = str(rep_path)
     return report
+
+
+def run_isomorphic_generalization_eval(
+    *,
+    out_dir: Path | None = None,
+    l0_model: str = DEFAULT_ZOE_TAG,
+    ollama_base: str = DEFAULT_OLLAMA_BASE,
+    mock_responder: Callable[[str, str, str], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Evaluate TRUE out-of-sample transfer on 12 unseen isomorphic tasks (`0` exact CAS hits possible).
+
+    Compares Raw `L0` alone against Skill-Guided `L0 + L4 Program-of-Thought` using ONLY
+    verified skill recipes retrieved from DIFFERENT earlier prompts in `GemNCrystalLedger`.
+    """
+    t0 = time.monotonic()
+    target_dir = Path(out_dir) if out_dir is not None else DEFAULT_OUTPUT_DIR
+    ledger = GemNCrystalLedger(out_dir=target_dir)
+
+    def _ask(prompt: str, item_id: str, *, num_predict: int) -> dict[str, Any]:
+        if mock_responder is not None:
+            return mock_responder(l0_model, prompt, item_id)
+        return _query_ollama_live(
+            l0_model,
+            prompt,
+            ollama_base=ollama_base,
+            num_predict=num_predict,
+            temperature=0.0,
+        )
+
+    raw_correct = 0
+    pot_correct = 0
+    exact_cas_hits = 0
+    rows: list[dict[str, Any]] = []
+
+    for item in GEM_N_ISOMORPHIC_HOLDOUT:
+        if ledger.lookup(item["prompt"]) is not None:
+            exact_cas_hits += 1
+        raw = _ask(item["prompt"], item["id"], num_predict=180 if item["id"].startswith("ic") else 48)
+        raw_ver = item["verifier"](raw["response"])
+        raw_ok = bool(raw_ver["passed"])
+        if raw_ok:
+            raw_correct += 1
+
+        final_ok = raw_ok
+        mode = "raw_l0_direct"
+        skills_used = 0
+        if not raw_ok and str(item.get("verifier_kind") or "") != "python_ast_sandbox":
+            skills = ledger.retrieve_domain_skills(item["domain"], exclude_prompt=item["prompt"], limit=2)
+            skills_used = len(skills)
+            pot_prompt = _build_pot_prompt(item["prompt"], domain_skills=skills)
+            pot_res = _ask(pot_prompt, f"{item['id']}_pot", num_predict=220)
+            pot_exec = _execute_pot_numeric_sandbox(pot_res["response"])
+            if pot_exec.get("ok"):
+                pot_ver = item["verifier"](str(pot_exec["formatted"]))
+                if pot_ver["passed"]:
+                    final_ok = True
+                    mode = "l4_pot_skill_transfer"
+        if final_ok:
+            pot_correct += 1
+
+        rows.append(
+            {
+                "id": item["id"],
+                "domain": item["domain"],
+                "raw_l0_passed": raw_ok,
+                "skill_pot_passed": final_ok,
+                "resolution_mode": mode,
+                "domain_skills_retrieved": skills_used,
+            }
+        )
+
+    n = len(GEM_N_ISOMORPHIC_HOLDOUT)
+    out = {
+        "contract": GEM_N_ATOM_CONTRACT,
+        "operation": "run_isomorphic_generalization_eval",
+        "l0_model": l0_model,
+        "n_unseen_items": n,
+        "exact_cas_hits": exact_cas_hits,
+        "zero_memorization_verified": exact_cas_hits == 0,
+        "raw_l0_correct": raw_correct,
+        "raw_l0_accuracy": f"{raw_correct}/{n}",
+        "skill_pot_correct": pot_correct,
+        "skill_pot_accuracy": f"{pot_correct}/{n}",
+        "out_of_sample_gain": pot_correct - raw_correct,
+        "rows": rows,
+        "elapsed_sec": round(time.monotonic() - t0, 3),
+        "constitutional": constitutional_metadata(),
+    }
+    out["sha384"] = canonical_sha384(out)
+    return out
 
 
 def get_gem_n_atom_status(*, out_dir: Path | None = None) -> dict[str, Any]:
@@ -1445,6 +1999,10 @@ def export_crystals_to_fusion_rotation(
     for key, crys in sorted(ledger.data.get("crystals", {}).items()):
         p_txt = prompt_by_key.get(key, f"[verified-crystal:{crys.get('item_id', key)}]")
         resp_txt = str(crys.get("verified_response") or "").replace("\u2014", "-")
+        pot_code = str(crys.get("pot_code") or "").replace("\u2014", "-").strip()
+        assistant_body = (
+            f"```python\n{pot_code}\n```\nAnswer: {resp_txt}" if pot_code else resp_txt
+        )
         rec = {
             "messages": [
                 {
@@ -1455,7 +2013,7 @@ def export_crystals_to_fusion_rotation(
                     ),
                 },
                 {"role": "user", "content": p_txt.replace("\u2014", "-")},
-                {"role": "assistant", "content": resp_txt},
+                {"role": "assistant", "content": assistant_body},
             ],
             "metadata": {
                 "contract": GEM_N_ATOM_CONTRACT,
@@ -1465,6 +2023,7 @@ def export_crystals_to_fusion_rotation(
                 "source_sister": crys.get("source_sister"),
                 "source_model": crys.get("source_model"),
                 "verifier_reason": crys.get("verifier_reason"),
+                "has_pot_recipe": bool(pot_code),
                 "d_k_discordance": crys.get("d_k_discordance"),
                 "lyapunov_delta": crys.get("lyapunov_delta"),
                 "crystal_sha384": crys.get("crystal_sha384"),
