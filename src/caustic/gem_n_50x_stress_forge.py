@@ -5,7 +5,7 @@ REAL isolated Linux OS subprocesses and independent session workspaces (`100 PID
 = 800 live C99 metacognitive cells`), deliberately triggering, measuring, and fixing all 5 real
 systems breaking points under live host `/proc/meminfo` safety governance:
 
-  Phase 1 — Measured Breaking Points (Naive v1, Safe Controlled Probes):
+  Phase 1 - Measured Breaking Points (Naive v1, Safe Controlled Probes):
     B-Wall 1 (C99 AES 8-Slot Table Overflow):
       Authentic 1985 Digital Research GEM AES (`libdri_gem_aes.so`) caps concurrent apps at 8.
       Naive 50-session registration fails immediately at session #9 (`8/50` ok, `42/50` rejected).
@@ -22,7 +22,7 @@ systems breaking points under live host `/proc/meminfo` safety governance:
       Reads live `/proc/meminfo` (`MemAvailable`, `SwapFree`) and enforces a hard non-OOM circuit
       breaker (`min_avail_mib = 2048`) before spawning every scale rung.
 
-  Phase 2 — Engineered Fixes & Live Escalation Ladder (`N = 9 -> 25 -> 50 -> 75 -> 100` PIDs):
+  Phase 2 - Engineered Fixes & Live Escalation Ladder (`N = 9 -> 25 -> 50 -> 75 -> 100` PIDs):
     Fix 1: MP/M-II Time-Sliced Wave Multiplexer for C99 `libdri_gem_aes.so` (`ceil(N/8)` waves)
            achieving `N/N` registered sessions and `N/N` verified 16-byte IPC round-trips!
     Fix 2: Per-Session Isolated Workspaces + Atomic POSIX `os.replace()` + Shared `F16`
@@ -133,7 +133,7 @@ def read_host_meminfo_mib() -> dict[str, float]:
 
 
 # ---------------------------------------------------------------------------
-# Phase 1: Controlled Breaking-Point Probes (Naive v1 — Prove Exact Failures!)
+# Phase 1: Controlled Breaking-Point Probes (Naive v1 - Prove Exact Failures!)
 # ---------------------------------------------------------------------------
 
 def probe_wall1_aes_8slot_overflow(n_sessions: int = 50) -> dict[str, Any]:

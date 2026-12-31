@@ -1102,7 +1102,7 @@ def run_cycle12_public_gauntlet(
         he_public_meta[it["id"]] = {"public_examples": pub, "edge_calls": edges}
 
     # =========================================================================
-    # WAVE 1: VENDOR 1 — GOOGLE (`zoe-brain:latest`, Gemma-3 4B) STAYS HOT IN RAM
+    # WAVE 1: VENDOR 1 - GOOGLE (`zoe-brain:latest`, Gemma-3 4B) STAYS HOT IN RAM
     # =========================================================================
     gsm_arm_a: dict[str, dict[str, Any]] = {}
     gsm_zoe_pot: dict[str, dict[str, Any]] = {}
@@ -1149,7 +1149,7 @@ def run_cycle12_public_gauntlet(
             _log_progress("wave1_zoe_humaneval", {"done": i + 1, "total": len(he_items)})
 
     # =========================================================================
-    # WAVE 2: VENDOR 2 — ALIBABA (`Qwen2.5-3B-Instruct`, gamma_ID = 0) HOT IN RAM
+    # WAVE 2: VENDOR 2 - ALIBABA (`Qwen2.5-3B-Instruct`, gamma_ID = 0) HOT IN RAM
     # =========================================================================
     gsm_qwen_pot: dict[str, dict[str, Any]] = {}
     he_qwen: dict[str, dict[str, Any]] = {}
@@ -1186,7 +1186,7 @@ def run_cycle12_public_gauntlet(
             _log_progress("wave2_qwen_humaneval", {"done": i + 1, "total": len(he_items)})
 
     # =========================================================================
-    # WAVE 3: BLIND L2/L3 GATE — IDENTIFY SLEEP_CALM vs SELECTIVE WAKE_PARENT!
+    # WAVE 3: BLIND L2/L3 GATE - IDENTIFY SLEEP_CALM vs SELECTIVE WAKE_PARENT!
     # (ZERO access to GSM8K gold answers or HumanEval hidden test suites!)
     # =========================================================================
     gsm_wake_ids: list[str] = []
@@ -1227,7 +1227,7 @@ def run_cycle12_public_gauntlet(
     )
 
     # =========================================================================
-    # WAVE 4: VENDOR 3 — IBM (`granite4:3b`, gamma_ID = 0) ONLY ON WAKE_PARENT ITEMS
+    # WAVE 4: VENDOR 3 - IBM (`granite4:3b`, gamma_ID = 0) ONLY ON WAKE_PARENT ITEMS
     # =========================================================================
     gsm_by_id = {it["id"]: it for it in gsm_items}
     he_by_id = {it["id"]: it for it in he_items}
@@ -1252,7 +1252,7 @@ def run_cycle12_public_gauntlet(
     _log_progress("wave4_ibm_granite_done", {"gsm_woken": len(gsm_wake_ids), "he_woken": len(he_wake_ids)})
 
     # =========================================================================
-    # WAVE 5: VENDOR 4 — MICROSOFT (`phi4:14b`, gamma_ID = 0) ONLY ON WAKE_PARENT ITEMS
+    # WAVE 5: VENDOR 4 - MICROSOFT (`phi4:14b`, gamma_ID = 0) ONLY ON WAKE_PARENT ITEMS
     # =========================================================================
     gsm_phi4_pot: dict[str, dict[str, Any]] = {}
     he_phi4: dict[str, dict[str, Any]] = {}
