@@ -4520,6 +4520,7 @@ def build_parser() -> argparse.ArgumentParser:
             "flywheel-rollback",
             "zoe-default",
             "zoe-ask",
+            "zoe-upgrade",
             "atom-status",
             "atom-run",
             "atom-queue",
@@ -4535,8 +4536,9 @@ def build_parser() -> argparse.ArgumentParser:
             "gem-n-sage-v2",
             "gem-n-gauntlet",
             "gem-n-stress50",
+            "gem-n-mach",
         ],
-        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-stress50).",
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-stress50, gem-n-mach).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -4566,8 +4568,10 @@ def build_parser() -> argparse.ArgumentParser:
     bc_p.add_argument("--n-gsm8k", type=int, default=25, help="Number of official OpenAI GSM8K test problems for gem-n-gauntlet.")
     bc_p.add_argument("--n-humaneval", type=int, default=25, help="Number of official OpenAI HumanEval test problems for gem-n-gauntlet.")
     bc_p.add_argument("--offset", type=int, default=0, help="Dataset row offset for gem-n-gauntlet.")
-    bc_p.add_argument("--layered", action="store_true", help="Use Cycle 12 blind 4-vendor L0->L4 PoT consensus engine in zoe-ask.")
-    bc_p.add_argument("--ladder", default="9,25,50,75,100", help="Comma-separated OS subprocess scale ladder for gem-n-stress50.")
+    bc_p.add_argument("--layered", action="store_true", help="Force Cycle 12-14 L0->L4 layered consensus engine in zoe-ask (now default).")
+    bc_p.add_argument("--raw", action="store_true", help="Bypass L0->L4 consensus in zoe-ask and query raw single-model L0 Zoe directly.")
+    bc_p.add_argument("--ladder", default="9,25,50,75,100", help="Comma-separated scale ladder for gem-n-stress50 or gem-n-mach.")
+    bc_p.add_argument("--reserve-mib", type=int, default=4096, help="RAM reserve floor in MiB for gem-n-mach OOM circuit breaker.")
     bc_p.add_argument("--keep-staging", action="store_true", help="Keep raw staging HF download after flywheel-run.")
     bc_p.add_argument("--json", action="store_true")
 
@@ -7704,14 +7708,36 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
         else:
             print(f"GEM Default Creative Intelligence: {info['spec']} (source={info['source']}, zoe_v={info['zoe_active_version']}, subscription_required=False)")
         return 0
+    if act == "zoe-upgrade":
+        from .gem_n_public_gauntlet import upgrade_zoe_brain_substrate
+
+        up = upgrade_zoe_brain_substrate(out_dir=out_dir, update_default_config=True)
+        if getattr(args, "json", False):
+            print(json.dumps(up, indent=2))
+        else:
+            cas = up["crystal_cas"]
+            print(
+                f"Nuclide Research ||| Zoe Upgraded ({up['elapsed_sec']}s): "
+                f"v{up['zoe_active_version']} ({up['backbone_arch']}) | engine={up['layered_engine']} | L0_drift=0.0"
+            )
+            print(
+                f"  Crystal CAS  : {cas['crystals_before']} -> {cas['crystals_after']} verified SHA-384 crystals "
+                f"(+{cas['crystals_ingested_new']} new) | {cas['master_cpw_bytes']:,} B CP/M .CPW ({cas['master_cpw_sectors_128b']} sectors, CRC {cas['master_cpw_crc32_hex']})"
+            )
+            print(f"  L1 Overlays  : {len(up['l1_cpw_overlays'])} .CPW packs | Receipt: {up['receipt_path']}")
+        return 0
     if act == "zoe-ask":
         q = str(getattr(args, "prompt", "") or "").strip()
         if not q:
             raise SystemExit("zoe-ask requires --prompt \"...\"")
-        if getattr(args, "layered", False):
+        if not getattr(args, "raw", False):
             from .gem_n_public_gauntlet import ask_zoe_layered_verified
 
-            res_lay = ask_zoe_layered_verified(q, mode=str(getattr(args, "domain", "") or "math"))
+            res_lay = ask_zoe_layered_verified(
+                q,
+                mode=str(getattr(args, "domain", "") or "auto"),
+                out_dir=out_dir,
+            )
             if getattr(args, "json", False):
                 print(json.dumps(res_lay, indent=2))
             else:
@@ -7721,6 +7747,8 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                     f"| consensus={cons.get('decision_mode', 'N/A')} | L0_drift=0.0 | {res_lay['elapsed_sec']}s]"
                 )
                 print(res_lay["answer"])
+                if res_lay.get("peer_second_opinion"):
+                    print(f"\n[Zero-Lineage Peer Check ({cons.get('peer_model', 'peer')})]:\n{res_lay['peer_second_opinion']}")
             return 0
         from .zoe_weight_flywheel import ask_zoe_creative
 
@@ -8117,6 +8145,44 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                 else:
                     print(f"  Rung N={rg['n_instances']:3d}   : {rg['status']} ({rg.get('reason')})")
             print(f"  VDI Plate    : {rep_50['vdi_4backends']['argb32_png']['path']}")
+        return 0
+    if act == "gem-n-mach":
+        from .gem_n_50x_stress_forge import run_cycle14_c99_mach_swarm
+
+        raw_lad = str(getattr(args, "ladder", "") or "")
+        if not raw_lad or raw_lad == "9,25,50,75,100":
+            rung_list = [1000, 10000, 100000, 500000, 1000000, 2000000, 4000000]
+        else:
+            rung_list = [int(x.strip()) for x in raw_lad.split(",") if x.strip()]
+        rep_14 = run_cycle14_c99_mach_swarm(
+            out_dir=out_dir,
+            ladder=rung_list,
+            reserve_mib=int(getattr(args, "reserve_mib", 4096) or 4096),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_14, indent=2))
+        else:
+            print(
+                f"Nuclide Research ||| Cycle 14 Native -O3 C99 Mach Swarm ({rep_14['elapsed_sec']}s) "
+                f"[max={rep_14['max_live_sessions_passed']:,} sessions / {rep_14['max_live_c99_cells_passed']:,} C99 cells]:"
+            )
+            print(
+                f"  Tower Size   : {rep_14['tower_bytes']:,} B ({rep_14['ram_compression_vs_python']:,.1f}x smaller than Python worker) | "
+                f"Peak {rep_14['peak_cell_steps_per_sec']/1e6:.2f}M cell-steps/s ({rep_14['speedup_vs_python_subprocesses']:,.1f}x vs PY PIDs)"
+            )
+            for rg in rep_14["rungs"]:
+                if rg.get("status") == "PASS":
+                    print(
+                        f"  N={rg['n_sessions']:9,d} : {rg['live_c99_cells']:10,d} cells | "
+                        f"Arena {rg['arena_mib']:7.2f} MiB | {rg['elapsed_sec']:6.3f}s | "
+                        f"{rg['cell_steps_per_sec']/1e6:5.2f}M steps/s | CRC {rg['cpm_catalog_xor_crc32c']}"
+                    )
+                else:
+                    print(
+                        f"  N={rg['n_sessions']:9,d} : {rg['status']} "
+                        f"(arena {rg.get('arena_mib')} MiB vs avail {rg.get('mem_avail_before_mib')} MiB)"
+                    )
+            print(f"  VDI Plate    : {rep_14['vdi_4backends']['argb32_png']['path']}")
         return 0
     if act == "status":
         snap = load_cached_brain_snapshot(out_dir=out_dir)

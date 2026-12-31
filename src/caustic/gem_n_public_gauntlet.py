@@ -1001,11 +1001,11 @@ def render_cycle12_vdi_4backends(
             f"L0 BASE DRIFT (D_JS)   : 0.0 (FROZEN L0)",
             f"CP/M .CPW CRYSTALS     : {report['cpw_crystal_pack']['crystals']} ({report['cpw_crystal_pack']['cpw_bytes']} B)",
         ]
-        yy = ry0 + 58
+        yy = ry0 + 54
         for ln in lines:
             eng.vst_color(hnd, green if (not mono and ln.startswith(("GSM8K", "HUMANEVAL", "SLEEP_CALM"))) else ink)
             eng.v_gtext(hnd, rx0 + 14, yy, ln)
-            yy += 26
+            yy += 24
 
         # Footer
         eng.vsl_color(hnd, ink)
@@ -1575,21 +1575,119 @@ def run_cycle12_public_gauntlet(
     return report
 
 
+def _detect_zoe_prompt_mode(prompt: str) -> str:
+    """Deterministic 0-token prompt router classifying coding vs quantitative math vs general advisory queries."""
+    txt = str(prompt or "").strip()
+    low = txt.lower()
+    if re.search(r"(^|\n)\s*def\s+[A-Za-z_]\w*\s*\(", txt):
+        return "coding"
+    if any(
+        k in low
+        for k in (
+            "write a python function",
+            "write only a pure python function",
+            "implement a python function",
+            "write a function named",
+        )
+    ):
+        return "coding"
+    has_digit = bool(re.search(r"\d", txt))
+    math_cues = (
+        "how many",
+        "how much",
+        "total",
+        "compute",
+        "calculate",
+        "solve",
+        "sum of",
+        "product of",
+        "prime factor",
+        "prime root",
+        "remainder",
+        "percent",
+        "average",
+        "cost",
+        "dollars",
+        "$",
+        "exact integer",
+        "gcd(",
+        "lcm(",
+        "shannon entropy",
+        "q0.15",
+        "phi_4",
+    )
+    if has_digit and (any(c in low for c in math_cues) or bool(re.search(r"\d+\s*[\+\-\*/\^]\s*\d+", txt))):
+        return "math"
+    return "general"
+
+
 def ask_zoe_layered_verified(
     prompt: str,
     *,
-    mode: str = "math",
+    mode: str = "auto",
+    out_dir: Path | None = None,
     ollama_base: str = DEFAULT_OLLAMA_BASE,
     escalate_phi4: bool = True,
+    use_crystal_cas: bool = True,
+    auto_accrete: bool = True,
+    mock_responder: Callable[[str, str, str], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Live zero-subscription Zoe + 9-Sister L0->L4 blind consensus query (what anyone gets talking to Zoe!)."""
+    """Live zero-subscription Zoe + 9-Sister L0->L4 layered consensus engine (what anyone gets talking to Zoe).
+
+    Architecture (0.0 L0 base drift, 0 paid subscriptions):
+      - Layer 4 CAS: Instant 0-token SLEEP_CALM hit if prompt matches a SHA-384 verified crystal.
+      - Math Mode  : L4 Program-of-Thought AST sandbox + 2-vendor Google/Alibaba fast agree,
+                     selectively escalating to IBM granite4:3b + Microsoft phi4:14b ONLY on disagreement.
+      - Coding Mode: L4 Public doctest + blind edge differential sandbox across 4 independent vendors.
+      - General    : Zoe L0 (`zoe-brain:latest`) + live C99 EQ-18 (`A_tau`, `Phi_4`) CERN Thm 89 check;
+                     automatically requests a zero-lineage peer check when `A_tau >= 2` or `Phi_4 < 0.88`.
+    """
     t0 = time.monotonic()
-    m = str(mode or "math").strip().lower()
-    if m == "math":
-        p = build_gsm8k_pot_prompt(prompt)
-        r_z = query_ollama_warm(VENDOR_ZOE_GOOGLE, p, num_predict=190, ollama_base=ollama_base)
+    clean_prompt = str(prompt or "").strip()
+    root = Path(out_dir) if out_dir is not None else DEFAULT_OUTPUT_DIR
+    ledger = GemNCrystalLedger(out_dir=root)
+
+    # 1. Layer 4 SHA-384 Crystal CAS instant 0-token SLEEP_CALM lookup
+    if use_crystal_cas:
+        hit = ledger.lookup(clean_prompt)
+        if hit is not None and str(hit.get("verified_response") or "").strip():
+            ans_cas = str(hit["verified_response"]).replace("\u2014", " - ")
+            out_cas: dict[str, Any] = {
+                "contract": GAUNTLET_CONTRACT,
+                "engine": "zoe_gem_n_l0_l4_v2",
+                "mode": "crystal_cas_recall",
+                "answer": ans_cas,
+                "consensus": {
+                    "decision_mode": "SLEEP_CALM_CAS_HIT",
+                    "crystal_key": hit.get("crystal_key"),
+                    "crystal_sha384": hit.get("crystal_sha384"),
+                    "source_sister": hit.get("source_sister"),
+                    "verifier_reason": hit.get("verifier_reason"),
+                },
+                "woke_parent": False,
+                "tokens_spent": 0,
+                "l0_base_djs_drift": 0.0,
+                "subscription_required": False,
+                "elapsed_sec": round(time.monotonic() - t0, 4),
+                "constitutional": constitutional_metadata(),
+            }
+            out_cas["sha384"] = canonical_sha384(out_cas)
+            return out_cas
+
+    def _call(model_tag: str, p_text: str, tag_id: str, n_pred: int) -> dict[str, Any]:
+        if mock_responder is not None:
+            return mock_responder(model_tag, p_text, tag_id)
+        return query_ollama_warm(model_tag, p_text, num_predict=n_pred, temperature=0.0, ollama_base=ollama_base)
+
+    req_mode = str(mode or "auto").strip().lower()
+    eff_mode = _detect_zoe_prompt_mode(clean_prompt) if req_mode in ("", "auto", "reasoning") else req_mode
+
+    # 2. Math Path: L4 Program-of-Thought AST + Selective 4-Vendor Zero-Lineage Consensus
+    if eff_mode == "math":
+        p = build_gsm8k_pot_prompt(clean_prompt)
+        r_z = _call(VENDOR_ZOE_GOOGLE, p, "zoe_math_pot:zoe", 190)
         ex_z = execute_pot_gsm8k_sandbox(r_z["response"])
-        r_q = query_ollama_warm(VENDOR_SAGE_ALIBABA, p, num_predict=190, ollama_base=ollama_base)
+        r_q = _call(VENDOR_SAGE_ALIBABA, p, "zoe_math_pot:qwen", 190)
         ex_q = execute_pot_gsm8k_sandbox(r_q["response"])
         votes: dict[str, float | None] = {
             "zoe": ex_z["value"] if ex_z.get("ok") else None,
@@ -1598,38 +1696,323 @@ def ask_zoe_layered_verified(
         woke = False
         if not (votes["zoe"] is not None and votes["qwen"] is not None and numeric_close(votes["zoe"], votes["qwen"])):
             woke = True
-            r_g = query_ollama_warm(VENDOR_MONO_IBM, p, num_predict=190, ollama_base=ollama_base)
+            r_g = _call(VENDOR_MONO_IBM, p, "zoe_math_pot:granite", 190)
             ex_g = execute_pot_gsm8k_sandbox(r_g["response"])
             votes["granite"] = ex_g["value"] if ex_g.get("ok") else None
             if escalate_phi4:
-                r_p = query_ollama_warm(VENDOR_WAKE_MICROSOFT, p, num_predict=210, ollama_base=ollama_base)
+                r_p = _call(VENDOR_WAKE_MICROSOFT, p, "zoe_math_pot:phi4", 210)
                 ex_p = execute_pot_gsm8k_sandbox(r_p["response"])
                 votes["phi4"] = ex_p["value"] if ex_p.get("ok") else None
         cons = resolve_blind_gsm8k_consensus(votes)
         val = cons["value"]
         formatted = (str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.10g}") if val is not None else ""
-        return {
+        accreted = False
+        if auto_accrete and formatted and int(cons.get("agreement_count", 0)) >= 2:
+            acc = ledger.accrete_monolayer(
+                item_id=f"live_math_{ledger.prompt_key(clean_prompt)[:8]}",
+                domain="math",
+                prompt=clean_prompt,
+                verified_response=formatted,
+                verifier_reason=f"live_l4_pot_{cons['decision_mode']}",
+                source_model="zoe+qwen+granite+phi4" if woke else "zoe+qwen",
+                source_sister="zoe+sage+mono" if woke else "zoe+sage",
+                d_k_discordance=0.10 if woke else 0.01,
+                lyapunov_before=2560,
+                lyapunov_after=0,
+                pre_arm_token=canonical_sha384({"live_math": clean_prompt, "val": formatted})[:24],
+                pot_code=str(ex_z.get("code") or ex_q.get("code") or ""),
+            )
+            accreted = bool(acc.get("accreted"))
+        out_m: dict[str, Any] = {
             "contract": GAUNTLET_CONTRACT,
+            "engine": "zoe_gem_n_l0_l4_v2",
             "mode": "math_l4_pot_4vendor",
             "answer": formatted,
             "numeric_value": val,
             "votes": votes,
             "consensus": cons,
             "woke_parent": woke,
+            "crystal_accreted": accreted,
             "l0_base_djs_drift": 0.0,
             "subscription_required": False,
             "elapsed_sec": round(time.monotonic() - t0, 3),
             "constitutional": constitutional_metadata(),
         }
+        out_m["sha384"] = canonical_sha384(out_m)
+        return out_m
 
-    # General / coding advisory path with Zoe + cross-family verification receipt
-    r_z = query_ollama_warm(VENDOR_ZOE_GOOGLE, prompt, num_predict=256, ollama_base=ollama_base)
-    return {
+    # 3. Coding Path: L4 Public Doctest + Blind Edge Differential 4-Vendor Sandbox
+    if eff_mode == "coding":
+        m_fn = re.search(r"def\s+([A-Za-z_]\w*)\s*\(", clean_prompt)
+        entry_point = m_fn.group(1) if m_fn else ""
+        if entry_point:
+            pub_examples = extract_public_prompt_doctests(clean_prompt, entry_point)
+            edge_calls = generate_blind_edge_calls(pub_examples, entry_point)
+            code_prompt = build_humaneval_prompt(clean_prompt)
+
+            def _eval_vendor_code(vendor_tag: str, tag_id: str, n_pred: int) -> dict[str, Any]:
+                r = _call(vendor_tag, code_prompt, tag_id, n_pred)
+                prog = assemble_humaneval_program(clean_prompt, entry_point, r["response"])
+                pub_res = verify_humaneval_public_doctests(prog, entry_point, pub_examples)
+                esig = evaluate_edge_signature(prog, edge_calls) if pub_res["syntax_ok"] else []
+                return {"response": r["response"], "program": prog, "public": pub_res, "edge_sig": esig}
+
+            cands: dict[str, dict[str, Any]] = {
+                "zoe": _eval_vendor_code(VENDOR_ZOE_GOOGLE, "zoe_code:zoe", 260),
+                "qwen": _eval_vendor_code(VENDOR_SAGE_ALIBABA, "zoe_code:qwen", 260),
+            }
+            z_ok = bool(cands["zoe"]["public"]["all_public_ok"])
+            q_ok = bool(cands["qwen"]["public"]["all_public_ok"])
+            both_agree = z_ok and q_ok and (cands["zoe"]["edge_sig"] == cands["qwen"]["edge_sig"])
+            woke = False
+            if not both_agree:
+                woke = True
+                cands["granite"] = _eval_vendor_code(VENDOR_MONO_IBM, "zoe_code:granite", 260)
+                if escalate_phi4:
+                    cands["phi4"] = _eval_vendor_code(VENDOR_WAKE_MICROSOFT, "zoe_code:phi4", 280)
+            sel = resolve_blind_humaneval_selection(cands, edge_calls)
+            chosen_prog = str(sel.get("program") or "").replace("\u2014", " - ")
+            accreted = False
+            if auto_accrete and chosen_prog and (
+                int(sel.get("agreement_count", 0)) >= 2
+                or str(sel.get("decision_mode") or "") == "UNIQUE_PUBLIC_VERIFIED"
+            ):
+                acc = ledger.accrete_monolayer(
+                    item_id=f"live_code_{ledger.prompt_key(clean_prompt)[:8]}",
+                    domain="coding",
+                    prompt=clean_prompt,
+                    verified_response=chosen_prog,
+                    verifier_reason=f"live_l4_code_{sel['decision_mode']}",
+                    source_model=str(sel.get("selected_vendor") or "zoe"),
+                    source_sister=str(sel.get("selected_vendor") or "zoe"),
+                    d_k_discordance=0.10 if woke else 0.01,
+                    lyapunov_before=2560,
+                    lyapunov_after=0,
+                    pre_arm_token=canonical_sha384({"live_code": clean_prompt, "sel": sel["selected_vendor"]})[:24],
+                    pot_code=chosen_prog,
+                )
+                accreted = bool(acc.get("accreted"))
+            out_c: dict[str, Any] = {
+                "contract": GAUNTLET_CONTRACT,
+                "engine": "zoe_gem_n_l0_l4_v2",
+                "mode": "coding_l4_doctest_4vendor",
+                "entry_point": entry_point,
+                "answer": chosen_prog,
+                "consensus": {
+                    "decision_mode": sel["decision_mode"],
+                    "selected_vendor": sel["selected_vendor"],
+                    "public_examples_tested": len(pub_examples),
+                    "blind_edge_probes": len(edge_calls),
+                },
+                "woke_parent": woke,
+                "crystal_accreted": accreted,
+                "l0_base_djs_drift": 0.0,
+                "subscription_required": False,
+                "elapsed_sec": round(time.monotonic() - t0, 3),
+                "constitutional": constitutional_metadata(),
+            }
+            out_c["sha384"] = canonical_sha384(out_c)
+            return out_c
+
+    # 4. General / Advisory Path: Zoe L0 + Freestanding C99 EQ-18 Gate + Zero-Lineage Peer Second Opinion
+    r_z = _call(VENDOR_ZOE_GOOGLE, clean_prompt, "zoe_general:zoe", 256)
+    cpm = CpmMpmBrainKernel()
+    eq = cpm.eq18_eval(r_z.get("probs") or [0.75, 0.15, 0.06, 0.04], tau=0.12)
+    needs_peer = (int(eq["a_tau"]) >= 2) or (float(eq["phi4"]) < 0.88)
+    peer_text = ""
+    if needs_peer:
+        r_peer = _call(VENDOR_SAGE_ALIBABA, clean_prompt, "zoe_general:qwen", 220)
+        peer_text = str(r_peer.get("response") or "").strip().replace("\u2014", " - ")
+    out_g: dict[str, Any] = {
         "contract": GAUNTLET_CONTRACT,
-        "mode": "general_zoe_local",
-        "answer": r_z["response"].strip().replace("\u2014", " - "),
+        "engine": "zoe_gem_n_l0_l4_v2",
+        "mode": "general_l0_eq18_peer_gated",
+        "answer": str(r_z.get("response") or "").strip().replace("\u2014", " - "),
+        "c99_eq18": eq,
+        "consensus": {
+            "decision_mode": "WAKE_PEER_EPISTEMIC_CHECK" if needs_peer else "SLEEP_CALM_SHARP_L0",
+            "cern_thm89_floor": 0.88,
+            "peer_model": VENDOR_SAGE_ALIBABA if needs_peer else "",
+        },
+        "peer_second_opinion": peer_text,
+        "woke_parent": bool(needs_peer),
         "l0_base_djs_drift": 0.0,
         "subscription_required": False,
         "elapsed_sec": round(time.monotonic() - t0, 3),
         "constitutional": constitutional_metadata(),
     }
+    out_g["sha384"] = canonical_sha384(out_g)
+    return out_g
+
+
+def upgrade_zoe_brain_substrate(
+    *,
+    out_dir: Path | None = None,
+    update_default_config: bool = True,
+) -> dict[str, Any]:
+    """Consolidate Cycles 7-14 verified crystals, L1 .CPW packs, and layered L0->L4 config into live Zoe.
+
+    Preserves frozen L0 base weights (`l0_base_djs_drift = 0.0`) while accreting every verified
+    SHA-384 crystal monolayer across Cycle 7, Cycle 11 (9-PID Dance), and Cycle 12 (Blind GSM8K
+    + HumanEval Gauntlet) into Zoe's master CAS and 128-byte aligned CP/M `.CPW` pack.
+    """
+    from .zoe_weight_flywheel import (
+        DEFAULT_ZOE_CREATIVE_SPEC,
+        ZoeFlywheelLedger,
+        set_default_creative_intelligence,
+    )
+
+    t0 = time.monotonic()
+    root = Path(out_dir) if out_dir is not None else DEFAULT_OUTPUT_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    master_ledger = GemNCrystalLedger(out_dir=root)
+    before_count = len(master_ledger.data["crystals"])
+
+    # Gather every sister & gauntlet crystal ledger safely (strict validation: V_after < V_before, pre_arm_token)
+    source_paths: list[tuple[str, Path]] = []
+    dance_sisters_dir = root / "dance_9proc" / "sisters"
+    if dance_sisters_dir.is_dir():
+        for p in sorted(dance_sisters_dir.glob("*/GEM_N_CRYSTAL_LEDGER.json")):
+            source_paths.append((f"cycle11_dance_{p.parent.name}", p))
+    c12_ledger_p = root / "public_gauntlet" / "GEM_N_CRYSTAL_LEDGER.json"
+    if c12_ledger_p.is_file():
+        source_paths.append(("cycle12_blind_gauntlet", c12_ledger_p))
+
+    ingested_new = 0
+    duplicates_skipped = 0
+    invalid_skipped = 0
+    sources_scanned: dict[str, int] = {}
+
+    for src_label, src_path in source_paths:
+        try:
+            doc = json.loads(src_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        c_map = doc.get("crystals") if isinstance(doc, dict) else None
+        if not isinstance(c_map, dict):
+            continue
+        sources_scanned[src_label] = len(c_map)
+        for ckey, entry in c_map.items():
+            if not isinstance(entry, dict):
+                invalid_skipped += 1
+                continue
+            resp = str(entry.get("verified_response") or "").strip()
+            v_before = int(entry.get("lyapunov_before") or 0)
+            v_after = int(entry.get("lyapunov_after") or 0)
+            arm = str(entry.get("pre_arm_token") or "")
+            if (not resp) or (v_after >= v_before) or len(arm) < 16:
+                invalid_skipped += 1
+                continue
+            if ckey in master_ledger.data["crystals"]:
+                duplicates_skipped += 1
+                continue
+            clean_entry = dict(entry)
+            clean_entry["crystal_key"] = str(ckey)
+            clean_entry["ingested_from"] = src_label
+            clean_entry["ingested_utc"] = _utc_now()
+            clean_entry.pop("crystal_sha384", None)
+            clean_entry["crystal_sha384"] = canonical_sha384(clean_entry)
+            master_ledger.data["crystals"][str(ckey)] = clean_entry
+            ingested_new += 1
+
+    master_ledger.data["generation"] = max(int(master_ledger.data.get("generation") or 0), 2)
+    master_ledger.data["l0_base_djs_drift"] = 0.0
+    master_ledger.save()
+    after_count = len(master_ledger.data["crystals"])
+
+    # Compile Zoe's master 128-byte CP/M crystal pack (`ZOE_MASTER_CRYSTALS.cpw`)
+    cpw_master = master_ledger.export_cpm_cpw_crystal_pack()
+    master_cpw_path = root / "ZOE_MASTER_CRYSTALS.cpw"
+    src_cpw = Path(str(cpw_master["path"]))
+    if src_cpw.is_file() and src_cpw != master_cpw_path:
+        master_cpw_path.write_bytes(src_cpw.read_bytes())
+
+    # Catalog active L1 .CPW skill overlays & Cycle 11-14 sealed reports
+    l1_overlays: list[dict[str, Any]] = []
+    for cand_glob in ("compressed_packs/*.cpw", "cycle10_sage_v2_kl_phi4/*.cpw"):
+        for p in sorted(root.glob(cand_glob)):
+            l1_overlays.append({"name": p.name, "path": str(p), "bytes": p.stat().st_size})
+
+    sealed_cycles: dict[str, Any] = {}
+    for key_name, rel_p in (
+        ("cycle11_9pid_dance", "dance_9proc/DANCE9_CHOREOGRAPHY_REPORT.json"),
+        ("cycle12_blind_gauntlet", "public_gauntlet/CYCLE12_PUBLIC_GAUNTLET_REPORT.json"),
+        ("cycle13_500pid_stress", "stress_50x_forge/CYCLE13_50X_STRESS_REPORT.json"),
+        ("cycle14_c99_mach_swarm", "stress_50x_forge/CYCLE14_MACH_SWARM_REPORT.json"),
+    ):
+        rp = root / rel_p
+        if rp.is_file():
+            try:
+                rd = json.loads(rp.read_text(encoding="utf-8"))
+                sealed_cycles[key_name] = {
+                    "present": True,
+                    "path": str(rp),
+                    "sha384": str(rd.get("sha384") or "")[:24],
+                }
+                if key_name == "cycle12_blind_gauntlet":
+                    sealed_cycles[key_name]["combined"] = rd.get("combined")
+                    sealed_cycles[key_name]["gsm8k"] = {
+                        k: rd["gsm8k"][k] for k in ("arm_a_passed", "arm_b_passed", "total", "mcnemar_p") if k in rd.get("gsm8k", {})
+                    }
+                    sealed_cycles[key_name]["humaneval"] = {
+                        k: rd["humaneval"][k] for k in ("arm_a_passed", "arm_b_passed", "total", "mcnemar_p") if k in rd.get("humaneval", {})
+                    }
+                elif key_name == "cycle14_c99_mach_swarm":
+                    sealed_cycles[key_name]["max_live_sessions_passed"] = rd.get("max_live_sessions_passed")
+                    sealed_cycles[key_name]["max_live_c99_cells_passed"] = rd.get("max_live_c99_cells_passed")
+            except Exception:
+                sealed_cycles[key_name] = {"present": False}
+        else:
+            sealed_cycles[key_name] = {"present": False}
+
+    fw_ledger = ZoeFlywheelLedger(out_dir=root)
+    active_ver = int(fw_ledger.data.get("active_version") or 2)
+    arch = str(fw_ledger.data.get("backbone_arch") or "gemma3")
+
+    default_cfg: dict[str, Any] = {}
+    if update_default_config:
+        note = (
+            f"Zoe v{active_ver} upgraded with GEM-N L0->L4 4-vendor consensus, "
+            f"{after_count} SHA-384 verified crystals ({cpw_master['cpw_bytes']} B CP/M .CPW), "
+            f"{len(l1_overlays)} L1 .CPW overlays, 19/19 SymPy B1-B19, and 0.0 L0 drift."
+        )
+        default_cfg = set_default_creative_intelligence(
+            DEFAULT_ZOE_CREATIVE_SPEC,
+            zoe_version=active_ver,
+            backbone_arch=arch,
+            note=note,
+        )
+
+    receipt: dict[str, Any] = {
+        "contract": "nuclide-zoe-layered-substrate-upgrade/v2.0",
+        "axiom": AXIOM_LINE,
+        "constitutional": constitutional_metadata(),
+        "utc": _utc_now(),
+        "zoe_active_version": active_ver,
+        "backbone_arch": arch,
+        "layered_engine": "zoe_gem_n_l0_l4_v2",
+        "l0_base_djs_drift": 0.0,
+        "crystal_cas": {
+            "master_ledger_path": str(master_ledger.path),
+            "crystals_before": before_count,
+            "crystals_ingested_new": ingested_new,
+            "duplicates_skipped": duplicates_skipped,
+            "invalid_skipped": invalid_skipped,
+            "crystals_after": after_count,
+            "sources_scanned": sources_scanned,
+            "master_cpw_path": str(master_cpw_path),
+            "master_cpw_bytes": int(cpw_master["cpw_bytes"]),
+            "master_cpw_sectors_128b": int(cpw_master["cpw_bytes"]) // 128,
+            "master_cpw_crc32_hex": str(cpw_master["crc32_hex"]),
+        },
+        "l1_cpw_overlays": l1_overlays,
+        "sealed_cycles": sealed_cycles,
+        "default_creative_config_updated": bool(update_default_config),
+        "default_creative_config_sha384": str(default_cfg.get("sha384") or ""),
+        "elapsed_sec": round(time.monotonic() - t0, 3),
+    }
+    receipt["sha384"] = canonical_sha384(receipt)
+    rec_path = root / "ZOE_UPGRADE_RECEIPT.json"
+    _atomic_write_json(rec_path, receipt)
+    receipt["receipt_path"] = str(rec_path)
+    return receipt
