@@ -609,13 +609,13 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
     # ---- Page 0: Core Apps & Instruments (15 tiles = 5x3 grid) ----
     GemAppSpec(
         id="live",
-        label="Live",
+        label="Tomography",
         page=0,
         accent="blue",
         category="app",
-        keywords=("live", "traces", "models", "inspector", "discordant", "by model", "simplex"),
+        keywords=("tomography", "live", "traces", "weights", "3d", "dorothy", "models", "inspector", "discordant", "by model", "simplex"),
         cli_hint="gem-dashboard gui --session <id>",
-        description="Ranked models, chronological inference trace ledger, and collapsible inspector.",
+        description="3D Model Tomography Observatory (homage to Dorothy McEwen Kildall) with collapsible raw-rows drawer.",
         supports_popout=True,
     ),
     GemAppSpec(

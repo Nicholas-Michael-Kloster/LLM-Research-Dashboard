@@ -1,0 +1,2115 @@
+/* Model Tomography Observatory - WebGL2 3D Neural Internals & Operational Metacognition
+ * Built for GEM (LLM Research Dashboard) in homage to Dorothy McEwen Kildall.
+ * 100% offline-first (vendored MIT Three.js r128, zero external network calls).
+ */
+(() => {
+  'use strict';
+
+  // ---- Global State ----
+  const state = {
+    mode: 'tissue', // tissue | lobe | aal | xray | connectome | continuum | biomech | cad
+    opacity: 1.0,
+    explode: 0.0,
+    tau: 0.12,
+    autoOrbit: false,
+    clipEnabled: false,
+    clipX: 0,
+    clipY: 0,
+    clipZ: 0,
+    cmap: 'gray', // gray | inv | hot | viridis
+    activeCircuit: '',
+    quantSim: 'f16',
+    followLive: true,
+    labels3D: false,
+    measureMode: false,
+    activeTab: 'tomography3d',
+    selectedModelId: '',
+    selectedAssembly: 'attn_hemi',
+    rawDrawerOpen: false,
+    layers: {
+      attnHemi: true,
+      mlpHemi: true,
+      layers: true,
+      spine: true,
+      kvCache: true,
+      ropeBase: true,
+      simplexCrown: true,
+      interlock: true,
+      arcs: true,
+      pulses: true,
+      constellation: true,
+    },
+  };
+
+  let snapshot = null;
+  let atlasData = null;
+  let ggufData = null;
+  let capturedSnapshots = [];
+  let sweepHitList = [];
+  let measurePts = [];
+  let tourIdx = -1;
+
+  // ---- Utility Helpers ----
+  const $ = (id) => document.getElementById(id);
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  async function apiGet(path) {
+    const res = await fetch(path, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+  async function apiPost(path, body) {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  // ---- Colormap Evaluator (Gray / Invert / Thermal Hot / Viridis) ----
+  function mapColorRGB(v, cmap) {
+    const t = Math.max(0, Math.min(1, Number(v) || 0));
+    if (cmap === 'inv') {
+      const g = Math.round((1 - t) * 245);
+      return [g, Math.round(g * 0.98), Math.min(255, g + 12)];
+    }
+    if (cmap === 'hot') {
+      const r = Math.min(255, Math.round(t * 3.0 * 255));
+      const g = Math.max(0, Math.min(255, Math.round((t - 0.33) * 3.0 * 255)));
+      const b = Math.max(0, Math.min(255, Math.round((t - 0.68) * 3.2 * 255)));
+      return [r, g, b];
+    }
+    if (cmap === 'viridis') {
+      const stops = [
+        [68, 1, 84],
+        [59, 82, 139],
+        [33, 145, 140],
+        [94, 201, 98],
+        [253, 231, 37],
+      ];
+      const f = t * (stops.length - 1);
+      const i0 = Math.floor(f);
+      const i1 = Math.min(stops.length - 1, i0 + 1);
+      const u = f - i0;
+      return [
+        Math.round(stops[i0][0] * (1 - u) + stops[i1][0] * u),
+        Math.round(stops[i0][1] * (1 - u) + stops[i1][1] * u),
+        Math.round(stops[i0][2] * (1 - u) + stops[i1][2] * u),
+      ];
+    }
+    // Default Obsidian Radiology Blue-Gray
+    const r = Math.round(14 + t * 212);
+    const g = Math.round(20 + t * 222);
+    const b = Math.round(32 + t * 220);
+    return [Math.min(255, r), Math.min(255, g), Math.min(255, b)];
+  }
+
+  // ---- 3D WebGL2 Scene Setup ----
+  const container = $('viewport3d');
+  const hasThree = typeof window.THREE !== 'undefined';
+  let scene, camera, renderer, rootGroup, groups, clickableMeshes, shellMaterials;
+  let pulseParticles = [];
+  let circuitGroups = {};
+  let simplexGroup = null;
+  let constellationGroup = null;
+  let interlockMesh = null;
+  let frameSag, frameCor, frameAx;
+  let caliperGroup = null;
+  let reticleMesh = null;
+
+  // Orbit Camera Controller (smooth damped spherical coordinates)
+  const camCtrl = {
+    yaw: 0.62,
+    pitch: 0.24,
+    dist: 214,
+    targetYaw: 0.62,
+    targetPitch: 0.24,
+    targetDist: 214,
+    pan: new (hasThree ? THREE.Vector3 : Object)(0, 4, 0),
+    targetPan: new (hasThree ? THREE.Vector3 : Object)(0, 4, 0),
+    dragging: false,
+    panning: false,
+    lastX: 0,
+    lastY: 0,
+  };
+
+  const MODE_INDEX = {
+    tissue: 0,
+    lobe: 1,
+    aal: 2,
+    xray: 3,
+    connectome: 4,
+    continuum: 5,
+    biomech: 6,
+    cad: 7,
+  };
+
+  // Custom GLSL Shader for Sculpted Dual-Hemisphere Neural Manifold
+  const MANIFOLD_VERT = `
+    attribute float aCurv;
+    attribute float aLayer;
+    attribute float aSignal;
+    uniform float uTime;
+    uniform float uQuantNoise;
+    uniform float uMode;
+    varying vec3 vNormalW;
+    varying vec3 vWorldPos;
+    varying vec3 vViewDir;
+    varying float vCurv;
+    varying float vLayer;
+    varying float vSignal;
+    varying vec3 vLocalPos;
+
+    void main() {
+      vec3 pos = position;
+      // Subtle quantization stair-step ripple in CAD / Q4_0 F14 sim
+      if (uQuantNoise > 0.01) {
+        float q = sin(pos.y * 0.45 + uTime * 2.2) * cos(pos.z * 0.32) * uQuantNoise * 1.4;
+        pos += normal * q;
+      }
+      // Gentle living pulse in Preemption Lab mode
+      if (abs(uMode - 6.0) < 0.5) {
+        float wave = sin(aLayer * 14.0 - uTime * 3.6) * 0.55;
+        pos += normal * wave;
+      }
+      vec4 wp = modelMatrix * vec4(pos, 1.0);
+      vWorldPos = wp.xyz;
+      vLocalPos = pos;
+      vNormalW = normalize(mat3(modelMatrix) * normal);
+      vViewDir = normalize(cameraPosition - wp.xyz);
+      vCurv = aCurv;
+      vLayer = aLayer;
+      vSignal = aSignal;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `;
+
+  const MANIFOLD_FRAG = `
+    uniform float uMode;
+    uniform float uOpacity;
+    uniform float uTau;
+    uniform float uTime;
+    uniform float uHemiSign; // -1 = Attention (Left), +1 = MLP (Right)
+    uniform float uClipOn;
+    uniform vec3 uClipCut;
+    uniform float uPreemptIntensity;
+    uniform float uQuantNoise;
+    varying vec3 vNormalW;
+    varying vec3 vWorldPos;
+    varying vec3 vViewDir;
+    varying float vCurv;
+    varying float vLayer;
+    varying float vSignal;
+    varying vec3 vLocalPos;
+
+    vec3 paletteLayer(float l) {
+      vec3 c0 = vec3(0.24, 0.54, 0.96); // Early syntax blue
+      vec3 c1 = vec3(0.14, 0.78, 0.74); // Mid induction teal
+      vec3 c2 = vec3(0.95, 0.65, 0.24); // Deep reasoning amber
+      vec3 c3 = vec3(0.92, 0.32, 0.62); // Output crown pink
+      if (l < 0.33) return mix(c0, c1, l / 0.33);
+      if (l < 0.66) return mix(c1, c2, (l - 0.33) / 0.33);
+      return mix(c2, c3, (l - 0.66) / 0.34);
+    }
+
+    void main() {
+      if (uClipOn > 0.5) {
+        if (vWorldPos.x > uClipCut.x || vWorldPos.z > uClipCut.y || vWorldPos.y > uClipCut.z) {
+          discard;
+        }
+      }
+
+      vec3 N = normalize(vNormalW);
+      if (!gl_FrontFacing) N = -N;
+      vec3 V = normalize(vViewDir);
+      vec3 L1 = normalize(vec3(0.62, 0.75, 0.65));
+      vec3 L2 = normalize(vec3(-0.70, 0.35, -0.60));
+
+      float diff1 = max(dot(N, L1), 0.0);
+      float diff2 = max(dot(N, L2), 0.0);
+      vec3 H1 = normalize(L1 + V);
+      float spec = pow(max(dot(N, H1), 0.0), 34.0);
+      float fresnel = pow(1.0 - max(abs(dot(N, V)), 0.0), 2.35);
+      float ao = clamp(0.68 + vCurv * 0.42, 0.34, 1.15);
+
+      vec3 col = vec3(0.5);
+      float alpha = uOpacity;
+
+      if (uMode < 0.5) {
+        // 0: Residual Stream (Wet Subsurface Sculpted Neural Shell)
+        vec3 baseAttn = vec3(0.58, 0.50, 0.54);
+        vec3 baseMlp  = vec3(0.64, 0.47, 0.49);
+        vec3 base = mix(baseAttn, baseMlp, step(0.0, uHemiSign));
+        vec3 sss = mix(vec3(0.22, 0.48, 0.78), vec3(0.84, 0.34, 0.52), step(0.0, uHemiSign));
+        float wrap = max(0.0, (dot(N, L1) + 0.45) / 1.45);
+        col = base * ao * (0.26 + 0.78 * wrap) + sss * (0.14 * diff2 + 0.24 * fresnel) + vec3(0.95, 0.92, 0.96) * spec * 0.34;
+        // Subtle stratified layer veins
+        float vein = smoothstep(0.88, 0.98, abs(sin(vLayer * 38.0)));
+        col += mix(vec3(0.18, 0.55, 0.95), vec3(0.92, 0.28, 0.60), step(0.0, uHemiSign)) * vein * 0.14;
+      } else if (uMode < 1.5) {
+        // 1: Layer Atlas
+        vec3 lc = paletteLayer(vLayer);
+        col = lc * ao * (0.30 + 0.72 * diff1) + vec3(0.5, 0.8, 1.0) * fresnel * 0.25 + vec3(1.0) * spec * 0.22;
+      } else if (uMode < 2.5) {
+        // 2: Attention Heads Parcellation
+        float cell = floor(vLayer * 8.0) * 1.7 + floor((atan(vLocalPos.z, vLocalPos.y) + 3.14159) * 2.4) * 3.1;
+        vec3 hc = 0.52 + 0.44 * cos(cell + vec3(0.0, 2.05, 4.1) + uHemiSign * 0.8);
+        col = hc * ao * (0.32 + 0.70 * diff1) + vec3(0.9) * spec * 0.26;
+      } else if (uMode < 3.5) {
+        // 3: Glass X-Ray (Iconic Holographic GLSL Fresnel Rim Glass!)
+        float ridge = smoothstep(0.12, 0.55, abs(vCurv));
+        vec3 rimCol = mix(vec3(0.24, 0.78, 0.98), vec3(0.45, 0.74, 0.98), step(0.0, uHemiSign));
+        col = rimCol * (0.28 + 1.15 * fresnel + 0.35 * ridge) + vec3(0.92, 0.97, 1.0) * spec * 0.55;
+        alpha = clamp((0.06 + 0.52 * fresnel + 0.14 * ridge) * max(0.35, uOpacity), 0.04, 0.78);
+      } else if (uMode < 4.5) {
+        // 4: Circuit Neon (Dark Obsidian Glass letting interior neon circuits blaze)
+        col = vec3(0.08, 0.16, 0.32) + vec3(0.22, 0.65, 0.96) * fresnel * 0.75;
+        alpha = clamp((0.04 + 0.34 * fresnel) * max(0.25, uOpacity), 0.03, 0.48);
+      } else if (uMode < 5.5) {
+        // 5: Kloster A_tau(p) Live Superlevel-Set Contour Shader!
+        float field = clamp(vSignal + 0.08 * sin(uTime * 1.1 + vLayer * 6.0), 0.0, 1.0);
+        float above = smoothstep(uTau - 0.025, uTau + 0.025, field);
+        float boundary = exp(-pow((field - uTau) / 0.022, 2.0));
+        vec3 subCol = vec3(0.03, 0.05, 0.10) * ao + vec3(0.08, 0.18, 0.36) * fresnel;
+        float tNorm = clamp((field - uTau) / max(0.08, 1.0 - uTau), 0.0, 1.0);
+        vec3 supCol = mix(vec3(0.14, 0.56, 0.88), vec3(0.98, 0.85, 0.46), pow(tNorm, 0.75));
+        supCol = mix(supCol, vec3(0.98, 0.96, 0.90), smoothstep(0.78, 1.0, tNorm));
+        col = mix(subCol, supCol * (0.45 + 0.65 * diff1) + vec3(0.8) * spec * 0.25, above);
+        col += vec3(0.32, 0.92, 0.98) * boundary * 0.95;
+        // Contour isolines inside superlevel set
+        float iso = smoothstep(0.92, 0.99, abs(sin(field * 42.0)));
+        col += vec3(1.0, 0.9, 0.6) * iso * above * 0.25;
+      } else if (uMode < 6.5) {
+        // 6: Preemption & Taint Lab
+        float stress = clamp(vLayer * 0.65 + vSignal * 0.45 + uPreemptIntensity * 0.35 + 0.12 * sin(vLayer * 16.0 - uTime * 3.2), 0.0, 1.0);
+        vec3 calm = vec3(0.10, 0.68, 0.56);
+        vec3 warn = vec3(0.96, 0.62, 0.14);
+        vec3 hot  = vec3(0.95, 0.20, 0.54);
+        vec3 sc = stress < 0.5 ? mix(calm, warn, stress * 2.0) : mix(warn, hot, (stress - 0.5) * 2.0);
+        col = sc * ao * (0.34 + 0.72 * diff1) + hot * fresnel * 0.45 + vec3(1.0) * spec * 0.28;
+      } else {
+        // 7: Tensor Wireframe / CAD Quantization Grid
+        float gx = smoothstep(0.90, 0.98, abs(sin(vLocalPos.x * 0.85)));
+        float gy = smoothstep(0.90, 0.98, abs(sin(vLocalPos.y * 0.85)));
+        float gz = smoothstep(0.90, 0.98, abs(sin(vLocalPos.z * 0.85)));
+        float grid = max(gx, max(gy, gz));
+        vec3 wireCol = uQuantNoise > 0.35 ? vec3(0.96, 0.32, 0.58) : vec3(0.28, 0.82, 0.98);
+        col = vec3(0.05, 0.08, 0.14) + wireCol * (0.35 * fresnel + 0.95 * grid);
+        alpha = clamp(0.16 + 0.75 * grid + 0.35 * fresnel, 0.14, 0.92);
+      }
+
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+
+  function createSculptedHemisphere(signX) {
+    // High-resolution organic sculpted neural hemisphere with realistic fold topology
+    const geo = new THREE.SphereGeometry(1, 88, 60);
+    const pos = geo.attributes.position;
+    const n = pos.count;
+    const curv = new Float32Array(n);
+    const layer = new Float32Array(n);
+    const signal = new Float32Array(n);
+
+    for (let i = 0; i < n; i++) {
+      let x = pos.getX(i);
+      let y = pos.getY(i);
+      let z = pos.getZ(i);
+
+      // Push into left (-1) or right (+1) hemisphere with crisp medial fissure wall
+      const medial = signX * x;
+      let hx;
+      if (medial < 0) {
+        hx = signX * (2.6 + Math.abs(medial) * 3.8);
+      } else {
+        hx = signX * (2.6 + Math.pow(medial, 0.88) * 34.5);
+      }
+
+      // Sculpt anterior-posterior elongation & ventral temporal-lobe fullness
+      let hy = y * 36.5 + 4.0;
+      let hz = z * 49.0;
+
+      // Temporal belly & frontal taper
+      const temporalBulge = Math.exp(-Math.pow((y + 0.35) / 0.42, 2)) * Math.exp(-Math.pow((z - 0.05) / 0.65, 2)) * 5.4;
+      hx += signX * temporalBulge * Math.max(0, medial);
+      if (y < -0.22 && z < -0.15) {
+        hy += 6.0 * Math.abs(y + 0.22); // space for ventral RoPE / cerebellum stem
+      }
+
+      // Multi-frequency gyral / tensor-fold relief (gives authentic light/shadow depth!)
+      const p1 = Math.sin(hx * 0.22 + hz * 0.16) * Math.cos(hy * 0.21 - hz * 0.13);
+      const p2 = Math.sin(hz * 0.29 - hy * 0.19 + signX * 0.7) * Math.cos(hx * 0.26 + hy * 0.17);
+      const p3 = Math.cos((hx + hy - hz) * 0.34);
+      const fold = 0.52 * p1 + 0.34 * p2 + 0.14 * p3;
+      const outerMask = Math.min(1.0, Math.max(0.12, (Math.abs(hx) - 3.5) / 14.0));
+      const disp = fold * 3.15 * outerMask;
+
+      const len = Math.sqrt(hx * hx + hy * hy + hz * hz) || 1;
+      hx += (hx / len) * disp;
+      hy += (hy / len) * disp;
+      hz += (hz / len) * disp;
+
+      pos.setXYZ(i, hx, hy, hz);
+      curv[i] = fold;
+      const lFrac = Math.max(0, Math.min(1, (hy + 34) / 76));
+      layer[i] = lFrac;
+      // Rich multimodal probability density field for Kloster A_tau(p) contour mode
+      const sField = 0.52
+        + 0.28 * Math.sin(hz * 0.075 + hy * 0.065) * Math.cos(hx * 0.09)
+        + 0.22 * Math.cos(lFrac * 6.2 - hz * 0.05)
+        + 0.12 * fold;
+      signal[i] = Math.max(0.02, Math.min(0.99, sField));
+    }
+
+    geo.setAttribute('aCurv', new THREE.BufferAttribute(curv, 1));
+    geo.setAttribute('aLayer', new THREE.BufferAttribute(layer, 1));
+    geo.setAttribute('aSignal', new THREE.BufferAttribute(signal, 1));
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  function makeTexturedSlicePlane(axis, borderHex) {
+    const geo = new THREE.PlaneGeometry(108, 108);
+    if (axis === 'ax') geo.rotateX(-Math.PI / 2);
+    if (axis === 'sag') geo.rotateY(Math.PI / 2);
+    const cvs = document.createElement('canvas');
+    cvs.width = 160;
+    cvs.height = 160;
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, opacity: 0.88, side: THREE.DoubleSide, depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 6;
+    const edges = new THREE.EdgesGeometry(geo);
+    const border = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: borderHex, transparent: true, opacity: 0.72 }));
+    const g = new THREE.Group();
+    g.add(mesh, border);
+    g.userData = { cvs, tex, mesh };
+    g.visible = false;
+    scene.add(g);
+    return g;
+  }
+
+  function init3DScene() {
+    if (!hasThree || !container) return;
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(40, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 1, 1800);
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    renderer.setClearColor(0x000000, 0);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.16;
+    renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+    container.appendChild(renderer.domElement);
+
+    // Subtle stereotaxic polar grid base
+    const polar = new THREE.PolarGridHelper(96, 12, 6, 64, 0x223c62, 0x111e33);
+    polar.position.y = -58;
+    scene.add(polar);
+
+    // Studio 3-point + rim lighting
+    scene.add(new THREE.HemisphereLight(0xe4f1ff, 0x22172e, 0.85));
+    const key = new THREE.DirectionalLight(0xfff6ea, 1.0);
+    key.position.set(160, 210, 180);
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0x4ea8ff, 0.75);
+    rim.position.set(-180, 90, -170);
+    scene.add(rim);
+    const pinkRim = new THREE.DirectionalLight(0xec4899, 0.38);
+    pinkRim.position.set(140, -120, -120);
+    scene.add(pinkRim);
+
+    rootGroup = new THREE.Group();
+    scene.add(rootGroup);
+
+    groups = {
+      attnHemi: new THREE.Group(),
+      mlpHemi: new THREE.Group(),
+      layers: new THREE.Group(),
+      spine: new THREE.Group(),
+      kvCache: new THREE.Group(),
+      ropeBase: new THREE.Group(),
+      simplexCrown: new THREE.Group(),
+      interlock: new THREE.Group(),
+      arcs: new THREE.Group(),
+      pulses: new THREE.Group(),
+      constellation: new THREE.Group(),
+    };
+    const explodeDirs = {
+      attnHemi: new THREE.Vector3(-26, 2, 0),
+      mlpHemi: new THREE.Vector3(26, 2, 0),
+      layers: new THREE.Vector3(0, 6, 0),
+      spine: new THREE.Vector3(0, 0, 0),
+      kvCache: new THREE.Vector3(0, -6, 12),
+      ropeBase: new THREE.Vector3(0, -24, 0),
+      simplexCrown: new THREE.Vector3(0, 26, 0),
+      interlock: new THREE.Vector3(0, 18, 0),
+      arcs: new THREE.Vector3(0, 4, -8),
+      pulses: new THREE.Vector3(0, 4, -8),
+      constellation: new THREE.Vector3(0, -16, 0),
+    };
+    Object.keys(groups).forEach((k) => {
+      groups[k].userData.explodeVec = explodeDirs[k];
+      rootGroup.add(groups[k]);
+    });
+
+    clickableMeshes = [];
+    shellMaterials = [];
+
+    // 1. Dual Sculpted Hemispheres (Left: Attention, Right: SwiGLU MLP)
+    function addShell(parent, signX, key, label) {
+      const geo = createSculptedHemisphere(signX);
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: MANIFOLD_VERT,
+        fragmentShader: MANIFOLD_FRAG,
+        transparent: true,
+        depthWrite: true,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uMode: { value: 0 },
+          uOpacity: { value: 1.0 },
+          uTau: { value: state.tau },
+          uTime: { value: 0 },
+          uHemiSign: { value: signX },
+          uClipOn: { value: 0 },
+          uClipCut: { value: new THREE.Vector3(64, 64, 64) },
+          uPreemptIntensity: { value: 0.2 },
+          uQuantNoise: { value: 0.0 },
+        },
+      });
+      shellMaterials.push(mat);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData = { kind: 'assembly', key, label };
+      parent.add(mesh);
+      clickableMeshes.push(mesh);
+      return mesh;
+    }
+    addShell(groups.attnHemi, -1, 'attn_hemi', 'Multi-Head Attention Hemisphere (Q/K/V/O)');
+    addShell(groups.mlpHemi, +1, 'mlp_hemi', 'SwiGLU MLP / Feed-Forward Hemisphere (gate/up/down)');
+
+    // 2. Central Residual Stream & RMSNorm Spine
+    {
+      const spineCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -48, -4),
+        new THREE.Vector3(0, -24, -2),
+        new THREE.Vector3(0, 2, 0),
+        new THREE.Vector3(0, 28, 2),
+        new THREE.Vector3(0, 48, 0),
+      ]);
+      const spineGeo = new THREE.TubeGeometry(spineCurve, 44, 3.6, 18, false);
+      const spineMat = new THREE.MeshStandardMaterial({
+        color: 0xf4ece2, roughness: 0.28, metalness: 0.18, emissive: 0x1e3a5f, emissiveIntensity: 0.32,
+      });
+      const spineMesh = new THREE.Mesh(spineGeo, spineMat);
+      spineMesh.userData = { kind: 'assembly', key: 'residual_spine', label: 'Central Residual Stream & RMSNorm Spine' };
+      groups.spine.add(spineMesh);
+      clickableMeshes.push(spineMesh);
+
+      // Horizontal RMSNorm Bridge Arch (visual homage to Corpus Callosum!)
+      const bridgeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 8, -22),
+        new THREE.Vector3(0, 20, -6),
+        new THREE.Vector3(0, 21, 14),
+        new THREE.Vector3(0, 10, 26),
+      ]);
+      const bridgeGeo = new THREE.TubeGeometry(bridgeCurve, 32, 4.4, 16, false);
+      const bridgeMat = new THREE.MeshStandardMaterial({ color: 0xf6efe6, roughness: 0.34, metalness: 0.12 });
+      const bridgeMesh = new THREE.Mesh(bridgeGeo, bridgeMat);
+      bridgeMesh.scale.set(2.4, 0.72, 1.0);
+      bridgeMesh.userData = { kind: 'assembly', key: 'residual_spine', label: 'Cross-Hemisphere Residual Bus (Attn + MLP Merge)' };
+      groups.spine.add(bridgeMesh);
+      clickableMeshes.push(bridgeMesh);
+    }
+
+    // 3. Transformer Layer Rings + Per-Head Subcortical Nuclei
+    {
+      const layerCount = 12;
+      for (let i = 0; i < layerCount; i++) {
+        const f = i / (layerCount - 1);
+        const y = -22 + f * 48;
+        const rx = 14 + 10 * Math.sin(f * Math.PI);
+        const ringGeo = new THREE.TorusGeometry(rx, 0.75, 10, 48);
+        const col = new THREE.Color().setHSL(0.56 - f * 0.42, 0.82, 0.58);
+        const ringMat = new THREE.MeshStandardMaterial({
+          color: col, roughness: 0.25, metalness: 0.35, emissive: col, emissiveIntensity: 0.28,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.scale.set(0.88, 1.24, 1.0);
+        ring.position.set(0, y, 0);
+        const lNum = Math.round(f * 23);
+        ring.userData = { kind: 'assembly', key: 'layers', label: `Transformer Block Ring L${lNum} (Self-Attn + SwiGLU)` };
+        groups.layers.add(ring);
+        clickableMeshes.push(ring);
+
+        // Attention-head / MLP subcortical nuclei spheres along each ring
+        if (i % 2 === 0) {
+          for (let h = 0; h < 6; h++) {
+            const ang = (h / 6) * Math.PI * 2 + f * 0.5;
+            const sx = Math.cos(ang) * rx * 0.82;
+            const sz = Math.sin(ang) * rx * 1.15;
+            const nCol = sx < 0 ? 0x38bdf8 : 0xec4899;
+            const node = new THREE.Mesh(
+              new THREE.SphereGeometry(2.1, 14, 12),
+              new THREE.MeshStandardMaterial({ color: nCol, roughness: 0.22, metalness: 0.2, emissive: nCol, emissiveIntensity: 0.35 })
+            );
+            node.position.set(sx, y, sz);
+            node.userData = {
+              kind: 'assembly',
+              key: sx < 0 ? 'attn_hemi' : 'mlp_hemi',
+              label: sx < 0 ? `Attention Head Cluster L${lNum}.H${h}` : `SwiGLU MLP Feature Cluster L${lNum}.F${h}`,
+            };
+            groups.layers.add(node);
+            clickableMeshes.push(node);
+          }
+        }
+      }
+    }
+
+    // 4. Sapphire KV-Cache Memory Reservoir (curved ventricular arches!)
+    {
+      const kvMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8, roughness: 0.14, metalness: 0.25, transparent: true, opacity: 0.78,
+        emissive: 0x0c4a6e, emissiveIntensity: 0.48,
+      });
+      for (const s of [-1, 1]) {
+        const kvPts = [
+          new THREE.Vector3(s * 8, 12, 22),
+          new THREE.Vector3(s * 12, 16, 4),
+          new THREE.Vector3(s * 14, 8, -18),
+          new THREE.Vector3(s * 15, -6, -12),
+          new THREE.Vector3(s * 12, -12, 10),
+        ];
+        const curve = new THREE.CatmullRomCurve3(kvPts);
+        const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 3.3, 14, false), kvMat);
+        mesh.userData = { kind: 'assembly', key: 'kv_cache', label: (s < 0 ? 'Key' : 'Value') + ' Cache Memory Reservoir (past_key_values)' };
+        groups.kvCache.add(mesh);
+        clickableMeshes.push(mesh);
+      }
+    }
+
+    // 5. Ventral Token Embedding & RoPE Double-Helix Stem
+    {
+      const baseCone = new THREE.Mesh(
+        new THREE.CylinderGeometry(7.2, 11.5, 22, 24),
+        new THREE.MeshStandardMaterial({ color: 0x8b5cf6, roughness: 0.34, metalness: 0.22, emissive: 0x3b1d7a, emissiveIntensity: 0.32 })
+      );
+      baseCone.position.set(0, -40, -5);
+      baseCone.userData = { kind: 'assembly', key: 'embed_rope', label: 'Token Embedding Matrix & Input Bus (embed_tokens)' };
+      groups.ropeBase.add(baseCone);
+      clickableMeshes.push(baseCone);
+
+      for (let strand = 0; strand < 2; strand++) {
+        const pts = [];
+        for (let k = 0; k <= 24; k++) {
+          const t = k / 24;
+          const ang = t * Math.PI * 4 + strand * Math.PI;
+          pts.push(new THREE.Vector3(Math.cos(ang) * 11.5, -52 + t * 32, -5 + Math.sin(ang) * 11.5));
+        }
+        const hCol = strand === 0 ? 0x38bdf8 : 0xf472b6;
+        const hMesh = new THREE.Mesh(
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 42, 1.15, 10, false),
+          new THREE.MeshStandardMaterial({ color: hCol, roughness: 0.24, emissive: hCol, emissiveIntensity: 0.55 })
+        );
+        hMesh.userData = { kind: 'assembly', key: 'embed_rope', label: 'Rotary Positional Embedding (RoPE) Phase Helix' };
+        groups.ropeBase.add(hMesh);
+        clickableMeshes.push(hMesh);
+      }
+    }
+
+    // 6. Dorsal lm_head Crown & Dynamic Simplex Attractor Group
+    {
+      const crownRing = new THREE.Mesh(
+        new THREE.TorusGeometry(19, 1.1, 14, 64),
+        new THREE.MeshStandardMaterial({ color: 0xf5d078, roughness: 0.2, metalness: 0.45, emissive: 0x854d0e, emissiveIntensity: 0.4 })
+      );
+      crownRing.rotation.x = Math.PI / 2;
+      crownRing.position.set(0, 44, 0);
+      crownRing.userData = { kind: 'assembly', key: 'lm_head', label: 'lm_head Unembedding Crown & Softmax Simplex' };
+      groups.simplexCrown.add(crownRing);
+      clickableMeshes.push(crownRing);
+
+      simplexGroup = new THREE.Group();
+      simplexGroup.position.set(0, 46, 0);
+      groups.simplexCrown.add(simplexGroup);
+    }
+
+    // 7. Halbwachs Preemption Interlock Collar
+    {
+      interlockMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(27, 1.35, 14, 72),
+        new THREE.MeshStandardMaterial({ color: 0x34d399, roughness: 0.2, metalness: 0.4, emissive: 0x065f46, emissiveIntensity: 0.55 })
+      );
+      interlockMesh.rotation.x = Math.PI / 2;
+      interlockMesh.position.set(0, 39, 0);
+      interlockMesh.userData = { kind: 'assembly', key: 'halbwachs_collar', label: 'Halbwachs Preemption Interlock Collar (C0 / C1 / C2)' };
+      groups.interlock.add(interlockMesh);
+      clickableMeshes.push(interlockMesh);
+    }
+
+    // 8. Five Functional Neural Circuit Bundles + Animated Pulses
+    const circuitSpecs = {
+      forward: {
+        color: 0x38bdf8,
+        paths: [
+          [[0, -46, -5], [-16, -18, 12], [-18, 10, 18], [0, 44, 0]],
+          [[0, -46, -5], [16, -14, -12], [18, 14, -14], [0, 44, 0]],
+          [[0, -46, -5], [0, -8, 6], [0, 20, 4], [0, 44, 0]],
+        ],
+      },
+      induction: {
+        color: 0xf5d078,
+        paths: [
+          [[-18, -10, -24], [-22, 6, 0], [-16, 18, 24], [0, 24, 16]],
+          [[-12, -16, 20], [-24, 2, -6], [-14, 22, -22], [12, 24, 8]],
+        ],
+      },
+      preemption: {
+        color: 0xf43f5e,
+        paths: [
+          [[0, 44, 0], [-26, 36, 0], [-20, 14, 18], [0, 39, 0]],
+          [[0, 44, 0], [26, 36, 0], [20, 14, -18], [0, 39, 0]],
+        ],
+      },
+      discordance: {
+        color: 0xec4899,
+        paths: [
+          [[-30, -52, 20], [-24, 0, 16], [0, 44, 0], [24, 0, -16], [30, -52, -20]],
+          [[-30, -52, -20], [0, 16, 0], [30, -52, 20]],
+        ],
+      },
+      security: {
+        color: 0x34d399,
+        paths: [
+          [[0, -52, 0], [-32, -12, 24], [-28, 28, 16], [0, 39, 0]],
+          [[0, -52, 0], [32, -12, -24], [28, 28, -16], [0, 39, 0]],
+        ],
+      },
+    };
+
+    Object.entries(circuitSpecs).forEach(([ckey, cfg]) => {
+      const cg = new THREE.Group();
+      cfg.paths.forEach((pts) => {
+        const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+        const mat = new THREE.MeshStandardMaterial({
+          color: cfg.color, roughness: 0.18, emissive: cfg.color, emissiveIntensity: 0.65, transparent: true, opacity: 0.72,
+        });
+        const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 44, 1.05, 10, false), mat);
+        tube.userData = { kind: 'circuit', key: ckey, label: `Circuit Pathway: ${ckey}` };
+        cg.add(tube);
+
+        // 3 animated traveling token-activation pulses per tube
+        for (let p = 0; p < 3; p++) {
+          const sp = new THREE.Mesh(
+            new THREE.SphereGeometry(1.85, 10, 10),
+            new THREE.MeshBasicMaterial({ color: 0xffffff })
+          );
+          groups.pulses.add(sp);
+          pulseParticles.push({ mesh: sp, curve, t: p / 3, speed: 0.16 + Math.random() * 0.08, circuit: ckey });
+        }
+      });
+      circuitGroups[ckey] = cg;
+      groups.arcs.add(cg);
+    });
+
+    // 9. Active Model Orbital Constellation Group
+    constellationGroup = new THREE.Group();
+    constellationGroup.position.set(0, -54, 0);
+    groups.constellation.add(constellationGroup);
+
+    // 10. Live 3D Textured Cutting Planes & Reticle
+    frameSag = makeTexturedSlicePlane('sag', 0xf5d078);
+    frameCor = makeTexturedSlicePlane('cor', 0x38bdf8);
+    frameAx  = makeTexturedSlicePlane('ax',  0x34d399);
+
+    reticleMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(2.3, 14, 12),
+      new THREE.MeshBasicMaterial({ color: 0xf5d078, wireframe: true })
+    );
+    reticleMesh.visible = false;
+    scene.add(reticleMesh);
+
+    caliperGroup = new THREE.Group();
+    scene.add(caliperGroup);
+
+    bindViewportInteractions();
+    animate3D();
+  }
+
+  function rebuildSimplexAttractors() {
+    if (!hasThree || !simplexGroup || !snapshot) return;
+    while (simplexGroup.children.length) simplexGroup.remove(simplexGroup.children[0]);
+    const toks = (snapshot.active_simplex && snapshot.active_simplex.top_tokens) || [];
+    toks.slice(0, 8).forEach((t, idx) => {
+      const ang = (idx / Math.max(1, Math.min(8, toks.length))) * Math.PI * 2;
+      const rad = idx === 0 ? 0.0 : 12.5 + (idx % 2) * 4.5;
+      const size = 2.0 + Math.sqrt(Math.max(0.02, t.prob)) * 5.2;
+      const above = t.prob > state.tau;
+      const col = above ? (idx === 0 ? 0xf5d078 : 0x38bdf8) : 0x475569;
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(size, 18, 14),
+        new THREE.MeshStandardMaterial({
+          color: col, roughness: 0.2, metalness: 0.25, emissive: col, emissiveIntensity: above ? 0.65 : 0.15,
+        })
+      );
+      orb.position.set(Math.cos(ang) * rad, 6 + t.prob * 16, Math.sin(ang) * rad);
+      orb.userData = {
+        kind: 'token',
+        key: 'lm_head',
+        label: `Token "${t.token}" · p=${(t.prob * 100).toFixed(1)}% (${above ? '> tau' : '<= tau'})`,
+      };
+      simplexGroup.add(orb);
+    });
+  }
+
+  function rebuildModelConstellation() {
+    if (!hasThree || !constellationGroup || !snapshot) return;
+    // Remove old constellation meshes from clickableMeshes
+    clickableMeshes = clickableMeshes.filter((m) => m.userData.kind !== 'model');
+    while (constellationGroup.children.length) constellationGroup.remove(constellationGroup.children[0]);
+
+    const models = snapshot.models || [];
+    const n = models.length;
+    if (!n) return;
+    const orbitR = 68;
+    models.slice(0, 14).forEach((m, idx) => {
+      const ang = (idx / Math.min(14, n)) * Math.PI * 2 - Math.PI / 2;
+      const isSel = m.id === snapshot.active_model_id;
+      const colHex = parseInt(String(m.accent || '#60a5fa').replace('#', ''), 16) || 0x60a5fa;
+      const r = isSel ? 5.2 : 3.6;
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(r, 18, 14),
+        new THREE.MeshStandardMaterial({
+          color: colHex, roughness: 0.22, metalness: 0.3, emissive: colHex, emissiveIntensity: isSel ? 0.85 : 0.4,
+        })
+      );
+      orb.position.set(Math.cos(ang) * orbitR, isSel ? 4.5 : 2.0, Math.sin(ang) * orbitR);
+      const scoreTxt = m.has_score ? `${m.accuracy_pct}% (${m.correct}/${m.scored})` : `${m.events} ev`;
+      orb.userData = {
+        kind: 'model',
+        modelId: m.id,
+        label: `${m.id} · ${scoreTxt} · gamma_ID=${m.gamma_id_weights}`,
+      };
+      constellationGroup.add(orb);
+      clickableMeshes.push(orb);
+
+      if (isSel) {
+        const halo = new THREE.Mesh(
+          new THREE.TorusGeometry(7.6, 0.55, 10, 36),
+          new THREE.MeshBasicMaterial({ color: 0xf5d078 })
+        );
+        halo.rotation.x = Math.PI / 2;
+        halo.position.copy(orb.position);
+        constellationGroup.add(halo);
+      }
+    });
+  }
+
+  function applyShaderAndLayerState() {
+    if (!hasThree || !shellMaterials) return;
+    const mIdx = MODE_INDEX[state.mode] ?? 0;
+    const qNoise = state.quantSim === 'q4_0' ? 0.85 : (state.quantSim === 'q4_k' ? 0.28 : 0.0);
+    const preemptAmt = snapshot && snapshot.counts ? Math.min(1.0, (snapshot.counts.preemptions + snapshot.counts.security) / 40.0) : 0.15;
+
+    shellMaterials.forEach((mat) => {
+      mat.uniforms.uMode.value = mIdx;
+      mat.uniforms.uOpacity.value = state.opacity;
+      mat.uniforms.uTau.value = state.tau;
+      mat.uniforms.uClipOn.value = state.clipEnabled ? 1.0 : 0.0;
+      mat.uniforms.uClipCut.value.set(state.clipX, state.clipY, state.clipZ);
+      mat.uniforms.uPreemptIntensity.value = preemptAmt;
+      mat.uniforms.uQuantNoise.value = qNoise;
+      mat.depthWrite = !(state.mode === 'xray' || state.mode === 'connectome' || state.opacity < 0.85);
+    });
+
+    Object.entries(groups).forEach(([k, g]) => {
+      g.visible = !!state.layers[k];
+      if (g.userData.explodeVec) {
+        g.position.copy(g.userData.explodeVec).multiplyScalar(state.explode);
+      }
+    });
+
+    Object.entries(circuitGroups).forEach(([ckey, cg]) => {
+      const highlight = !state.activeCircuit || state.activeCircuit === ckey;
+      cg.visible = state.layers.arcs && (highlight || state.mode === 'connectome');
+      cg.children.forEach((ch) => {
+        if (ch.material) {
+          ch.material.opacity = state.activeCircuit === ckey ? 0.96 : (state.activeCircuit ? 0.12 : 0.55);
+          ch.material.emissiveIntensity = state.activeCircuit === ckey ? 1.1 : 0.45;
+        }
+      });
+    });
+
+    if (interlockMesh && snapshot && snapshot.halbwachs) {
+      const hs = snapshot.halbwachs.state;
+      const col = hs === 'C2_CONTAINED' ? 0xf43f5e : (hs === 'C1_ESCALATED' ? 0xf59e0b : 0x34d399);
+      interlockMesh.material.color.setHex(col);
+      interlockMesh.material.emissive.setHex(col);
+    }
+
+    // Update 3D Textured Cutting Planes
+    if (frameSag && frameCor && frameAx) {
+      frameSag.visible = state.clipEnabled;
+      frameCor.visible = state.clipEnabled;
+      frameAx.visible = state.clipEnabled;
+      frameSag.position.x = state.clipX;
+      frameCor.position.z = state.clipY;
+      frameAx.position.y = state.clipZ;
+      reticleMesh.visible = state.clipEnabled;
+      reticleMesh.position.set(state.clipX, state.clipZ, state.clipY);
+    }
+
+    // Mode legend overlay
+    const leg = $('legendBox');
+    if (leg) {
+      if (state.mode === 'continuum') {
+        leg.style.display = 'block';
+        leg.innerHTML = `<div class="leg-t">Kloster Superlevel A_tau(p)</div><div class="leg-bar"></div><div>Sub-threshold (&lt;= ${state.tau.toFixed(2)}) -&gt; Cyan Boundary -&gt; Gold Peak</div>`;
+      } else if (state.mode === 'xray') {
+        leg.style.display = 'block';
+        leg.innerHTML = `<div class="leg-t">GLSL Fresnel Glass X-Ray</div><div>Cyan Rim = Latent Manifold · Blue/Pink = Attn/MLP Heads · Sapphire = KV-Cache · Gold = Simplex</div>`;
+      } else if (state.mode === 'biomech') {
+        leg.style.display = 'block';
+        leg.innerHTML = `<div class="leg-t">Preemption &amp; Taint Stress Field</div><div>Emerald = Nominal · Amber = Escalated · Magenta = Preemption / Taint Hit</div>`;
+      } else {
+        leg.style.display = 'none';
+      }
+    }
+    const probeBox = $('probeLabBox');
+    if (probeBox) {
+      probeBox.style.display = (state.mode === 'biomech' || state.mode === 'xray' || state.mode === 'cad') ? 'block' : 'none';
+    }
+  }
+
+  function setCameraPreset(preset) {
+    const map = {
+      hero:      { yaw: 0.62, pitch: 0.24, dist: 214, pan: [0, 4, 0] },
+      left:      { yaw: -1.55, pitch: 0.08, dist: 204, pan: [0, 4, 0] },
+      right:     { yaw: 1.55, pitch: 0.08, dist: 204, pan: [0, 4, 0] },
+      sagittal:  { yaw: 1.55, pitch: 0.04, dist: 190, pan: [0, 4, 0] },
+      dorsal:    { yaw: 0.0, pitch: 1.38, dist: 205, pan: [0, 12, 0] },
+      ventral:   { yaw: 0.0, pitch: -1.18, dist: 208, pan: [0, -16, 0] },
+      posterior: { yaw: 3.12, pitch: 0.14, dist: 206, pan: [0, 4, 0] },
+      deep:      { yaw: 0.45, pitch: 0.18, dist: 132, pan: [0, 6, 0] },
+    };
+    const p = map[preset] || map.hero;
+    camCtrl.targetYaw = p.yaw;
+    camCtrl.targetPitch = p.pitch;
+    camCtrl.targetDist = p.dist;
+    if (hasThree) camCtrl.targetPan.set(p.pan[0], p.pan[1], p.pan[2]);
+    if (preset === 'sagittal') {
+      state.clipEnabled = true;
+      state.clipX = 0;
+      $('chkClip').checked = true;
+      $('clipX').value = 0;
+      $('lbl-clipX').textContent = '0.0';
+      applyShaderAndLayerState();
+    }
+  }
+
+  function bindViewportInteractions() {
+    const dom = renderer.domElement;
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    const hoverTip = $('hoverTip');
+
+    dom.addEventListener('pointerdown', (e) => {
+      dom.setPointerCapture(e.pointerId);
+      camCtrl.dragging = true;
+      camCtrl.panning = e.button === 2 || e.shiftKey;
+      camCtrl.lastX = e.clientX;
+      camCtrl.lastY = e.clientY;
+      camCtrl.downX = e.clientX;
+      camCtrl.downY = e.clientY;
+    });
+    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    dom.addEventListener('pointermove', (e) => {
+      const rect = dom.getBoundingClientRect();
+      if (camCtrl.dragging) {
+        const dx = e.clientX - camCtrl.lastX;
+        const dy = e.clientY - camCtrl.lastY;
+        camCtrl.lastX = e.clientX;
+        camCtrl.lastY = e.clientY;
+        if (camCtrl.panning) {
+          camCtrl.targetPan.x -= dx * 0.25;
+          camCtrl.targetPan.y += dy * 0.25;
+        } else {
+          camCtrl.targetYaw -= dx * 0.0085;
+          camCtrl.targetPitch = Math.max(-1.45, Math.min(1.45, camCtrl.targetPitch + dy * 0.0085));
+        }
+        hoverTip.style.display = 'none';
+        return;
+      }
+      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(clickableMeshes, false);
+      if (hits.length && hits[0].object.userData.label) {
+        hoverTip.textContent = hits[0].object.userData.label;
+        hoverTip.style.left = Math.min(rect.width - 220, e.clientX - rect.left + 14) + 'px';
+        hoverTip.style.top = Math.max(8, e.clientY - rect.top - 28) + 'px';
+        hoverTip.style.display = 'block';
+        dom.style.cursor = 'pointer';
+      } else {
+        hoverTip.style.display = 'none';
+        dom.style.cursor = 'grab';
+      }
+    });
+
+    dom.addEventListener('pointerup', (e) => {
+      const moved = Math.hypot(e.clientX - (camCtrl.downX || 0), e.clientY - (camCtrl.downY || 0));
+      camCtrl.dragging = false;
+      camCtrl.panning = false;
+      if (moved < 5) {
+        const rect = dom.getBoundingClientRect();
+        mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(mouse, camera);
+        const hits = raycaster.intersectObjects(clickableMeshes, false);
+        if (hits.length) {
+          const hit = hits[0];
+          if (state.measureMode) {
+            handleCaliperPoint(hit.point);
+          } else if (hit.object.userData.kind === 'model') {
+            selectModel(hit.object.userData.modelId);
+          } else if (hit.object.userData.key) {
+            state.selectedAssembly = hit.object.userData.key;
+            renderInspector();
+          }
+        }
+      }
+    });
+
+    dom.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      camCtrl.targetDist = Math.max(72, Math.min(340, camCtrl.targetDist + e.deltaY * 0.16));
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (e.key === 'r' || e.key === 'R') setCameraPreset('hero');
+      if (e.key === 'ArrowLeft' || e.key === 'a') camCtrl.targetYaw -= 0.14;
+      if (e.key === 'ArrowRight' || e.key === 'd') camCtrl.targetYaw += 0.14;
+      if (e.key === 'ArrowUp' || e.key === 'w') camCtrl.targetPitch = Math.min(1.4, camCtrl.targetPitch + 0.12);
+      if (e.key === 'ArrowDown' || e.key === 's') camCtrl.targetPitch = Math.max(-1.4, camCtrl.targetPitch - 0.12);
+    });
+
+    window.addEventListener('resize', () => {
+      if (!renderer || !container) return;
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+  }
+
+  function handleCaliperPoint(pt) {
+    if (measurePts.length >= 2) {
+      measurePts = [];
+      while (caliperGroup.children.length) caliperGroup.remove(caliperGroup.children[0]);
+    }
+    measurePts.push(pt.clone());
+    const pin = new THREE.Mesh(new THREE.SphereGeometry(2.0, 12, 12), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    pin.position.copy(pt);
+    caliperGroup.add(pin);
+    const badge = $('caliperBadge');
+    if (measurePts.length === 1) {
+      badge.style.display = 'block';
+      badge.textContent = `Caliper P1 (${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}, ${pt.z.toFixed(1)}) - click P2`;
+    } else {
+      const a = measurePts[0], b = measurePts[1];
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([a, b]),
+        new THREE.LineBasicMaterial({ color: 0xf5d078 })
+      );
+      caliperGroup.add(line);
+      const d = a.distanceTo(b);
+      badge.style.display = 'block';
+      badge.textContent = `Distance: ${d.toFixed(1)} u  (dX=${(b.x - a.x).toFixed(1)}, dY=${(b.y - a.y).toFixed(1)}, dZ=${(b.z - a.z).toFixed(1)})`;
+    }
+  }
+
+  function drawCompass() {
+    const cvs = $('compass3d');
+    if (!cvs || !camera) return;
+    const ctx = cvs.getContext('2d');
+    ctx.clearRect(0, 0, 72, 72);
+    const cx = 36, cy = 36, r = 24;
+    ctx.strokeStyle = 'rgba(96,165,250,0.28)';
+    ctx.beginPath(); ctx.arc(cx, cy, r + 4, 0, Math.PI * 2); ctx.stroke();
+
+    const axes = [
+      { v: new THREE.Vector3(1, 0, 0), lbl: 'M', col: '#EC4899' },
+      { v: new THREE.Vector3(-1, 0, 0), lbl: 'A', col: '#60A5FA' },
+      { v: new THREE.Vector3(0, 1, 0), lbl: 'S', col: '#F5D078' },
+      { v: new THREE.Vector3(0, 0, 1), lbl: 'T', col: '#34D399' },
+    ];
+    const invQ = camera.quaternion.clone().invert();
+    axes.forEach((ax) => {
+      const p = ax.v.clone().applyQuaternion(invQ);
+      const x = cx + p.x * r;
+      const y = cy - p.y * r;
+      ctx.strokeStyle = ax.col;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+      ctx.fillStyle = ax.col;
+      ctx.font = '700 10px ui-monospace, monospace';
+      ctx.fillText(ax.lbl, x - 3, y + 3);
+    });
+  }
+
+  function updateCallouts3D() {
+    const layer = $('calloutLayer');
+    if (!layer || !camera || !container) return;
+    if (!state.labels3D) {
+      layer.style.display = 'none';
+      return;
+    }
+    layer.style.display = 'block';
+    const w = container.clientWidth, h = container.clientHeight;
+    const pts = [
+      { name: 'Attention Hemisphere', pos: new THREE.Vector3(-24, 6, 12) },
+      { name: 'SwiGLU MLP Hemisphere', pos: new THREE.Vector3(24, 6, 12) },
+      { name: 'Residual Spine', pos: new THREE.Vector3(0, 14, 0) },
+      { name: 'KV-Cache Core', pos: new THREE.Vector3(13, 10, -14) },
+      { name: 'RoPE Embed Base', pos: new THREE.Vector3(0, -42, -5) },
+      { name: 'lm_head Simplex Crown', pos: new THREE.Vector3(0, 50, 0) },
+      { name: 'Halbwachs Collar', pos: new THREE.Vector3(27, 39, 0) },
+    ];
+    layer.innerHTML = '';
+    pts.forEach((item) => {
+      const proj = item.pos.clone().project(camera);
+      if (proj.z > 1) return;
+      const px = (proj.x * 0.5 + 0.5) * w;
+      const py = (-proj.y * 0.5 + 0.5) * h;
+      if (px < 10 || px > w - 10 || py < 10 || py > h - 10) return;
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'callout-pill';
+      pill.textContent = item.name;
+      pill.style.transform = `translate(${Math.round(px)}px, ${Math.round(py)}px)`;
+      layer.appendChild(pill);
+    });
+  }
+
+  let lastFrameTs = 0;
+  function animate3D(ts = 0) {
+    requestAnimationFrame(animate3D);
+    if (document.hidden || state.activeTab !== 'tomography3d' || !renderer) return;
+    const dt = Math.min(0.05, (ts - lastFrameTs) / 1000 || 0.016);
+    lastFrameTs = ts;
+
+    if (state.autoOrbit && !camCtrl.dragging) {
+      camCtrl.targetYaw += dt * 0.36;
+    }
+    camCtrl.yaw += (camCtrl.targetYaw - camCtrl.yaw) * 0.12;
+    camCtrl.pitch += (camCtrl.targetPitch - camCtrl.pitch) * 0.12;
+    camCtrl.dist += (camCtrl.targetDist - camCtrl.dist) * 0.12;
+    camCtrl.pan.lerp(camCtrl.targetPan, 0.12);
+
+    const cp = Math.cos(camCtrl.pitch);
+    camera.position.set(
+      camCtrl.pan.x + Math.sin(camCtrl.yaw) * cp * camCtrl.dist,
+      camCtrl.pan.y + Math.sin(camCtrl.pitch) * camCtrl.dist,
+      camCtrl.pan.z + Math.cos(camCtrl.yaw) * cp * camCtrl.dist
+    );
+    camera.lookAt(camCtrl.pan);
+
+    const tSec = ts * 0.001;
+    shellMaterials.forEach((m) => { m.uniforms.uTime.value = tSec; });
+
+    // Animate neural token pulses along active circuit curves
+    pulseParticles.forEach((p) => {
+      const show = state.layers.pulses && (!state.activeCircuit || state.activeCircuit === p.circuit);
+      p.mesh.visible = show;
+      if (show) {
+        p.t = (p.t + dt * p.speed) % 1.0;
+        p.curve.getPointAt(p.t, p.mesh.position);
+      }
+    });
+
+    if (simplexGroup) simplexGroup.rotation.y = tSec * 0.25;
+
+    renderer.render(scene, camera);
+    drawCompass();
+    if (state.labels3D) updateCallouts3D();
+  }
+
+  // ---- Synchronized 3-Plane Orthogonal Tomography Slice Renderer ----
+  function renderSliceCanvas(canvas, grid, crossU, crossV, tauLineCol) {
+    if (!canvas || !grid || !grid.length) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    const rows = grid.length;
+    const cols = grid[0].length || 1;
+    const cw = W / cols, ch = H / rows;
+    ctx.fillStyle = '#040508';
+    ctx.fillRect(0, 0, W, H);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const [cr, cg, cb] = mapColorRGB(grid[r][c], state.cmap);
+        ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
+        ctx.fillRect(Math.floor(c * cw), Math.floor(r * ch), Math.ceil(cw), Math.ceil(ch));
+      }
+    }
+    // Crosshair reticle
+    const cx = Math.round(Math.max(0, Math.min(1, crossU)) * W);
+    const cy = Math.round(Math.max(0, Math.min(1, crossV)) * H);
+    ctx.strokeStyle = 'rgba(245, 208, 120, 0.85)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, H); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.stroke();
+
+    if (typeof tauLineCol === 'number') {
+      const tx = Math.round(tauLineCol * W);
+      ctx.strokeStyle = '#EC4899';
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, H); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  function renderAllSlices() {
+    if (!snapshot || !snapshot.slices) return;
+    const sl = snapshot.slices;
+    const ux = (state.clipX + 64) / 128;
+    const uy = (state.clipY + 64) / 128;
+    const uz = 1.0 - (state.clipZ + 64) / 128;
+
+    $('lblAxial').textContent = sl.axial.label || 'AXIAL Z: LAYER x HEAD';
+    $('lblCoronal').textContent = sl.coronal.label || 'CORONAL Y: STEP x SIMPLEX';
+    $('lblSagittal').textContent = sl.sagittal.label || 'SAGITTAL X: MODEL x CASE';
+
+    renderSliceCanvas($('sliceAxial'), sl.axial.grid, ux, uz, null);
+    renderSliceCanvas($('sliceCoronal'), sl.coronal.grid, Math.min(0.92, state.tau), uy, Math.min(0.92, state.tau));
+    renderSliceCanvas($('sliceSagittal'), sl.sagittal.grid, uy, ux, null);
+
+    // Sync 3D textured cutting planes directly from the rendered 2D canvases
+    if (frameAx && frameCor && frameSag) {
+      [
+        [frameAx, $('sliceAxial')],
+        [frameCor, $('sliceCoronal')],
+        [frameSag, $('sliceSagittal')],
+      ].forEach(([fr, src]) => {
+        const c = fr.userData.cvs.getContext('2d');
+        c.clearRect(0, 0, 160, 160);
+        c.drawImage(src, 0, 0, 160, 160);
+        fr.userData.tex.needsUpdate = true;
+      });
+    }
+  }
+
+  // ---- Inspector, HUD, Co-Pilot & All 6 Companion Tabs ----
+  function renderHudAndInspector() {
+    if (!snapshot) return;
+    const m = snapshot.active_model || {};
+    const sx = snapshot.active_simplex || {};
+    const cnt = snapshot.counts || {};
+    const gTxt = m.gamma_id_weights === 1 ? 'gamma_ID=1 (White-Box PyTorch)' : 'gamma_ID=0 (Logprob/Behavioral)';
+    $('hudCoord').textContent = `${m.id || 'standby'} · L${m.num_layers || 24} H${m.num_heads || 16} · ${gTxt}`;
+    $('hudMeta').textContent = `A_tau=${sx.a_tau ?? 0} · Phi_4=${(sx.phi4 ?? 0).toFixed(3)} · H=${(sx.entropy_bits ?? 0).toFixed(2)}b · Events=${cnt.all || 0} · Preempt=${cnt.preemptions || 0} · Sec=${cnt.security || 0}`;
+    $('tauReadout').textContent = `A_tau=${sx.a_tau ?? 0} (A_tilde=${(sx.a_tilde ?? 0).toFixed(2)}) · Phi_4=${(sx.phi4 ?? 0).toFixed(3)} · Margin=${(sx.top1_margin ?? 0).toFixed(3)}`;
+
+    const rawBtn = $('btnRawDrawer');
+    if (rawBtn) {
+      rawBtn.textContent = snapshot.raw_drawer_open ? `Hide Raw Rows (${cnt.all || 0})` : `Raw Rows Drawer (${cnt.all || 0})`;
+      rawBtn.classList.toggle('active', !!snapshot.raw_drawer_open);
+    }
+
+    $('copilotRate').textContent = `${cnt.all || 0} ev · ${(snapshot.models || []).length} models`;
+    $('copilotStatus').textContent = `Ready · ${(snapshot.anomalies || []).length} anomalies · ${snapshot.halbwachs ? snapshot.halbwachs.state : 'C0_READY'}`;
+
+    // Populate Anomaly Replay Select
+    const aSel = $('anomalyReplaySelect');
+    if (aSel) {
+      const prev = aSel.value;
+      aSel.innerHTML = '<option value="">Replay detected live anomaly...</option>' +
+        (snapshot.anomalies || []).slice(-25).reverse().map((a, i) =>
+          `<option value="${i}">${esc(a.label)}</option>`
+        ).join('');
+      if (prev) aSel.value = prev;
+    }
+
+    // Quick Model Selector & Pills
+    const mSel = $('modelQuickSelect');
+    const pills = $('quickModelPills');
+    if (mSel && pills) {
+      const ms = snapshot.models || [];
+      mSel.innerHTML = ms.length
+        ? ms.map((x) => `<option value="${esc(x.id)}" ${x.id === snapshot.active_model_id ? 'selected' : ''}>${esc(x.id)} (${x.has_score ? x.accuracy_pct + '%' : x.events + ' ev'})</option>`).join('')
+        : '<option value="">Awaiting live models...</option>';
+      pills.innerHTML = ms.slice(0, 8).map((x) =>
+        `<button type="button" class="qpill ${x.id === snapshot.active_model_id ? 'active' : ''}" data-model="${esc(x.id)}">${esc(x.id.split('/').pop())}</button>`
+      ).join('');
+      pills.querySelectorAll('.qpill').forEach((b) => {
+        b.addEventListener('click', () => selectModel(b.dataset.model));
+      });
+    }
+
+    renderInspector();
+  }
+
+  function renderInspector() {
+    const el = $('inspectorBody');
+    if (!el || !snapshot) return;
+    const m = snapshot.active_model || {};
+    const sx = snapshot.active_simplex || {};
+    const comp = (atlasData && atlasData.components || []).find((c) => c.id === state.selectedAssembly);
+    const isWb = m.gamma_id_weights === 1;
+
+    const toksHtml = (sx.top_tokens || []).slice(0, 6).map((t) => {
+      const pct = Math.round(t.prob * 100);
+      const barCol = t.above_tau ? 'linear-gradient(90deg, #60A5FA, #EC4899)' : '#475569';
+      return `<div class="tok-row"><span>${esc(t.token)}</span><div class="tok-track"><div class="tok-fill" style="width:${Math.max(3, pct)}%;background:${barCol}"></div></div><span>${pct}%</span></div>`;
+    }).join('');
+
+    el.innerHTML = `
+      <span class="insp-badge ${isWb ? 'wb' : 'bb'}">${isWb ? 'TIER 2 WHITE-BOX (gamma_ID=1)' : esc(m.tier || 'gamma_ID=0')}</span>
+      <h3 class="insp-title">${esc(m.id || 'Standby Reference')}</h3>
+      <div class="insp-kv"><strong>Family:</strong> ${esc(m.family || '')} · <strong>Quant:</strong> ${esc(m.quant || '')}</div>
+      <div class="insp-kv"><strong>Geometry:</strong> <code>L=${m.num_layers}</code> <code>H=${m.num_heads}</code> <code>KV=${m.kv_heads}</code> <code>d=${m.hidden_dim}</code></div>
+      <div class="insp-kv"><strong>Session Outcome:</strong> ${m.has_score ? `${m.correct}/${m.scored} (${m.accuracy_pct}%)` : `${m.events || 0} live traces`} · <strong>Preempt:</strong> ${m.preemptions || 0} · <strong>Sec:</strong> ${m.security || 0}</div>
+      <div class="insp-kv"><strong>Simplex (tau=${state.tau.toFixed(2)}):</strong> <code>A_tau=${sx.a_tau ?? 0}</code> <code>Phi_4=${(sx.phi4 ?? 0).toFixed(3)}</code> <code>H=${(sx.entropy_bits ?? 0).toFixed(2)}b</code></div>
+      ${toksHtml ? `<div class="sec-title" style="margin-top:8px;">Output Probability Simplex</div><div class="tok-bars">${toksHtml}</div>` : ''}
+      ${comp ? `<div class="sec-title" style="margin-top:10px;">Focused 3D Assembly</div><div class="insp-kv"><strong>${esc(comp.name)}</strong> (${esc(comp.zone)})<br/><code>${esc(comp.tensor)}</code><br/>${esc(comp.role)}</div>` : ''}
+      <div class="insp-kv" style="margin-top:8px;font-size:0.68rem;"><strong>SHA-384:</strong> <code>${esc(String(snapshot.receipt_sha384 || '').slice(0, 24))}...</code></div>
+    `;
+  }
+
+  function renderSweepsTab() {
+    if (!snapshot) return;
+    const c = snapshot.counts || {};
+    const m = snapshot.active_model || {};
+    $('sweepKpiGrid').innerHTML = [
+      ['Total Traces', c.all || 0, `${(snapshot.models || []).length} active models`],
+      ['Verified Score', c.scored ? `${((100 * c.correct) / c.scored).toFixed(1)}%` : 'Standby', `${c.correct || 0}/${c.scored || 0} correct`],
+      ['Preemptions', c.preemptions || 0, snapshot.halbwachs ? snapshot.halbwachs.state : 'C0_READY'],
+      ['Discordant Flips', c.discordant || 0, 'McNemar cross-family'],
+      ['Security / Taint', c.security || 0, `${c.browser || 0} browser captures`],
+      ['Epistemic Tier', `gamma_ID=${m.gamma_id_weights || 0}`, esc(m.tier || '')],
+    ].map(([k, v, sub]) => `<div class="kpi-card"><small>${k}</small><strong>${v}</strong><span>${sub}</span></div>`).join('');
+
+    $('sweepSealBox').textContent = `Contract: ${snapshot.contract} | Session: ${snapshot.session_id} | Generated: ${snapshot.generated_at} | SHA-384: ${snapshot.receipt_sha384} | advisory_only=True | clinical_action_authorized=False`;
+
+    // Interactive Scatter Plot
+    const cvs = $('sweepScatterCanvas');
+    const ctx = cvs.getContext('2d');
+    const W = cvs.width, H = cvs.height;
+    ctx.fillStyle = '#090B10'; ctx.fillRect(0, 0, W, H);
+    const kind = $('sweepFilterKind').value;
+    const xKey = $('sweepXAxis').value;
+    let pts = (snapshot.sweep_points || []).filter((p) => {
+      if (kind === 'correct') return p.correct === true;
+      if (kind === 'failed') return p.correct === false || p.overconfident_error;
+      if (kind === 'preempted') return p.preempted;
+      if (kind === 'tainted') return p.tainted;
+      return true;
+    });
+    const padL = 56, padR = 24, padT = 22, padB = 36;
+    ctx.strokeStyle = 'rgba(233,227,211,0.14)';
+    ctx.strokeRect(padL, padT, W - padL - padR, H - padT - padB);
+    ctx.fillStyle = '#9FA6B2'; ctx.font = '12px ui-monospace, monospace';
+    ctx.fillText('Y: Kloster A_tau(p)', 10, 16);
+    ctx.fillText(`X: ${xKey === 'phi4' ? 'Quartic Sharpness Phi_4' : (xKey === 'entropy' ? 'Entropy H (bits)' : 'Trace Seq')}`, W / 2 - 80, H - 10);
+
+    sweepHitList = [];
+    if (!pts.length) {
+      ctx.fillStyle = '#87BCCA';
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.fillText('No matching trace points yet. Run an eval or select All Session Traces.', padL + 30, H / 2);
+    } else {
+      const xs = pts.map((p) => xKey === 'seq' ? p.seq : (xKey === 'entropy' ? p.entropy : p.phi4));
+      const xMin = Math.min(...xs), xMax = Math.max(...xs, xMin + 0.05);
+      const yMax = Math.max(4, ...pts.map((p) => p.a_tau || 1));
+      pts.forEach((p, idx) => {
+        const xv = xs[idx];
+        const px = padL + ((xv - xMin) / Math.max(1e-6, xMax - xMin)) * (W - padL - padR);
+        const py = H - padB - ((p.a_tau || 0) / yMax) * (H - padT - padB);
+        const col = p.tainted ? '#F43F5E' : (p.preempted ? '#F59E0B' : (p.correct === false ? '#EC4899' : '#34D399'));
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(px, py, 5.2, 0, Math.PI * 2); ctx.fill();
+        sweepHitList.push({ px, py, p });
+      });
+    }
+
+    // Dual Analytical Plots: Logit Lens & Kloster Curve
+    drawLinePlot($('logitLensCanvas'), 'Logit-Lens Depth Convergence (Phi_4 across Layers)', snapshot.logit_lens_curve || [], 'layer', 'phi4', '#60A5FA');
+    drawLinePlot($('klosterCurveCanvas'), 'Kloster Superlevel Curve A_tau(p) vs Threshold tau', snapshot.kloster_curve || [], 'tau', 'a_tilde', '#EC4899');
+  }
+
+  function drawLinePlot(cvs, title, rows, xk, yk, col) {
+    if (!cvs) return;
+    const ctx = cvs.getContext('2d');
+    const W = cvs.width, H = cvs.height;
+    ctx.fillStyle = '#090B10'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#87BCCA'; ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillText(title, 12, 18);
+    if (!rows.length) return;
+    const padL = 44, padR = 16, padT = 30, padB = 28;
+    ctx.strokeStyle = 'rgba(233,227,211,0.14)';
+    ctx.strokeRect(padL, padT, W - padL - padR, H - padT - padB);
+    const xs = rows.map((r) => Number(r[xk]) || 0);
+    const ys = rows.map((r) => Number(r[yk]) || 0);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 1e-4);
+    const y0 = 0, y1 = Math.max(...ys, 1.0);
+    ctx.strokeStyle = col; ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    rows.forEach((r, i) => {
+      const px = padL + ((xs[i] - x0) / (x1 - x0)) * (W - padL - padR);
+      const py = H - padB - ((ys[i] - y0) / (y1 - y0)) * (H - padT - padB);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.fillStyle = '#9FA6B2'; ctx.font = '10px ui-monospace, monospace';
+    ctx.fillText(`${xk}: ${x0.toFixed(2)} .. ${x1.toFixed(2)}`, padL, H - 8);
+    ctx.fillText(`max=${y1.toFixed(2)}`, W - 82, padT + 12);
+  }
+
+  function renderDiagnosticPlates() {
+    const grid = $('diagnosticPlatesGrid');
+    if (!grid || grid.dataset.built) return;
+    grid.dataset.built = '1';
+    const plates = [
+      { id: 'residual', cat: 'Architecture', title: 'Residual Stream, Attention & SwiGLU Topology', desc: 'Additive highway x_{l+1} = x_l + Attn(x_l) + MLP(x_l) with RoPE base and lm_head unembedding.' },
+      { id: 'simplex', cat: 'Kloster Math', title: 'Kloster A_tau(p) & Quartic Sharpness Phi_4', desc: 'Superlevel-set thresholding separating verified sharp commits from multi-modal epistemic ambiguity.' },
+      { id: 'halbwachs', cat: 'Formal Safety', title: 'Halbwachs Mid-Thought Preemption Automaton', desc: 'Bounded synchronous observer states (C0_READY -> C1_ESCALATED -> C2_CONTAINED) with pre-delay memory.' },
+      { id: 'f14', cat: 'Quantization', title: 'Counterexample F14: Q4_0 vs F16 LoRA Retention', desc: 'Cosine retention cliff (~0.091 in Q4_0 vs >0.999 in selective F16) for rank-8 LoRA weight deltas.' },
+      { id: 'tiers', cat: 'Epistemic Scope', title: '3-Tier Honesty Boundary (gamma_ID = 1 vs 0)', desc: 'Strict separation of local PyTorch :8080 weights, Ollama logprobs, and passive cloud telemetry.' },
+      { id: 'slices', cat: 'Tomography', title: 'Synchronized 3-Plane Orthogonal Slicing', desc: 'Munzner principle: 3D topological volume paired with exact 2D planar Layer x Head, Simplex, and Model x Case grids.' },
+    ];
+    grid.innerHTML = plates.map((p) => `
+      <article class="plate-card">
+        <div class="plate-canvas-wrap" data-plate-id="${p.id}">
+          <canvas id="plate_${p.id}" width="600" height="340"></canvas>
+        </div>
+        <div class="plate-meta">
+          <span class="pill-cat">${p.cat}</span>
+          <h3>${p.title}</h3>
+          <p>${p.desc}</p>
+        </div>
+      </article>
+    `).join('');
+
+    plates.forEach((p) => {
+      const c = $('plate_' + p.id);
+      drawDiagnosticPlate(c, p.id);
+      c.parentElement.addEventListener('click', () => {
+        openLightbox(c.toDataURL('image/png'), p.title, p.desc);
+      });
+    });
+  }
+
+  function drawDiagnosticPlate(cvs, kind) {
+    const ctx = cvs.getContext('2d');
+    const W = cvs.width, H = cvs.height;
+    ctx.fillStyle = '#0A0D14'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(96,165,250,0.22)'; ctx.strokeRect(12, 12, W - 24, H - 24);
+    ctx.font = '700 15px ui-monospace, monospace'; ctx.fillStyle = '#87BCCA';
+
+    if (kind === 'residual') {
+      ctx.font = '700 12px ui-monospace, monospace';
+      ctx.fillText('x_{l+1} = x_l + MultiHeadAttn(RMSNorm(x_l)) + SwiGLU(RMSNorm(x_l))', 24, 38);
+      const boxes = [
+        [230, 275, 140, 38, '#A78BFA', 'Embed + RoPE'],
+        [60, 165, 165, 58, '#60A5FA', 'Attention (Q/K/V/O)'],
+        [375, 165, 165, 58, '#EC4899', 'SwiGLU MLP (G/U/D)'],
+        [240, 150, 120, 88, '#F5F5F7', 'Residual Bus'],
+        [215, 62, 170, 44, '#F5D078', 'lm_head -> Simplex'],
+      ];
+      boxes.forEach(([x, y, w, h, col, txt]) => {
+        ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
+        ctx.fillStyle = col; ctx.font = '700 13px system-ui, sans-serif';
+        ctx.fillText(txt, x + 12, y + h / 2 + 5);
+      });
+      ctx.strokeStyle = '#38BDF8'; ctx.beginPath();
+      ctx.moveTo(300, 275); ctx.lineTo(300, 238); ctx.moveTo(300, 150); ctx.lineTo(300, 106);
+      ctx.moveTo(240, 194); ctx.lineTo(225, 194); ctx.moveTo(360, 194); ctx.lineTo(375, 194);
+      ctx.stroke();
+    } else if (kind === 'simplex') {
+      ctx.fillText('Kloster Superlevel Set A_tau(p) = |{x : p(x) > tau}|', 24, 38);
+      const probs = [0.54, 0.24, 0.13, 0.06, 0.03];
+      probs.forEach((p, i) => {
+        const bh = p * 210;
+        const x = 68 + i * 94;
+        ctx.fillStyle = p > 0.12 ? '#60A5FA' : '#334155';
+        ctx.fillRect(x, 285 - bh, 64, bh);
+        ctx.fillStyle = '#F5F5F7'; ctx.font = '12px ui-monospace, monospace';
+        ctx.fillText(`t${i} ${(p * 100).toFixed(0)}%`, x + 4, 304);
+      });
+      const ty = 285 - 0.12 * 210;
+      ctx.strokeStyle = '#EC4899'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(42, ty); ctx.lineTo(558, ty); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#EC4899'; ctx.fillText('tau = 0.12 (A_tau = 3 viable options)', 300, ty - 8);
+    } else if (kind === 'halbwachs') {
+      ctx.fillText('Halbwachs Synchronous Safety Interlock (pre-delay)', 24, 38);
+      const nodes = [[104, 185, '#34D399', 'C0_READY'], [300, 185, '#F59E0B', 'C1_ESCALATED'], [496, 185, '#F43F5E', 'C2_CONTAINED']];
+      nodes.forEach(([x, y, c, lbl]) => {
+        ctx.strokeStyle = c; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(x, y, 52, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = c; ctx.font = '700 11.5px ui-monospace, monospace'; ctx.fillText(lbl, x - 42, y + 4);
+      });
+      ctx.strokeStyle = '#9FA6B2'; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.moveTo(156, 185); ctx.lineTo(248, 185); ctx.moveTo(352, 185); ctx.lineTo(444, 185); ctx.stroke();
+      ctx.fillStyle = '#F5F5F7'; ctx.font = '700 11px ui-monospace, monospace';
+      ctx.fillText('A_tau>=2? / GATHER!', 140, 114);
+      ctx.fillText('TAINT? / ABORT!', 352, 114);
+    } else if (kind === 'f14') {
+      ctx.fillText('Counterexample F14: Cosine Retention of Rank-8 LoRA Delta', 24, 38);
+      const bars = [['F32 Ref', 1.0, '#34D399'], ['Mixed F16', 0.999, '#60A5FA'], ['Q8_0', 0.998, '#38BDF8'], ['Q4_K_M', 0.78, '#F59E0B'], ['Q4_0 (F14)', 0.091, '#F43F5E']];
+      bars.forEach(([lbl, v, c], i) => {
+        const y = 78 + i * 48;
+        ctx.fillStyle = '#CBD5E1'; ctx.font = '12px ui-monospace, monospace'; ctx.fillText(lbl, 34, y + 18);
+        ctx.fillStyle = c; ctx.fillRect(145, y, v * 360, 24);
+        ctx.fillStyle = '#F5F5F7'; ctx.fillText(v.toFixed(3), 515, y + 18);
+      });
+    } else if (kind === 'tiers') {
+      ctx.fillText('3-Tier Epistemic Honesty Contract (Entry 015)', 24, 38);
+      const tiers = [
+        [36, 74, '#F59E0B', 'TIER 1: Hosted Cloud (agy/gemini-4-neon)', 'gamma_ID = 0 | logprobs = False | Scalar tokens & tool entropy only'],
+        [36, 156, '#60A5FA', 'TIER 2A: Local GGUF Peer (Ollama :11434 / :8088)', 'gamma_ID = 0 | logprobs = True | Real top-k simplex & GGUF headers'],
+        [36, 238, '#34D399', 'TIER 2B: Local PyTorch White-Box (:8080)', 'gamma_ID = 1 | Hidden states + lm_head weights + 24x24 weight tiles'],
+      ];
+      tiers.forEach(([x, y, c, h, b]) => {
+        ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.strokeRect(x, y, 528, 64);
+        ctx.fillStyle = c; ctx.font = '700 13px system-ui, sans-serif'; ctx.fillText(h, x + 14, y + 24);
+        ctx.fillStyle = '#CBD5E1'; ctx.font = '12px ui-monospace, monospace'; ctx.fillText(b, x + 14, y + 48);
+      });
+    } else {
+      ctx.fillText('Synchronized 3-Plane Orthogonal Model Tomography', 24, 38);
+      const planes = [
+        [36, 86, '#34D399', 'AXIAL (Z)', 'Layer x Head Weight/Attn'],
+        [216, 86, '#60A5FA', 'CORONAL (Y)', 'Step x Top-K Simplex'],
+        [396, 86, '#EC4899', 'SAGITTAL (X)', 'Model x Case Matrix'],
+      ];
+      planes.forEach(([x, y, c, t, s]) => {
+        ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.strokeRect(x, y, 166, 184);
+        ctx.fillStyle = c; ctx.font = '700 13px ui-monospace, monospace'; ctx.fillText(t, x + 16, y + 28);
+        ctx.fillStyle = '#CBD5E1'; ctx.font = '11px system-ui, sans-serif'; ctx.fillText(s, x + 12, y + 168);
+        for (let r = 0; r < 6; r++) for (let k = 0; k < 6; k++) {
+          ctx.fillStyle = `rgba(96,165,250,${0.15 + ((r * 3 + k * 5) % 9) * 0.09})`;
+          ctx.fillRect(x + 22 + k * 20, y + 44 + r * 18, 16, 14);
+        }
+      });
+    }
+  }
+
+  function renderAtlasTab() {
+    if (snapshot) {
+      $('tblActiveModels').innerHTML = (snapshot.models || []).map((m) => `
+        <tr>
+          <td><strong>${esc(m.id)}</strong></td>
+          <td>${esc(m.family)}<br/><small style="color:var(--muted)">L${m.num_layers} · H${m.num_heads} · d=${m.hidden_dim} · ${esc(m.quant)}</small></td>
+          <td><code>gamma_ID=${m.gamma_id_weights}</code><br/><small>${esc(m.tier)}</small></td>
+          <td>${m.has_score ? `${m.accuracy_pct}% (${m.correct}/${m.scored})` : `${m.events} traces`}</td>
+          <td>${m.preemptions} pre / ${m.security} sec</td>
+          <td><code>A_tau=${m.mean_a_tau}</code> · <code>Phi_4=${m.mean_phi4}</code></td>
+          <td><button type="button" class="btn-sm" data-fly-model="${esc(m.id)}">Fly to 3D</button></td>
+        </tr>
+      `).join('') || '<tr><td colspan="7">Awaiting live session models.</td></tr>';
+      $('tblActiveModels').querySelectorAll('[data-fly-model]').forEach((b) => {
+        b.addEventListener('click', () => {
+          switchTab('tomography3d');
+          selectModel(b.dataset.flyModel);
+        });
+      });
+    }
+    if (!atlasData) return;
+    $('tblComponents').innerHTML = (atlasData.components || []).map((c) => `
+      <tr>
+        <td><strong>${esc(c.name)}</strong></td>
+        <td>${esc(c.zone)}</td>
+        <td><code>${esc(c.tensor)}</code></td>
+        <td>${esc(c.role)}</td>
+        <td><button type="button" class="btn-sm" data-fly-comp="${esc(c.id)}" data-fly-preset="${esc(c.preset)}">Fly to 3D</button></td>
+      </tr>
+    `).join('');
+    $('tblComponents').querySelectorAll('[data-fly-comp]').forEach((b) => {
+      b.addEventListener('click', () => {
+        switchTab('tomography3d');
+        state.selectedAssembly = b.dataset.flyComp;
+        setCameraPreset(b.dataset.flyPreset);
+        renderInspector();
+      });
+    });
+    $('tblEquations').innerHTML = (atlasData.equations || []).map((e) => `
+      <tr><td><code>${esc(e.symbol)}</code></td><td><strong>${esc(e.name)}</strong></td><td><code>${esc(e.formula)}</code></td><td>${esc(e.role)}</td></tr>
+    `).join('');
+    $('tblQuants').innerHTML = (atlasData.quant_formats || []).map((q) => `
+      <tr><td><strong>${esc(q.format)}</strong></td><td>${esc(q.bits)}</td><td>${esc(q.block)}</td><td><code>${esc(q.lora_retention)}</code></td><td>${esc(q.notes)}</td></tr>
+    `).join('');
+    $('tblBib').innerHTML = (atlasData.bibliography || []).map((b) => `
+      <tr><td><strong>${esc(b.title)}</strong></td><td>${esc(b.authors)}</td><td>${b.year}</td><td>${esc(b.topic)}</td></tr>
+    `).join('');
+  }
+
+  function renderReplaysTab() {
+    if (!snapshot) return;
+    const deck = $('replayDeckGrid');
+    const items = (snapshot.anomalies || []).slice(-12).reverse();
+    deck.innerHTML = items.length ? items.map((a, idx) => `
+      <article class="plate-card"><div class="plate-meta">
+        <span class="pill-cat">${esc(a.kind)}</span>
+        <h3>${esc(a.label)}</h3>
+        <p>Model: ${esc(a.model)} · Case: ${esc(a.item_id)} · A_tau=${a.a_tau} · Phi_4=${a.phi4}</p>
+        <div style="margin-top:8px;"><button type="button" class="btn-sm" data-replay-idx="${idx}">Load Replay in 3D -&gt;</button></div>
+      </div></article>
+    `).join('') : '<div class="honesty-box">No preemption, discordant, or security anomalies in this session yet.</div>';
+
+    deck.querySelectorAll('[data-replay-idx]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const a = items[Number(b.dataset.replayIdx)];
+        if (a) focusAnomalyIn3D(a);
+      });
+    });
+
+    $('snapCount').textContent = String(capturedSnapshots.length);
+    $('snapshotGallery').innerHTML = capturedSnapshots.length ? capturedSnapshots.map((s, i) => `
+      <article class="plate-card">
+        <div class="plate-canvas-wrap" data-snap-i="${i}"><img src="${s.url}" alt="${esc(s.title)}"/></div>
+        <div class="plate-meta"><span class="pill-cat">${esc(s.mode)}</span><h3>${esc(s.title)}</h3><p>${esc(s.ts)}</p></div>
+      </article>
+    `).join('') : '<div class="honesty-box">Click <strong>Save PNG</strong> on the 3D Tomography viewport to capture high-resolution frames here.</div>';
+    $('snapshotGallery').querySelectorAll('[data-snap-i]').forEach((w) => {
+      w.addEventListener('click', () => {
+        const s = capturedSnapshots[Number(w.dataset.snapI)];
+        if (s) openLightbox(s.url, s.title, s.ts);
+      });
+    });
+  }
+
+  async function refreshGgufVault() {
+    $('vaultActionNote').textContent = 'Scanning local GGUF model headers (read-only)...';
+    try {
+      ggufData = await apiGet('/api/gguf-vault');
+      const rows = ggufData.models || [];
+      $('tblGgufVault').innerHTML = rows.length ? rows.map((r) => r.ok ? `
+        <tr>
+          <td><strong>${esc(r.name)}</strong></td>
+          <td><code>${esc(r.architecture)}</code></td>
+          <td>L${r.num_layers} / H${r.num_heads} (KV ${r.kv_heads}) / d=${r.hidden_dim}</td>
+          <td>${r.tensor_count} tensors · ${r.size_gb} GB</td>
+          <td><code>${esc(Object.entries(r.quant_breakdown || {}).map(([k, v]) => `${k}:${v}`).join(' '))}</code></td>
+          <td>${esc(r.f14_lora_risk)}</td>
+        </tr>
+      ` : `<tr><td>${esc(r.name)}</td><td colspan="5">${esc(r.error)}</td></tr>`).join('') : '<tr><td colspan="6">No local GGUF model blobs detected in standard Ollama/model directories.</td></tr>';
+      $('vaultActionNote').textContent = `Scanned ${rows.length} local GGUF files · SHA-384: ${String(ggufData.receipt_sha384 || '').slice(0, 28)}...`;
+    } catch (err) {
+      $('vaultActionNote').textContent = 'GGUF scan error: ' + err.message;
+    }
+  }
+
+  // ---- Interactive Actions & Co-Pilot Steering ----
+  function switchTab(tabId) {
+    state.activeTab = tabId;
+    document.querySelectorAll('.tab-btn').forEach((b) => {
+      const on = b.dataset.tab === tabId;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tabId));
+    if (tabId === 'sweeps') renderSweepsTab();
+    if (tabId === 'plates') renderDiagnosticPlates();
+    if (tabId === 'atlas') renderAtlasTab();
+    if (tabId === 'replays') renderReplaysTab();
+    if (tabId === 'vault' && !ggufData) refreshGgufVault();
+  }
+
+  function setRenderMode(mode) {
+    state.mode = mode;
+    document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+    applyShaderAndLayerState();
+  }
+
+  async function selectModel(modelId) {
+    state.selectedModelId = modelId || '';
+    await fetchSnapshot();
+    setCameraPreset('hero');
+  }
+
+  function focusAnomalyIn3D(a) {
+    switchTab('tomography3d');
+    state.selectedModelId = a.model || state.selectedModelId;
+    if (a.kind === 'preemption') {
+      setRenderMode('biomech');
+      state.activeCircuit = 'preemption';
+      setCameraPreset('dorsal');
+    } else if (a.kind === 'discordant') {
+      setRenderMode('connectome');
+      state.activeCircuit = 'discordance';
+      setCameraPreset('hero');
+    } else if (a.kind === 'security') {
+      setRenderMode('biomech');
+      state.activeCircuit = 'security';
+      setCameraPreset('hero');
+    } else {
+      setRenderMode('continuum');
+      setCameraPreset('dorsal');
+    }
+    document.querySelectorAll('[data-circuit]').forEach((b) => b.classList.toggle('active', b.dataset.circuit === state.activeCircuit));
+    applyShaderAndLayerState();
+    apiPost('/api/ui-action', { action: 'select_seq', seq: a.seq }).catch(() => {});
+    fetchSnapshot();
+  }
+
+  async function triggerWhiteboxProbe(mode = 'direct') {
+    const st = $('wbProbeStatus');
+    const vn = $('vaultActionNote');
+    if (st) st.textContent = 'Probing loopback PyTorch :8080 (gamma_ID=1)...';
+    if (vn) vn.textContent = 'Probing loopback PyTorch :8080 (gamma_ID=1)...';
+    try {
+      const layerIdx = Number($('wbLayerSlider') ? $('wbLayerSlider').value : 12);
+      const tensorName = $('wbTensorSelect') ? $('wbTensorSelect').value : 'q_proj';
+      const res = await apiPost('/api/probe-whitebox', {
+        prompt: '2+2=',
+        mode,
+        layer_idx: layerIdx,
+        tensor_name: tensorName,
+        tau: state.tau,
+      });
+      if (res.ok) {
+        if (st) st.textContent = `gamma_ID=1 OK · L${res.layer_idx} ${res.tensor_name} (${res.compute_ms} ms)`;
+        if (vn) vn.textContent = `PyTorch :8080 live probe OK (gamma_ID=1, ${res.model}, L${res.layer_idx} ${res.tensor_name})`;
+        setRenderMode('xray');
+        await fetchSnapshot();
+      } else {
+        const msg = res.error || 'PyTorch :8080 unavailable';
+        if (st) st.textContent = msg;
+        if (vn) vn.textContent = msg;
+      }
+    } catch (err) {
+      if (st) st.textContent = 'Probe error: ' + err.message;
+    }
+  }
+
+  function appendChatMsg(feedEl, role, text, badge) {
+    if (!feedEl) return;
+    const div = document.createElement('div');
+    div.className = feedEl.id === 'zoeDockFeed' ? ('zoe-dock-msg ' + role) : ('zoe-msg ' + role);
+    div.innerHTML = (badge ? `<span class="insp-badge">${esc(badge)}</span><br/>` : '') + esc(text);
+    feedEl.appendChild(div);
+    feedEl.scrollTop = feedEl.scrollHeight;
+  }
+
+  async function askZoe(question, targetFeed) {
+    const q = String(question || '').trim();
+    if (!q) return;
+    appendChatMsg(targetFeed, 'user', q);
+    try {
+      const res = await apiPost('/api/ask', { question: q, tau: state.tau, model: state.selectedModelId });
+      appendChatMsg(targetFeed, 'zoe', res.answer || 'No response.', res.badge);
+      const d = res.directives || {};
+      if (d.focus_model) { state.selectedModelId = d.focus_model; await fetchSnapshot(); }
+      if (d.mode) setRenderMode(d.mode);
+      if (typeof d.opacity === 'number') {
+        state.opacity = d.opacity;
+        $('sliderOpacity').value = Math.round(d.opacity * 100);
+        $('lblOpacity').textContent = Math.round(d.opacity * 100) + '%';
+      }
+      if (typeof d.explode === 'number') {
+        state.explode = d.explode;
+        $('sliderExplode').value = Math.round(d.explode * 100);
+        $('lblExplode').textContent = Math.round(d.explode * 100) + '%';
+      }
+      if (d.circuit) {
+        state.activeCircuit = d.circuit;
+        document.querySelectorAll('[data-circuit]').forEach((b) => b.classList.toggle('active', b.dataset.circuit === d.circuit));
+      }
+      if (d.clip) {
+        state.clipEnabled = true;
+        $('chkClip').checked = true;
+      }
+      if (d.quant_sim) {
+        state.quantSim = d.quant_sim;
+        document.querySelectorAll('[data-quant]').forEach((b) => b.classList.toggle('active', b.dataset.quant === d.quant_sim));
+      }
+      if (d.preset) setCameraPreset(d.preset);
+      if (d.toggle_drawer) apiPost('/api/ui-action', { action: 'toggle_raw_drawer' }).catch(() => {});
+      if (d.trigger_probe) triggerWhiteboxProbe('direct');
+      applyShaderAndLayerState();
+    } catch (err) {
+      appendChatMsg(targetFeed, 'zoe', 'Co-Pilot error: ' + err.message);
+    }
+  }
+
+  function openLightbox(src, title, caption) {
+    $('lb-img').src = src;
+    $('lb-caption').innerHTML = `<strong>${esc(title)}</strong><br/>${esc(caption || '')}`;
+    $('lightbox').classList.add('open');
+  }
+
+  // ---- Guided Tour ----
+  const TOUR_STOPS = [
+    { title: '1/6 Sculpted Residual Manifold', note: 'Dual Attention (left) and SwiGLU MLP (right) hemispheres with live activation shading.', mode: 'tissue', preset: 'hero', explode: 0, opacity: 1 },
+    { title: '2/6 GLSL Fresnel Glass X-Ray', note: 'Translucent Fresnel rim shell revealing nested Transformer rings, KV-cache core, and RoPE helix.', mode: 'xray', preset: 'hero', explode: 0.12, opacity: 0.42 },
+    { title: '3/6 Kloster A_tau(p) Superlevel Sweep', note: 'Dynamic threshold contour isolating active high-mass modes above tau.', mode: 'continuum', preset: 'dorsal', explode: 0, opacity: 1 },
+    { title: '4/6 Exploded Layer Dissection', note: 'Separating Attention, MLP, Residual Spine, KV-Cache, RoPE base, and lm_head Simplex Crown.', mode: 'lobe', preset: 'hero', explode: 0.72, opacity: 1 },
+    { title: '5/6 Halbwachs Preemption & Circuits', note: 'Synchronized safety interlock collar and glowing circuit pathways.', mode: 'connectome', preset: 'deep', explode: 0.18, opacity: 0.35 },
+    { title: '6/6 Multi-Model Constellation', note: 'Click any orbital beacon around the base to switch the 3D manifold to that live session model.', mode: 'tissue', preset: 'ventral', explode: 0, opacity: 0.85 },
+  ];
+  function stepTour(idx) {
+    tourIdx = idx;
+    const banner = $('tourBanner');
+    if (tourIdx < 0 || tourIdx >= TOUR_STOPS.length) {
+      banner.style.display = 'none';
+      tourIdx = -1;
+      return;
+    }
+    const st = TOUR_STOPS[tourIdx];
+    $('tourTitle').textContent = st.title;
+    $('tourNote').textContent = st.note;
+    banner.style.display = 'flex';
+    setRenderMode(st.mode);
+    state.explode = st.explode;
+    state.opacity = st.opacity;
+    $('sliderExplode').value = Math.round(st.explode * 100);
+    $('lblExplode').textContent = Math.round(st.explode * 100) + '%';
+    $('sliderOpacity').value = Math.round(st.opacity * 100);
+    $('lblOpacity').textContent = Math.round(st.opacity * 100) + '%';
+    setCameraPreset(st.preset);
+    applyShaderAndLayerState();
+  }
+
+  // ---- Data Fetch & Live Polling ----
+  async function fetchSnapshot() {
+    try {
+      const qs = new URLSearchParams({ tau: state.tau.toFixed(3) });
+      if (state.selectedModelId) qs.set('model', state.selectedModelId);
+      snapshot = await apiGet('/api/snapshot?' + qs.toString());
+      renderHudAndInspector();
+      rebuildSimplexAttractors();
+      rebuildModelConstellation();
+      renderAllSlices();
+      applyShaderAndLayerState();
+      if (state.activeTab === 'sweeps') renderSweepsTab();
+      if (state.activeTab === 'atlas') renderAtlasTab();
+      if (state.activeTab === 'replays') renderReplaysTab();
+    } catch (_e) {
+      // Quietly tolerate transient loopback restart
+    }
+  }
+
+  function wireControls() {
+    document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setRenderMode(b.dataset.mode)));
+    document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => setCameraPreset(b.dataset.preset)));
+
+    $('btnAutoOrbit').addEventListener('click', (e) => {
+      state.autoOrbit = !state.autoOrbit;
+      e.currentTarget.classList.toggle('active', state.autoOrbit);
+    });
+
+    $('sliderTau').addEventListener('input', (e) => {
+      state.tau = Number(e.target.value) / 100;
+      $('lblTau').textContent = state.tau.toFixed(2);
+      applyShaderAndLayerState();
+      fetchSnapshot();
+    });
+    $('sliderOpacity').addEventListener('input', (e) => {
+      state.opacity = Number(e.target.value) / 100;
+      $('lblOpacity').textContent = e.target.value + '%';
+      applyShaderAndLayerState();
+    });
+    $('sliderExplode').addEventListener('input', (e) => {
+      state.explode = Number(e.target.value) / 100;
+      $('lblExplode').textContent = e.target.value + '%';
+      applyShaderAndLayerState();
+    });
+    $('wbLayerSlider').addEventListener('input', (e) => { $('lblWbLayer').textContent = 'L' + e.target.value; });
+    $('btnLabProbeDirect').addEventListener('click', () => triggerWhiteboxProbe('direct'));
+    $('btnLabProbeShadow').addEventListener('click', () => triggerWhiteboxProbe('agy_shadow'));
+    $('btnProbe8080').addEventListener('click', () => triggerWhiteboxProbe('direct'));
+    $('btnVaultProbe8080').addEventListener('click', () => triggerWhiteboxProbe('direct'));
+
+    document.querySelectorAll('[data-circuit]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.activeCircuit = state.activeCircuit === b.dataset.circuit ? '' : b.dataset.circuit;
+        document.querySelectorAll('[data-circuit]').forEach((x) => x.classList.toggle('active', x.dataset.circuit === state.activeCircuit));
+        if (state.activeCircuit && state.mode === 'tissue') setRenderMode('xray');
+        applyShaderAndLayerState();
+      });
+    });
+
+    document.querySelectorAll('[data-quant]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.quantSim = b.dataset.quant;
+        document.querySelectorAll('[data-quant]').forEach((x) => x.classList.toggle('active', x.dataset.quant === state.quantSim));
+        if (state.quantSim === 'q4_0') setRenderMode('cad');
+        applyShaderAndLayerState();
+      });
+    });
+
+    document.querySelectorAll('[data-slice]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const s = b.dataset.slice;
+        if (s === 'reset') {
+          state.clipEnabled = false; state.clipX = 0; state.clipY = 0; state.clipZ = 0;
+        } else {
+          state.clipEnabled = true;
+          state.clipX = s === 'sag' ? 0 : 64;
+          state.clipY = s === 'cor' ? 0 : 64;
+          state.clipZ = s === 'ax' ? 0 : 64;
+        }
+        $('chkClip').checked = state.clipEnabled;
+        $('clipX').value = state.clipX; $('lbl-clipX').textContent = state.clipX.toFixed(1);
+        $('clipY').value = state.clipY; $('lbl-clipY').textContent = state.clipY.toFixed(1);
+        $('clipZ').value = state.clipZ; $('lbl-clipZ').textContent = state.clipZ.toFixed(1);
+        applyShaderAndLayerState();
+        renderAllSlices();
+      });
+    });
+
+    $('chkClip').addEventListener('change', (e) => { state.clipEnabled = e.target.checked; applyShaderAndLayerState(); });
+    ['clipX', 'clipY', 'clipZ'].forEach((id) => {
+      $(id).addEventListener('input', (e) => {
+        state[id] = Number(e.target.value);
+        $('lbl-' + id).textContent = state[id].toFixed(1);
+        if (!state.clipEnabled) { state.clipEnabled = true; $('chkClip').checked = true; }
+        applyShaderAndLayerState();
+        renderAllSlices();
+      });
+    });
+
+    Object.keys(state.layers).forEach((k) => {
+      const el = $('chk-' + k);
+      if (el) el.addEventListener('change', (e) => { state.layers[k] = e.target.checked; applyShaderAndLayerState(); });
+    });
+
+    // Click on 2D orthogonal slices moves 3D cutting plane & reticle
+    [
+      ['sliceAxial', (u, v) => { state.clipX = Math.round((u - 0.5) * 128); state.clipZ = Math.round((0.5 - v) * 128); }],
+      ['sliceCoronal', (u, v) => { state.tau = Math.max(0.02, Math.min(0.90, u)); $('sliderTau').value = Math.round(state.tau * 100); $('lblTau').textContent = state.tau.toFixed(2); state.clipY = Math.round((v - 0.5) * 128); }],
+      ['sliceSagittal', (u, v) => { state.clipY = Math.round((u - 0.5) * 128); state.clipX = Math.round((v - 0.5) * 128); }],
+    ].forEach(([id, fn]) => {
+      $(id).addEventListener('click', (e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        fn((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+        state.clipEnabled = true; $('chkClip').checked = true;
+        $('clipX').value = state.clipX; $('lbl-clipX').textContent = state.clipX.toFixed(1);
+        $('clipY').value = state.clipY; $('lbl-clipY').textContent = state.clipY.toFixed(1);
+        $('clipZ').value = state.clipZ; $('lbl-clipZ').textContent = state.clipZ.toFixed(1);
+        applyShaderAndLayerState();
+        renderAllSlices();
+      });
+    });
+
+    document.querySelectorAll('[data-cmap]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.cmap = b.dataset.cmap;
+        document.querySelectorAll('[data-cmap]').forEach((x) => x.classList.toggle('active', x.dataset.cmap === state.cmap));
+        renderAllSlices();
+      });
+    });
+
+    // Viewport Quick Tools
+    $('btnTour').addEventListener('click', () => stepTour(tourIdx < 0 ? 0 : -1));
+    $('btnTourNext').addEventListener('click', () => stepTour(tourIdx + 1));
+    $('btnTourStop').addEventListener('click', () => stepTour(-1));
+    $('btnMeasure').addEventListener('click', (e) => {
+      state.measureMode = !state.measureMode;
+      e.currentTarget.classList.toggle('active', state.measureMode);
+      if (!state.measureMode) {
+        measurePts = [];
+        if (caliperGroup) while (caliperGroup.children.length) caliperGroup.remove(caliperGroup.children[0]);
+        $('caliperBadge').style.display = 'none';
+      }
+    });
+    $('btnLabels3D').addEventListener('click', (e) => {
+      state.labels3D = !state.labels3D;
+      e.currentTarget.classList.toggle('active', state.labels3D);
+      updateCallouts3D();
+    });
+    $('btnToggleStrip').addEventListener('click', (e) => {
+      const strip = $('sliceStrip');
+      strip.classList.toggle('collapsed');
+      e.currentTarget.textContent = strip.classList.contains('collapsed') ? 'Show Slice Strip' : 'Hide Slice Strip';
+      window.dispatchEvent(new Event('resize'));
+    });
+    $('btnSnapshot').addEventListener('click', () => {
+      if (!renderer) return;
+      renderer.render(scene, camera);
+      const url = renderer.domElement.toDataURL('image/png');
+      capturedSnapshots.unshift({
+        url,
+        title: `${(snapshot && snapshot.active_model_id) || 'tomography'} (${state.mode})`,
+        mode: state.mode,
+        ts: new Date().toLocaleTimeString(),
+      });
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `gem_tomography_${state.mode}.png`;
+      a.click();
+    });
+    $('btnRawDrawer').addEventListener('click', async () => {
+      try {
+        const res = await apiPost('/api/ui-action', { action: 'toggle_raw_drawer' });
+        if (snapshot) snapshot.raw_drawer_open = !!res.raw_drawer_open;
+        renderHudAndInspector();
+      } catch (_e) {}
+    });
+
+    // Co-Pilot Live Controls & Scanners
+    $('btnFollowLive').addEventListener('click', () => {
+      state.followLive = true;
+      $('btnFollowLive').classList.add('active');
+      $('btnFreezeLive').classList.remove('active');
+      fetchSnapshot();
+    });
+    $('btnFreezeLive').addEventListener('click', () => {
+      state.followLive = false;
+      $('btnFreezeLive').classList.add('active');
+      $('btnFollowLive').classList.remove('active');
+    });
+    document.querySelectorAll('[data-scan]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const kind = b.dataset.scan;
+        const hits = (snapshot && snapshot.anomalies || []).filter((a) => a.kind === kind);
+        if (hits.length) {
+          focusAnomalyIn3D(hits[hits.length - 1]);
+          appendChatMsg($('zoeDockFeed'), 'zoe', `Scanner locked onto ${hits[hits.length - 1].label}.`, `Scan: ${kind}`);
+        } else {
+          state.activeCircuit = kind === 'preemption' ? 'preemption' : (kind === 'discordant' ? 'discordance' : (kind === 'security' ? 'security' : 'forward'));
+          setRenderMode(kind === 'overconfident' ? 'continuum' : 'xray');
+          appendChatMsg($('zoeDockFeed'), 'zoe', `0 ${kind} anomalies in current session; armed ${state.activeCircuit} circuit monitor.`, `Scan: ${kind}`);
+        }
+      });
+    });
+    $('anomalyReplaySelect').addEventListener('change', (e) => {
+      const idx = e.target.value;
+      if (idx === '' || !snapshot) return;
+      const list = (snapshot.anomalies || []).slice(-25).reverse();
+      if (list[Number(idx)]) focusAnomalyIn3D(list[Number(idx)]);
+    });
+
+    // Co-Pilot Dock & Full Ask Zoe Forms
+    $('zoeDockToggleBtn').addEventListener('click', (e) => {
+      const body = $('zoeDockBody');
+      const hidden = body.style.display === 'none';
+      body.style.display = hidden ? 'block' : 'none';
+      e.currentTarget.textContent = hidden ? 'Collapse' : 'Expand';
+    });
+    $('zoeDockResetBtn').addEventListener('click', () => { $('zoeDockFeed').innerHTML = ''; });
+    $('zoeDockForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = $('zoeDockInput');
+      askZoe(inp.value, $('zoeDockFeed'));
+      inp.value = '';
+    });
+    document.querySelectorAll('[data-ask]').forEach((b) => b.addEventListener('click', () => askZoe(b.dataset.ask, $('zoeDockFeed'))));
+    $('askZoeForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = $('askZoeInput');
+      askZoe(inp.value, $('askZoeFeed'));
+      inp.value = '';
+    });
+    document.querySelectorAll('[data-fullask]').forEach((b) => b.addEventListener('click', () => askZoe(b.dataset.fullask, $('askZoeFeed'))));
+
+    $('modelQuickSelect').addEventListener('change', (e) => selectModel(e.target.value));
+
+    // Sweeps interactions
+    $('sweepFilterKind').addEventListener('change', renderSweepsTab);
+    $('sweepXAxis').addEventListener('change', renderSweepsTab);
+    $('btnSweepTo3d').addEventListener('click', () => switchTab('tomography3d'));
+    $('sweepScatterCanvas').addEventListener('mousemove', (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      const mx = (e.clientX - r.left) * (e.currentTarget.width / r.width);
+      const my = (e.clientY - r.top) * (e.currentTarget.height / r.height);
+      const hit = sweepHitList.find((h) => Math.hypot(h.px - mx, h.py - my) < 9);
+      if (hit) {
+        const p = hit.p;
+        $('sweepHoverReadout').textContent = `seq #${p.seq} · ${p.model} · ${p.item_id} · A_tau=${p.a_tau} · Phi_4=${p.phi4} · H=${p.entropy}b · correct=${p.correct} · preempt=${p.preempted}`;
+      }
+    });
+    $('sweepScatterCanvas').addEventListener('click', (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      const mx = (e.clientX - r.left) * (e.currentTarget.width / r.width);
+      const my = (e.clientY - r.top) * (e.currentTarget.height / r.height);
+      const hit = sweepHitList.find((h) => Math.hypot(h.px - mx, h.py - my) < 11);
+      if (hit) {
+        focusAnomalyIn3D({
+          kind: hit.p.tainted ? 'security' : (hit.p.preempted ? 'preemption' : 'overconfident'),
+          model: hit.p.model,
+          seq: hit.p.seq,
+          item_id: hit.p.item_id,
+          label: `${hit.p.model} seq #${hit.p.seq}`,
+        });
+      }
+    });
+
+    // Vault actions
+    $('btnRefreshGguf').addEventListener('click', refreshGgufVault);
+    $('btnDownloadObj').addEventListener('click', () => {
+      const qs = state.selectedModelId ? ('?model=' + encodeURIComponent(state.selectedModelId)) : '';
+      window.open('/api/export/obj' + qs, '_blank');
+    });
+    $('btnDownloadReceipt').addEventListener('click', () => {
+      if (!snapshot) return;
+      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `gem_tomography_receipt_${snapshot.session_id || 'live'}.json`;
+      a.click();
+    });
+
+    // Global Jump Search
+    const gInp = $('globalSearch');
+    const gDrop = $('globalResults');
+    gInp.addEventListener('input', () => {
+      const q = gInp.value.trim().toLowerCase();
+      if (!q) { gDrop.style.display = 'none'; return; }
+      const hits = [];
+      ((snapshot && snapshot.models) || []).forEach((m) => {
+        if (m.id.toLowerCase().includes(q) || m.family.toLowerCase().includes(q)) {
+          hits.push({ title: m.id, sub: `${m.family} · gamma_ID=${m.gamma_id_weights}`, fn: () => { switchTab('tomography3d'); selectModel(m.id); } });
+        }
+      });
+      ((atlasData && atlasData.components) || []).forEach((c) => {
+        if (c.name.toLowerCase().includes(q) || c.tensor.toLowerCase().includes(q)) {
+          hits.push({ title: c.name, sub: c.tensor, fn: () => { switchTab('tomography3d'); state.selectedAssembly = c.id; setCameraPreset(c.preset); renderInspector(); } });
+        }
+      });
+      ((atlasData && atlasData.equations) || []).forEach((eq) => {
+        if (eq.symbol.toLowerCase().includes(q) || eq.name.toLowerCase().includes(q)) {
+          hits.push({ title: `${eq.symbol} - ${eq.name}`, sub: eq.formula, fn: () => { switchTab('tomography3d'); setRenderMode('continuum'); } });
+        }
+      });
+      gDrop.innerHTML = hits.length
+        ? hits.slice(0, 10).map((h, i) => `<button type="button" class="g-item" data-gi="${i}"><strong>${esc(h.title)}</strong><span>${esc(h.sub)}</span></button>`).join('')
+        : '<div class="g-empty">No matching model, assembly, or equation.</div>';
+      gDrop.querySelectorAll('[data-gi]').forEach((b) => b.addEventListener('click', () => {
+        hits[Number(b.dataset.gi)].fn();
+        gDrop.style.display = 'none';
+        gInp.value = '';
+      }));
+      gDrop.style.display = 'block';
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.gsearch-wrap')) gDrop.style.display = 'none';
+    });
+
+    // Lightbox close
+    $('lb-close').addEventListener('click', () => $('lightbox').classList.remove('open'));
+    $('lightbox').addEventListener('click', (e) => { if (e.target.id === 'lightbox') $('lightbox').classList.remove('open'); });
+  }
+
+  // ---- Boot ----
+  window.__TOMOGRAPHY_API = { setRenderMode, setCameraPreset, switchTab, selectModel, fetchSnapshot, triggerWhiteboxProbe };
+
+  async function boot() {
+    init3DScene();
+    wireControls();
+    appendChatMsg($('zoeDockFeed'), 'zoe', 'Zoe 3D Tomography Co-Pilot ready. Ask about any active model, say "glass x-ray", "explode layers", "preemptions", or "probe :8080".', 'Live Verifier');
+    try { atlasData = await apiGet('/api/atlas'); } catch (_e) { atlasData = null; }
+    await fetchSnapshot();
+    setInterval(() => {
+      if (state.followLive && !document.hidden) fetchSnapshot();
+    }, 2200);
+  }
+
+  boot();
+})();

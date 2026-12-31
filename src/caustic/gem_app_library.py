@@ -235,13 +235,13 @@ BUILTIN_LIBRARY_APPS: tuple[LibraryAppEntry, ...] = (
     # ---- Shelf 1: Data & Telemetry ----
     LibraryAppEntry(
         app_id="live",
-        title="Live Traces",
+        title="Model Tomography",
         shelf_id="data_telemetry",
         shelf_title="Data & Telemetry",
-        summary="Ranked model comparison, immutable inference trace ledger, and collapsible inspector.",
+        summary="3D Model Tomography Observatory (homage to Dorothy McEwen Kildall), live simplex slicing, and collapsible raw-rows drawer.",
         bus_publishes=("telemetry.session",),
         bus_subscribes=("access.records",),
-        keywords=("live", "traces", "ledger", "compare", "inspector", "telemetry"),
+        keywords=("tomography", "live", "weights", "3d", "dorothy", "traces", "ledger", "compare", "inspector", "telemetry"),
     ),
     LibraryAppEntry(
         app_id="dashboard",

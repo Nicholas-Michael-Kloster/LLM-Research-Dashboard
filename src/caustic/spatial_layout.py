@@ -293,7 +293,7 @@ ENTERPRISE_DOCK_APP_IDS: tuple[str, ...] = (
 
 # Concise 2-3 word role cues so humans and vision-language AIs know every app instantly
 APP_ROLE_CUES: dict[str, str] = {
-    "live": "Traces & Models",
+    "live": "3D Model Tomography",
     "dashboard": "Session Overview",
     "optics": "Simplex & A_tau",
     "graphs": "10-Type Charts",

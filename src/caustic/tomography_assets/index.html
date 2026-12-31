@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Model Tomography Observatory | GEM Live 3D Neural Internals</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%230B0D14' stroke='%2360A5FA' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23EC4899'/%3E%3C/svg%3E"/>
+<style>
+  :root {
+    --bg: #070709;
+    --chrome: #0E1012;
+    --panel: #121318;
+    --panel-2: #181A22;
+    --border: rgba(233, 227, 211, 0.12);
+    --border-strong: rgba(96, 165, 250, 0.36);
+    --pink-border: rgba(236, 72, 153, 0.42);
+    --text: #F5F5F7;
+    --muted: #9FA6B2;
+    --gold: #87BCCA;
+    --cyan: #4E9CB9;
+    --blue: #60A5FA;
+    --pink: #EC4899;
+    --emerald: #34D399;
+    --amber: #F59E0B;
+    --rose: #F43F5E;
+    --mineral: #2E6E86;
+    --active-bg: rgba(59, 130, 246, 0.18);
+    --pink-bg: rgba(236, 72, 153, 0.16);
+    --stage-bg: radial-gradient(ellipse at 50% 45%, #121620 0%, #090B10 56%, #070709 100%);
+    --hud-bg: rgba(14, 16, 20, 0.88);
+    --badge-bg: rgba(46, 110, 134, 0.18);
+    --code-bg: #0D0F14;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    line-height: 1.44; overflow: hidden;
+  }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+
+  select, .qselect {
+    appearance: none; -webkit-appearance: none;
+    background-color: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 6px 26px 6px 9px; font-size: 0.77rem;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 13px) calc(50% - 2px), calc(100% - 8px) calc(50% - 2px);
+    background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+  }
+  select option { background-color: var(--chrome); color: var(--text); }
+
+  /* Top Command Bar */
+  .topbar {
+    height: 52px; background: var(--chrome); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px; padding: 0 14px; position: sticky; top: 0; z-index: 500;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; flex-shrink: 0; }
+  .brand-dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #F5F5F7, #60A5FA 52%, #EC4899 100%);
+    box-shadow: 0 0 12px rgba(96, 165, 250, 0.65);
+  }
+  .brand h1 { margin: 0; font-size: 0.96rem; font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
+  .brand small { display: block; font-size: 0.66rem; color: var(--muted); font-weight: 400; margin-top: -1px; }
+
+  .tabs { display: flex; gap: 3px; margin-left: 6px; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab-btn {
+    background: transparent; border: 1px solid transparent; color: var(--muted);
+    padding: 5px 9px; border-radius: 7px; font-size: 0.77rem; font-weight: 600;
+    cursor: pointer; transition: 0.14s; white-space: nowrap;
+  }
+  .tab-btn:hover { color: var(--text); background: var(--panel-2); }
+  .tab-btn.active { color: var(--text); background: var(--active-bg); border-color: var(--border-strong); }
+
+  .gsearch-wrap { margin-left: auto; position: relative; width: 185px; flex-shrink: 0; }
+  .gsearch-wrap input {
+    width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 6px 10px; font-size: 0.78rem;
+  }
+  .gdrop {
+    display: none; position: absolute; right: 0; top: 35px; width: 320px; max-height: 340px; overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--border-strong); border-radius: 9px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55); z-index: 900;
+  }
+  .g-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text); padding: 8px 11px; cursor: pointer; }
+  .g-item:hover { background: var(--panel-2); }
+  .g-item strong { display: block; font-size: 0.8rem; color: var(--gold); }
+  .g-item span { font-size: 0.71rem; color: var(--muted); }
+  .g-empty { padding: 10px; font-size: 0.79rem; color: var(--muted); }
+
+  /* Tab Panels */
+  main { height: calc(100vh - 52px); overflow: hidden; }
+  .tab-panel { display: none; height: 100%; overflow-y: auto; }
+  .tab-panel.active { display: block; }
+  #panel-tomography3d.active {
+    display: grid; grid-template-columns: 274px 1fr 324px; height: 100%; overflow: hidden;
+  }
+
+  /* Left & Right Docks */
+  .dock { background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; padding: 10px 11px; font-size: 0.8rem; }
+  .dock-right { border-right: 0; border-left: 1px solid var(--border); }
+  .sec-title {
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--gold); font-weight: 700; margin: 12px 0 6px;
+  }
+  .sec-title:first-child { margin-top: 2px; }
+
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .btn-grid-3 { grid-template-columns: 1fr 1fr 1fr; }
+  .ctl-btn {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+    padding: 5px 6px; font-size: 0.73rem; font-weight: 600; cursor: pointer; transition: 0.13s; text-align: center;
+  }
+  .ctl-btn:hover { border-color: var(--blue); color: var(--text); }
+  .ctl-btn.active { background: var(--active-bg); border-color: var(--border-strong); color: #DBEAFE; }
+  .ctl-btn.pink { border-color: rgba(236, 72, 153, 0.34); }
+  .ctl-btn.pink:hover, .ctl-btn.pink.active { background: var(--pink-bg); border-color: var(--pink); color: #FCE7F3; }
+  .ctl-btn.amber { border-color: rgba(245, 158, 11, 0.35); color: #FDE68A; }
+  .ctl-btn.amber:hover { background: rgba(245, 158, 11, 0.16); border-color: var(--amber); }
+
+  .slider-row { margin: 7px 0; }
+  .slider-row label { display: flex; justify-content: space-between; font-size: 0.73rem; color: var(--muted); margin-bottom: 2px; }
+  .slider-row label b { color: var(--text); font-family: ui-monospace, monospace; }
+  .slider-row input[type=range] { width: 100%; accent-color: var(--cyan); cursor: pointer; }
+
+  .tau-box {
+    background: var(--panel-2); border: 1px solid var(--border-strong);
+    border-radius: 8px; padding: 8px 9px; margin-top: 7px;
+  }
+  .tau-readout { font-size: 0.72rem; color: var(--emerald); font-family: ui-monospace, monospace; margin-top: 4px; }
+
+  .chk-list { display: grid; grid-template-columns: 1fr; gap: 3px; }
+  .chk-list label { display: flex; align-items: center; gap: 7px; font-size: 0.74rem; color: var(--text); cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+  .chk-list label:hover { background: var(--panel-2); }
+  .chk-list input[type=checkbox] { accent-color: var(--blue); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+
+  /* Center 3D Stage + HUD + 3-Plane Slice Strip */
+  .stage-wrap { position: relative; display: flex; flex-direction: column; background: var(--stage-bg); overflow: hidden; }
+  #viewport3d { flex: 1; position: relative; min-height: 240px; overflow: hidden; touch-action: none; }
+  #viewport3d canvas:not(#compass3d) { display: block; width: 100% !important; height: 100% !important; touch-action: none; }
+  #compass3d { display: block; width: 72px; height: 72px; }
+
+  #calloutLayer { position: absolute; inset: 0; pointer-events: none; z-index: 15; display: none; overflow: hidden; }
+  .callout-pill {
+    position: absolute; top: 0; left: 0; pointer-events: auto; cursor: pointer;
+    background: var(--hud-bg); color: var(--gold); border: 1px solid var(--border-strong);
+    border-radius: 999px; padding: 2px 8px; font-size: 0.69rem; font-weight: 700; white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  }
+  .callout-pill:hover { background: var(--active-bg); border-color: var(--blue); color: #fff; }
+
+  .hud-tl {
+    position: absolute; top: 10px; left: 10px; pointer-events: none; z-index: 20;
+    background: var(--hud-bg); backdrop-filter: blur(6px); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 0.72rem; max-width: 92%;
+  }
+  .hud-mni { font-family: ui-monospace, monospace; font-weight: 700; color: var(--gold); font-size: 0.79rem; }
+  .hud-meta { color: var(--muted); font-size: 0.69rem; margin-top: 2px; }
+
+  .stage-bar {
+    display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 5px;
+    padding: 6px 10px; background: var(--chrome); border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .hud-hint {
+    position: absolute; bottom: 7px; left: 10px; pointer-events: none; z-index: 20;
+    background: var(--hud-bg); color: var(--muted); font-size: 0.68rem; padding: 3px 8px; border-radius: 6px;
+  }
+  .legend-box {
+    display: none; position: absolute; bottom: 32px; right: 10px; z-index: 20; pointer-events: none;
+    background: var(--hud-bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 9px; font-size: 0.69rem; color: var(--muted); min-width: 185px;
+  }
+  .leg-t { color: var(--gold); font-weight: 700; margin-bottom: 3px; font-size: 0.71rem; }
+  .leg-bar { height: 7px; border-radius: 4px; background: linear-gradient(90deg, #0b1224 0%, #2E6E86 35%, #60A5FA 65%, #F5D078 100%); margin: 3px 0; }
+
+  .tour-banner {
+    display: none; position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 25;
+    background: var(--hud-bg); border: 1px solid var(--border-strong); border-radius: 9px;
+    padding: 7px 12px; align-items: center; gap: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); max-width: 90%;
+  }
+  .tour-banner strong { display: block; color: var(--gold); font-size: 0.78rem; }
+  .tour-banner span { display: block; color: var(--text); font-size: 0.71rem; }
+
+  #hoverTip {
+    display: none; position: absolute; pointer-events: none; z-index: 30;
+    background: var(--hud-bg); color: var(--gold); border: 1px solid var(--blue);
+    padding: 4px 8px; border-radius: 6px; font-size: 0.73rem; font-weight: 600; white-space: nowrap;
+  }
+
+  /* Synchronized 3-Plane Orthogonal Tomography Slice Strip */
+  .slice-strip {
+    background: var(--chrome); border-top: 1px solid var(--border); padding: 7px 10px;
+    display: flex; align-items: center; justify-content: center; gap: 10px; flex-shrink: 0;
+  }
+  .slice-strip.collapsed { display: none; }
+  .slice-card { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .slice-card canvas {
+    width: 132px; height: 132px; border: 1px solid var(--border); border-radius: 6px; cursor: crosshair; background: #040508;
+  }
+  .slice-lbl { font-size: 0.64rem; color: var(--gold); font-family: ui-monospace, monospace; letter-spacing: 0.02em; }
+  .slice-info { max-width: 185px; font-size: 0.7rem; color: var(--muted); }
+  .slice-info strong { color: var(--gold); display: block; margin-bottom: 3px; font-size: 0.75rem; }
+
+  /* Right Dock: Shared 3D Co-Pilot + Chat + Quick Nav + Inspector */
+  .copilot-card {
+    background: linear-gradient(180deg, rgba(16, 26, 44, 0.96), rgba(11, 15, 25, 0.96));
+    border: 1px solid rgba(59, 130, 246, 0.36); border-radius: 9px; padding: 9px 10px; margin-bottom: 10px;
+  }
+  .copilot-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+  .copilot-head strong { color: var(--gold); font-size: 0.76rem; letter-spacing: 0.03em; text-transform: uppercase; }
+  .copilot-rate { font-family: ui-monospace, monospace; font-size: 0.69rem; color: var(--emerald); }
+  .copilot-sub { font-size: 0.71rem; color: var(--muted); margin-bottom: 7px; }
+  .copilot-status { font-family: ui-monospace, monospace; font-size: 0.7rem; color: var(--emerald); margin: 6px 0 4px; }
+
+  .zoe-dock-feed { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+  .zoe-dock-msg { border-radius: 7px; padding: 6px 8px; font-size: 0.73rem; line-height: 1.38; }
+  .zoe-dock-msg.user { background: rgba(59, 130, 246, 0.22); color: #fff; align-self: flex-end; max-width: 92%; }
+  .zoe-dock-msg.zoe { background: #0B111E; border: 1px solid rgba(96, 165, 250, 0.24); color: #DBE7F7; }
+  .zoe-dock-form { display: flex; gap: 5px; }
+  .zoe-dock-form input {
+    flex: 1; min-width: 0; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 0.73rem;
+  }
+  .quick-pills { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 10px; }
+  .qpill {
+    background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); border-radius: 999px;
+    padding: 3px 8px; font-size: 0.69rem; cursor: pointer;
+  }
+  .qpill:hover, .qpill.active { color: var(--gold); border-color: var(--blue); background: var(--active-bg); }
+
+  .insp-badge {
+    display: inline-block; background: var(--badge-bg); color: var(--blue);
+    border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px 8px;
+    font-size: 0.69rem; font-weight: 700; margin-bottom: 5px;
+  }
+  .insp-badge.wb { color: var(--emerald); border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.12); }
+  .insp-badge.bb { color: #FDE68A; border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.12); }
+  .insp-title { margin: 0 0 4px; font-size: 0.96rem; color: var(--text); word-break: break-word; }
+  .insp-kv { font-size: 0.74rem; color: var(--muted); margin-bottom: 5px; }
+  .insp-kv strong { color: var(--text); }
+  .insp-kv code { color: var(--emerald); background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  .tok-bars { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .tok-row { display: grid; grid-template-columns: 78px 1fr 44px; align-items: center; gap: 6px; font-size: 0.71rem; font-family: ui-monospace, monospace; }
+  .tok-track { height: 7px; background: var(--bg); border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+  .tok-fill { height: 100%; border-radius: 4px; }
+
+  /* Companion Tabs */
+  .page-wrap { max-width: 1360px; margin: 0 auto; padding: 20px 20px 56px; }
+  .page-head { border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 18px; }
+  .page-head h2 { margin: 0 0 5px; color: var(--gold); font-size: 1.32rem; }
+  .page-head p { margin: 0; color: var(--muted); font-size: 0.85rem; max-width: 920px; }
+  .honesty-box {
+    background: var(--panel); border-left: 3px solid var(--blue); border-radius: 8px;
+    padding: 11px 15px; margin: 0 0 18px; font-size: 0.81rem; color: var(--text);
+  }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .kpi-card { background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; }
+  .kpi-card small { display: block; font-size: 0.69rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi-card strong { display: block; font-size: 1.18rem; color: var(--text); margin-top: 2px; font-family: ui-monospace, monospace; }
+  .kpi-card span { font-size: 0.71rem; color: var(--gold); }
+
+  .enc-sec { margin-bottom: 26px; }
+  .enc-sec h3 { color: var(--gold); margin: 0 0 9px; font-size: 1.04rem; }
+  .tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  thead th { background: var(--panel-2); color: var(--gold); font-weight: 700; }
+  .btn-sm {
+    background: var(--active-bg); color: #DBEAFE; border: 1px solid var(--border-strong);
+    border-radius: 6px; padding: 4px 9px; font-size: 0.73rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .btn-sm:hover { border-color: var(--blue); color: #fff; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .toolbar input { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px; font-size: 0.8rem; flex: 1; min-width: 200px; }
+
+  .plates-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+  .plate-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .plate-canvas-wrap { background: #0A0C12; padding: 10px; cursor: zoom-in; border-bottom: 1px solid var(--border); }
+  .plate-canvas-wrap canvas, .plate-canvas-wrap img { width: 100%; height: 210px; object-fit: contain; display: block; border-radius: 6px; }
+  .plate-meta { padding: 11px 13px; }
+  .plate-meta h3 { margin: 4px 0; font-size: 0.92rem; color: var(--text); }
+  .plate-meta p { margin: 0; font-size: 0.78rem; color: var(--muted); }
+  .pill-cat { display: inline-block; background: var(--badge-bg); color: var(--blue); font-size: 0.68rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+
+  /* Ask Zoe Full Tab */
+  .zoe-qa-shell { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+  .zoe-feed { display: flex; flex-direction: column; gap: 9px; max-height: 52vh; overflow-y: auto; }
+  .zoe-msg { border-radius: 11px; padding: 11px 13px; border: 1px solid var(--border); background: var(--panel); font-size: 0.83rem; }
+  .zoe-msg.user { align-self: flex-end; max-width: 82%; background: var(--active-bg); border-color: var(--border-strong); }
+  .zoe-form { display: flex; gap: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 5px 7px; }
+  .zoe-form input { flex: 1; background: transparent; color: var(--text); border: 0; padding: 8px 12px; font-size: 0.84rem; }
+  .zoe-form button { background: var(--mineral); color: #fff; border: 0; border-radius: 999px; padding: 8px 16px; font-weight: 700; cursor: pointer; }
+
+  /* Lightbox */
+  #lightbox {
+    display: none; position: fixed; inset: 0; background: rgba(6, 7, 10, 0.93); z-index: 3000;
+    flex-direction: column; align-items: center; justify-content: center; padding: 24px;
+  }
+  #lightbox.open { display: flex; }
+  #lb-close { position: absolute; top: 16px; right: 22px; background: var(--mineral); color: #fff; border: 0; border-radius: 7px; padding: 7px 13px; font-weight: 700; cursor: pointer; }
+  #lb-img { max-width: 90vw; max-height: 76vh; border-radius: 8px; border: 1px solid var(--border-strong); background: #0A0C12; }
+  #lb-caption { max-width: 840px; text-align: center; margin-top: 10px; font-size: 0.84rem; color: var(--muted); }
+
+  @media (max-width: 1120px) {
+    #panel-tomography3d.active { grid-template-columns: 236px 1fr; overflow-y: auto; }
+    .dock-right { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-dot" aria-hidden="true"></span>
+    <div>
+      <h1>Model Tomography Observatory</h1>
+      <small id="brandSub">3D Neural Internals · PyTorch :8080 · A_tau(p) · Homage to Dorothy McEwen Kildall</small>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Model Tomography Workspaces">
+    <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="tomography3d">3D Tomography</button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="sweeps">Sweeps</button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="askzoe">Ask Zoe</button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="replays">Replays</button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="plates">Plates</button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="atlas">Atlas</button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="vault">GGUF Vault</button>
+  </nav>
+  <div class="gsearch-wrap">
+    <label for="globalSearch" class="sr-only">Search models, layers, equations, or components</label>
+    <input id="globalSearch" type="search" placeholder="Jump to model, Layer, A_tau, Q4_0..." autocomplete="off"/>
+    <div id="globalResults" class="gdrop" role="listbox"></div>
+  </div>
+</header>
+
+<main>
+  <!-- TAB 1: 3D MODEL TOMOGRAPHY -->
+  <section id="panel-tomography3d" class="tab-panel active" role="tabpanel">
+    <aside class="dock dock-controls" aria-label="3D tomography rendering and dissection controls">
+      <div class="sec-title">Rendering Mode</div>
+      <div class="btn-grid">
+        <button type="button" class="ctl-btn active" data-mode="tissue">Residual Stream</button>
+        <button type="button" class="ctl-btn" data-mode="lobe">Layer Atlas</button>
+        <button type="button" class="ctl-btn" data-mode="aal">Attention Heads</button>
+        <button type="button" class="ctl-btn" data-mode="xray">Glass X-Ray</button>
+        <button type="button" class="ctl-btn" data-mode="connectome">Circuit Neon</button>
+        <button type="button" class="ctl-btn pink" data-mode="continuum">Kloster A_tau(p)</button>
+        <button type="button" class="ctl-btn" data-mode="biomech">Preemption Lab</button>
+        <button type="button" class="ctl-btn" data-mode="cad">Tensor Wireframe</button>
+      </div>
+
+      <div id="tauBox" class="tau-box">
+        <div class="slider-row" style="margin:0;">
+          <label for="sliderTau"><span>Metacognition Threshold (tau)</span><b id="lblTau">0.12</b></label>
+          <input id="sliderTau" type="range" min="2" max="90" value="12"/>
+        </div>
+        <div id="tauReadout" class="tau-readout">A_tau(p) = 2 · Phi_4 = 0.61</div>
+      </div>
+
+      <div id="probeLabBox" class="tau-box" style="display:none;border-color:var(--pink-border);">
+        <div style="font-size:0.69rem;font-weight:700;color:var(--pink);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:5px;">White-Box &amp; Preemption Lab</div>
+        <select id="wbTensorSelect" class="qselect" style="width:100%;margin-bottom:5px;">
+          <option value="q_proj">Tensor: self_attn.q_proj</option>
+          <option value="k_proj">Tensor: self_attn.k_proj</option>
+          <option value="v_proj">Tensor: self_attn.v_proj</option>
+          <option value="o_proj">Tensor: self_attn.o_proj</option>
+          <option value="gate_proj">Tensor: mlp.gate_proj</option>
+          <option value="up_proj">Tensor: mlp.up_proj</option>
+          <option value="down_proj">Tensor: mlp.down_proj</option>
+        </select>
+        <div class="slider-row" style="margin:4px 0;">
+          <label for="wbLayerSlider"><span>Probe Layer Index</span><b id="lblWbLayer">L12</b></label>
+          <input id="wbLayerSlider" type="range" min="0" max="23" value="12"/>
+        </div>
+        <div class="btn-grid">
+          <button type="button" class="ctl-btn" id="btnLabProbeDirect">Probe :8080</button>
+          <button type="button" class="ctl-btn pink" id="btnLabProbeShadow">AGY Shadow</button>
+        </div>
+        <div id="wbProbeStatus" class="tau-readout" style="color:var(--muted);">Tier 2 :8080 standby</div>
+      </div>
+
+      <div class="sec-title">Camera Views</div>
+      <div class="btn-grid btn-grid-3">
+        <button type="button" class="ctl-btn" data-preset="hero">3/4 Hero</button>
+        <button type="button" class="ctl-btn" data-preset="left">Left Attn</button>
+        <button type="button" class="ctl-btn" data-preset="right">Right MLP</button>
+        <button type="button" class="ctl-btn" data-preset="sagittal">Sagittal Cut</button>
+        <button type="button" class="ctl-btn" data-preset="dorsal">Dorsal Crown</button>
+        <button type="button" class="ctl-btn" data-preset="ventral">Ventral Embed</button>
+        <button type="button" class="ctl-btn" data-preset="posterior">Posterior</button>
+        <button type="button" class="ctl-btn" data-preset="deep">Core Spine</button>
+        <button type="button" class="ctl-btn" id="btnAutoOrbit">Auto-Orbit</button>
+      </div>
+
+      <div class="sec-title">Dissection &amp; Opacity</div>
+      <div class="slider-row">
+        <label for="sliderOpacity"><span>Manifold Shell Opacity</span><b id="lblOpacity">100%</b></label>
+        <input id="sliderOpacity" type="range" min="0" max="100" value="100"/>
+      </div>
+      <div class="slider-row">
+        <label for="sliderExplode"><span>Exploded Layer Dissection</span><b id="lblExplode">0%</b></label>
+        <input id="sliderExplode" type="range" min="0" max="100" value="0"/>
+      </div>
+
+      <div class="sec-title">Functional Inference Circuits</div>
+      <div class="btn-grid">
+        <button type="button" class="ctl-btn" data-circuit="forward">Residual Forward</button>
+        <button type="button" class="ctl-btn" data-circuit="induction">Induction Heads</button>
+        <button type="button" class="ctl-btn pink" data-circuit="preemption">Preemption Gate</button>
+        <button type="button" class="ctl-btn" data-circuit="discordance">McNemar Flips</button>
+        <button type="button" class="ctl-btn pink" data-circuit="security" style="grid-column:1/-1;">Security &amp; Taint Firewall</button>
+      </div>
+
+      <div class="sec-title">Quantization &amp; Precision Sim</div>
+      <div class="btn-grid">
+        <button type="button" class="ctl-btn" data-quant="f16">F16 Ref (1.00)</button>
+        <button type="button" class="ctl-btn" data-quant="q8_0">Q8_0 (0.998)</button>
+        <button type="button" class="ctl-btn" data-quant="q4_k">Q4_K_M Bal</button>
+        <button type="button" class="ctl-btn pink" data-quant="q4_0">Q4_0 F14 Cliff</button>
+      </div>
+
+      <div class="sec-title">3D Slice Planes (Synced to Strip)</div>
+      <div class="btn-grid" style="margin-bottom:5px;">
+        <button type="button" class="ctl-btn" data-slice="sag">Mid-Sagittal</button>
+        <button type="button" class="ctl-btn" data-slice="cor">Mid-Coronal</button>
+        <button type="button" class="ctl-btn" data-slice="ax">Mid-Axial</button>
+        <button type="button" class="ctl-btn" data-slice="reset">Reset Slices</button>
+      </div>
+      <div class="chk-list" style="margin-bottom:5px;">
+        <label><input type="checkbox" id="chkClip"/> Enable Live 3D Tensor Clipping</label>
+      </div>
+      <div class="slider-row">
+        <label for="clipX"><span>Sagittal X (Attn-MLP)</span><b id="lbl-clipX">0.0</b></label>
+        <input id="clipX" type="range" min="-64" max="64" value="0"/>
+      </div>
+      <div class="slider-row">
+        <label for="clipY"><span>Coronal Y (Step-Simplex)</span><b id="lbl-clipY">0.0</b></label>
+        <input id="clipY" type="range" min="-64" max="64" value="0"/>
+      </div>
+      <div class="slider-row">
+        <label for="clipZ"><span>Axial Z (Layer Depth)</span><b id="lbl-clipZ">0.0</b></label>
+        <input id="clipZ" type="range" min="-64" max="64" value="0"/>
+      </div>
+
+      <div class="sec-title">Architecture Assemblies</div>
+      <div class="chk-list">
+        <label><input type="checkbox" id="chk-attnHemi" checked/><span class="dot" style="background:#60A5FA"></span> Attention Hemisphere (Q/K/V/O)</label>
+        <label><input type="checkbox" id="chk-mlpHemi" checked/><span class="dot" style="background:#EC4899"></span> SwiGLU MLP Hemisphere</label>
+        <label><input type="checkbox" id="chk-layers" checked/><span class="dot" style="background:#87BCCA"></span> Transformer Layer Rings</label>
+        <label><input type="checkbox" id="chk-spine" checked/><span class="dot" style="background:#F5F5F7"></span> Residual Stream &amp; RMSNorm Spine</label>
+        <label><input type="checkbox" id="chk-kvCache" checked/><span class="dot" style="background:#38BDF8"></span> KV-Cache Memory Reservoir</label>
+        <label><input type="checkbox" id="chk-ropeBase" checked/><span class="dot" style="background:#A78BFA"></span> Token Embed &amp; RoPE Helix</label>
+        <label><input type="checkbox" id="chk-simplexCrown" checked/><span class="dot" style="background:#F5D078"></span> lm_head &amp; Output Simplex Dome</label>
+        <label><input type="checkbox" id="chk-interlock" checked/><span class="dot" style="background:#34D399"></span> Halbwachs Interlock Collar</label>
+        <label><input type="checkbox" id="chk-arcs" checked/><span class="dot" style="background:#22D3EE"></span> Attention &amp; Routing Tubes</label>
+        <label><input type="checkbox" id="chk-pulses" checked/><span class="dot" style="background:#FFFFFF"></span> Animated Token Pulses</label>
+        <label><input type="checkbox" id="chk-constellation" checked/><span class="dot" style="background:#F472B6"></span> Active Model Constellation</label>
+      </div>
+    </aside>
+
+    <div class="stage-wrap">
+      <div class="stage-bar" role="toolbar" aria-label="3D viewport quick actions">
+        <button type="button" class="ctl-btn" id="btnTour">Guided Tour</button>
+        <button type="button" class="ctl-btn" id="btnMeasure">Measure</button>
+        <button type="button" class="ctl-btn" id="btnLabels3D">3D Labels</button>
+        <button type="button" class="ctl-btn" id="btnSnapshot">Save PNG</button>
+        <button type="button" class="ctl-btn" id="btnToggleStrip">Hide Slice Strip</button>
+        <button type="button" class="ctl-btn pink" id="btnRawDrawer">Raw Rows Drawer</button>
+      </div>
+
+      <div id="viewport3d" aria-label="Interactive 3D WebGL2 Model Tomography Canvas">
+        <div class="hud-tl">
+          <div id="hudCoord" class="hud-mni">MODEL · L12/24 · gamma_ID=0</div>
+          <div id="hudMeta" class="hud-meta">Loading live GEM telemetry bus...</div>
+        </div>
+        <div id="caliperBadge" style="display:none;position:absolute;top:62px;left:10px;z-index:22;background:var(--hud-bg);border:1px solid var(--blue);color:var(--text);border-radius:7px;padding:5px 9px;font-size:0.72rem;font-family:ui-monospace,monospace;"></div>
+        <div id="calloutLayer"></div>
+        <div id="tourBanner" class="tour-banner">
+          <div><strong id="tourTitle"></strong><span id="tourNote"></span></div>
+          <button type="button" class="btn-sm" id="btnTourNext">Next</button>
+          <button type="button" class="ctl-btn" id="btnTourStop">Stop</button>
+        </div>
+        <div id="legendBox" class="legend-box"></div>
+        <canvas id="compass3d" width="72" height="72" title="3D Coordinate Compass (A=Attn, M=MLP, S=Simplex, E=Embed, T=Time)" style="position:absolute;bottom:30px;left:10px;z-index:20;pointer-events:none;"></canvas>
+        <div class="hud-hint">Drag: Orbit · Shift/Right-Drag: Pan · Scroll: Zoom · Click any assembly or model beacon · WASD/Arrows: Orbit · R: Reset</div>
+        <div id="hoverTip"></div>
+      </div>
+
+      <section id="sliceStrip" class="slice-strip" aria-label="Synchronized 3-plane orthogonal tomography slices">
+        <div class="slice-card">
+          <div id="lblAxial" class="slice-lbl">AXIAL Z: LAYER x HEAD</div>
+          <canvas id="sliceAxial" width="160" height="160" title="Click Axial slice to move 3D layer crosshair"></canvas>
+        </div>
+        <div class="slice-card">
+          <div id="lblCoronal" class="slice-lbl">CORONAL Y: STEP x SIMPLEX</div>
+          <canvas id="sliceCoronal" width="160" height="160" title="Click Coronal slice to inspect simplex step"></canvas>
+        </div>
+        <div class="slice-card">
+          <div id="lblSagittal" class="slice-lbl">SAGITTAL X: MODEL x CASE</div>
+          <canvas id="sliceSagittal" width="160" height="160" title="Click Sagittal slice to jump to model/case"></canvas>
+        </div>
+        <div class="slice-info">
+          <strong>Live 3-Plane Tomography</strong>
+          Synchronized orthogonal slices projected onto live 3D textured cutting planes &amp; stereotaxic reticle.
+          <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">
+            <button type="button" class="ctl-btn active" data-cmap="gray" style="padding:3px 6px;font-size:0.66rem;">T1 Gray</button>
+            <button type="button" class="ctl-btn" data-cmap="inv" style="padding:3px 6px;font-size:0.66rem;">T2 Invert</button>
+            <button type="button" class="ctl-btn" data-cmap="hot" style="padding:3px 6px;font-size:0.66rem;">Thermal</button>
+            <button type="button" class="ctl-btn" data-cmap="viridis" style="padding:3px 6px;font-size:0.66rem;">Viridis</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <aside class="dock dock-right" aria-label="Zoe 3D Co-Pilot and model inspector">
+      <section class="copilot-card" aria-label="Zoe Shared 3D Telemetry Co-Pilot">
+        <div class="copilot-head">
+          <strong>Zoe Shared 3D Co-Pilot</strong>
+          <span id="copilotRate" class="copilot-rate">Live Bus</span>
+        </div>
+        <div class="copilot-sub">Zoe monitors live GEM traces, freezes anomalies, probes :8080 weights, and auto-slices the 3D manifold on hit.</div>
+        <div class="btn-grid btn-grid-3" style="margin-bottom:5px;">
+          <button type="button" class="ctl-btn active" id="btnFollowLive">Follow Live</button>
+          <button type="button" class="ctl-btn" id="btnFreezeLive">Freeze</button>
+          <button type="button" class="ctl-btn" id="btnProbe8080">Probe :8080</button>
+        </div>
+        <div class="btn-grid" style="margin-bottom:6px;">
+          <button type="button" class="ctl-btn pink" data-scan="preemption">Scan: Preemptions</button>
+          <button type="button" class="ctl-btn" data-scan="discordant">Scan: Discordant</button>
+          <button type="button" class="ctl-btn amber" data-scan="overconfident">Scan: Overconf</button>
+          <button type="button" class="ctl-btn pink" data-scan="security">Scan: Security</button>
+        </div>
+        <div id="copilotStatus" class="copilot-status">Ready · 0 anomalies queued</div>
+        <select id="anomalyReplaySelect" class="qselect" style="width:100%;">
+          <option value="">Replay detected live anomaly...</option>
+        </select>
+      </section>
+
+      <section class="copilot-card" style="padding:8px 9px;">
+        <div class="copilot-head">
+          <strong>Zoe 3D Model Co-Pilot</strong>
+          <div style="display:flex;gap:4px;">
+            <button type="button" class="ctl-btn" id="zoeDockResetBtn" style="padding:2px 6px;font-size:0.66rem;">New</button>
+            <button type="button" class="ctl-btn" id="zoeDockToggleBtn" style="padding:2px 6px;font-size:0.66rem;">Collapse</button>
+          </div>
+        </div>
+        <div id="zoeDockBody">
+          <div id="zoeDockFeed" class="zoe-dock-feed" aria-live="polite"></div>
+          <form id="zoeDockForm" class="zoe-dock-form">
+            <input id="zoeDockInput" type="text" placeholder="Ask Zoe ('x-ray', 'explode', 'preemptions', 'Q4_0')..." autocomplete="off"/>
+            <button type="submit" class="btn-sm">Send</button>
+          </form>
+          <div class="quick-pills" style="margin:6px 0 0;">
+            <button type="button" class="qpill" data-ask="switch to glass x-ray">Glass X-Ray</button>
+            <button type="button" class="qpill" data-ask="explode layers">Explode</button>
+            <button type="button" class="qpill" data-ask="show Kloster A_tau simplex">A_tau(p)</button>
+            <button type="button" class="qpill" data-ask="show preemptions">Preemptions</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="sec-title">Quick Model &amp; Assembly Jump</div>
+      <select id="modelQuickSelect" class="qselect" style="width:100%;"></select>
+      <div id="quickModelPills" class="quick-pills"></div>
+      <div id="inspectorBody"></div>
+    </aside>
+  </section>
+
+  <!-- TAB 2: SWEEPS & CALIBRATION -->
+  <section id="panel-sweeps" class="tab-panel" role="tabpanel">
+    <div class="page-wrap">
+      <div class="page-head">
+        <h2>Live Operational Metacognition Sweeps &amp; Calibration Workbench</h2>
+        <p>Maps every scored trace, mid-thought preemption, discordant pair, and security event in the active GEM session onto Kloster <code>A_tau(p)</code>, quartic sharpness <code>Phi_4(p) = M_4^(1/4)</code>, and Logit-Lens layer trajectories. Click any point to load that model and trace directly onto the 3D Tomography stage.</p>
+      </div>
+      <div class="honesty-box">
+        <strong>Epistemic Honesty Contract:</strong> <code>advisory_only=True</code>, <code>clinical_action_authorized=False</code>, <code>sentience_claimed=False</code>. Hosted cloud traces and Ollama GGUF runs remain strictly <code>gamma_ID = 0</code>; only loopback PyTorch <code>:8080</code> frames report <code>gamma_ID = 1</code> internal weights and hidden states.
+      </div>
+      <div id="sweepKpiGrid" class="kpi-grid"></div>
+      <div class="enc-sec">
+        <h3>Interactive Trace &amp; Calibration Sweep (Click any point to inspect in 3D)</h3>
+        <div class="toolbar">
+          <select id="sweepFilterKind">
+            <option value="all">All Session Traces</option>
+            <option value="correct">Verified Correct</option>
+            <option value="failed">Incorrect / Overconfident</option>
+            <option value="preempted">Halbwachs Preemptions</option>
+            <option value="tainted">Security / Taint</option>
+          </select>
+          <select id="sweepXAxis">
+            <option value="phi4">X-Axis: Quartic Sharpness Phi_4</option>
+            <option value="entropy">X-Axis: Shannon Entropy H (bits)</option>
+            <option value="seq">X-Axis: Chronological Trace Seq</option>
+          </select>
+          <button type="button" class="btn-sm" id="btnSweepTo3d">Open 3D Tomography -&gt;</button>
+        </div>
+        <div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px;">
+          <canvas id="sweepScatterCanvas" width="1100" height="320" style="width:100%;height:auto;display:block;border-radius:7px;cursor:crosshair;"></canvas>
+          <div id="sweepHoverReadout" style="margin-top:7px;font-size:0.76rem;font-family:ui-monospace,monospace;color:var(--gold);min-height:22px;">Hover over any trace point to inspect metrics; click to fly the 3D Tomography camera directly to it.</div>
+        </div>
+      </div>
+      <div class="enc-sec">
+        <h3>Logit-Lens Depth Convergence &amp; Kloster Superlevel Curve</h3>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px;">
+          <div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px;">
+            <canvas id="logitLensCanvas" width="540" height="230" style="width:100%;height:auto;display:block;"></canvas>
+          </div>
+          <div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px;">
+            <canvas id="klosterCurveCanvas" width="540" height="230" style="width:100%;height:auto;display:block;"></canvas>
+          </div>
+        </div>
+      </div>
+      <div class="enc-sec">
+        <h3>Cryptographic Telemetry Provenance (SHA-384)</h3>
+        <div id="sweepSealBox" class="honesty-box" style="font-family:ui-monospace,monospace;font-size:0.74rem;word-break:break-all;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: ASK ZOE -->
+  <section id="panel-askzoe" class="tab-panel" role="tabpanel">
+    <div class="page-wrap">
+      <div class="page-head">
+        <h2>Ask Zoe: Grounded Local Verifier Q&amp;A</h2>
+        <p>Deterministic 0-cloud-token analysis of live GEM traces, model internals, Kloster Operational Metacognition equations, Halbwachs preemptions, and GGUF quantization. Replies include direct 3D camera steering actions.</p>
+      </div>
+      <div class="zoe-qa-shell">
+        <div class="quick-pills" id="askZoeChips">
+          <button type="button" class="qpill" data-fullask="Explain the active model's A_tau and Phi_4 calibration">Active Model A_tau &amp; Phi_4</button>
+          <button type="button" class="qpill" data-fullask="Show me Glass X-Ray internal attention layers">Glass X-Ray Internals</button>
+          <button type="button" class="qpill" data-fullask="Summarize Halbwachs preemptions in this session">Halbwachs Preemptions</button>
+          <button type="button" class="qpill" data-fullask="Explain McNemar cross-family discordant pairs">Discordant Pairs</button>
+          <button type="button" class="qpill" data-fullask="Explain Counterexample F14 Q4_0 vs F16 LoRA retention">Q4_0 vs F16 (F14)</button>
+          <button type="button" class="qpill" data-fullask="Difference between gamma_ID=1 PyTorch :8080 and gamma_ID=0">gamma_ID=1 vs 0 Honesty</button>
+        </div>
+        <div id="askZoeFeed" class="zoe-feed"></div>
+        <form id="askZoeForm" class="zoe-form">
+          <input id="askZoeInput" type="text" placeholder="Ask about any active model, attention circuit, preemption, or equation..." autocomplete="off"/>
+          <button type="submit">Ask Zoe</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: SNAPSHOTS & REPLAYS -->
+  <section id="panel-replays" class="tab-panel" role="tabpanel">
+    <div class="page-wrap">
+      <div class="page-head">
+        <h2>Captured 3D Snapshots &amp; Live Anomaly Replays</h2>
+        <p>Click <strong>Save PNG</strong> on the 3D Tomography stage to archive high-resolution plates here, or launch instant 3D replays of live session models and anomalies.</p>
+      </div>
+      <div class="enc-sec">
+        <h3>Live Session Model &amp; Anomaly Replay Deck</h3>
+        <div id="replayDeckGrid" class="plates-grid"></div>
+      </div>
+      <div class="enc-sec">
+        <h3>Captured 3D Tomography Snapshots (<span id="snapCount">0</span>)</h3>
+        <div id="snapshotGallery" class="plates-grid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: DIAGNOSTIC PLATES -->
+  <section id="panel-plates" class="tab-panel" role="tabpanel">
+    <div class="page-wrap">
+      <div class="page-head">
+        <h2>Verified Frontier Interpretability &amp; Calibration Reference Plates</h2>
+        <p>Six crisp schematic plates rendered locally in high resolution (zero external assets, zero hallucinated labels). Click any plate to inspect full-screen.</p>
+      </div>
+      <div id="diagnosticPlatesGrid" class="plates-grid"></div>
+    </div>
+  </section>
+
+  <!-- TAB 6: ARCHITECTURE ATLAS -->
+  <section id="panel-atlas" class="tab-panel" role="tabpanel">
+    <div class="page-wrap">
+      <div class="page-head">
+        <h2>Model Architecture, Operational Metacognition &amp; Quantization Atlas</h2>
+        <p>Click <strong>Fly to 3D</strong> on any active model or Transformer assembly to steer the 3D Tomography camera directly to it.</p>
+      </div>
+      <div class="enc-sec">
+        <h3>Active Session Models</h3>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Model</th><th>Family &amp; Spec</th><th>Epistemic Tier</th><th>Score / Traces</th><th>Preempt / Sec</th><th>Mean A_tau / Phi_4</th><th>3D</th></tr></thead>
+          <tbody id="tblActiveModels"></tbody>
+        </table></div>
+      </div>
+      <div class="enc-sec">
+        <h3>Transformer 3D Manifold Assemblies</h3>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Assembly</th><th>3D Zone</th><th>Tensor Path</th><th>Functional Role</th><th>3D</th></tr></thead>
+          <tbody id="tblComponents"></tbody>
+        </table></div>
+      </div>
+      <div class="enc-sec">
+        <h3>Operational Metacognition &amp; Verification Equations</h3>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Symbol</th><th>Name</th><th>Exact Definition</th><th>Operational Role</th></tr></thead>
+          <tbody id="tblEquations"></tbody>
+        </table></div>
+      </div>
+      <div class="enc-sec">
+        <h3>GGUF Quantization Formats &amp; Counterexample F14 Retention</h3>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Format</th><th>Bits/Weight</th><th>Block Layout</th><th>LoRA Retention</th><th>Engineering Notes</th></tr></thead>
+          <tbody id="tblQuants"></tbody>
+        </table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 7: WEIGHTS & GGUF VAULT -->
+  <section id="panel-vault" class="tab-panel" role="tabpanel">
+    <div class="page-wrap">
+      <div class="page-head">
+        <h2>Weights &amp; GGUF Vault, CAD Mesh Export &amp; Reference Bibliography</h2>
+        <p>Read-only inspection of local GGUF headers via <code>gguf_patch.parse_gguf_header</code>, live loopback PyTorch <code>:8080</code> white-box probing, 1-click <code>.OBJ</code> 3D CAD export, and canonical SHA-384 receipts.</p>
+      </div>
+      <div class="enc-sec">
+        <h3>Live Export &amp; White-Box Probe Actions</h3>
+        <div class="toolbar">
+          <button type="button" class="btn-sm" id="btnRefreshGguf">Scan Local GGUF Vault</button>
+          <button type="button" class="btn-sm" id="btnDownloadObj">Export 3D Manifold (.OBJ)</button>
+          <button type="button" class="btn-sm" id="btnDownloadReceipt">Download SHA-384 Snapshot (.JSON)</button>
+          <button type="button" class="btn-sm" id="btnVaultProbe8080">Probe PyTorch :8080 (gamma_ID=1)</button>
+        </div>
+        <div id="vaultActionNote" class="honesty-box" style="font-family:ui-monospace,monospace;font-size:0.75rem;">Ready to inspect local GGUF weight headers or probe loopback :8080.</div>
+      </div>
+      <div class="enc-sec">
+        <h3>Local Discovered GGUF Weight Files</h3>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Model / Blob</th><th>Arch</th><th>Layers / Heads / Dim</th><th>Tensors / Size</th><th>Quant Breakdown</th><th>F14 LoRA Risk</th></tr></thead>
+          <tbody id="tblGgufVault"></tbody>
+        </table></div>
+      </div>
+      <div class="enc-sec">
+        <h3>Open Technical Reference Bibliography (Citations Only · Zero Copyrighted Text)</h3>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Title</th><th>Authors</th><th>Year</th><th>Applied Design Principle</th></tr></thead>
+          <tbody id="tblBib"></tbody>
+        </table></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="lightbox" role="dialog" aria-modal="true">
+  <button type="button" id="lb-close">Close</button>
+  <img id="lb-img" alt="Zoomed diagnostic plate"/>
+  <div id="lb-caption"></div>
+</div>
+
+<script src="/assets/three.min.js"></script>
+<script src="/assets/tomography.js"></script>
+</body>
+</html>

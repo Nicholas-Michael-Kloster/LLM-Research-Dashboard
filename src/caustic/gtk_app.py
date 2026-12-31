@@ -4017,9 +4017,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
         if cur in self._lazy_panel_factories and not self._is_panel_loaded(cur):
             self._ensure_bp_panel(cur)
+        if cur == "live" and hasattr(self, "tomography_view"):
+            self.tomography_view.ensure_mounted(force_reload=False, allow_in_test=False)
         titles = {
             "canvas": ("Canvas", "blue"),
-            "live": ("Live", "blue"),
+            "live": ("Tomography", "blue"),
             "dashboard": ("Dashboard", "blue"),
             "graphs": ("Graphs", "blue"),
             "wordchart": ("Wordchart", "blue"),
@@ -4312,8 +4314,49 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_stack.set_vhomogeneous(False)
         self.bp_tabs = FlatTabStrip(self.bp_stack, accent="bp")
 
-        # ---- Tab 1: Live (Burp HTTP-History geometry + Desire-Path chips & side-by-side bottom split) ----
-        self._page_bp_live = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        # ---- Tab 1: Model Tomography Observatory + Collapsible Raw Rows Drawer ----
+        from .gem_tomography_view import TOMOGRAPHY_VIEW_CSS, GemTomographyView
+
+        self._page_bp_live = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._bp_raw_drawer_open = False
+        try:
+            _tomo_css = Gtk.CssProvider()
+            _tomo_css.load_from_data(TOMOGRAPHY_VIEW_CSS.encode("utf-8"))
+            _scr = Gdk.Screen.get_default()
+            if _scr is not None:
+                Gtk.StyleContext.add_provider_for_screen(_scr, _tomo_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        except Exception:
+            pass
+
+        self.tomography_view = GemTomographyView(
+            get_live_state=lambda: {
+                "events": list(self.events),
+                "live_hud": self.live_hud,
+                "session_id": str(getattr(self.session, "session_id", "live") or "live"),
+                "selected_seq": getattr(self, "_selected_seq", None),
+                "raw_drawer_open": bool(getattr(self, "_bp_raw_drawer_open", False)),
+            },
+            on_toggle_raw_drawer=self.toggle_bp_raw_drawer,
+            on_ui_action=self._handle_tomography_ui_action,
+            on_open_external_url=lambda u: self.open_browser_window(initial_url=u, force_new=False),
+            on_status=self._set_research_status,
+        )
+
+        self.bp_tomography_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
+        self.bp_tomography_vpaned.pack1(self.tomography_view.widget, True, False)
+        self._page_bp_live.pack_start(self.bp_tomography_vpaned, True, True, 0)
+
+        self.bp_raw_drawer_revealer = Gtk.Revealer()
+        self.bp_raw_drawer_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
+        self.bp_raw_drawer_revealer.set_transition_duration(140)
+        self.bp_raw_drawer_revealer.set_reveal_child(False)
+        self.bp_raw_drawer_revealer.set_no_show_all(True)
+        self.bp_raw_drawer_revealer.set_visible(False)
+
+        self.bp_raw_drawer_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.bp_raw_drawer_box.set_border_width(6)
+        self.bp_raw_drawer_revealer.add(self.bp_raw_drawer_box)
+        self.bp_tomography_vpaned.pack2(self.bp_raw_drawer_revealer, False, True)
 
         chip_bar = Gtk.Box(spacing=4)
         self._bp_chip_group: Gtk.RadioButton | None = None
@@ -4386,7 +4429,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         chip_bar.pack_end(self.bp_dock_cli_btn, False, False, 0)
 
         self._bp_chip_bar = chip_bar
-        self._page_bp_live.pack_start(hscroll(chip_bar), False, False, 0)
+        self.bp_raw_drawer_box.pack_start(hscroll(chip_bar), False, False, 0)
 
         # Presentation Team '87 Empty-State Onboarding Card (auto-hides on first live event)
         self.bp_live_empty_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -4422,10 +4465,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_live_empty_card.pack_start(le_title, False, False, 0)
         self.bp_live_empty_card.pack_start(le_sub, False, False, 0)
         self.bp_live_empty_card.pack_start(hscroll(le_actions), False, False, 0)
-        self._page_bp_live.pack_start(self.bp_live_empty_card, False, False, 0)
+        self.bp_raw_drawer_box.pack_start(self.bp_live_empty_card, False, False, 0)
 
         self.bp_main_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
-        self._page_bp_live.pack_start(self.bp_main_vpaned, True, True, 0)
+        self.bp_raw_drawer_box.pack_start(self.bp_main_vpaned, True, True, 0)
 
         # Top (~58%): Spacious Master Table stack
         self.bp_table_stack = Gtk.Stack()
@@ -5502,7 +5545,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         # All Dedicated Full-Panel App Pages (Canvas Desktop default on launch)
         self._bp_page_specs: tuple[tuple[str, str, Gtk.Widget, str], ...] = (
             ("canvas", "Canvas", self._page_bp_canvas, "blue"),
-            ("live", "Live", self._page_bp_live, "pink"),
+            ("live", "Tomography", self._page_bp_live, "pink"),
             ("dashboard", "Dashboard", self._page_bp_dashboard, "blue"),
             ("graphs", "Graphs", self._page_bp_graphs, "blue"),
             ("wordchart", "Wordchart", self._page_bp_wordchart, "blue"),
@@ -6769,6 +6812,49 @@ class CausticWindow(Gtk.ApplicationWindow):
         finally:
             self._bp_auto_routing = False
 
+    def toggle_bp_raw_drawer(self, open_drawer: bool | None = None) -> bool:
+        """Expand or collapse the raw-rows ledger drawer beneath the 3D Tomography Observatory."""
+        want = (not getattr(self, "_bp_raw_drawer_open", False)) if open_drawer is None else bool(open_drawer)
+        self._bp_raw_drawer_open = want
+        if hasattr(self, "bp_raw_drawer_revealer"):
+            self.bp_raw_drawer_revealer.set_no_show_all(not want)
+            self.bp_raw_drawer_revealer.set_visible(want)
+            self.bp_raw_drawer_revealer.set_reveal_child(want)
+            if want:
+                self.bp_raw_drawer_box.show_all()
+                h_tot = self.bp_tomography_vpaned.get_allocated_height()
+                if h_tot > 240:
+                    self.bp_tomography_vpaned.set_position(int(h_tot * 0.56))
+                else:
+                    self.bp_tomography_vpaned.set_position(420)
+        if hasattr(self, "tomography_view"):
+            self.tomography_view.refresh_summary(
+                total_events=len(self.blue_store) if hasattr(self, "blue_store") else len(self.events),
+                model_count=len(self.pink_tree_store) if hasattr(self, "pink_tree_store") else 0,
+                raw_drawer_open=want,
+            )
+        return want
+
+    def _handle_tomography_ui_action(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Bridge UI steering callbacks from the 3D Model Tomography Observatory back to GEM GTK."""
+        action = str(payload.get("action") or "").strip().lower()
+        if action == "select_seq":
+            seq = int(payload.get("seq") or 0)
+            if seq > 0:
+                self.select_seq(seq)
+            return {"ok": True, "selected_seq": seq}
+        if action == "set_chip":
+            chip = str(payload.get("chip") or "by_model")
+            self.toggle_bp_raw_drawer(True)
+            self._set_bp_chip(chip)
+            return {"ok": True, "chip": chip}
+        if action == "open_app":
+            aid = str(payload.get("app_id") or "")
+            if aid:
+                self.activate_shell_app(aid)
+            return {"ok": True, "app_id": aid}
+        return {"ok": True, "handled": False}
+
     def _on_bp_chip_clicked(self, key: str) -> None:
         self._bp_user_picked_chip = True
         self._set_bp_chip(key)
@@ -6834,6 +6920,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_chip_pinned.set_visible(n_pin > 0)
         if hasattr(self, "bp_live_empty_card"):
             self.bp_live_empty_card.set_visible(n_all == 0 and n_models == 0)
+        if hasattr(self, "tomography_view"):
+            self.tomography_view.refresh_summary(
+                total_events=n_all,
+                model_count=n_models,
+                raw_drawer_open=bool(getattr(self, "_bp_raw_drawer_open", False)),
+            )
 
         # Auto-select the cleanest default view if the user hasn't clicked a chip manually yet
         if not self._bp_user_picked_chip and getattr(self, "_pages_in_bp", False):
@@ -11633,6 +11725,11 @@ class CausticWindow(Gtk.ApplicationWindow):
                 pass
         self.cancel_event.set()
         self.research_cancel.set()
+        if hasattr(self, "tomography_view") and self.tomography_view is not None:
+            try:
+                self.tomography_view.shutdown()
+            except Exception:
+                pass
         for bw in list(getattr(self, "_gem_browser_windows", []) or []):
             ctl = getattr(bw, "control_server", None)
             if ctl is not None:

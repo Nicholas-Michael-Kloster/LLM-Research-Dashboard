@@ -382,7 +382,7 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
 
         # 7. Pin to Bar + Clear Canvas / Clear Pins cleanly restore pure defaults
         assert win.toggle_pin_shell_app("live", persist=True) is True
-        assert [b.get_label() for b in win.gem_blue_wing.get_children()] == ["Live"]
+        assert [b.get_label() for b in win.gem_blue_wing.get_children()] == ["Tomography"]
 
         # 8. Single-label, zero-tooltip icon discipline: zero icon "abouts" (no subtitles, no hover tooltips)
         def _collect_labels(widget) -> list[str]:
