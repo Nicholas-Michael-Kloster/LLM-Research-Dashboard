@@ -130,6 +130,27 @@ static uint64_t read_mem_avail_bytes(void) {
     return kb * 1024ULL;
 }
 
+static uint32_t g_crc32c_lut[256];
+
+static void init_crc32c_lut(void) {
+    for (uint32_t i = 0u; i < 256u; ++i) {
+        uint32_t c = i;
+        for (uint32_t b = 0u; b < 8u; ++b) {
+            uint32_t mask = (uint32_t)(-(int32_t)(c & 1u));
+            c = (c >> 1) ^ (0x82F63B78u & mask);
+        }
+        g_crc32c_lut[i] = c;
+    }
+}
+
+static uint32_t fast_crc32c_64b(const uint8_t *data) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (uint32_t i = 0u; i < 64u; ++i) {
+        crc = (crc >> 8) ^ g_crc32c_lut[(crc ^ (uint32_t)data[i]) & 0xFFu];
+    }
+    return ~crc;
+}
+
 static void format_aes_name_fast(uint32_t sid, char out[9]) {
     static const char hex[16] = {
         '0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'
@@ -276,15 +297,13 @@ static void *mach4_worker_fn(void *raw_arg) {
                 calm_r2++;
             }
 
-            /* Pack into exact 64-byte single L1 cache line & compute Castagnoli CRC-32C */
+            /* Pack into exact 64-byte single L1 cache line & compute Castagnoli CRC-32C (256-entry ISO C99 LUT) */
             gem_n_cacheline_tower_t *slot = &arg->arena[sid];
             pack_tower_to_64b_cacheline(&scratch, sid, sum0.tower_lyapunov_q15, sum2.tower_lyapunov_q15, local_pre, slot);
-            uint32_t crc = gem_cpm_mpm_crc32c((const uint8_t *)slot, 64u);
-            slot->cpm_crc32c = crc;
-            xor_crc = ((xor_crc << 5) | (xor_crc >> 27)) ^ (crc * 2654435761u);
-
-            /* Zero-LSB lossless parity spot verification on first 64 sessions per thread */
+            uint32_t crc = fast_crc32c_64b((const uint8_t *)slot);
+            /* Zero-LSB lossless + bit-exact CRC-32C parity verification on first 64 sessions per thread */
             if (sid - arg->start_idx < 64u) {
+                uint32_t ref_crc = gem_cpm_mpm_crc32c((const uint8_t *)slot, 64u);
                 uint64_t m = slot->tower_meta64;
                 uint32_t u_vr0   = (uint32_t)(m & 0x7FFFFu);
                 uint32_t u_vcur  = (uint32_t)((m >> 19) & 0x7FFFFu);
@@ -292,7 +311,8 @@ static void *mach4_worker_fn(void *raw_arg) {
                 uint32_t u_depth = (uint32_t)((m >> 52) & 0x0Fu);
                 uint32_t u_cmask = (uint32_t)((m >> 56) & 0x0Fu);
                 uint32_t u_magic = (uint32_t)((m >> 60) & 0x0Fu);
-                int eq = (u_magic == MACH4_MAGIC4 &&
+                int eq = (crc == ref_crc &&
+                          u_magic == MACH4_MAGIC4 &&
                           u_vr0 == sum0.tower_lyapunov_q15 &&
                           u_vcur == sum2.tower_lyapunov_q15 &&
                           u_tick == (scratch.tick & 0x3FFu) &&
@@ -320,6 +340,8 @@ static void *mach4_worker_fn(void *raw_arg) {
                 }
                 if (eq) parity_ok++;
             }
+            slot->cpm_crc32c = crc;
+            xor_crc = ((xor_crc << 5) | (xor_crc >> 27)) ^ (crc * 2654435761u);
 
             /* Authentic 8-slot C99 GEM AES registration (branchless fast ASCII name) */
             char nm[9];
@@ -534,6 +556,8 @@ int main(int argc, char **argv) {
         n_ladder = 5u;
         for (uint32_t k = 0u; k < n_ladder; ++k) ladder[k] = def[k];
     }
+
+    init_crc32c_lut();
 
     printf("{\"contract\":\"nuclide-gem-n-c99-mach-swarm-v4-64b/v1.0\","
            "\"cacheline_tower_bytes\":%zu,\"full_tower_bytes\":%zu,"
