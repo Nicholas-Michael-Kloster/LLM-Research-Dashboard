@@ -134,6 +134,7 @@ from .spatial_layout import (
     OS_AND_OFFICE_APP_IDS,
     ROME_OS_WORKSPACES,
     SETTINGS_SUBPAGE_IDS,
+    SPATIAL_ZONE_BY_ID,
     SPATIAL_ZONES,
     STUDIO_AND_KERNEL_APP_IDS,
     app_role_cue,
@@ -589,16 +590,24 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
 .gem-os-folder-add-tile {
     padding: 10px 8px 8px 8px;
     border-radius: 20px;
-    border: 1px dashed alpha(@theme_fg_color, 0.24);
-    background: alpha(@theme_fg_color, 0.025);
+    border: 2px solid transparent;
+    background: transparent;
     background-image: none;
     box-shadow: none;
     min-width: 112px;
     min-height: 118px;
 }
 .gem-os-folder-add-tile:hover {
-    border-color: alpha(#60A5FA, 0.72);
-    background: alpha(#3B82F6, 0.11);
+    background: alpha(@theme_fg_color, 0.075);
+}
+.gem-os-folder-add-squircle {
+    border-radius: 21px;
+    border: 1.5px dashed alpha(@theme_fg_color, 0.26);
+    background: alpha(@theme_fg_color, 0.03);
+}
+.gem-os-folder-add-tile:hover .gem-os-folder-add-squircle {
+    border-color: alpha(#60A5FA, 0.78);
+    background: alpha(#3B82F6, 0.12);
 }
 .gem-os-folder-empty-hint {
     font-size: 12px;
@@ -3471,6 +3480,14 @@ class GemCanvasView:
         self._tile_widgets: dict[str, Any] = {}
         self._dock_widgets: dict[str, Any] = {}
         self._home_quick_widgets: dict[str, Any] = {}
+        self._folder_widgets: dict[str, Any] = {}
+        self._home_item_widgets: list[Any] = []
+        self._open_folder_id: str | None = None
+        self._folder_focus_title_once: bool = False
+        self._open_folder_title_entry: Any = None
+        self._open_folder_accent: str = "blue"
+        self._active_drag_kind: str = ""
+        self._scrim_extract_hot: bool = False
         self._freeform_widgets: dict[str, Any] = {}
         self._open_popovers: list[Any] = []
         self._dnd_targets = [Gtk.TargetEntry.new("text/plain", Gtk.TargetFlags.SAME_APP, 0)]
@@ -3501,19 +3518,34 @@ class GemCanvasView:
         self._stack = Gtk.Stack()
         self._stack.set_transition_type(Gtk.StackTransitionType.NONE)
 
-        # ---- Mode 1: Editable Zone Cards Home ----
+        # ---- Mode 1: Phone-Style App Folders + Classic Zone Cards Home ----
         home_scroll = Gtk.ScrolledWindow()
         home_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self._home_drop_ev = Gtk.EventBox()
+        self._home_drop_ev.set_visible_window(False)
+        self._setup_drop_target(self._home_drop_ev, self._on_home_bg_drop)
         self._home_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         self._home_box.set_border_width(22)
         self._home_box.set_halign(Gtk.Align.CENTER)
         self._home_box.set_valign(Gtk.Align.CENTER)
 
+        self._home_folders_flow = Gtk.FlowBox()
+        self._home_folders_flow.set_valign(Gtk.Align.CENTER)
+        self._home_folders_flow.set_halign(Gtk.Align.CENTER)
+        self._home_folders_flow.set_row_spacing(22)
+        self._home_folders_flow.set_column_spacing(26)
+        self._home_folders_flow.set_min_children_per_line(1)
+        self._home_folders_flow.set_max_children_per_line(5)
+        self._home_folders_flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        self._home_folders_flow.set_homogeneous(True)
+        self._home_box.pack_start(self._home_folders_flow, False, False, 0)
+
         self._home_zones_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=int(DEFAULT_INTER_GAP_PX))
         self._home_zones_row.set_homogeneous(True)
         self._home_zones_row.set_halign(Gtk.Align.CENTER)
         self._home_box.pack_start(self._home_zones_row, False, False, 0)
-        home_scroll.add(self._home_box)
+        self._home_drop_ev.add(self._home_box)
+        home_scroll.add(self._home_drop_ev)
         self._stack.add_named(home_scroll, "empty")
 
         # ---- Mode 2: Reorderable Desktop Icon Grid ----
@@ -3543,6 +3575,36 @@ class GemCanvasView:
         blank_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self._stack.add_named(blank_box, "blank")
 
+        # ---- Expanded Frosted Phone-Style Folder Sheet Overlay (above _stack; keeps Dock live!) ----
+        self._canvas_overlay = Gtk.Overlay()
+        self._canvas_overlay.add(self._stack)
+
+        self._folder_overlay_scrim = Gtk.EventBox()
+        self._folder_overlay_scrim.set_visible_window(False)
+        self._folder_overlay_scrim.set_app_paintable(True)
+        self._folder_overlay_scrim.set_no_show_all(True)
+        self._folder_overlay_scrim.set_visible(False)
+        self._folder_overlay_scrim.connect("draw", self._on_draw_folder_scrim)
+        self._folder_overlay_scrim.connect("button-press-event", self._on_folder_scrim_press)
+        self._setup_scrim_extract_drop(self._folder_overlay_scrim)
+
+        scrim_center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        scrim_center.set_halign(Gtk.Align.CENTER)
+        scrim_center.set_valign(Gtk.Align.CENTER)
+        self._folder_sheet_ev = Gtk.EventBox()
+        self._folder_sheet_ev.set_visible_window(False)
+        self._folder_sheet_ev.set_app_paintable(True)
+        self._folder_sheet_ev.connect("draw", self._on_draw_folder_sheet)
+        self._folder_sheet_ev.connect("button-press-event", lambda *_: True)
+        self._setup_drop_target(self._folder_sheet_ev, self._on_open_folder_sheet_drop)
+        self._folder_sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self._folder_sheet.set_border_width(20)
+        self._folder_sheet.set_size_request(388, -1)
+        self._folder_sheet_ev.add(self._folder_sheet)
+        scrim_center.pack_start(self._folder_sheet_ev, False, False, 0)
+        self._folder_overlay_scrim.add(scrim_center)
+        self._canvas_overlay.add_overlay(self._folder_overlay_scrim)
+
         # ---- Floating Bottom-Edge Reorderable Quick Dock ----
         self._dock_wrap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self._dock_wrap.set_halign(Gtk.Align.CENTER)
@@ -3553,7 +3615,7 @@ class GemCanvasView:
         self._setup_drop_target(self.quick_dock, self._on_dock_drop_append)
         self._dock_wrap.pack_start(self.quick_dock, False, False, 0)
 
-        canvas_vbox.pack_start(self._stack, True, True, 0)
+        canvas_vbox.pack_start(self._canvas_overlay, True, True, 0)
         canvas_vbox.pack_end(self._dock_wrap, False, False, 0)
         self.widget.add(canvas_vbox)
         self.refresh()
@@ -3606,12 +3668,12 @@ class GemCanvasView:
             return b
 
         self._mode_btns: dict[str, Any] = {}
-        for mid, mlabel in (("cards", "Cards"), ("grid", "Grid"), ("freeform", "Freeform"), ("blank", "Blank")):
+        for mid, mlabel in (("folders", "Folders"), ("cards", "Cards"), ("grid", "Grid"), ("freeform", "Freeform"), ("blank", "Blank")):
             btn = _pill(mlabel, lambda m=mid: self._switch_canvas_mode(m), f"Switch Canvas to {mlabel} mode")
             self._mode_btns[mid] = btn
 
         self._edit_bar.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 2)
-        _pill("+ Card", lambda: self._open_add_card_popover(self._edit_bar), "Add a new custom app card")
+        _pill("+ Folder", lambda: self._open_add_card_popover(self._edit_bar), "Create a new App Folder")
         _pill("+ App", lambda: self._open_app_picker_popover(self._edit_bar, target="auto"), "Add any app to Canvas or Dock")
         self._bg_studio_btn = _pill("Bg...", lambda: self._open_background_studio_popover(self._bg_studio_btn), "Change Canvas pattern, solid color, or wallpaper image")
         _pill("A-", lambda: self._step_icon_size(-4), "Smaller icons")
@@ -3621,7 +3683,7 @@ class GemCanvasView:
         _pill("Done", lambda: self.set_edit_mode(False), "Finish editing Canvas")
 
     def _sync_edit_bar_state(self, lay: Mapping[str, Any]) -> None:
-        mode = str(lay.get("mode") or "cards")
+        mode = str(lay.get("mode") or "folders")
         for mid, btn in self._mode_btns.items():
             sc = btn.get_style_context()
             if mid == mode:
@@ -3636,14 +3698,19 @@ class GemCanvasView:
                 sc_d.remove_class("gem-os-seg-btn-active")
 
     def _switch_canvas_mode(self, mode: str) -> None:
+        if mode != "folders":
+            self.close_folder()
         if mode in ("grid", "freeform") and not self._get_canvas_icons() and self._on_add_to_canvas is not None:
-            # Seed Grid / Freeform from the current Zone Cards so user immediately sees movable apps
+            # Seed Grid / Freeform from current Canvas home items so user immediately sees movable apps
             lay = self._layout()
             seen: list[str] = []
-            for z in lay["zones"]:
-                for aid in z["app_ids"]:
-                    if aid not in seen:
-                        seen.append(aid)
+            for it in lay.get("home_items") or ():
+                if it.get("kind") == "app" and it.get("app_id") not in seen:
+                    seen.append(str(it["app_id"]))
+                elif it.get("kind") == "folder":
+                    for aid in it.get("app_ids") or ():
+                        if aid not in seen:
+                            seen.append(str(aid))
             for aid in seen[:12]:
                 self._on_add_to_canvas(aid)
         self._mutate_layout(lambda p: set_canvas_style(p, mode=mode))
@@ -3657,13 +3724,34 @@ class GemCanvasView:
         self._mutate_layout(lambda p: set_canvas_style(p, show_quick_dock=(not cur)))
 
     def _reset_all_canvas_edits(self) -> None:
+        self.close_folder()
         self._on_clear_canvas()
         self._mutate_layout(reset_canvas_layout)
 
-    def _setup_drag_source(self, widget: Any, payload: str) -> None:
-        Gdk = self._Gdk
+    def _setup_drag_source(self, widget: Any, payload: str, *, drag_surface: Any = None) -> None:
+        Gtk, Gdk = self._Gtk, self._Gdk
         widget.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, self._dnd_targets, Gdk.DragAction.MOVE)
         widget.connect("drag-data-get", lambda _w, _ctx, sel, _info, _t, data=payload: sel.set_text(data, -1))
+        kind_tok = str(payload or "").split(":", 1)[0]
+
+        def _on_begin(_w: Any, ctx: Any) -> None:
+            self._active_drag_kind = kind_tok
+            if drag_surface is not None:
+                try:
+                    surf = drag_surface() if callable(drag_surface) else drag_surface
+                    if surf is not None:
+                        Gtk.drag_set_icon_surface(ctx, surf)
+                except Exception:
+                    pass
+
+        def _on_end(_w: Any, _ctx: Any) -> None:
+            self._active_drag_kind = ""
+            if self._scrim_extract_hot:
+                self._scrim_extract_hot = False
+                self._folder_overlay_scrim.queue_draw()
+
+        widget.connect("drag-begin", _on_begin)
+        widget.connect("drag-end", _on_end)
 
     def _setup_drop_target(self, widget: Any, handler: Callable[[str], None]) -> None:
         Gtk, Gdk = self._Gtk, self._Gdk
@@ -3676,42 +3764,268 @@ class GemCanvasView:
 
         widget.connect("drag-data-received", _on_recv)
 
+    def _compute_tile_drop_zone(self, widget: Any, x: float, *, is_folder: bool) -> str:
+        alloc = widget.get_allocation()
+        w = max(1.0, float(alloc.width))
+        frac = float(x) / w
+        if self._active_drag_kind == "home_folder":
+            return "before" if frac < 0.50 else "after"
+        if is_folder:
+            if frac < 0.18:
+                return "before"
+            if frac > 0.82:
+                return "after"
+            return "into"
+        if frac < 0.22:
+            return "before"
+        if frac > 0.78:
+            return "after"
+        return "group"
+
+    def _clear_tile_drop_classes(self, widget: Any) -> None:
+        sc = widget.get_style_context()
+        for cls in ("gem-os-folder-drop-hot", "gem-os-folder-merge-target", "gem-os-drop-before", "gem-os-drop-after"):
+            sc.remove_class(cls)
+
+    def _setup_home_drop_target(
+        self,
+        widget: Any,
+        *,
+        is_folder: bool,
+        on_drop: Callable[[str, str], None],
+    ) -> None:
+        Gtk, Gdk = self._Gtk, self._Gdk
+        widget.drag_dest_set(Gtk.DestDefaults.ALL, self._dnd_targets, Gdk.DragAction.MOVE)
+
+        def _on_motion(w: Any, _ctx: Any, x: int, _y: int, _t: int) -> bool:
+            zone_hit = self._compute_tile_drop_zone(w, float(x), is_folder=is_folder)
+            self._clear_tile_drop_classes(w)
+            sc = w.get_style_context()
+            if zone_hit == "into":
+                sc.add_class("gem-os-folder-drop-hot")
+            elif zone_hit == "group":
+                sc.add_class("gem-os-folder-merge-target")
+            elif zone_hit == "before":
+                sc.add_class("gem-os-drop-before")
+            elif zone_hit == "after":
+                sc.add_class("gem-os-drop-after")
+            return True
+
+        def _on_leave(w: Any, _ctx: Any, _t: int) -> None:
+            self._clear_tile_drop_classes(w)
+
+        def _on_recv(w: Any, _ctx: Any, x: int, _y: int, sel: Any, _info: int, _t: int) -> None:
+            self._clear_tile_drop_classes(w)
+            txt = (sel.get_text() or "").strip()
+            if txt:
+                zone_hit = self._compute_tile_drop_zone(w, float(x), is_folder=is_folder)
+                on_drop(zone_hit, txt)
+
+        widget.connect("drag-motion", _on_motion)
+        widget.connect("drag-leave", _on_leave)
+        widget.connect("drag-data-received", _on_recv)
+
+    def _setup_scrim_extract_drop(self, widget: Any) -> None:
+        Gtk, Gdk = self._Gtk, self._Gdk
+        widget.drag_dest_set(Gtk.DestDefaults.ALL, self._dnd_targets, Gdk.DragAction.MOVE)
+
+        def _on_motion(_w: Any, _ctx: Any, _x: int, _y: int, _t: int) -> bool:
+            if not self._scrim_extract_hot:
+                self._scrim_extract_hot = True
+                widget.queue_draw()
+            return True
+
+        def _on_leave(_w: Any, _ctx: Any, _t: int) -> None:
+            if self._scrim_extract_hot:
+                self._scrim_extract_hot = False
+                widget.queue_draw()
+
+        def _on_recv(_w: Any, _ctx: Any, _x: int, _y: int, sel: Any, _info: int, _t: int) -> None:
+            self._scrim_extract_hot = False
+            widget.queue_draw()
+            txt = (sel.get_text() or "").strip()
+            if txt:
+                self._on_folder_scrim_drop(txt)
+
+        widget.connect("drag-motion", _on_motion)
+        widget.connect("drag-leave", _on_leave)
+        widget.connect("drag-data-received", _on_recv)
+
     def _parse_drag_payload(self, payload: str) -> tuple[str, str, str]:
         parts = str(payload or "").split(":", 2)
         kind = parts[0] if parts else ""
-        if kind == "zone" and len(parts) == 3:
-            return ("zone", parts[1], parts[2])
-        if kind in ("dock", "grid", "card") and len(parts) >= 2:
+        if kind in ("zone", "folder_app") and len(parts) == 3:
+            return (kind, parts[1], parts[2])
+        if kind in ("dock", "grid", "card", "home_app", "home_folder") and len(parts) >= 2:
             return (kind, "", ":".join(parts[1:]))
         return ("", "", "")
 
     def _on_dock_drop_append(self, payload: str) -> None:
         kind, _src_z, aid = self._parse_drag_payload(payload)
-        if kind in ("zone", "dock", "grid") and aid in GEM_APP_BY_ID:
+        if kind in ("zone", "folder_app", "home_app", "dock", "grid") and aid in GEM_APP_BY_ID:
             self._mutate_layout(lambda p: reorder_quick_dock_app(p, aid))
 
     def _on_dock_drop_at(self, target_idx: int, payload: str) -> None:
         kind, _src_z, aid = self._parse_drag_payload(payload)
-        if kind in ("zone", "dock", "grid") and aid in GEM_APP_BY_ID:
+        if kind in ("zone", "folder_app", "home_app", "dock", "grid") and aid in GEM_APP_BY_ID:
             self._mutate_layout(lambda p: reorder_quick_dock_app(p, aid, target_index=target_idx))
+
+    def _on_home_bg_drop(self, payload: str) -> None:
+        kind, src_f, item_id = self._parse_drag_payload(payload)
+        if kind == "folder_app" and src_f and item_id in GEM_APP_BY_ID:
+            self._open_folder_id = None
+            self._mutate_layout(lambda p: extract_app_from_folder(p, src_f, item_id))
+        elif kind in ("dock", "grid") and item_id in GEM_APP_BY_ID:
+            self._mutate_layout(lambda p: add_standalone_home_app(p, item_id))
+        elif kind == "home_app" and item_id in GEM_APP_BY_ID:
+            lay = self._layout()
+            self._mutate_layout(lambda p: reorder_home_item(p, "app", item_id, target_index=len(lay["home_items"])))
+        elif kind == "home_folder" and item_id:
+            lay = self._layout()
+            self._mutate_layout(lambda p: reorder_home_item(p, "folder", item_id, target_index=len(lay["home_items"])))
+
+    def _on_folder_scrim_drop(self, payload: str) -> None:
+        kind, src_f, item_id = self._parse_drag_payload(payload)
+        if kind == "folder_app" and src_f and item_id in GEM_APP_BY_ID:
+            self._open_folder_id = None
+            self._folder_overlay_scrim.set_no_show_all(True)
+            self._folder_overlay_scrim.set_visible(False)
+            self._mutate_layout(lambda p: extract_app_from_folder(p, src_f, item_id))
+
+    def _on_open_folder_sheet_drop(self, payload: str) -> None:
+        fid = self._open_folder_id
+        if not fid:
+            return
+        kind, src_f, item_id = self._parse_drag_payload(payload)
+        if kind in ("home_app", "dock", "grid", "zone", "folder_app") and item_id in GEM_APP_BY_ID:
+            self._mutate_layout(
+                lambda p: add_app_to_folder(
+                    p,
+                    item_id,
+                    fid,
+                    source_folder_id=(src_f if kind in ("folder_app", "zone") else None),
+                    remove_standalone=(kind == "home_app"),
+                    auto_dissolve_source=(kind == "folder_app"),
+                )
+            )
+
+    def _on_open_folder_app_drop(self, folder_id: str, target_idx: int, payload: str) -> None:
+        kind, src_f, item_id = self._parse_drag_payload(payload)
+        if kind in ("folder_app", "home_app", "dock", "grid", "zone") and item_id in GEM_APP_BY_ID:
+            self._mutate_layout(
+                lambda p: add_app_to_folder(
+                    p,
+                    item_id,
+                    folder_id,
+                    target_index=target_idx,
+                    source_folder_id=(src_f if kind in ("folder_app", "zone") else None),
+                    remove_standalone=(kind == "home_app"),
+                    auto_dissolve_source=(kind == "folder_app"),
+                )
+            )
+
+    def _on_home_item_drop(
+        self,
+        target_idx: int,
+        target_kind: str,
+        target_key: str,
+        zone_hit: str,
+        payload: str,
+    ) -> None:
+        kind, src_f, item_id = self._parse_drag_payload(payload)
+        if not kind or not item_id:
+            return
+
+        # 1. Reorder a folder on the Canvas Home grid
+        if kind == "home_folder":
+            if target_kind == "folder" and item_id == target_key:
+                return
+            dest = target_idx if zone_hit == "before" else target_idx + 1
+            lay = self._layout()
+            cur = next(
+                (i for i, it in enumerate(lay["home_items"]) if it["kind"] == "folder" and it["id"] == item_id),
+                None,
+            )
+            if cur is not None and dest > cur:
+                dest -= 1
+            self._mutate_layout(lambda p, d=dest: reorder_home_item(p, "folder", item_id, target_index=d))
+            return
+
+        if kind not in ("home_app", "folder_app", "dock", "grid", "zone") or item_id not in GEM_APP_BY_ID:
+            return
+
+        # 2. Drop an app onto the center of a Folder tile -> insert into Folder!
+        if target_kind == "folder" and zone_hit == "into":
+            self._mutate_layout(
+                lambda p: add_app_to_folder(
+                    p,
+                    item_id,
+                    target_key,
+                    source_folder_id=(src_f if kind in ("folder_app", "zone") else None),
+                    remove_standalone=(kind == "home_app"),
+                    auto_dissolve_source=(kind == "folder_app"),
+                )
+            )
+            return
+
+        # 3. Drop an app onto the center of another Standalone App -> create a new Phone-Style Folder!
+        if target_kind == "app" and zone_hit == "group":
+            if item_id == target_key:
+                return
+            created_fid: list[str] = []
+
+            def _do_group(p: dict[str, Any]) -> dict[str, Any]:
+                new_lay, fid = group_canvas_apps(
+                    p,
+                    item_id,
+                    target_key,
+                    source_folder_id=(src_f if kind in ("folder_app", "zone") else None),
+                )
+                if fid:
+                    created_fid.append(fid)
+                return new_lay
+
+            self._mutate_layout(_do_group)
+            if created_fid:
+                self.open_folder(created_fid[0], focus_title=True)
+            return
+
+        # 4. Drop onto left/right edge of any item -> reorder / extract / place standalone app!
+        dest = target_idx if zone_hit == "before" else target_idx + 1
+        if kind == "home_app":
+            if target_kind == "app" and item_id == target_key:
+                return
+            lay = self._layout()
+            cur = next(
+                (i for i, it in enumerate(lay["home_items"]) if it["kind"] == "app" and it["app_id"] == item_id),
+                None,
+            )
+            if cur is not None and dest > cur:
+                dest -= 1
+            self._mutate_layout(lambda p, d=dest: reorder_home_item(p, "app", item_id, target_index=d))
+        elif kind == "folder_app" and src_f:
+            self._open_folder_id = None
+            self._mutate_layout(lambda p, d=dest: extract_app_from_folder(p, src_f, item_id, target_index=d))
+        else:
+            self._mutate_layout(lambda p, d=dest: add_standalone_home_app(p, item_id, target_index=d))
 
     def _on_zone_drop(self, target_zone_id: str, target_idx: int | None, payload: str) -> None:
         kind, src_z, item_id = self._parse_drag_payload(payload)
-        if kind == "card" and item_id:
+        if kind in ("card", "home_folder") and item_id:
             lay = self._layout()
             zids = [z["id"] for z in lay["zones"]]
             if target_zone_id in zids:
                 t_idx = zids.index(target_zone_id)
                 self._mutate_layout(lambda p: reorder_zone_card(p, item_id, target_index=t_idx))
             return
-        if kind in ("zone", "dock", "grid") and item_id in GEM_APP_BY_ID:
+        if kind in ("zone", "folder_app", "home_app", "dock", "grid") and item_id in GEM_APP_BY_ID:
             self._mutate_layout(
                 lambda p: move_zone_app(
                     p,
                     item_id,
                     target_zone_id,
                     target_index=target_idx,
-                    source_zone_id=(src_z if kind == "zone" else None),
+                    source_zone_id=(src_z if kind in ("zone", "folder_app") else None),
                 )
             )
 
@@ -3767,15 +4081,37 @@ class GemCanvasView:
         entry.grab_focus()
 
     def _open_add_card_popover(self, anchor: Any) -> None:
+        lay = self._layout()
+        is_folder_mode = str(lay.get("mode") or "folders") == "folders"
+
+        def _create(val: str) -> None:
+            created: list[str] = []
+
+            def _mut(p: dict[str, Any]) -> dict[str, Any]:
+                nl, fid = create_home_folder(p, title=(val or "New Folder"), accent="cyan")
+                created.append(fid)
+                return nl
+
+            self._mutate_layout(_mut)
+            if is_folder_mode and created:
+                self.open_folder(created[0])
+
         self._open_inline_text_popover(
             anchor,
-            title="New Card Title",
+            title="New Folder Name" if is_folder_mode else "New Card Title",
             initial="",
             placeholder="e.g. Lab, Audio, Agents...",
-            on_submit=lambda val: self._mutate_layout(lambda p: add_zone_card(p, title=(val or "Custom"), accent="cyan")),
+            on_submit=_create,
         )
 
-    def _open_app_picker_popover(self, anchor: Any, *, target: str = "auto", zone_id: str | None = None) -> None:
+    def _open_app_picker_popover(
+        self,
+        anchor: Any,
+        *,
+        target: str = "auto",
+        zone_id: str | None = None,
+        group_with_app_id: str | None = None,
+    ) -> None:
         Gtk = self._Gtk
         pop = Gtk.Popover.new(anchor)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -3794,11 +4130,26 @@ class GemCanvasView:
             pop.popdown()
             if target == "dock":
                 self._mutate_layout(lambda p: reorder_quick_dock_app(p, aid))
+            elif target == "group_with" and group_with_app_id and aid != group_with_app_id:
+                created: list[str] = []
+
+                def _grp(p: dict[str, Any]) -> dict[str, Any]:
+                    nl, fid = group_canvas_apps(p, aid, group_with_app_id)
+                    if fid:
+                        created.append(fid)
+                    return nl
+
+                self._mutate_layout(_grp)
+                if created:
+                    self.open_folder(created[0], focus_title=True)
             elif target == "zone" and zone_id:
-                self._mutate_layout(lambda p: move_zone_app(p, aid, zone_id))
+                self._mutate_layout(lambda p: add_app_to_folder(p, aid, zone_id, remove_standalone=False))
             else:
                 lay = self._layout()
-                if lay["mode"] in ("grid", "freeform"):
+                mode = str(lay.get("mode") or "folders")
+                if mode == "folders":
+                    self._mutate_layout(lambda p: add_standalone_home_app(p, aid))
+                elif mode in ("grid", "freeform"):
                     if self._on_add_to_canvas is not None:
                         self._on_add_to_canvas(aid)
                 elif lay["zones"]:
@@ -3809,7 +4160,11 @@ class GemCanvasView:
                 list_box.remove(ch)
             q = entry.get_text().strip()
             hidden = set(self._get_hidden_apps()) - {"app_store", "profiles", "settings", "canvas", "help"}
-            specs = [s for s in filter_app_catalog(q) if s.category == "app" and s.id not in hidden][:32]
+            specs = [
+                s
+                for s in filter_app_catalog(q)
+                if s.category == "app" and s.id not in hidden and s.id != group_with_app_id
+            ][:32]
             for sp in specs:
                 list_box.pack_start(_make_popover_menu_btn(sp.label, lambda k=sp.id: _pick(k)), False, False, 0)
             list_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
@@ -3976,9 +4331,18 @@ class GemCanvasView:
         _track_popover(self._open_popovers, pop)
         pop.popup()
 
-    def _open_card_menu(self, anchor: Any, zone: Mapping[str, Any], zone_idx: int, total_zones: int) -> None:
+    def _open_card_menu(
+        self,
+        anchor: Any,
+        zone: Mapping[str, Any],
+        zone_idx: int,
+        total_zones: int,
+        *,
+        is_folder: bool = False,
+    ) -> None:
         Gtk = self._Gtk
         zid = str(zone["id"])
+        noun = "Folder" if is_folder else "Card"
         pop = Gtk.Popover.new(anchor)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         box.set_border_width(6)
@@ -3989,15 +4353,22 @@ class GemCanvasView:
                 fn()
             return _run
 
+        if is_folder and self._open_folder_id != zid:
+            box.pack_start(
+                _make_popover_menu_btn(f"Open {zone['title']}", _act(lambda: self.open_folder(zid))),
+                False,
+                False,
+                0,
+            )
         box.pack_start(
             _make_popover_menu_btn(
-                "Rename Card...",
+                f"Rename {noun}...",
                 _act(
                     lambda: self._open_inline_text_popover(
                         anchor,
-                        title="Rename Card",
+                        title=f"Rename {noun}",
                         initial=str(zone["title"]),
-                        placeholder="Card name",
+                        placeholder=f"{noun} name",
                         on_submit=lambda val: self._mutate_layout(lambda p: update_zone_card(p, zid, title=val)),
                     )
                 ),
@@ -4008,7 +4379,7 @@ class GemCanvasView:
         )
         box.pack_start(
             _make_popover_menu_btn(
-                "Add App to This Card...",
+                f"Add App to This {noun}...",
                 _act(lambda: self._open_app_picker_popover(anchor, target="zone", zone_id=zid)),
             ),
             False,
@@ -4030,21 +4401,34 @@ class GemCanvasView:
         box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
         if zone_idx > 0:
             box.pack_start(
-                _make_popover_menu_btn("Move Card Left", _act(lambda: self._mutate_layout(lambda p: reorder_zone_card(p, zid, -1)))),
+                _make_popover_menu_btn(f"Move {noun} Left", _act(lambda: self._mutate_layout(lambda p: reorder_home_item(p, "folder", zid, delta=-1)))),
                 False,
                 False,
                 0,
             )
         if zone_idx < total_zones - 1:
             box.pack_start(
-                _make_popover_menu_btn("Move Card Right", _act(lambda: self._mutate_layout(lambda p: reorder_zone_card(p, zid, 1)))),
+                _make_popover_menu_btn(f"Move {noun} Right", _act(lambda: self._mutate_layout(lambda p: reorder_home_item(p, "folder", zid, delta=1)))),
+                False,
+                False,
+                0,
+            )
+        if is_folder and zone.get("app_ids"):
+            box.pack_start(
+                _make_popover_menu_btn(
+                    "Ungroup to Canvas",
+                    _act(lambda: (self.close_folder(), self._mutate_layout(lambda p: ungroup_folder(p, zid)))),
+                ),
                 False,
                 False,
                 0,
             )
         if total_zones > 1:
             box.pack_start(
-                _make_popover_menu_btn("Delete Card", _act(lambda: self._mutate_layout(lambda p: remove_zone_card(p, zid)))),
+                _make_popover_menu_btn(
+                    f"Delete {noun}",
+                    _act(lambda: (self.close_folder(), self._mutate_layout(lambda p: remove_zone_card(p, zid)))),
+                ),
                 False,
                 False,
                 0,
@@ -4053,6 +4437,497 @@ class GemCanvasView:
         pop.add(box)
         _track_popover(self._open_popovers, pop)
         pop.popup()
+
+    def is_folder_open(self) -> bool:
+        return bool(self._open_folder_id) and bool(self._folder_overlay_scrim.get_visible())
+
+    def open_folder(self, folder_id: str, *, focus_title: bool = False) -> bool:
+        lay = self._layout()
+        exists = any(it.get("kind") == "folder" and it.get("id") == folder_id for it in lay.get("home_items") or ())
+        if not exists:
+            return False
+        self._open_folder_id = str(folder_id)
+        self._folder_focus_title_once = bool(focus_title)
+        self.refresh()
+        return True
+
+    def close_folder(self) -> bool:
+        was_open = self.is_folder_open() or (self._open_folder_id is not None)
+        self._open_folder_id = None
+        self._folder_focus_title_once = False
+        self._open_folder_title_entry = None
+        self._scrim_extract_hot = False
+        self._folder_overlay_scrim.set_no_show_all(True)
+        self._folder_overlay_scrim.set_visible(False)
+        return was_open
+
+    def _on_folder_scrim_press(self, _widget: Any, ev: Any) -> bool:
+        if ev.button in (1, 3):
+            self.close_folder()
+            return True
+        return False
+
+    def _on_draw_folder_scrim(self, widget: Any, cr: cairo.Context) -> bool:
+        alloc = widget.get_allocation()
+        w, h = float(alloc.width), float(alloc.height)
+        if w <= 0 or h <= 0:
+            return False
+        if self._scrim_extract_hot:
+            cr.set_source_rgba(0.05, 0.09, 0.17, 0.50)
+            cr.rectangle(0.0, 0.0, w, h)
+            cr.fill()
+            _rounded_rect(cr, 14.0, 14.0, max(10.0, w - 28.0), max(10.0, h - 28.0), 18.0)
+            cr.set_source_rgba(0.376, 0.647, 0.980, 0.78)
+            cr.set_line_width(2.0)
+            cr.set_dash([8.0, 6.0])
+            cr.stroke()
+            cr.set_dash([])
+            # Subtle bottom cue pill when dragging an app outside the folder sheet
+            msg = "Drop here to move app onto Canvas"
+            cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            cr.set_font_size(12.0)
+            ext = cr.text_extents(msg)
+            pw = ext.width + 28.0
+            ph = 30.0
+            px = (w - pw) * 0.5
+            py = max(24.0, h - 54.0)
+            _rounded_rect(cr, px, py, pw, ph, 15.0)
+            cr.set_source_rgba(0.10, 0.16, 0.28, 0.92)
+            cr.fill_preserve()
+            cr.set_source_rgba(0.376, 0.647, 0.980, 0.75)
+            cr.set_line_width(1.2)
+            cr.stroke()
+            cr.set_source_rgba(0.94, 0.97, 1.0, 0.96)
+            cr.move_to(px + 14.0, py + (ph + ext.height) * 0.5 - 1.0)
+            cr.show_text(msg)
+        else:
+            cr.set_source_rgba(0.03, 0.04, 0.06, 0.56)
+            cr.rectangle(0.0, 0.0, w, h)
+            cr.fill()
+        return False
+
+    def _on_draw_folder_sheet(self, widget: Any, cr: cairo.Context) -> bool:
+        alloc = widget.get_allocation()
+        w, h = float(alloc.width), float(alloc.height)
+        if w <= 2 or h <= 2:
+            return False
+        ar, ag, ab = FOLDER_ACCENT_RGB.get(self._open_folder_accent, FOLDER_ACCENT_RGB["blue"])
+        pad = 1.5
+        bw = max(10.0, w - 3.0)
+        bh = max(10.0, h - 3.0)
+        rad = 26.0
+        _rounded_rect(cr, pad, pad, bw, bh, rad)
+        grad = cairo.LinearGradient(0.0, pad, 0.0, pad + bh)
+        grad.add_color_stop_rgba(0.0, 0.125, 0.138, 0.172, 0.95)
+        grad.add_color_stop_rgba(1.0, 0.075, 0.082, 0.105, 0.97)
+        cr.set_source(grad)
+        cr.fill_preserve()
+
+        cr.save()
+        cr.clip()
+        cr.set_source_rgba(ar, ag, ab, 0.85)
+        cr.rectangle(pad + rad * 0.5, pad, max(0.0, bw - rad), 2.5)
+        cr.fill()
+        cr.restore()
+
+        _rounded_rect(cr, pad, pad, bw, bh, rad)
+        cr.set_line_width(1.25)
+        cr.set_source_rgba(ar, ag, ab, 0.34)
+        cr.stroke()
+        return False
+
+    def _build_folder_app_button(
+        self,
+        spec: GemAppSpec,
+        *,
+        folder_id: str,
+        app_idx: int,
+        folder_title: str,
+        icon_px: int,
+        scale: int,
+        pack_id: str,
+        app_looks: dict[str, str],
+        open_apps: set[str],
+        lay: dict[str, Any],
+    ) -> Any:
+        Gtk, Pango = self._Gtk, self._Pango
+        disp_lbl = self._app_label(spec, lay)
+        role = app_role_cue(spec.id, spec.description)
+        surf = render_app_icon_surface(spec.id, spec.accent, size=icon_px, scale=scale, pack_id=pack_id, app_looks=app_looks)
+
+        btn = Gtk.Button()
+        btn.set_relief(Gtk.ReliefStyle.NONE)
+        btn.set_can_focus(False)
+        btn.get_style_context().add_class("gem-os-folder-tile")
+        self._set_a11y(btn, f"gem-home:{spec.id}", f"{disp_lbl} ({folder_title}): {role}")
+        self._setup_drag_source(btn, f"folder_app:{folder_id}:{spec.id}", drag_surface=surf)
+        self._setup_drop_target(btn, lambda payload, fid=folder_id, ti=app_idx: self._on_open_folder_app_drop(fid, ti, payload))
+
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        inner.set_halign(Gtk.Align.CENTER)
+        inner.set_valign(Gtk.Align.CENTER)
+        img = Gtk.Image.new_from_surface(surf)
+        lbl = Gtk.Label(label=disp_lbl)
+        lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        lbl.set_max_width_chars(13)
+        lbl.get_style_context().add_class("gem-os-app-label")
+        dot = Gtk.DrawingArea()
+        dot.set_size_request(8, 6)
+        dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
+
+        inner.pack_start(img, False, False, 0)
+        inner.pack_start(lbl, False, False, 0)
+        inner.pack_start(dot, False, False, 0)
+        btn.add(inner)
+        btn.connect("clicked", lambda _b, k=spec.id: (self.close_folder(), self._on_activate(k)))
+
+        def _on_press(w: Any, ev: Any, sp: GemAppSpec = spec, fid: str = folder_id, ri: int = app_idx) -> bool:
+            if ev.button == 3:
+                self._open_icon_menu(w, sp, context="folder", zone_id=fid, item_idx=ri)
+                return True
+            return False
+
+        btn.connect("button-press-event", _on_press)
+        return btn
+
+    def _rebuild_open_folder_sheet(
+        self,
+        folder: Mapping[str, Any],
+        folder_idx: int,
+        total_items: int,
+        *,
+        app_buttons: list[Any],
+        lay: dict[str, Any],
+    ) -> None:
+        Gtk, Gdk = self._Gtk, self._Gdk
+        fid = str(folder["id"])
+        self._open_folder_accent = str(folder.get("accent") or "blue")
+        for ch in list(self._folder_sheet.get_children()):
+            self._folder_sheet.remove(ch)
+
+        # Header Row: Inline editable folder title + accent color + Add App + Menu + Close
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title_entry = Gtk.Entry()
+        title_entry.set_text(str(folder["title"]))
+        title_entry.set_max_length(28)
+        title_entry.set_width_chars(16)
+        title_entry.set_has_frame(False)
+        title_entry.get_style_context().add_class("gem-os-folder-title-entry")
+        self._open_folder_title_entry = title_entry
+
+        def _commit_title(*_args: Any) -> None:
+            new_t = title_entry.get_text().strip()
+            if new_t and new_t != str(folder["title"]):
+                self._mutate_layout(lambda p, z=fid, t=new_t: update_zone_card(p, z, title=t))
+
+        def _on_title_key(_w: Any, ev: Any) -> bool:
+            if ev.keyval == Gdk.KEY_Escape:
+                self.close_folder()
+                return True
+            return False
+
+        title_entry.connect("activate", lambda *_: (_commit_title(), self._folder_sheet.grab_focus() if self._folder_sheet.get_can_focus() else None))
+        title_entry.connect("focus-out-event", lambda *_: (_commit_title(), False)[1])
+        title_entry.connect("key-press-event", _on_title_key)
+        hdr.pack_start(title_entry, True, True, 0)
+
+        btn_add = Gtk.Button(label="+")
+        btn_add.set_relief(Gtk.ReliefStyle.NONE)
+        btn_add.set_can_focus(False)
+        btn_add.set_tooltip_text("Add app to folder")
+        btn_add.get_style_context().add_class("gem-os-folder-header-btn")
+        btn_add.connect("clicked", lambda w, z=fid: self._open_app_picker_popover(w, target="zone", zone_id=z))
+        hdr.pack_start(btn_add, False, False, 0)
+
+        btn_menu = Gtk.Button(label="...")
+        btn_menu.set_relief(Gtk.ReliefStyle.NONE)
+        btn_menu.set_can_focus(False)
+        btn_menu.set_tooltip_text("Folder options (color, ungroup, delete)")
+        btn_menu.get_style_context().add_class("gem-os-folder-header-btn")
+        btn_menu.connect("clicked", lambda w, ff=folder, fi=folder_idx, tn=total_items: self._open_card_menu(w, ff, fi, tn, is_folder=True))
+        hdr.pack_start(btn_menu, False, False, 0)
+
+        btn_close = Gtk.Button(label="\u00d7")
+        btn_close.set_relief(Gtk.ReliefStyle.NONE)
+        btn_close.set_can_focus(False)
+        btn_close.set_tooltip_text("Close folder (Esc)")
+        btn_close.get_style_context().add_class("gem-os-folder-header-btn")
+        btn_close.connect("clicked", lambda *_: self.close_folder())
+        hdr.pack_start(btn_close, False, False, 0)
+        self._folder_sheet.pack_start(hdr, False, False, 0)
+
+        # App Grid inside open folder (3 columns up to 9 apps, 4 columns for larger groups)
+        if app_buttons:
+            grid_sw = Gtk.ScrolledWindow()
+            grid_sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            cols = 3 if len(app_buttons) <= 9 else 4
+            eff_cols = max(1, min(cols, len(app_buttons)))
+            rows = max(1, min(3, (len(app_buttons) + cols - 1) // cols))
+            grid_sw.set_min_content_width(max(2, eff_cols) * 124)
+            grid_sw.set_min_content_height(rows * 126)
+            grid_sw.set_max_content_height(420)
+
+            inner_flow = Gtk.FlowBox()
+            inner_flow.set_valign(Gtk.Align.START)
+            inner_flow.set_halign(Gtk.Align.CENTER)
+            inner_flow.set_row_spacing(12)
+            inner_flow.set_column_spacing(12)
+            inner_flow.set_min_children_per_line(1)
+            inner_flow.set_max_children_per_line(eff_cols)
+            inner_flow.set_selection_mode(Gtk.SelectionMode.NONE)
+            inner_flow.set_homogeneous(True)
+            for abtn in app_buttons:
+                inner_flow.add(abtn)
+            grid_sw.add(inner_flow)
+            self._folder_sheet.pack_start(grid_sw, True, True, 0)
+        else:
+            empty_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            empty_box.set_halign(Gtk.Align.CENTER)
+            empty_box.set_valign(Gtk.Align.CENTER)
+            empty_box.set_size_request(320, 140)
+            elbl = Gtk.Label(label="Empty folder")
+            elbl.get_style_context().add_class("gem-os-folder-empty-hint")
+            add_empty_btn = Gtk.Button(label="+ Add App")
+            add_empty_btn.set_can_focus(False)
+            add_empty_btn.get_style_context().add_class("gem-os-edit-pill")
+            add_empty_btn.connect("clicked", lambda w, z=fid: self._open_app_picker_popover(w, target="zone", zone_id=z))
+            empty_box.pack_start(elbl, False, False, 0)
+            empty_box.pack_start(add_empty_btn, False, False, 0)
+            self._folder_sheet.pack_start(empty_box, True, True, 0)
+
+        self._folder_overlay_scrim.set_no_show_all(False)
+        self._folder_overlay_scrim.set_visible(True)
+        self._folder_overlay_scrim.show_all()
+        self._folder_sheet_ev.queue_draw()
+        if self._folder_focus_title_once:
+            self._folder_focus_title_once = False
+            title_entry.grab_focus()
+            title_entry.select_region(0, -1)
+
+    def _rebuild_folder_home(
+        self,
+        *,
+        scale: int,
+        pack_id: str,
+        app_looks: dict[str, str],
+        open_apps: set[str],
+        lay: dict[str, Any],
+    ) -> None:
+        Gtk, Pango = self._Gtk, self._Pango
+        for child in list(self._home_folders_flow.get_children()):
+            self._home_folders_flow.remove(child)
+        self._home_quick_widgets.clear()
+        self._folder_widgets.clear()
+        self._home_item_widgets.clear()
+
+        hidden = set(self._get_hidden_apps()) - {"app_store", "profiles", "settings", "canvas", "help"}
+        items = list(lay.get("home_items") or ())
+        total_items = len(items)
+        base_icon_sz = int(lay.get("icon_size", 36))
+        folder_box_px = max(76, min(116, base_icon_sz + 52))
+        standalone_icon_px = max(58, min(94, base_icon_sz + 36))
+        open_folder_icon_px = max(54, min(80, base_icon_sz + 26))
+
+        open_folder_payload: tuple[dict[str, Any], int, list[Any]] | None = None
+
+        for idx, it in enumerate(items):
+            kind = str(it.get("kind") or "")
+            if kind == "folder":
+                fid = str(it["id"])
+                ftitle = str(it["title"])
+                faccent = str(it.get("accent") or "blue")
+                vis_apps = [aid for aid in (it.get("app_ids") or ()) if aid in GEM_APP_BY_ID and aid not in hidden]
+
+                folder_surf = render_app_folder_surface(
+                    vis_apps,
+                    faccent,
+                    size=folder_box_px,
+                    scale=scale,
+                    pack_id=pack_id,
+                    app_looks=app_looks,
+                )
+                fbtn = Gtk.Button()
+                fbtn.set_relief(Gtk.ReliefStyle.NONE)
+                fbtn.set_can_focus(False)
+                fbtn.get_style_context().add_class("gem-os-folder-tile")
+                self._set_a11y(fbtn, f"gem-folder:{fid}", f"{ftitle} folder ({len(vis_apps)} apps)")
+                self._setup_drag_source(fbtn, f"home_folder:{fid}", drag_surface=folder_surf)
+                self._setup_home_drop_target(
+                    fbtn,
+                    is_folder=True,
+                    on_drop=lambda zhit, payload, ti=idx, fk=fid: self._on_home_item_drop(ti, "folder", fk, zhit, payload),
+                )
+
+                inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                inner.set_halign(Gtk.Align.CENTER)
+                inner.set_valign(Gtk.Align.CENTER)
+                img = Gtk.Image.new_from_surface(folder_surf)
+                flbl = Gtk.Label(label=ftitle)
+                flbl.set_ellipsize(Pango.EllipsizeMode.END)
+                flbl.set_max_width_chars(13)
+                flbl.get_style_context().add_class("gem-os-app-label")
+                any_running = any(aid in open_apps for aid in vis_apps)
+                dot = Gtk.DrawingArea()
+                dot.set_size_request(8, 6)
+                dot.connect("draw", self._on_draw_running_dot, any_running)
+
+                inner.pack_start(img, False, False, 0)
+                inner.pack_start(flbl, False, False, 0)
+                inner.pack_start(dot, False, False, 0)
+                fbtn.add(inner)
+                fbtn.connect("clicked", lambda _b, z=fid: self.open_folder(z))
+
+                def _on_folder_press(w: Any, ev: Any, ff: dict[str, Any] = it, fi: int = idx, tn: int = total_items) -> bool:
+                    if ev.button == 3:
+                        self._open_card_menu(w, ff, fi, tn, is_folder=True)
+                        return True
+                    return False
+
+                fbtn.connect("button-press-event", _on_folder_press)
+                self._home_folders_flow.add(fbtn)
+                self._folder_widgets[fid] = fbtn
+                self._home_item_widgets.append(fbtn)
+
+                # Build crisp single-label, zero-tooltip app buttons for every app inside this folder
+                child_btns: list[Any] = []
+                for a_idx, aid in enumerate(vis_apps):
+                    spec = GEM_APP_BY_ID[aid]
+                    abtn = self._build_folder_app_button(
+                        spec,
+                        folder_id=fid,
+                        app_idx=a_idx,
+                        folder_title=ftitle,
+                        icon_px=open_folder_icon_px,
+                        scale=scale,
+                        pack_id=pack_id,
+                        app_looks=app_looks,
+                        open_apps=open_apps,
+                        lay=lay,
+                    )
+                    self._home_quick_widgets[spec.id] = abtn
+                    child_btns.append(abtn)
+
+                if self._open_folder_id == fid:
+                    open_folder_payload = (it, idx, child_btns)
+
+            elif kind == "app":
+                aid = str(it.get("app_id") or "")
+                if aid in hidden or aid not in GEM_APP_BY_ID:
+                    continue
+                spec = GEM_APP_BY_ID[aid]
+                disp_lbl = self._app_label(spec, lay)
+                role = app_role_cue(spec.id, spec.description)
+                app_surf = render_app_icon_surface(
+                    spec.id,
+                    spec.accent,
+                    size=standalone_icon_px,
+                    scale=scale,
+                    pack_id=pack_id,
+                    app_looks=app_looks,
+                )
+                btn = Gtk.Button()
+                btn.set_relief(Gtk.ReliefStyle.NONE)
+                btn.set_can_focus(False)
+                btn.get_style_context().add_class("gem-os-folder-tile")
+                self._set_a11y(btn, f"gem-home:{spec.id}", f"{disp_lbl} (Canvas): {role}")
+                self._setup_drag_source(btn, f"home_app:{spec.id}", drag_surface=app_surf)
+                self._setup_home_drop_target(
+                    btn,
+                    is_folder=False,
+                    on_drop=lambda zhit, payload, ti=idx, ak=spec.id: self._on_home_item_drop(ti, "app", ak, zhit, payload),
+                )
+
+                inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                inner.set_halign(Gtk.Align.CENTER)
+                inner.set_valign(Gtk.Align.CENTER)
+                # Uniform optical icon slot matching Folder squircle height so labels align on one baseline
+                icon_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+                icon_slot.set_size_request(folder_box_px, folder_box_px)
+                icon_slot.set_halign(Gtk.Align.CENTER)
+                icon_slot.set_valign(Gtk.Align.CENTER)
+                img = Gtk.Image.new_from_surface(app_surf)
+                img.set_halign(Gtk.Align.CENTER)
+                img.set_valign(Gtk.Align.CENTER)
+                icon_slot.pack_start(img, True, True, 0)
+
+                lbl = Gtk.Label(label=disp_lbl)
+                lbl.set_ellipsize(Pango.EllipsizeMode.END)
+                lbl.set_max_width_chars(13)
+                lbl.get_style_context().add_class("gem-os-app-label")
+                dot = Gtk.DrawingArea()
+                dot.set_size_request(8, 6)
+                dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
+
+                inner.pack_start(icon_slot, False, False, 0)
+                inner.pack_start(lbl, False, False, 0)
+                inner.pack_start(dot, False, False, 0)
+                btn.add(inner)
+                btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
+
+                def _on_app_press(w: Any, ev: Any, sp: GemAppSpec = spec, ri: int = idx) -> bool:
+                    if ev.button == 3:
+                        self._open_icon_menu(w, sp, context="home_app", item_idx=ri)
+                        return True
+                    return False
+
+                btn.connect("button-press-event", _on_app_press)
+                self._home_folders_flow.add(btn)
+                self._home_quick_widgets[spec.id] = btn
+                self._home_item_widgets.append(btn)
+
+        if self._edit_mode:
+            add_tile = Gtk.Button()
+            add_tile.set_relief(Gtk.ReliefStyle.NONE)
+            add_tile.set_can_focus(False)
+            add_tile.get_style_context().add_class("gem-os-folder-add-tile")
+            add_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            add_inner.set_halign(Gtk.Align.CENTER)
+            add_inner.set_valign(Gtk.Align.CENTER)
+            plus_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            plus_slot.set_size_request(folder_box_px, folder_box_px)
+            plus_slot.set_halign(Gtk.Align.CENTER)
+            plus_slot.set_valign(Gtk.Align.CENTER)
+            plus_slot.get_style_context().add_class("gem-os-folder-add-squircle")
+            plus_lbl = Gtk.Label(label="+")
+            plus_lbl.get_style_context().add_class("gem-os-masthead-title")
+            plus_slot.pack_start(plus_lbl, True, True, 0)
+            add_txt = Gtk.Label(label="Add")
+            add_txt.get_style_context().add_class("gem-os-app-label")
+            add_dot = Gtk.DrawingArea()
+            add_dot.set_size_request(8, 6)
+            add_inner.pack_start(plus_slot, False, False, 0)
+            add_inner.pack_start(add_txt, False, False, 0)
+            add_inner.pack_start(add_dot, False, False, 0)
+            add_tile.add(add_inner)
+
+            def _open_quick_add(w: Any) -> None:
+                pop = Gtk.Popover.new(w)
+                pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                pbox.set_border_width(6)
+                pbox.pack_start(_make_popover_menu_btn("Add App to Canvas...", lambda: (pop.popdown(), self._open_app_picker_popover(w, target="auto"))), False, False, 0)
+                pbox.pack_start(_make_popover_menu_btn("New Empty Folder...", lambda: (pop.popdown(), self._open_add_card_popover(w))), False, False, 0)
+                pbox.show_all()
+                pop.add(pbox)
+                _track_popover(self._open_popovers, pop)
+                pop.popup()
+
+            add_tile.connect("clicked", _open_quick_add)
+            self._home_folders_flow.add(add_tile)
+
+        displayed_count = len(self._home_folders_flow.get_children())
+        self._home_folders_flow.set_max_children_per_line(max(1, min(5, displayed_count)))
+        self._home_folders_flow.set_no_show_all(False)
+        self._home_folders_flow.set_visible(True)
+        self._home_folders_flow.show_all()
+        self._home_zones_row.set_no_show_all(True)
+        self._home_zones_row.set_visible(False)
+
+        if open_folder_payload is not None:
+            of_dict, of_idx, of_btns = open_folder_payload
+            self._rebuild_open_folder_sheet(of_dict, of_idx, total_items, app_buttons=of_btns, lay=lay)
+        elif self._open_folder_id is not None:
+            # Folder was dissolved or deleted while open; dismiss overlay cleanly
+            self.close_folder()
 
     @staticmethod
     def _set_a11y(widget: Any, name: str, desc: str) -> None:
@@ -4066,6 +4941,11 @@ class GemCanvasView:
 
     def _rebuild_spatial_home(self, *, scale: int, pack_id: str, app_looks: dict[str, str], open_apps: set[str], lay: dict[str, Any]) -> None:
         Gtk, Pango = self._Gtk, self._Pango
+        self.close_folder()
+        self._home_folders_flow.set_no_show_all(True)
+        self._home_folders_flow.set_visible(False)
+        self._home_zones_row.set_no_show_all(False)
+        self._home_zones_row.set_visible(True)
         for child in list(self._home_zones_row.get_children()):
             self._home_zones_row.remove(child)
         self._home_quick_widgets.clear()
@@ -4386,12 +5266,13 @@ class GemCanvasView:
         box.pack_start(_make_popover_menu_btn(edit_lbl, lambda: (pop.popdown(), self.set_edit_mode(not self._edit_mode))), False, False, 0)
         box.pack_start(_make_popover_menu_btn("Change Canvas Background / Image...", lambda: (pop.popdown(), self._open_background_studio_popover(widget))), False, False, 0)
         box.pack_start(_make_popover_menu_btn("Add App to Canvas...", lambda: (pop.popdown(), self._open_app_picker_popover(widget, target="auto"))), False, False, 0)
-        box.pack_start(_make_popover_menu_btn("New Card...", lambda: (pop.popdown(), self._open_add_card_popover(widget))), False, False, 0)
+        cur_mode = str(lay.get("mode") or "folders")
+        new_grp_lbl = "New Folder..." if cur_mode == "folders" else "New Card..."
+        box.pack_start(_make_popover_menu_btn(new_grp_lbl, lambda: (pop.popdown(), self._open_add_card_popover(widget))), False, False, 0)
         box.pack_start(_make_popover_menu_btn("Open Apps...", lambda: (pop.popdown(), self._on_open_show_apps())), False, False, 0)
 
         box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
-        cur_mode = str(lay.get("mode") or "cards")
-        for mid, mlabel in (("cards", "Zone Cards"), ("grid", "Icon Grid"), ("freeform", "Freeform XY"), ("blank", "Blank Zen")):
+        for mid, mlabel in (("folders", "App Folders"), ("cards", "Zone Cards"), ("grid", "Icon Grid"), ("freeform", "Freeform XY"), ("blank", "Blank Zen")):
             mark = "✓ " if cur_mode == mid else "   "
             box.pack_start(_make_popover_menu_btn(f"{mark}Layout: {mlabel}", lambda m=mid: (pop.popdown(), self._switch_canvas_mode(m))), False, False, 0)
 
@@ -4493,8 +5374,81 @@ class GemCanvasView:
             0,
         )
 
-        # Contextual movement controls (mirrors drag-and-drop for keyboard / right-click users)
-        if context == "zone" and zone_id:
+        # Contextual movement & phone-style folder grouping controls (mirrors drag-and-drop)
+        if context == "folder" and zone_id:
+            box.pack_start(
+                _make_popover_menu_btn(
+                    "Move Out to Canvas",
+                    _act(lambda: (self.close_folder(), self._mutate_layout(lambda p: extract_app_from_folder(p, zone_id, spec.id)))),
+                ),
+                False,
+                False,
+                0,
+            )
+            if item_idx > 0:
+                box.pack_start(
+                    _make_popover_menu_btn(
+                        "Move Earlier",
+                        _act(lambda: self._mutate_layout(lambda p: add_app_to_folder(p, spec.id, zone_id, item_idx - 1, source_folder_id=zone_id, remove_standalone=False))),
+                    ),
+                    False,
+                    False,
+                    0,
+                )
+            box.pack_start(
+                _make_popover_menu_btn(
+                    "Move Later",
+                    _act(lambda: self._mutate_layout(lambda p: add_app_to_folder(p, spec.id, zone_id, item_idx + 1, source_folder_id=zone_id, remove_standalone=False))),
+                ),
+                False,
+                False,
+                0,
+            )
+            for z in lay["zones"]:
+                if z["id"] != zone_id:
+                    box.pack_start(
+                        _make_popover_menu_btn(
+                            f"Move to {z['title']}",
+                            _act(lambda tz=z["id"]: self._mutate_layout(lambda p: add_app_to_folder(p, spec.id, tz, source_folder_id=zone_id, remove_standalone=False, auto_dissolve_source=True))),
+                        ),
+                        False,
+                        False,
+                        0,
+                    )
+        elif context == "home_app":
+            box.pack_start(
+                _make_popover_menu_btn(
+                    "Group into New Folder...",
+                    _act(lambda: self._open_app_picker_popover(widget, target="group_with", group_with_app_id=spec.id)),
+                ),
+                False,
+                False,
+                0,
+            )
+            for z in lay["zones"]:
+                box.pack_start(
+                    _make_popover_menu_btn(
+                        f"Add to {z['title']}",
+                        _act(lambda tz=z["id"]: self._mutate_layout(lambda p: add_app_to_folder(p, spec.id, tz, remove_standalone=True))),
+                    ),
+                    False,
+                    False,
+                    0,
+                )
+            if item_idx > 0:
+                box.pack_start(
+                    _make_popover_menu_btn("Move Left", _act(lambda: self._mutate_layout(lambda p: reorder_home_item(p, "app", spec.id, delta=-1)))),
+                    False,
+                    False,
+                    0,
+                )
+            box.pack_start(
+                _make_popover_menu_btn("Move Right", _act(lambda: self._mutate_layout(lambda p: reorder_home_item(p, "app", spec.id, delta=1)))),
+                False,
+                False,
+                0,
+            )
+        elif context == "zone" and zone_id:
             if item_idx > 0:
                 box.pack_start(
                     _make_popover_menu_btn("Move Up", _act(lambda: self._mutate_layout(lambda p: move_zone_app(p, spec.id, zone_id, item_idx - 1, source_zone_id=zone_id)))),
@@ -4561,7 +5515,17 @@ class GemCanvasView:
                 0,
             )
         box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
-        if context == "zone" and zone_id:
+        if context == "folder" and zone_id:
+            box.pack_start(
+                _make_popover_menu_btn("Remove from Folder", _act(lambda: self._mutate_layout(lambda p: remove_zone_app(p, zone_id, spec.id)))),
+                False, False, 0,
+            )
+        elif context == "home_app":
+            box.pack_start(
+                _make_popover_menu_btn("Remove from Canvas", _act(lambda: self._mutate_layout(lambda p: remove_standalone_home_app(p, spec.id)))),
+                False, False, 0,
+            )
+        elif context == "zone" and zone_id:
             box.pack_start(
                 _make_popover_menu_btn("Remove from Card", _act(lambda: self._mutate_layout(lambda p: remove_zone_app(p, zone_id, spec.id)))),
                 False, False, 0,
@@ -4613,14 +5577,18 @@ class GemCanvasView:
         self._sync_edit_bar_state(lay)
         self._rebuild_quick_dock(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps, lay=lay)
 
-        mode = str(lay.get("mode") or "cards")
+        mode = str(lay.get("mode") or "folders")
         if mode == "blank":
+            self.close_folder()
             self._stack.set_visible_child_name("blank")
             self.widget.queue_draw()
             return
 
         if mode == "freeform":
+            self.close_folder()
             ff_icons = icons if icons else [a for z in lay["zones"] for a in z["app_ids"] if a not in hidden]
+            if not ff_icons:
+                ff_icons = [str(it["app_id"]) for it in lay.get("home_items") or () if it.get("kind") == "app" and it.get("app_id") not in hidden]
             self._rebuild_freeform_canvas(
                 list(dict.fromkeys(ff_icons)),
                 scale=scale,
@@ -4633,7 +5601,7 @@ class GemCanvasView:
             self.widget.queue_draw()
             return
 
-        if not icons and mode == "cards":
+        if not icons and mode in ("folders", "cards"):
             if self._tile_widgets:
                 for child in list(self.flow.get_children()):
                     self.flow.remove(child)
@@ -4641,12 +5609,18 @@ class GemCanvasView:
                 self._tile_dots.clear()
                 self._tile_open_state.clear()
                 self._tile_state_key = None
-            self._rebuild_spatial_home(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps, lay=lay)
+            if mode == "folders":
+                self._rebuild_folder_home(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps, lay=lay)
+            else:
+                self._rebuild_spatial_home(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps, lay=lay)
             self._stack.set_visible_child_name("empty")
             self.widget.queue_draw()
             return
 
+        self.close_folder()
         grid_icons = icons if icons else list(dict.fromkeys(a for z in lay["zones"] for a in z["app_ids"] if a not in hidden))
+        if not grid_icons:
+            grid_icons = [str(it["app_id"]) for it in lay.get("home_items") or () if it.get("kind") == "app" and it.get("app_id") not in hidden]
         tile_icon_sz = max(36, min(64, int(lay.get("icon_size", 36)) + 18))
 
         # Balma & Fitler retained OBJECT[] discipline: mutate state flags in-place when icon set/look unchanged

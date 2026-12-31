@@ -523,7 +523,7 @@ def test_editable_canvas_move_apps_custom_cards_freeform_and_backdrops(tmp_path:
     lay = remove_zone_card(prefs, custom_id)
     assert all(z["id"] != custom_id for z in lay["zones"])
     lay = reset_canvas_layout(prefs)
-    assert lay["mode"] == "cards" and lay["bg_color"] == "" and lay["app_labels"] == {}
+    assert lay["mode"] == "folders" and lay["bg_color"] == "" and lay["app_labels"] == {}
 
     # 3. Live GTK3 CausticWindow edit mode, drag payload dispatch, freeform mode, & preferences.json persistence
     cfg_dir = tmp_path / "cfg_edit"
@@ -646,6 +646,170 @@ def test_terminal_app_launches_shell_and_renders_icons(tmp_path: Path) -> None:
         win.activate_shell_app("artline")
         pump(until=lambda: win.bp_stack.get_visible_child_name() == "artline", timeout=2.0)
         assert win.bp_stack.get_visible_child_name() == "artline"
+    finally:
+        win.destroy()
+        pump(until=lambda: False, timeout=0.05)
+        if old_cfg is None:
+            os.environ.pop("CAUSTIC_CONFIG_DIR", None)
+        else:
+            os.environ["CAUSTIC_CONFIG_DIR"] = old_cfg
+
+
+def test_mobile_style_canvas_app_folders_grouping_and_overlay(tmp_path: Path) -> None:
+    """Smartphone-style App Folders on Canvas: drag-onto-app grouping, mini previews, extract, ungroup, & inline rename."""
+    from caustic.events import CausticSession
+    from caustic.gem_os_shell import (
+        SHELL_CSS,
+        add_app_to_folder,
+        add_standalone_home_app,
+        create_home_folder,
+        extract_app_from_folder,
+        group_canvas_apps,
+        normalize_canvas_layout,
+        render_app_folder_surface,
+        reorder_home_item,
+        set_canvas_style,
+        ungroup_folder,
+    )
+    from caustic.gtk_app import CausticWindow, pump
+
+    # 0. Hygiene guardrails: zero background-color & zero U+2014 em dashes in shell CSS
+    assert "background-color" not in SHELL_CSS.lower()
+    assert "\u2014" not in SHELL_CSS
+
+    # 1. Legacy saved preferences ("mode": "cards" without home_items) upgrade seamlessly to "folders"
+    legacy = normalize_canvas_layout({
+        "mode": "cards",
+        "zones": [
+            {"id": "inspect", "title": "Inspect", "accent": "blue", "app_ids": ["live", "dashboard", "optics"]},
+            {"id": "custom_lab", "title": "Lab", "accent": "pink", "app_ids": ["fuzzer", "evals"]},
+        ],
+    })
+    assert legacy["mode"] == "folders"
+    assert [it["id"] for it in legacy["home_items"]] == ["inspect", "custom_lab"]
+    assert legacy["home_items"][1]["app_ids"] == ["fuzzer", "evals"]
+
+    # Explicit classic List Cards choice is still respected
+    prefs: dict = {}
+    lay = set_canvas_style(prefs, mode="cards")
+    assert lay["mode"] == "cards" and lay["cards_explicit"] is True
+    lay = set_canvas_style(prefs, mode="folders")
+    assert lay["mode"] == "folders"
+
+    # 2. Pure-Python phone-style grouping, extraction, reordering, and ungrouping
+    lay = extract_app_from_folder(prefs, "inspect", "live")
+    assert any(it["kind"] == "app" and it["app_id"] == "live" for it in lay["home_items"])
+    insp = next(it for it in lay["home_items"] if it["kind"] == "folder" and it["id"] == "inspect")
+    assert "live" not in insp["app_ids"]
+
+    lay = add_standalone_home_app(prefs, "graphs")
+    lay, new_fid = group_canvas_apps(prefs, "graphs", "live")
+    assert new_fid
+    grouped = next(it for it in lay["home_items"] if it["kind"] == "folder" and it["id"] == new_fid)
+    assert grouped["app_ids"] == ["live", "graphs"]
+    assert not any(it["kind"] == "app" and it["app_id"] in ("live", "graphs") for it in lay["home_items"])
+
+    # Drop a third app into the new folder, then ungroup -> restores all as standalone tiles!
+    lay = add_app_to_folder(prefs, "models", new_fid, source_folder_id="operate", auto_dissolve_source=True)
+    grouped = next(it for it in lay["home_items"] if it["kind"] == "folder" and it["id"] == new_fid)
+    assert "models" in grouped["app_ids"]
+
+    lay = ungroup_folder(prefs, new_fid)
+    assert not any(it["kind"] == "folder" and it["id"] == new_fid for it in lay["home_items"])
+    standalone_ids = [it["app_id"] for it in lay["home_items"] if it["kind"] == "app"]
+    assert {"live", "graphs", "models"} <= set(standalone_ids)
+
+    lay, solo_fid = create_home_folder(prefs, title="Solo", accent="amber", app_ids=("zoe",))
+    lay = extract_app_from_folder(prefs, solo_fid, "zoe")
+    assert not any(it["kind"] == "folder" and it["id"] == solo_fid for it in lay["home_items"])
+    assert any(it["kind"] == "app" and it["app_id"] == "zoe" for it in lay["home_items"])
+
+    lay = reorder_home_item(prefs, "app", "zoe", target_index=0)
+    assert lay["home_items"][0] == {"kind": "app", "app_id": "zoe"}
+
+    # 3. Pure-Cairo HiDPI folder squircle thumbnails render crisply for 0, 3, 6, and 11 apps
+    sample_sets = (
+        (),
+        ("live", "dashboard", "optics"),
+        ("live", "dashboard", "optics", "browser", "terminal", "models"),
+        ("live", "dashboard", "optics", "browser", "terminal", "models", "evals", "intercept", "fuzzer", "zoe", "lume"),
+    )
+    for app_set in sample_sets:
+        for sc in (1, 2):
+            surf = render_app_folder_surface(app_set, "blue", size=88, scale=sc)
+            assert surf.get_width() == 88 * sc
+            assert surf.get_height() == 88 * sc
+            assert any(b != 0 for b in bytes(surf.get_data()))
+
+    # 4. Live GTK3 CausticWindow: folder overlay, inline rename, drag-out scrim extract, drag-onto-app group
+    cfg_dir = tmp_path / "cfg_folders"
+    cfg_dir.mkdir()
+    old_cfg = os.environ.get("CAUSTIC_CONFIG_DIR")
+    os.environ["CAUSTIC_CONFIG_DIR"] = str(cfg_dir)
+    sess = CausticSession(session_dir=tmp_path / "sess_folders")
+    win = CausticWindow(sess, embed_terminal=False)
+    try:
+        win.show_all()
+        pump(until=lambda: win.bp_panel.get_allocated_width() > 20, timeout=2.0)
+
+        cv = win.gem_canvas_view
+        assert cv._layout()["mode"] == "folders"
+        assert set(cv._folder_widgets.keys()) == {"inspect", "operate", "secure"}
+        assert cv.is_folder_open() is False
+
+        # Click a folder tile -> opens frosted expanded folder overlay
+        cv._folder_widgets["inspect"].clicked()
+        assert cv.is_folder_open() is True
+        assert cv._open_folder_id == "inspect"
+        assert cv._open_folder_title_entry is not None
+        assert cv._open_folder_title_entry.get_text() == "Inspect"
+
+        # Inline rename inside open folder persists cleanly
+        cv._open_folder_title_entry.set_text("Observe")
+        cv._open_folder_title_entry.emit("activate")
+        assert any(z["id"] == "inspect" and z["title"] == "Observe" for z in cv._layout()["zones"])
+
+        # Drag 'live' out of open folder onto dimmed scrim -> extracts onto Canvas & closes folder
+        cv._on_folder_scrim_drop("folder_app:inspect:live")
+        assert cv.is_folder_open() is False
+        assert any(it["kind"] == "app" and it["app_id"] == "live" for it in cv._layout()["home_items"])
+
+        # Drag 'browser' from 'operate' onto standalone 'live' -> creates a brand-new folder & opens it!
+        live_idx = next(
+            i for i, it in enumerate(cv._layout()["home_items"]) if it["kind"] == "app" and it["app_id"] == "live"
+        )
+        cv._on_home_item_drop(live_idx, "app", "live", "group", "folder_app:operate:browser")
+        assert cv.is_folder_open() is True
+        created_id = cv._open_folder_id
+        assert created_id is not None and created_id not in ("inspect", "operate", "secure")
+        new_folder = next(it for it in cv._layout()["home_items"] if it["kind"] == "folder" and it["id"] == created_id)
+        assert new_folder["app_ids"] == ["live", "browser"]
+
+        # Drop 'fuzzer' onto the center of the new folder tile -> inserts right in
+        cv.close_folder()
+        assert cv.is_folder_open() is False
+        nf_idx = next(
+            i for i, it in enumerate(cv._layout()["home_items"]) if it["kind"] == "folder" and it["id"] == created_id
+        )
+        cv._on_home_item_drop(nf_idx, "folder", created_id, "into", "folder_app:secure:fuzzer")
+        new_folder = next(it for it in cv._layout()["home_items"] if it["kind"] == "folder" and it["id"] == created_id)
+        assert new_folder["app_ids"] == ["live", "browser", "fuzzer"]
+
+        # Clicking an app inside an open folder closes the folder and launches the app
+        cv.open_folder(created_id)
+        assert cv.is_folder_open() is True
+        cv._home_quick_widgets["live"].clicked()
+        pump(until=lambda: win.bp_stack.get_visible_child_name() == "live", timeout=2.0)
+        assert cv.is_folder_open() is False
+        assert win.bp_stack.get_visible_child_name() == "live"
+
+        # Verify persisted preferences.json round-trips cleanly
+        saved = json.loads((cfg_dir / "preferences.json").read_text(encoding="utf-8"))
+        assert saved["shell_canvas_layout"]["mode"] == "folders"
+        assert any(
+            it.get("kind") == "folder" and it.get("id") == created_id and it.get("app_ids") == ["live", "browser", "fuzzer"]
+            for it in saved["shell_canvas_layout"]["home_items"]
+        )
     finally:
         win.destroy()
         pump(until=lambda: False, timeout=0.05)
