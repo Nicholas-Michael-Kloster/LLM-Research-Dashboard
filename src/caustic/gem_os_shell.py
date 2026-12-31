@@ -5115,6 +5115,7 @@ class GemSettingsView:
         self._pin_buttons_all: list[tuple[str, Any]] = []
         self._wifi_panel: Any = None
         self._network_panel: Any = None
+        self._bluetooth_panel: Any = None
         self._layout_buttons: dict[str, Any] = {}
         self._look_pack_buttons: dict[str, Any] = {}
         self._backdrop_buttons: dict[str, Any] = {}
@@ -5234,6 +5235,8 @@ class GemSettingsView:
                 self._wifi_panel = getattr(page_w, "_wifi_panel", None)
             elif os_cat == "network":
                 self._network_panel = getattr(page_w, "_network_panel", None)
+            elif os_cat == "bluetooth":
+                self._bluetooth_panel = getattr(page_w, "_bluetooth_panel", None)
             self.stack.add_named(page_w, os_cat)
             self._os_panel_syncers[os_cat] = sync_fn
 

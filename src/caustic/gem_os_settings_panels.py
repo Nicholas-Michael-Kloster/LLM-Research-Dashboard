@@ -360,20 +360,12 @@ def build_os_settings_panel(
         return net_panel.widget, net_panel.refresh
 
     if category == "bluetooth":
-        box_w, probe_fn = _make_live_probe_box(
-            ["bluetoothctl", "devices"],
-            initial_text="Bluetooth devices managed via BlueZ (bluetoothctl).",
-            empty_text="No paired Bluetooth devices reported.",
-        )
-        return wrap_page(
-            "Bluetooth",
-            "Pair keyboards, mice, headphones, and audio interfaces via standard BlueZ controls.",
-            "settings",
-            (
-                pref_card("Paired Devices", "BlueZ device list.", box_w, stacked=True),
-                pref_card("Bluetooth Pairing", "Open standard OS Bluetooth manager.", _gcc_btn("Open System Bluetooth...", "bluetooth")),
-            ),
-        ), lambda: probe_fn(False)
+        from .gem_bluetooth_settings import UbuntuBluetoothSettingsPanel
+
+        pin_btn = make_pin_button("settings") if make_pin_button is not None else None
+        bt_panel = UbuntuBluetoothSettingsPanel(pin_button=pin_btn)
+        bt_panel.widget._bluetooth_panel = bt_panel
+        return bt_panel.widget, lambda: bt_panel.refresh(scan=False)
 
     if category == "displays":
         box_w, probe_fn = _make_live_probe_box(
