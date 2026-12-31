@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B29 proofs
+    # SymPy B1-B30 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 29 and data["total"] == 29
+    assert data["all_proved"] is True and data["passed"] == 30 and data["total"] == 30
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -1709,6 +1709,69 @@ def test_cycle22_lever4_keystone_fp16_cpw_and_djs_cliff_rescue(tmp_path: Path) -
     assert pack_res["mean_csk4_cosine"] > 0.995
     assert rep22["vdi_4backends"]["svg_vector"]["ellipse_count"] == 0
     assert Path(rep22["vdi_4backends"]["argb32_png"]["path"]).is_file()
+
+
+def test_cycle22_f17_shortcut_poisoning_ast_gate(tmp_path: Path) -> None:
+    """Verify Theorem B30 / Counterexample F17 AST non-triviality gate rejects bare-constant & prose stubs."""
+    from caustic.gem_n_lever2_selfplay_lora import (
+        harvest_zero_label_dk_discordant_corpus,
+        is_nontrivial_ast_python,
+    )
+
+    ok_const, r_const = is_nontrivial_ast_python("```python\ndef solve():\n    return 70000.0\n```")
+    assert ok_const is False and r_const == "f17_constant_shortcut_poison"
+
+    ok_prose, r_prose = is_nontrivial_ast_python("def solve():\n    return The number 2021 can be factored")
+    assert ok_prose is False and r_prose == "f17_syntax_error"
+
+    ok_real, r_real = is_nontrivial_ast_python("```python\ndef solve():\n    rem = 16 - 3 - 4\n    return rem * 2\n```")
+    assert ok_real is True and "ast_nontrivial_ok" in r_real
+
+    # Seed a ledger with 1 constant stub (rejected), 1 real PoT math trace (kept), and 1 coding trace (kept)
+    led = {
+        "crystals": {
+            "k1": {
+                "item_id": "gsm8k_0001",
+                "domain": "math",
+                "prompt": "A duck problem",
+                "verified_response": "18.0",
+                "pot_code": "",
+                "d_k_discordance": 0.10,
+                "lyapunov_before": 2560,
+                "lyapunov_after": 0,
+            },
+            "k2": {
+                "item_id": "gsm8k_0002",
+                "domain": "math",
+                "prompt": "Janet ducks",
+                "verified_response": "18.0",
+                "pot_code": "def solve():\n    rem = 16 - 3 - 4\n    return rem * 2",
+                "d_k_discordance": 0.10,
+                "lyapunov_before": 2560,
+                "lyapunov_after": 0,
+            },
+            "k3": {
+                "item_id": "HumanEval/1",
+                "domain": "coding",
+                "prompt": "def add(a, b):",
+                "verified_response": "def add(a, b):\n    return a + b",
+                "d_k_discordance": 0.12,
+                "lyapunov_before": 2560,
+                "lyapunov_after": 0,
+            },
+        }
+    }
+    (tmp_path / "GEM_N_CRYSTAL_LEDGER.json").write_text(json.dumps(led), encoding="utf-8")
+    man = harvest_zero_label_dk_discordant_corpus(
+        root_dir=tmp_path,
+        out_jsonl=tmp_path / "out.jsonl",
+        include_lever3_ambiguous=False,
+        reject_f17_shortcuts=True,
+    )
+    assert man["skipped_f17_shortcut_poison"] == 1
+    assert man["harvested_rows"] == 2
+    assert set(man["harvested_item_ids"]) == {"gsm8k_0002", "HumanEval/1"}
+
 
 
 

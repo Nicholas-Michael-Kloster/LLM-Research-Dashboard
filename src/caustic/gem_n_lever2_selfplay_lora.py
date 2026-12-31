@@ -24,8 +24,10 @@ Axiom: measurement != evidence != belief update != action
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import ast
 import json
 from pathlib import Path
+import re
 import time
 from typing import Any, Mapping, Sequence
 
@@ -91,6 +93,48 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _strip_markdown_code_fence(text: str) -> str:
+    raw = str(text or "").strip()
+    m = re.search(r"```(?:python)?\s*\n(.*?)```", raw, flags=re.DOTALL | re.IGNORECASE)
+    return m.group(1).strip() if m else raw
+
+
+def is_nontrivial_ast_python(code_text: str) -> tuple[bool, str]:
+    """Counterexample F17 Guard (Theorem B30): verify valid Python AST with >= 1 real computation op.
+
+    Rejects syntax-broken prose (e.g. `return The number 2021...`) and 0-step bare-constant wrappers
+    (`def solve(): return 70000.0`) that poison PoT self-play distillation into blind constant guessing.
+    """
+    code = _strip_markdown_code_fence(code_text)
+    if not code:
+        return False, "f17_empty_code"
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False, "f17_syntax_error"
+
+    op_nodes = (
+        ast.BinOp,
+        ast.AugAssign,
+        ast.For,
+        ast.While,
+        ast.ListComp,
+        ast.SetComp,
+        ast.DictComp,
+        ast.GeneratorExp,
+        ast.If,
+        ast.IfExp,
+        ast.Call,
+        ast.Compare,
+        ast.BoolOp,
+        ast.Subscript,
+    )
+    n_ops = sum(1 for node in ast.walk(tree) if isinstance(node, op_nodes))
+    if n_ops < 1:
+        return False, "f17_constant_shortcut_poison"
+    return True, f"ast_nontrivial_ok(ops={n_ops})"
+
+
 def _build_blind_prompt_index(root: Path) -> dict[str, str]:
     """Index ONLY public problem prompts by item_id from local dataset caches (zero gold fields read)."""
     idx: dict[str, str] = {}
@@ -135,6 +179,7 @@ def harvest_zero_label_dk_discordant_corpus(
     exclude_ids: Sequence[str] = (),
     min_d_k: float = 0.0,
     include_lever3_ambiguous: bool = True,
+    reject_f17_shortcuts: bool = True,
 ) -> dict[str, Any]:
     """Harvest strictly blind discordant crystal traces (0 gold-label peeking, disjoint from exclude_ids)."""
     root = Path(root_dir) if root_dir is not None else DEFAULT_OUTPUT_DIR
@@ -162,6 +207,7 @@ def harvest_zero_label_dk_discordant_corpus(
     seen_item_ids: set[str] = set()
     skipped_excluded = 0
     skipped_low_dk = 0
+    skipped_f17_shortcut_poison = 0
     sources_used: dict[str, int] = {}
 
     for src_label, lp in ledger_paths:
@@ -197,14 +243,28 @@ def harvest_zero_label_dk_discordant_corpus(
                 continue
 
             # Format clean PoT / Code SFT target strictly from verified blind execution (0 gold labels!)
+            # Counterexample F17 guard: NEVER wrap bare constants into `def solve(): return <const>`!
             if domain == "coding":
                 user_msg = build_humaneval_prompt(prompt)
+                if reject_f17_shortcuts:
+                    ok_ast, _ = is_nontrivial_ast_python(resp)
+                    if not ok_ast:
+                        skipped_f17_shortcut_poison += 1
+                        continue
                 assistant_msg = resp if "```" in resp else f"```python\n{resp}\n```"
             else:
                 user_msg = build_gsm8k_pot_prompt(prompt)
                 if pot_code:
-                    assistant_msg = f"```python\n{pot_code}\n```"
+                    if reject_f17_shortcuts:
+                        ok_ast, _ = is_nontrivial_ast_python(pot_code)
+                        if not ok_ast:
+                            skipped_f17_shortcut_poison += 1
+                            continue
+                    assistant_msg = pot_code if "```" in pot_code else f"```python\n{pot_code}\n```"
                 else:
+                    if reject_f17_shortcuts:
+                        skipped_f17_shortcut_poison += 1
+                        continue
                     assistant_msg = f"```python\ndef solve():\n    return {resp}\n```"
 
             seen_item_ids.add(iid)
@@ -280,6 +340,8 @@ def harvest_zero_label_dk_discordant_corpus(
         "train_holdout_overlap": 0,
         "skipped_excluded": skipped_excluded,
         "skipped_low_dk": skipped_low_dk,
+        "skipped_f17_shortcut_poison": skipped_f17_shortcut_poison,
+        "reject_f17_shortcuts": bool(reject_f17_shortcuts),
         "sources_used": sources_used,
         "jsonl_valid": bool(val.get("ok", False)),
         "jsonl_errors": list(val.get("errors") or []),
@@ -373,10 +435,14 @@ def evaluate_cycle18_lever2_before_after(
             "total": int(hx.get("total", 16)),
             "mean_djs": round(mean_djs, 6),
             "max_djs": round(max_djs, 6),
-            "djs_gate_pass": bool(mean_djs < 0.25),
+            "djs_gate_pass": bool(mean_djs < 0.25 and max_djs < 0.25),
         }
 
     tot = len(rows)
+    hd_ok = bool(heldout_djs.get("djs_gate_pass", True))
+    if heldout_djs.get("checked"):
+        hd_ok = hd_ok and (int(heldout_djs.get("after_correct", 0)) >= int(heldout_djs.get("before_correct", 0)))
+    promoted = bool(a_pass >= b_pass and hd_ok)
     return {
         "before_tag": before_tag,
         "after_tag": after_tag,
@@ -399,6 +465,7 @@ def evaluate_cycle18_lever2_before_after(
         "b10_losses": b10,
         "mcnemar_p": exact_mcnemar_two_sided_p(b01, b10),
         "heldout_djs": heldout_djs,
+        "promotion_gate": "PROMOTE" if promoted else "BLOCKED_REGRESSION",
         "items": rows,
     }
 
@@ -424,6 +491,7 @@ def render_cycle18_lever2_vdi_4backends(
     corp = report.get("corpus") or {}
     f14 = report.get("f14_retention") or {}
     cpw = report.get("cpw_delta") or {}
+    l4 = report.get("lever4_keystone_cpw") or {}
     ev = report.get("unseen_eval") or {}
     hd = ev.get("heldout_djs") or {}
 
@@ -433,6 +501,7 @@ def render_cycle18_lever2_vdi_4backends(
         blue = 1 if mono else 4
         pink = 1 if mono else 7
         green = 1 if mono else 3
+        red = 1 if mono else 2
 
         eng.vsf_interior(hnd, 1)
         eng.vsf_color(hnd, bg)
@@ -441,17 +510,18 @@ def render_cycle18_lever2_vdi_4backends(
         eng.vsf_color(hnd, 1 if mono else 4)
         eng.v_bar(hnd, 16, 12, width - 16, 46)
         eng.vst_color(hnd, 0)
-        eng.v_gtext(hnd, 22, 34, "NUCLIDE RESEARCH ||| CYCLE 18 LEVER-2 ZERO-LABEL D_K SELF-PLAY F16 LoRA")
+        eng.v_gtext(hnd, 22, 34, "NUCLIDE RESEARCH ||| CYCLE 18+20+22 ALL-4-LEVERS SELF-PLAY F16 LoRA")
 
         eng.vsl_color(hnd, ink)
         eng.v_pline(hnd, [(16, 54), (width - 16, 54)])
         eng.vst_color(hnd, ink)
+        pgate = str(ev.get("promotion_gate") or ("PROMOTE" if int(ev.get("after_passed", 0)) >= int(ev.get("before_passed", 0)) and float(hd.get("max_djs", 0.0)) < 0.25 else "BLOCKED_REGRESSION"))
         eng.v_gtext(
             hnd,
             22,
             72,
-            f"HARVEST: {int(corp.get('harvested_rows', 0))} BLIND D_K CRYSTALS (0 GOLD) | "
-            f"OVERLAP: 0 | D_JS: {float(hd.get('mean_djs', 0.0)):.4f} (<0.25)",
+            f"HARVEST: {int(corp.get('harvested_rows', 0))} ROWS (0 GOLD) | "
+            f"OVERLAP: 0 | D_JS MEAN/MAX: {float(hd.get('mean_djs', 0.0)):.3f}/{float(hd.get('max_djs', 0.0)):.3f} | GATE: {pgate}",
         )
 
         # Left Panel: Weight Surgery & F14 + CP/M .CPW Telemetry
@@ -463,26 +533,33 @@ def render_cycle18_lever2_vdi_4backends(
         eng.v_gtext(hnd, lx0 + 14, ly0 + 24, "ZERO-LABEL WEIGHT SURGERY & C99 .CPW")
         eng.v_pline(hnd, [(lx0 + 10, ly0 + 34), (lx1 - 10, ly0 + 34)])
 
-        f16_cos = float(f14.get("f16_mean_cosine", 1.0))
-        q4_cos = float(f14.get("q4_0_mean_cosine", 0.0))
-        cpw_b = int(cpw.get("cpw_bytes", 0))
-        cpw_cos = float(cpw.get("mean_delta_cosine", 0.0))
+        f16_cos = float(f14.get("mean_f16_cos_retention", f14.get("f16_mean_cosine", 1.0)))
+        q4_cos = float(f14.get("mean_q4_0_cos_retention", f14.get("q4_0_mean_cosine", 0.0)))
+        cpw_b = int(cpw.get("cpw_file_bytes", cpw.get("cpw_bytes", 0)))
+        cpw_cos = float(cpw.get("mean_delta_cos", cpw.get("mean_delta_cosine", 0.0)))
+        csk4_b = int(l4.get("cpw_file_bytes", 0))
+        csk4_x = float(l4.get("compression_vs_fp32", 0.0))
         left_lines = [
             f"ORACLE GOLD LABELS : {int(corp.get('oracle_gold_labels_used', 0))} (STRICT ZERO)",
             f"TRAIN/EVAL OVERLAP : {int(corp.get('train_holdout_overlap', 0))} (FIREWALL OK)",
-            f"DISCORDANT ROWS    : {int(corp.get('harvested_rows', 0))} VERIFIED CRYSTALS",
-            "TRUST REGION LOSS  : CE + 0.45*KL + 0.35*Phi4",
-            f"F14 Q4_0 RETENTION : {q4_cos:.4f} (ERASURE RISK)",
+            f"LEVER-3 DUAL REGIME: {int(corp.get('verified_rows', 0))} VERIF + {int(corp.get('lever3_ambiguous_rows', 0))} AMBIG",
+            f"F14 Q4_0 RETENTION : {q4_cos:.4f} (ERASURE!)",
             f"F14 F16  RETENTION : {f16_cos:.6f} (>0.999 PASS)",
-            f"CP/M .CPW PACK     : {cpw_b:,} B ({cpw_b // 128} SECTORS)",
-            f"CSPC RECON COSINE  : {cpw_cos:.6f} (C99 CRC-32C)",
-            f"EQ-18 MEAN D_JS    : {float(hd.get('mean_djs', 0.0)):.4f} (GATE <0.25)",
+            f"CSPC .CPW (INT8)   : {cpw_b:,} B ({cpw_b // 128} SECT)",
+            f"CSPC RECON COSINE  : {cpw_cos:.6f} (CRC-32C)",
+            f"LEVER-4 CSK4 .CPW  : {csk4_b:,} B ({csk4_x:.2f}x < FP32)",
+            f"EQ-18 MEAN/MAX D_JS: {float(hd.get('mean_djs', 0.0)):.3f} / {float(hd.get('max_djs', 0.0)):.3f} b",
             f"HELDOUT-16 EXAM    : {int(hd.get('before_correct', 0))}->{int(hd.get('after_correct', 0))}/{int(hd.get('total', 16))}",
-            "SYMPY PROOF B23    : PROVED (D_JS <= KL/2)",
+            f"PROMOTION GATE     : {pgate}",
         ]
         yy = ly0 + 58
         for ln in left_lines:
-            eng.vst_color(hnd, green if ("STRICT ZERO" in ln or "PASS" in ln or "PROVED" in ln or "FIREWALL" in ln) else ink)
+            col = ink
+            if "ERASURE" in ln or "BLOCKED" in ln:
+                col = red
+            elif "STRICT ZERO" in ln or "PASS" in ln or "FIREWALL" in ln or "PROMOTE" in ln:
+                col = green
+            eng.vst_color(hnd, col)
             eng.v_gtext(hnd, lx0 + 14, yy, ln)
             yy += 30
 
@@ -733,6 +810,7 @@ __all__ = [
     "LEVER2_SELFPLAY_CONTRACT",
     "evaluate_cycle18_lever2_before_after",
     "harvest_zero_label_dk_discordant_corpus",
+    "is_nontrivial_ast_python",
     "render_cycle18_lever2_vdi_4backends",
     "run_cycle18_lever2_selfplay_lora",
 ]
