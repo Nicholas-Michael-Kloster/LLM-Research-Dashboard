@@ -35,6 +35,10 @@ from .gem_tomography_engine import (
     inspect_local_gguf_vault,
     probe_whitebox_frame,
 )
+from .gem_tomography_variants import (
+    explain_tomography_target,
+    get_variants_catalog,
+)
 
 TOMOGRAPHY_VIEW_CONTRACT: str = "gem-model-tomography-gtk3-view/v1.0"
 TOMOGRAPHY_ASSETS_DIR: Path = Path(__file__).resolve().parent / "tomography_assets"
@@ -107,6 +111,7 @@ class GemTomographyServer:
         self._lock = threading.Lock()
         self._cached_whitebox: dict[str, Any] | None = None
         self._cached_atlas: dict[str, Any] = get_architecture_atlas()
+        self._cached_variants: dict[str, Any] = get_variants_catalog()
 
     @property
     def port(self) -> int:
@@ -118,15 +123,22 @@ class GemTomographyServer:
     def base_url(self) -> str:
         return f"http://{self._host}:{self.port}"
 
-    def _current_snapshot(self, *, tau: float = 0.12, selected_model: str | None = None) -> dict[str, Any]:
+    def _current_snapshot(
+        self,
+        *,
+        tau: float = 0.12,
+        selected_model: str | None = None,
+        selected_seq: int | None = None,
+    ) -> dict[str, Any]:
         st = dict(self._get_live_state() or {})
         with self._lock:
             wb = dict(self._cached_whitebox) if isinstance(self._cached_whitebox, dict) else None
+        seq_pick = selected_seq if (selected_seq is not None and selected_seq > 0) else st.get("selected_seq")
         return build_tomography_snapshot(
             st.get("events") or (),
             live_hud=st.get("live_hud"),
             session_id=str(st.get("session_id") or "live"),
-            selected_seq=st.get("selected_seq"),
+            selected_seq=seq_pick,
             tau=tau,
             selected_model=selected_model,
             whitebox_frame=wb,
@@ -194,7 +206,7 @@ class GemTomographyServer:
 
                     if path.startswith("/assets/"):
                         fname = Path(path[len("/assets/"):]).name
-                        if not fname or fname not in ("three.min.js", "tomography.js"):
+                        if not fname or fname not in ("three.min.js", "tomography.js", "tomography_variants.js"):
                             self._send_json({"ok": False, "error": "asset not allowed"}, status=404)
                             return
                         asset_p = (TOMOGRAPHY_ASSETS_DIR / fname).resolve()
@@ -208,15 +220,22 @@ class GemTomographyServer:
                         self._send_json({
                             "ok": True,
                             "contract": TOMOGRAPHY_CONTRACT,
+                            "variant_count": int(outer._cached_variants.get("count", 100)),
                             "port": outer.port,
                             "constitutional": constitutional_metadata(),
                         })
                         return
 
+                    if path == "/api/variants":
+                        self._send_json(outer._cached_variants)
+                        return
+
                     if path == "/api/snapshot":
                         tau = float((qs.get("tau") or ["0.12"])[0]) if qs.get("tau") else 0.12
                         model = (qs.get("model") or [None])[0]
-                        self._send_json(outer._current_snapshot(tau=tau, selected_model=model))
+                        seq_raw = (qs.get("seq") or [None])[0]
+                        seq_val = int(seq_raw) if (seq_raw and str(seq_raw).isdigit()) else None
+                        self._send_json(outer._current_snapshot(tau=tau, selected_model=model, selected_seq=seq_val))
                         return
 
                     if path == "/api/atlas":
@@ -270,10 +289,25 @@ class GemTomographyServer:
                         self._send_json(res)
                         return
 
+                    if path == "/api/explain-local":
+                        tau = float(body.get("tau", 0.12))
+                        model = body.get("model")
+                        seq_val = int(body["seq"]) if str(body.get("seq") or "").isdigit() else None
+                        snap = outer._current_snapshot(tau=tau, selected_model=model, selected_seq=seq_val)
+                        target = body.get("target") if isinstance(body.get("target"), Mapping) else body
+                        self._send_json(explain_tomography_target(target, snapshot=snap))
+                        return
+
                     if path == "/api/ui-action":
                         if outer._on_ui_action is not None:
                             try:
-                                out = dict(outer._on_ui_action(body) or {})
+                                act_payload = dict(body)
+                                if str(act_payload.get("action") or "").strip().lower() == "explain":
+                                    tau = float(act_payload.get("tau", 0.12))
+                                    model = act_payload.get("model")
+                                    seq_val = int(act_payload["seq"]) if str(act_payload.get("seq") or "").isdigit() else None
+                                    act_payload["_snapshot"] = outer._current_snapshot(tau=tau, selected_model=model, selected_seq=seq_val)
+                                out = dict(outer._on_ui_action(act_payload) or {})
                                 out.setdefault("ok", True)
                                 self._send_json(out)
                                 return
@@ -351,7 +385,7 @@ class GemTomographyView:
         self._title_lbl = Gtk.Label(xalign=0.0)
         self._title_lbl.set_markup(
             "<b>Model Tomography Observatory</b>  "
-            "<span alpha='65%'>3D Neural Internals · Homage to Dorothy McEwen Kildall</span>"
+            "<span alpha='65%'>100 Live Views · Right-Click Anything to Ask 'What Is This?' · Homage to Dorothy McEwen Kildall</span>"
         )
         tbar.pack_start(self._title_lbl, False, False, 4)
 
@@ -544,6 +578,8 @@ class GemTomographyView:
                     return False
 
                 wv.connect("decide-policy", _decide_policy)
+                # Suppress WebKit2 default browser context menu so GEM's right-click "What is this?" menu always leads
+                wv.connect("context-menu", lambda *_args: True)
                 wv.set_hexpand(True)
                 wv.set_vexpand(True)
                 self._web_host.pack_start(wv, True, True, 0)

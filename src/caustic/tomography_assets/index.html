@@ -165,9 +165,113 @@
   .hud-meta { color: var(--muted); font-size: 0.69rem; margin-top: 2px; }
 
   .stage-bar {
-    display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 5px;
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
     padding: 6px 10px; background: var(--chrome); border-bottom: 1px solid var(--border); flex-shrink: 0;
   }
+  .stage-bar-group { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  #variantCanvas2d {
+    display: none; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 12; cursor: default;
+  }
+  /* Universal Right-Click "What Is This?" Context Menu */
+  #gemCtxMenu {
+    display: none; position: fixed; z-index: 4200; min-width: 268px; max-width: 340px;
+    background: #10131C; border: 1px solid var(--border-strong); border-radius: 10px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72); padding: 5px; font-size: 0.76rem;
+  }
+  .gcm-head {
+    padding: 5px 9px 6px; font-size: 0.67rem; font-weight: 700; color: var(--gold);
+    letter-spacing: 0.04em; border-bottom: 1px solid var(--border); margin-bottom: 4px;
+    font-family: ui-monospace, monospace;
+  }
+  .gcm-item {
+    display: block; width: 100%; text-align: left; background: transparent; color: var(--text);
+    border: 0; border-radius: 6px; padding: 6px 9px; font-size: 0.75rem; font-weight: 600; cursor: pointer;
+  }
+  .gcm-item:hover { background: var(--active-bg); color: #FFFFFF; }
+  .gcm-item.gcm-primary { color: #93C5FD; background: rgba(59, 130, 246, 0.10); }
+  .gcm-item.gcm-primary:hover { background: rgba(59, 130, 246, 0.25); }
+  .gcm-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+
+  /* Floating 0-Token Plain-English Explanation Card */
+  #gemExplainCard {
+    display: none; position: fixed; z-index: 4100; width: 420px; max-width: calc(100vw - 24px);
+    background: #101420; border: 1px solid var(--border-strong); border-radius: 12px;
+    box-shadow: 0 20px 52px rgba(0, 0, 0, 0.76); padding: 13px 15px; font-size: 0.78rem;
+  }
+  .gec-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+  .gec-head h4 { margin: 3px 0 0; font-size: 0.94rem; color: var(--text); }
+  .gec-pill {
+    display: inline-block; font-size: 0.65rem; font-weight: 700; font-family: ui-monospace, monospace;
+    color: var(--emerald); background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.35);
+    border-radius: 999px; padding: 1px 8px;
+  }
+  .gec-x {
+    background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
+    border-radius: 6px; width: 26px; height: 26px; font-size: 1rem; cursor: pointer; line-height: 1;
+  }
+  .gec-x:hover { color: #fff; border-color: var(--blue); }
+  .gec-note {
+    background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #FDE68A; border-radius: 7px; padding: 6px 8px; font-size: 0.72rem; margin-bottom: 8px;
+  }
+  .gec-sec { margin-bottom: 7px; color: #E5E7EB; line-height: 1.42; }
+  .gec-sec strong { color: var(--gold); }
+  .gec-live {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 7px;
+    padding: 6px 8px; margin-bottom: 8px; font-family: ui-monospace, monospace; font-size: 0.71rem; color: var(--emerald);
+  }
+  .gec-tech {
+    font-family: ui-monospace, monospace; font-size: 0.69rem; color: var(--muted);
+    border-top: 1px solid var(--border); padding-top: 6px; margin-bottom: 9px;
+  }
+  .gec-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+
+  /* 100-Variant Tailored Gallery Modal */
+  #variantGalleryModal {
+    display: none; position: fixed; inset: 0; z-index: 3800; background: rgba(5, 7, 12, 0.86);
+    backdrop-filter: blur(5px); align-items: center; justify-content: center; padding: 18px;
+  }
+  #variantGalleryModal.open { display: flex; }
+  .vg-dialog {
+    width: min(1180px, 96vw); height: min(86vh, 820px); background: var(--panel);
+    border: 1px solid var(--border-strong); border-radius: 14px; display: flex; flex-direction: column;
+    overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+  }
+  .vg-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 16px; background: var(--chrome); border-bottom: 1px solid var(--border);
+  }
+  .vg-head h3 { margin: 0; font-size: 1.02rem; color: var(--text); }
+  .vg-head small { display: block; font-size: 0.73rem; color: var(--muted); }
+  .vg-filters {
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .vg-filter-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .vg-filter-row input {
+    flex: 1; min-width: 210px; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px; font-size: 0.78rem;
+  }
+  .vg-grid {
+    flex: 1; overflow-y: auto; padding: 12px 16px;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(238px, 1fr)); gap: 9px; align-content: start;
+  }
+  .vg-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
+    padding: 9px 10px; cursor: pointer; transition: 0.13s; display: flex; flex-direction: column; gap: 3px;
+  }
+  .vg-card:hover { border-color: var(--blue); background: rgba(59, 130, 246, 0.10); transform: translateY(-1px); }
+  .vg-card.active { border-color: var(--pink); background: rgba(236, 72, 153, 0.14); }
+  .vg-top { display: flex; align-items: center; gap: 6px; font-size: 0.67rem; font-family: ui-monospace, monospace; }
+  .vg-num { color: var(--gold); font-weight: 700; }
+  .vg-fam { color: var(--muted); margin-right: auto; }
+  .vg-star {
+    background: transparent; border: 0; color: var(--muted); font-size: 0.9rem; cursor: pointer; padding: 0 3px;
+  }
+  .vg-star.on, .vg-star:hover { color: #FACC15; }
+  .vg-name { font-size: 0.82rem; font-weight: 700; color: var(--text); }
+  .vg-tag { font-size: 0.72rem; color: var(--muted); line-height: 1.32; }
+  .vg-best { font-size: 0.67rem; color: var(--emerald); margin-top: 2px; }
   .hud-hint {
     position: absolute; bottom: 7px; left: 10px; pointer-events: none; z-index: 20;
     background: var(--hud-bg); color: var(--muted); font-size: 0.68rem; padding: 3px 8px; border-radius: 6px;
@@ -191,7 +295,8 @@
   #hoverTip {
     display: none; position: absolute; pointer-events: none; z-index: 30;
     background: var(--hud-bg); color: var(--gold); border: 1px solid var(--blue);
-    padding: 4px 8px; border-radius: 6px; font-size: 0.73rem; font-weight: 600; white-space: nowrap;
+    padding: 4px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: 600;
+    white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis;
   }
 
   /* Synchronized 3-Plane Orthogonal Tomography Slice Strip */
@@ -465,16 +570,30 @@
     </aside>
 
     <div class="stage-wrap">
-      <div class="stage-bar" role="toolbar" aria-label="3D viewport quick actions">
-        <button type="button" class="ctl-btn" id="btnTour">Guided Tour</button>
-        <button type="button" class="ctl-btn" id="btnMeasure">Measure</button>
-        <button type="button" class="ctl-btn" id="btnLabels3D">3D Labels</button>
-        <button type="button" class="ctl-btn" id="btnSnapshot">Save PNG</button>
-        <button type="button" class="ctl-btn" id="btnToggleStrip">Hide Slice Strip</button>
-        <button type="button" class="ctl-btn pink" id="btnRawDrawer">Raw Rows Drawer</button>
+      <div class="stage-bar" role="toolbar" aria-label="Live telemetry variant switcher and viewport tools">
+        <div class="stage-bar-group">
+          <button type="button" class="ctl-btn" id="btnVarPrev" title="Previous telemetry visual variant">&#8249;</button>
+          <button type="button" class="ctl-btn active" id="btnVariantPicker" title="Choose from 100 tailored live telemetry views">View #31 · Classic Brain (100 &#9662;)</button>
+          <button type="button" class="ctl-btn" id="btnVarNext" title="Next telemetry visual variant">&#8250;</button>
+          <button type="button" class="ctl-btn" id="btnVarSimple" style="border-color:rgba(52,211,153,0.45);color:#A7F3D0;" title="Confused? Switch instantly to the Level-1 Plain-English Traffic Light view (#01)">Simple View</button>
+          <button type="button" class="ctl-btn" id="btnVarRandom" title="Try a random visual variant from all 100">Shuffle</button>
+          <button type="button" class="ctl-btn" id="btnFlowPause" title="Pause live updates to step through telemetry at your own pace">Pause</button>
+          <button type="button" class="ctl-btn" id="btnFlowPrev" title="Step backward one trace event">&#9664;</button>
+          <button type="button" class="ctl-btn" id="btnFlowNext" title="Step forward one trace event">&#9654;</button>
+          <button type="button" class="ctl-btn" id="btnFlowLatest" title="Jump to latest live event">Latest</button>
+        </div>
+        <div class="stage-bar-group">
+          <button type="button" class="ctl-btn" id="btnTour">Guided Tour</button>
+          <button type="button" class="ctl-btn" id="btnMeasure">Measure</button>
+          <button type="button" class="ctl-btn" id="btnLabels3D">3D Labels</button>
+          <button type="button" class="ctl-btn" id="btnSnapshot">Save PNG</button>
+          <button type="button" class="ctl-btn" id="btnToggleStrip">Hide Slice Strip</button>
+          <button type="button" class="ctl-btn pink" id="btnRawDrawer">Raw Rows Drawer</button>
+        </div>
       </div>
 
-      <div id="viewport3d" aria-label="Interactive 3D WebGL2 Model Tomography Canvas">
+      <div id="viewport3d" aria-label="Interactive 3D WebGL2 &amp; 100-Variant Live Telemetry Canvas">
+        <canvas id="variantCanvas2d" aria-label="2D Live Telemetry Variant Canvas"></canvas>
         <div class="hud-tl">
           <div id="hudCoord" class="hud-mni">MODEL · L12/24 · gamma_ID=0</div>
           <div id="hudMeta" class="hud-meta">Loading live GEM telemetry bus...</div>
@@ -488,7 +607,7 @@
         </div>
         <div id="legendBox" class="legend-box"></div>
         <canvas id="compass3d" width="72" height="72" title="3D Coordinate Compass (A=Attn, M=MLP, S=Simplex, E=Embed, T=Time)" style="position:absolute;bottom:30px;left:10px;z-index:20;pointer-events:none;"></canvas>
-        <div class="hud-hint">Drag: Orbit · Shift/Right-Drag: Pan · Scroll: Zoom · Click any assembly or model beacon · WASD/Arrows: Orbit · R: Reset</div>
+        <div class="hud-hint">Right-Click Anything: What Is This? · Drag: Orbit · Right-Drag: Pan · Scroll: Zoom · 100 Views Available</div>
         <div id="hoverTip"></div>
       </div>
 
@@ -756,7 +875,38 @@
   <div id="lb-caption"></div>
 </div>
 
+<!-- 100-Variant Tailored Live Telemetry Gallery Modal -->
+<div id="variantGalleryModal" role="dialog" aria-modal="true" aria-label="100 Live Telemetry Visual Variants Gallery">
+  <div class="vg-dialog">
+    <div class="vg-head">
+      <div>
+        <h3>100 Live Telemetry Views &amp; Tailored Perspectives</h3>
+        <small>Everyone takes in data differently. Every view reads the exact same live SHA-384 telemetry stream. Star (&#9733;) your favorites or right-click any card to ask "What is this?"</small>
+      </div>
+      <button type="button" class="btn-sm" id="btnCloseVariantGallery">Close</button>
+    </div>
+    <div class="vg-filters">
+      <div class="vg-filter-row">
+        <input id="variantSearchInput" type="search" placeholder="Search all 100 views (e.g. simple, traffic light, subway, radar, helix, CERN, GEM, colorblind, zen)..." autocomplete="off"/>
+        <button type="button" class="qpill" data-vclarity="1">L1 Plain English</button>
+        <button type="button" class="qpill" data-vclarity="2">L2 Charts &amp; Metaphors</button>
+        <button type="button" class="qpill" data-vclarity="3">L3 3D &amp; Systems</button>
+        <button type="button" class="qpill" data-vclarity="4">L4 Interpretability</button>
+        <button type="button" class="qpill" data-vclarity="5">L5 Frontier Math</button>
+      </div>
+      <div class="vg-filter-row" id="variantFamilyPills"></div>
+      <div id="variantFilterCount" style="font-size:0.71rem;color:var(--muted);font-family:ui-monospace,monospace;">Loading 100 views...</div>
+    </div>
+    <div id="variantCardsGrid" class="vg-grid"></div>
+  </div>
+</div>
+
+<!-- Universal Right-Click "What Is This?" Context Menu & 0-Token Explanation Card -->
+<div id="gemCtxMenu" role="menu" aria-label="Explain Anything Context Menu"></div>
+<div id="gemExplainCard" role="dialog" aria-label="Instant 0-Token Explanation"></div>
+
 <script src="/assets/three.min.js"></script>
+<script src="/assets/tomography_variants.js"></script>
 <script src="/assets/tomography.js"></script>
 </body>
 </html>

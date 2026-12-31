@@ -48,6 +48,12 @@
   let sweepHitList = [];
   let measurePts = [];
   let tourIdx = -1;
+  let selectedSeq = 0;
+  let variantsCtrl = null;
+  let alt3DGroup = null;
+  let alt3DClickables = [];
+  let alt3DAnimators = [];
+  let currentEngine = '3d_brain'; // 3d_brain | 3d_scene | 2d_canvas
 
   // ---- Utility Helpers ----
   const $ = (id) => document.getElementById(id);
@@ -913,6 +919,92 @@
     }
   }
 
+  function active3DClickables() {
+    if (currentEngine === '3d_scene') return alt3DClickables;
+    const extra = simplexGroup ? simplexGroup.children : [];
+    return clickableMeshes.concat(extra);
+  }
+
+  function applyActiveVariant(variant) {
+    if (!variant) return;
+    currentEngine = variant.engine || '3d_brain';
+    const c2d = $('variantCanvas2d');
+    const compass = $('compass3d');
+    const hudHint = document.querySelector('.hud-hint');
+    const hudTl = document.querySelector('.hud-tl');
+    const legBox = $('legendBox');
+    const callouts = $('calloutLayer');
+    const hoverTip = $('hoverTip');
+    if (hoverTip) hoverTip.style.display = 'none';
+
+    // Tear down any previous 3D non-brain scene cleanly
+    if (alt3DGroup && scene) {
+      scene.remove(alt3DGroup);
+      alt3DGroup = null;
+      alt3DClickables = [];
+      alt3DAnimators = [];
+    }
+
+    if (currentEngine === '2d_canvas') {
+      if (c2d) c2d.style.display = 'block';
+      if (renderer && renderer.domElement) renderer.domElement.style.visibility = 'hidden';
+      if (compass) compass.style.display = 'none';
+      if (hudHint) hudHint.style.display = 'none';
+      if (hudTl) hudTl.style.display = 'none';
+      if (legBox) legBox.style.display = 'none';
+      if (callouts) callouts.style.display = 'none';
+      if (window.__TOMOGRAPHY_VARIANTS && c2d) {
+        window.__TOMOGRAPHY_VARIANTS.render2DVariant(c2d, variant, snapshot, state.tau, performance.now() * 0.001);
+      }
+      return;
+    }
+
+    // 3D WebGL2 engine (either 3d_brain or 3d_scene)
+    if (c2d) c2d.style.display = 'none';
+    if (renderer && renderer.domElement) renderer.domElement.style.visibility = 'visible';
+    if (compass) compass.style.display = 'block';
+    if (hudHint) hudHint.style.display = 'block';
+    if (hudTl) hudTl.style.display = 'block';
+
+    if (currentEngine === '3d_scene') {
+      if (rootGroup) rootGroup.visible = false;
+      if (frameSag) frameSag.visible = false;
+      if (frameCor) frameCor.visible = false;
+      if (frameAx) frameAx.visible = false;
+      if (reticleMesh) reticleMesh.visible = false;
+      if (hasThree && scene && window.__TOMOGRAPHY_VARIANTS) {
+        const built = window.__TOMOGRAPHY_VARIANTS.build3DAltScene(window.THREE, variant.renderer, snapshot, state.tau);
+        alt3DGroup = built.group;
+        alt3DClickables = built.clickables || [];
+        alt3DAnimators = built.animators || [];
+        scene.add(alt3DGroup);
+      }
+      setCameraPreset('hero');
+      return;
+    }
+
+    // 3d_brain mode: show sculpted dual-hemisphere neural manifold and apply preset config
+    if (rootGroup) rootGroup.visible = true;
+    const cfg = variant.config || {};
+    if (cfg.shader_mode) setRenderMode(cfg.shader_mode);
+    if (typeof cfg.opacity === 'number') {
+      state.opacity = cfg.opacity;
+      if ($('sliderOpacity')) $('sliderOpacity').value = Math.round(cfg.opacity * 100);
+      if ($('lblOpacity')) $('lblOpacity').textContent = Math.round(cfg.opacity * 100) + '%';
+    }
+    if (typeof cfg.explode === 'number') {
+      state.explode = cfg.explode;
+      if ($('sliderExplode')) $('sliderExplode').value = Math.round(cfg.explode * 100);
+      if ($('lblExplode')) $('lblExplode').textContent = Math.round(cfg.explode * 100) + '%';
+    }
+    if (typeof cfg.clip === 'boolean') {
+      state.clipEnabled = cfg.clip;
+      if ($('chkClip')) $('chkClip').checked = cfg.clip;
+    }
+    if (cfg.preset) setCameraPreset(cfg.preset);
+    applyShaderAndLayerState();
+  }
+
   function bindViewportInteractions() {
     const dom = renderer.domElement;
     const raycaster = new THREE.Raycaster();
@@ -922,13 +1014,17 @@
     dom.addEventListener('pointerdown', (e) => {
       dom.setPointerCapture(e.pointerId);
       camCtrl.dragging = true;
+      camCtrl.downButton = e.button;
       camCtrl.panning = e.button === 2 || e.shiftKey;
       camCtrl.lastX = e.clientX;
       camCtrl.lastY = e.clientY;
       camCtrl.downX = e.clientX;
       camCtrl.downY = e.clientY;
     });
-    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+    dom.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
 
     dom.addEventListener('pointermove', (e) => {
       const rect = dom.getBoundingClientRect();
@@ -950,10 +1046,10 @@
       mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(mouse, camera);
-      const hits = raycaster.intersectObjects(clickableMeshes, false);
+      const hits = raycaster.intersectObjects(active3DClickables(), false);
       if (hits.length && hits[0].object.userData.label) {
-        hoverTip.textContent = hits[0].object.userData.label;
-        hoverTip.style.left = Math.min(rect.width - 220, e.clientX - rect.left + 14) + 'px';
+        hoverTip.textContent = hits[0].object.userData.label + '  (Right-click: What is this?)';
+        hoverTip.style.left = Math.min(rect.width - 260, e.clientX - rect.left + 14) + 'px';
         hoverTip.style.top = Math.max(8, e.clientY - rect.top - 28) + 'px';
         hoverTip.style.display = 'block';
         dom.style.cursor = 'pointer';
@@ -965,6 +1061,7 @@
 
     dom.addEventListener('pointerup', (e) => {
       const moved = Math.hypot(e.clientX - (camCtrl.downX || 0), e.clientY - (camCtrl.downY || 0));
+      const wasRight = camCtrl.downButton === 2 || e.button === 2;
       camCtrl.dragging = false;
       camCtrl.panning = false;
       if (moved < 5) {
@@ -972,7 +1069,32 @@
         mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(mouse, camera);
-        const hits = raycaster.intersectObjects(clickableMeshes, false);
+        const hits = raycaster.intersectObjects(active3DClickables(), false);
+
+        if (wasRight && variantsCtrl) {
+          const av = variantsCtrl.getActiveVariant();
+          if (hits.length) {
+            const ud = hits[0].object.userData || {};
+            variantsCtrl.showContextMenu(e.clientX, e.clientY, {
+              kind: ud.kind || 'assembly',
+              key: ud.key || '',
+              model_id: ud.modelId || '',
+              label: ud.label || '3D Neural Element',
+              plain: ud.plain || '',
+              detail: ud.detail || '',
+            });
+          } else {
+            variantsCtrl.showContextMenu(e.clientX, e.clientY, {
+              kind: 'stage',
+              key: av ? av.id : 'v031',
+              variant_id: av ? av.id : 'v031',
+              label: av ? `View #${String(av.number).padStart(2, '0')}: ${av.name}` : '3D Model Tomography Stage',
+              plain: av ? av.plain_english : '',
+            });
+          }
+          return;
+        }
+
         if (hits.length) {
           const hit = hits[0];
           if (state.measureMode) {
@@ -1002,6 +1124,9 @@
     });
 
     window.addEventListener('resize', () => {
+      if (currentEngine === '2d_canvas' && $('variantCanvas2d') && variantsCtrl && variantsCtrl.getActiveVariant() && window.__TOMOGRAPHY_VARIANTS) {
+        window.__TOMOGRAPHY_VARIANTS.render2DVariant($('variantCanvas2d'), variantsCtrl.getActiveVariant(), snapshot, state.tau, performance.now() * 0.001);
+      }
       if (!renderer || !container) return;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
@@ -1124,23 +1249,35 @@
     camera.lookAt(camCtrl.pan);
 
     const tSec = ts * 0.001;
+    if (currentEngine === '2d_canvas') {
+      const c2d = $('variantCanvas2d');
+      const av = variantsCtrl ? variantsCtrl.getActiveVariant() : null;
+      if (c2d && av && window.__TOMOGRAPHY_VARIANTS) {
+        window.__TOMOGRAPHY_VARIANTS.render2DVariant(c2d, av, snapshot, state.tau, tSec);
+      }
+      return;
+    }
+
     shellMaterials.forEach((m) => { m.uniforms.uTime.value = tSec; });
 
-    // Animate neural token pulses along active circuit curves
-    pulseParticles.forEach((p) => {
-      const show = state.layers.pulses && (!state.activeCircuit || state.activeCircuit === p.circuit);
-      p.mesh.visible = show;
-      if (show) {
-        p.t = (p.t + dt * p.speed) % 1.0;
-        p.curve.getPointAt(p.t, p.mesh.position);
-      }
-    });
-
-    if (simplexGroup) simplexGroup.rotation.y = tSec * 0.25;
+    if (currentEngine === '3d_scene') {
+      alt3DAnimators.forEach((fn) => { try { fn(tSec); } catch (_e) {} });
+    } else {
+      // Animate neural token pulses along active circuit curves
+      pulseParticles.forEach((p) => {
+        const show = state.layers.pulses && (!state.activeCircuit || state.activeCircuit === p.circuit);
+        p.mesh.visible = show;
+        if (show) {
+          p.t = (p.t + dt * p.speed) % 1.0;
+          p.curve.getPointAt(p.t, p.mesh.position);
+        }
+      });
+      if (simplexGroup) simplexGroup.rotation.y = tSec * 0.25;
+    }
 
     renderer.render(scene, camera);
     drawCompass();
-    if (state.labels3D) updateCallouts3D();
+    if (state.labels3D && currentEngine === '3d_brain') updateCallouts3D();
   }
 
   // ---- Synchronized 3-Plane Orthogonal Tomography Slice Renderer ----
@@ -1704,8 +1841,11 @@
       const res = await apiPost('/api/ask', { question: q, tau: state.tau, model: state.selectedModelId });
       appendChatMsg(targetFeed, 'zoe', res.answer || 'No response.', res.badge);
       const d = res.directives || {};
+      if (d.variant_id && variantsCtrl) {
+        variantsCtrl.selectVariant(d.variant_id);
+      }
       if (d.focus_model) { state.selectedModelId = d.focus_model; await fetchSnapshot(); }
-      if (d.mode) setRenderMode(d.mode);
+      if (d.mode && !d.variant_id) setRenderMode(d.mode);
       if (typeof d.opacity === 'number') {
         state.opacity = d.opacity;
         $('sliderOpacity').value = Math.round(d.opacity * 100);
@@ -1780,12 +1920,18 @@
     try {
       const qs = new URLSearchParams({ tau: state.tau.toFixed(3) });
       if (state.selectedModelId) qs.set('model', state.selectedModelId);
+      if (selectedSeq > 0) qs.set('seq', String(selectedSeq));
       snapshot = await apiGet('/api/snapshot?' + qs.toString());
       renderHudAndInspector();
       rebuildSimplexAttractors();
       rebuildModelConstellation();
       renderAllSlices();
       applyShaderAndLayerState();
+      if (currentEngine === '3d_scene' && variantsCtrl && variantsCtrl.getActiveVariant()) {
+        applyActiveVariant(variantsCtrl.getActiveVariant());
+      } else if (currentEngine === '2d_canvas' && variantsCtrl && variantsCtrl.getActiveVariant() && window.__TOMOGRAPHY_VARIANTS) {
+        window.__TOMOGRAPHY_VARIANTS.render2DVariant($('variantCanvas2d'), variantsCtrl.getActiveVariant(), snapshot, state.tau, performance.now() * 0.001);
+      }
       if (state.activeTab === 'sweeps') renderSweepsTab();
       if (state.activeTab === 'atlas') renderAtlasTab();
       if (state.activeTab === 'replays') renderReplaysTab();
@@ -1794,10 +1940,131 @@
     }
   }
 
+  function stepFlowEvent(delta) {
+    const pts = (snapshot && snapshot.sweep_points) || [];
+    if (!pts.length) return;
+    state.followLive = false;
+    if ($('btnFlowPause')) { $('btnFlowPause').classList.add('active'); $('btnFlowPause').textContent = 'Resume'; }
+    if ($('btnFreezeLive')) $('btnFreezeLive').classList.add('active');
+    if ($('btnFollowLive')) $('btnFollowLive').classList.remove('active');
+    const seqs = pts.map((p) => Number(p.seq || 0)).filter((x) => x > 0);
+    if (!seqs.length) return;
+    const idx = seqs.indexOf(selectedSeq);
+    const nxt = idx >= 0 ? Math.max(0, Math.min(seqs.length - 1, idx + delta)) : (delta < 0 ? seqs.length - 1 : 0);
+    selectedSeq = seqs[nxt];
+    apiPost('/api/ui-action', { action: 'select_seq', seq: selectedSeq }).catch(() => {});
+    fetchSnapshot();
+  }
+
+  function resolveDomExplainTarget(el) {
+    const sel = String((window.getSelection && window.getSelection().toString()) || '').trim();
+    if (!el) return { kind: 'element', key: '', label: 'Model Tomography Observatory', selected_text: sel };
+    const id = el.id || '';
+    if (id === 'sliceAxial') return { kind: 'slice', key: 'slice_axial', label: 'Axial Slice (Z): Layer x Head', selected_text: sel };
+    if (id === 'sliceCoronal') return { kind: 'slice', key: 'slice_coronal', label: 'Coronal Slice (Y): Step x Simplex', selected_text: sel };
+    if (id === 'sliceSagittal') return { kind: 'slice', key: 'slice_sagittal', label: 'Sagittal Slice (X): Model x Case', selected_text: sel };
+    if (id === 'sliderTau' || el.closest('#tauBox')) return { kind: 'control', key: 'slider_tau', label: 'Metacognition Threshold Slider (tau)', selected_text: sel };
+    if (id === 'btnRawDrawer') return { kind: 'control', key: 'raw_drawer', label: 'Collapsible Raw Rows Drawer', selected_text: sel };
+    if (id === 'btnVariantPicker' || id === 'btnVarSimple' || id === 'btnVarRandom' || id === 'btnVarPrev' || id === 'btnVarNext') {
+      return { kind: 'control', key: 'variant_picker', label: '100 Visual Telemetry Variants Switcher', selected_text: sel };
+    }
+    if (el.closest('.copilot-card')) return { kind: 'control', key: 'copilot', label: 'Zoe 3D Telemetry Co-Pilot', selected_text: sel };
+    const btn = el.closest('button, label, tr, .kpi-card, .plate-card, .insp-kv');
+    const txt = ((btn && btn.textContent) || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 72);
+    return {
+      kind: sel ? 'selection' : 'control',
+      key: id || (btn && btn.dataset && (btn.dataset.mode || btn.dataset.circuit || btn.dataset.tab)) || '',
+      label: sel ? `Selection: "${sel.slice(0, 48)}"` : (txt || 'Model Tomography Control'),
+      selected_text: sel,
+    };
+  }
+
+  function wireUniversalRightClickAnd2D() {
+    const c2d = $('variantCanvas2d');
+    const hoverTip = $('hoverTip');
+    if (c2d && window.__TOMOGRAPHY_VARIANTS) {
+      c2d.addEventListener('pointermove', (e) => {
+        const r = c2d.getBoundingClientRect();
+        const hit = window.__TOMOGRAPHY_VARIANTS.findHitAt(e.clientX - r.left, e.clientY - r.top);
+        if (hit && hit.label) {
+          hoverTip.textContent = hit.label + '  (Right-click: What is this?)';
+          hoverTip.style.left = Math.min(r.width - 260, e.clientX - r.left + 14) + 'px';
+          hoverTip.style.top = Math.max(8, e.clientY - r.top - 28) + 'px';
+          hoverTip.style.display = 'block';
+          c2d.style.cursor = 'pointer';
+        } else {
+          hoverTip.style.display = 'none';
+          c2d.style.cursor = 'default';
+        }
+      });
+      c2d.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!variantsCtrl) return;
+        const r = c2d.getBoundingClientRect();
+        const hit = window.__TOMOGRAPHY_VARIANTS.findHitAt(e.clientX - r.left, e.clientY - r.top);
+        const av = variantsCtrl.getActiveVariant();
+        if (hit) {
+          variantsCtrl.showContextMenu(e.clientX, e.clientY, hit);
+        } else {
+          variantsCtrl.showContextMenu(e.clientX, e.clientY, {
+            kind: 'variant',
+            key: av ? av.id : 'v001',
+            variant_id: av ? av.id : 'v001',
+            label: av ? `View #${String(av.number).padStart(2, '0')}: ${av.name}` : 'Live Telemetry View',
+            plain: av ? av.plain_english : '',
+          });
+        }
+      });
+    }
+
+    // Global right-click across all docks, sliders, slices, inspector, Sweeps, Ask Zoe, Atlas, Vault
+    document.addEventListener('contextmenu', (e) => {
+      if (e.target && (e.target.closest('#gemCtxMenu') || e.target.closest('.vg-card'))) return;
+      if (renderer && e.target === renderer.domElement) return;
+      if (c2d && e.target === c2d) return;
+      if (!variantsCtrl) return;
+      e.preventDefault();
+      const target = resolveDomExplainTarget(e.target);
+      variantsCtrl.showContextMenu(e.clientX, e.clientY, target);
+    });
+  }
+
   function wireControls() {
     document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
-    document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setRenderMode(b.dataset.mode)));
+    document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+      // Selecting a brain shader button switches cleanly back into 3D Brain engine
+      if (currentEngine !== '3d_brain' && variantsCtrl) {
+        const modeToVid = { tissue: 'v031', xray: 'v032', lobe: 'v033', aal: 'v034', connectome: 'v035', continuum: 'v036', biomech: 'v037', cad: 'v040' };
+        variantsCtrl.selectVariant(modeToVid[b.dataset.mode] || 'v031');
+      } else {
+        setRenderMode(b.dataset.mode);
+      }
+    }));
     document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => setCameraPreset(b.dataset.preset)));
+
+    if ($('btnFlowPause')) {
+      $('btnFlowPause').addEventListener('click', () => {
+        state.followLive = !state.followLive;
+        $('btnFlowPause').classList.toggle('active', !state.followLive);
+        $('btnFlowPause').textContent = state.followLive ? 'Pause' : 'Resume';
+        if ($('btnFollowLive')) $('btnFollowLive').classList.toggle('active', state.followLive);
+        if ($('btnFreezeLive')) $('btnFreezeLive').classList.toggle('active', !state.followLive);
+        if (state.followLive) { selectedSeq = 0; fetchSnapshot(); }
+      });
+    }
+    if ($('btnFlowPrev')) $('btnFlowPrev').addEventListener('click', () => stepFlowEvent(-1));
+    if ($('btnFlowNext')) $('btnFlowNext').addEventListener('click', () => stepFlowEvent(+1));
+    if ($('btnFlowLatest')) {
+      $('btnFlowLatest').addEventListener('click', () => {
+        selectedSeq = 0;
+        state.followLive = true;
+        if ($('btnFlowPause')) { $('btnFlowPause').classList.remove('active'); $('btnFlowPause').textContent = 'Pause'; }
+        if ($('btnFollowLive')) $('btnFollowLive').classList.add('active');
+        if ($('btnFreezeLive')) $('btnFreezeLive').classList.remove('active');
+        fetchSnapshot();
+      });
+    }
 
     $('btnAutoOrbit').addEventListener('click', (e) => {
       state.autoOrbit = !state.autoOrbit;
@@ -1931,18 +2198,25 @@
       window.dispatchEvent(new Event('resize'));
     });
     $('btnSnapshot').addEventListener('click', () => {
-      if (!renderer) return;
-      renderer.render(scene, camera);
-      const url = renderer.domElement.toDataURL('image/png');
+      let url = '';
+      const av = variantsCtrl ? variantsCtrl.getActiveVariant() : null;
+      if (currentEngine === '2d_canvas' && $('variantCanvas2d')) {
+        url = $('variantCanvas2d').toDataURL('image/png');
+      } else if (renderer) {
+        renderer.render(scene, camera);
+        url = renderer.domElement.toDataURL('image/png');
+      }
+      if (!url) return;
+      const modeTag = av ? `${av.id}_${av.renderer}` : state.mode;
       capturedSnapshots.unshift({
         url,
-        title: `${(snapshot && snapshot.active_model_id) || 'tomography'} (${state.mode})`,
-        mode: state.mode,
+        title: `${(snapshot && snapshot.active_model_id) || 'tomography'} (${av ? av.name : state.mode})`,
+        mode: modeTag,
         ts: new Date().toLocaleTimeString(),
       });
       const a = document.createElement('a');
       a.href = url;
-      a.download = `gem_tomography_${state.mode}.png`;
+      a.download = `gem_tomography_${modeTag}.png`;
       a.click();
     });
     $('btnRawDrawer').addEventListener('click', async () => {
@@ -2078,6 +2352,12 @@
           hits.push({ title: `${eq.symbol} - ${eq.name}`, sub: eq.formula, fn: () => { switchTab('tomography3d'); setRenderMode('continuum'); } });
         }
       });
+      const vcat = variantsCtrl && variantsCtrl.getCatalog();
+      ((vcat && vcat.variants) || []).forEach((v) => {
+        if (v.name.toLowerCase().includes(q) || v.family_name.toLowerCase().includes(q) || v.tagline.toLowerCase().includes(q) || String(v.number) === q) {
+          hits.push({ title: `View #${String(v.number).padStart(2, '0')}: ${v.name}`, sub: `${v.family_short} · ${v.clarity_label}`, fn: () => { switchTab('tomography3d'); variantsCtrl.selectVariant(v.id); } });
+        }
+      });
       gDrop.innerHTML = hits.length
         ? hits.slice(0, 10).map((h, i) => `<button type="button" class="g-item" data-gi="${i}"><strong>${esc(h.title)}</strong><span>${esc(h.sub)}</span></button>`).join('')
         : '<div class="g-empty">No matching model, assembly, or equation.</div>';
@@ -2098,14 +2378,49 @@
   }
 
   // ---- Boot ----
-  window.__TOMOGRAPHY_API = { setRenderMode, setCameraPreset, switchTab, selectModel, fetchSnapshot, triggerWhiteboxProbe };
+  window.__TOMOGRAPHY_API = {
+    setRenderMode,
+    setCameraPreset,
+    switchTab,
+    selectModel,
+    fetchSnapshot,
+    triggerWhiteboxProbe,
+    selectVariant: (id) => variantsCtrl && variantsCtrl.selectVariant(id),
+    openVariantGallery: () => variantsCtrl && variantsCtrl.openGallery(),
+    getActiveVariant: () => variantsCtrl && variantsCtrl.getActiveVariant(),
+    stepFlowEvent,
+  };
 
   async function boot() {
     init3DScene();
     wireControls();
-    appendChatMsg($('zoeDockFeed'), 'zoe', 'Zoe 3D Tomography Co-Pilot ready. Ask about any active model, say "glass x-ray", "explode layers", "preemptions", or "probe :8080".', 'Live Verifier');
+    if (window.__TOMOGRAPHY_VARIANTS) {
+      variantsCtrl = window.__TOMOGRAPHY_VARIANTS.createController({
+        onVariantSelected: (v) => {
+          switchTab('tomography3d');
+          applyActiveVariant(v);
+        },
+        onSelectModel: (mid) => selectModel(mid),
+        onAskCopilot: (q) => askZoe(q, $('zoeDockFeed')),
+        onUiAction: (payload) => apiPost('/api/ui-action', payload).catch(() => ({ ok: false })),
+        getTau: () => state.tau,
+        getModelId: () => state.selectedModelId,
+      });
+      variantsCtrl.wireUI();
+    }
+    wireUniversalRightClickAnd2D();
+    appendChatMsg($('zoeDockFeed'), 'zoe', 'Zoe 3D Tomography Co-Pilot ready with 100 live telemetry views. Right-click anything to ask "What is this?", or say "make it simpler", "subway map", "CERN detector", "3D helix", or "glass x-ray".', 'Live Verifier');
     try { atlasData = await apiGet('/api/atlas'); } catch (_e) { atlasData = null; }
+    try {
+      const vcat = await apiGet('/api/variants');
+      if (variantsCtrl && vcat && vcat.ok) {
+        variantsCtrl.setCatalog(vcat);
+      }
+    } catch (_e) {}
     await fetchSnapshot();
+    if (variantsCtrl && variantsCtrl.getActiveVariant()) {
+      applyActiveVariant(variantsCtrl.getActiveVariant());
+    }
     setInterval(() => {
       if (state.followLive && !document.hidden) fetchSnapshot();
     }, 2200);

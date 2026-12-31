@@ -417,6 +417,33 @@ GEM_COMPONENT_GLOSSARY: dict[str, dict[str, str]] = {
         ),
         "source": "src/caustic/gtk_app.py (trigger_merge_btw)",
     },
+    "tomography_view": {
+        "title": "Model Tomography Observatory (100 Live Telemetry Views)",
+        "summary": (
+            "Interactive live telemetry and 3D neural internals observatory with 100 selectable visual "
+            "variants (from Level-1 plain-English traffic lights and scorecards up to 3D neural/math "
+            "views, retro 1985 GEM desktops, and CERN-style instruments). Right-click any 3D part, "
+            "gauge, slice, or button to ask 'What is this?'."
+        ),
+        "source": "src/caustic/gem_tomography_view.py",
+    },
+    "raw_drawer_btn": {
+        "title": "Raw Rows Drawer Toggle",
+        "summary": (
+            "Expands or collapses the fill-bar trace table (All, By Model, Discordant, Preemptions, "
+            "Browser, Security) directly beneath the live telemetry view with Pause/Step flow navigation."
+        ),
+        "source": "src/caustic/gtk_app.py (toggle_bp_raw_drawer)",
+    },
+    "bp_flow_nav_bar": {
+        "title": "Fill-Bar Flow Navigation & Pause Controls",
+        "summary": (
+            "Controls data-flow tracking on the Baobab fill-bar trace table: Pause or Follow Live "
+            "(auto-pauses when you scroll up so rows stop jumping), step Prev/Next event, jump "
+            "between alerts, Expand/Collapse model folders, or maximize the table height."
+        ),
+        "source": "src/caustic/gtk_app.py (_build_bp_panel)",
+    },
 }
 
 # Keyword glossary for O'Reilly-style highlighted text or metric labels anywhere in GEM.
@@ -555,6 +582,18 @@ METRIC_TERM_GLOSSARY: tuple[tuple[re.Pattern[str], dict[str, str]], ...] = (
                 "against read-only Zoe-GEM ISOs with zero host-disk access and auto_flash_allowed=False."
             ),
             "source": "src/caustic/defensive_os_bridge.py",
+        },
+    ),
+    (
+        re.compile(r"(?i)\b(?:tomography|residual\s+stream|kv-?cache|lm_head|logit\s+lens|gamma_id)\b"),
+        {
+            "title": "Model Tomography & Epistemic Tier (gamma_ID)",
+            "summary": (
+                "Visualizes live Transformer telemetry across 100 selectable views. Strictly separates "
+                "logprob/behavioral telemetry (gamma_ID = 0) from local PyTorch :8080 live internal "
+                "weights and hidden states (gamma_ID = 1)."
+            ),
+            "source": "src/caustic/gem_tomography_engine.py",
         },
     ),
 )
@@ -1160,6 +1199,87 @@ def build_explain_prompt(
     if norm_mode == "btw":
         return sanitize_single_line("/btw " + body, max_len=540)
     return sanitize_single_line(body, max_len=540)
+
+
+def build_tomography_explain_context(
+    window: Any,
+    target: Mapping[str, Any],
+    *,
+    snapshot: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a GUARD.ACC-redacted Explain Anything context capsule from a Tomography right-click."""
+    from .gem_tomography_variants import explain_tomography_target
+
+    info = explain_tomography_target(target, snapshot=snapshot)
+    raw_sel = str(target.get("selected_text") or "")
+    raw_lbl = str(info.get("title") or target.get("label") or "Model Tomography Element")
+    raw_plain = str(info.get("plain_english") or "")
+    raw_live = str(info.get("live_readout") or "")
+    raw_why = str(info.get("why_it_matters") or "")
+    raw_tech = str(info.get("technical") or "")
+
+    sel_clean, h1, p1 = redact_text_for_explain(raw_sel)
+    lbl_clean, h2, p2 = redact_text_for_explain(raw_lbl)
+    plain_clean, h3, p3 = redact_text_for_explain(raw_plain)
+    live_clean, h4, p4 = redact_text_for_explain(raw_live)
+    why_clean, h5, p5 = redact_text_for_explain(raw_why)
+    tech_clean, h6, p6 = redact_text_for_explain(raw_tech)
+
+    total_hits = h1 + h2 + h3 + h4 + h5 + h6
+    all_pats = list(dict.fromkeys(p1 + p2 + p3 + p4 + p5 + p6))
+
+    session_id = ""
+    event_count = 0
+    if window is not None:
+        sess = getattr(window, "session", None)
+        if sess is not None:
+            session_id = str(getattr(sess, "session_id", "") or "")
+        evs = getattr(window, "events", None)
+        if isinstance(evs, Sequence):
+            event_count = len(evs)
+    elif isinstance(snapshot, Mapping):
+        session_id = str(snapshot.get("session_id") or "")
+        event_count = int((snapshot.get("counts") or {}).get("all") or 0)
+
+    summary_combined = sanitize_single_line(
+        " ".join(x for x in (plain_clean, live_clean, why_clean) if x),
+        max_len=420,
+    )
+    variant_id = sanitize_single_line(str(info.get("variant_id") or ""), max_len=24)
+    t_kind = sanitize_single_line(str(info.get("kind") or "element"), max_len=32)
+    t_key = sanitize_single_line(str(info.get("key") or ""), max_len=48)
+
+    return {
+        "contract": CONTRACT,
+        "timestamp_unix": round(time.time(), 3),
+        "display_name": sanitize_single_line(lbl_clean, max_len=80),
+        "attr_name": sanitize_single_line(f"tomography:{t_key or t_kind}", max_len=64),
+        "widget_class": "GemTomographyWebGL2",
+        "selected_text": sanitize_single_line(sel_clean, max_len=280),
+        "visible_text": sanitize_single_line(live_clean or tech_clean, max_len=200),
+        "tooltip_text": sanitize_single_line(tech_clean, max_len=200),
+        "ancestor_trail": ["tomography_view", f"variant:{variant_id or 'v031'}"],
+        "ancestor_attrs": ["tomography_view"],
+        "active_tab": "live",
+        "active_right_tab": variant_id or "v031",
+        "session_id": session_id,
+        "event_count": int(event_count),
+        "event_row": {},
+        "sunburst_wedge": {},
+        "tomography_target": {
+            "kind": t_kind,
+            "key": t_key,
+            "variant_id": variant_id,
+            "live_readout": sanitize_single_line(live_clean, max_len=240),
+            "technical": sanitize_single_line(tech_clean, max_len=220),
+        },
+        "glossary_title": sanitize_single_line(lbl_clean, max_len=80),
+        "glossary_summary": summary_combined,
+        "glossary_source": sanitize_single_line(str(info.get("source") or "src/caustic/gem_tomography_view.py"), max_len=96),
+        "redacted_secret_hits": int(total_hits),
+        "redacted_secret_patterns": all_pats,
+        "safety_invariants": dict(SAFETY_INVARIANTS),
+    }
 
 
 def build_spoken_explanation(ctx: Mapping[str, Any]) -> str:

@@ -36,6 +36,13 @@ import re
 from typing import Any, Mapping, Sequence
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
+from .gem_tomography_variants import (
+    DEFAULT_VARIANT_ID,
+    TOMOGRAPHY_VARIANTS,
+    explain_tomography_target,
+    get_variants_catalog,
+    match_variant_from_question,
+)
 from .gguf_patch import ggml_tensor_nbytes, parse_gguf_header
 from .whitebox_shadow_witness import (
     CONSTITUTIONAL_INVARIANTS,
@@ -957,9 +964,14 @@ def build_tomography_snapshot(
                 hud_info[attr] = getattr(live_hud, attr)
 
     selected_event: dict[str, Any] | None = None
-    if selected_seq is not None:
+    selected_ev_simplex: Mapping[str, Any] | Sequence[Any] | None = None
+    if selected_seq is not None and int(selected_seq) > 0:
         for ev in reversed(ev_list):
             if _safe_int(ev.get("seq"), -1) == int(selected_seq):
+                selected_ev_simplex = _extract_event_simplex(ev)
+                sm_sel = compute_simplex_metrics(selected_ev_simplex, tau=tau_c)
+                a_tau_sel = _safe_int(ev.get("a_tau"), sm_sel["a_tau"]) if selected_ev_simplex is None else sm_sel["a_tau"]
+                phi4_sel = _safe_float(ev.get("phi4", ev.get("phi_4")), sm_sel["phi4"]) if selected_ev_simplex is None else sm_sel["phi4"]
                 selected_event = {
                     "seq": int(selected_seq),
                     "phase": str(ev.get("phase") or ""),
@@ -967,14 +979,20 @@ def build_tomography_snapshot(
                     "item_id": str(ev.get("item_id") or ""),
                     "action": str(ev.get("action") or ""),
                     "correct": ev.get("correct"),
-                    "a_tau": _safe_int(ev.get("a_tau"), 0),
-                    "phi4": round(_safe_float(ev.get("phi4", ev.get("phi_4")), 0.0), 4),
+                    "a_tau": a_tau_sel,
+                    "phi4": round(phi4_sel, 4),
+                    "entropy": round(sm_sel["entropy_bits"], 4),
+                    "summary": str(ev.get("summary") or ev.get("message") or "")[:160],
                 }
+                if selected_ev_simplex is not None and sm_sel["top_tokens"]:
+                    active_simplex = sm_sel
                 break
 
     payload: dict[str, Any] = {
         "ok": True,
         "contract": TOMOGRAPHY_CONTRACT,
+        "variant_count": len(TOMOGRAPHY_VARIANTS),
+        "default_variant_id": DEFAULT_VARIANT_ID,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "session_id": str(session_id or "live"),
         "tau": round(tau_c, 4),
@@ -1321,9 +1339,26 @@ def answer_tomography_question(
     title = "Zoe 3D Tomography Co-Pilot"
     badge = "Grounded Live Verifier"
 
+    # Check if user requested one of the 100 visual variants or a simpler plain-English view
+    matched_variant = match_variant_from_question(q)
     # Check if user named a specific active model
     matched_model = next((m for m in models if m["id"].lower() in low or m["id"].split("/")[-1].split(":")[0].lower() in low), None)
-    if matched_model is not None:
+    if matched_variant is not None:
+        directives["variant_id"] = matched_variant["id"]
+        if matched_variant["engine"] == "3d_brain" and matched_variant.get("config"):
+            cfg = matched_variant["config"]
+            if cfg.get("shader_mode"):
+                directives["mode"] = cfg["shader_mode"]
+            if cfg.get("preset"):
+                directives["preset"] = cfg["preset"]
+        answer = (
+            f"Switched live telemetry to View #{matched_variant['number']:02d}: {matched_variant['name']} "
+            f"({matched_variant['family_name']} | {matched_variant['clarity_label']}). "
+            f"{matched_variant['plain_english']} "
+            "Right-click anything on screen anytime to ask 'What is this?' or open the 100 Variants gallery to explore more styles."
+        )
+        badge = f"View #{matched_variant['number']:02d} · {matched_variant['family_short']}"
+    elif matched_model is not None:
         directives["focus_model"] = matched_model["id"]
         directives["preset"] = "hero"
         score_txt = f"{matched_model['correct']}/{matched_model['scored']} ({matched_model['accuracy_pct']}%)" if matched_model.get("has_score") else f"{matched_model['events']} live events"

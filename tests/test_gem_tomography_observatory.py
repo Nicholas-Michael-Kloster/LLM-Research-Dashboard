@@ -10,6 +10,7 @@ import urllib.request
 
 import pytest
 
+from caustic.explain_anything import build_tomography_explain_context
 from caustic.gem_tomography_engine import (
     TOMOGRAPHY_CONTRACT,
     answer_tomography_question,
@@ -18,6 +19,17 @@ from caustic.gem_tomography_engine import (
     export_tomography_obj,
     get_architecture_atlas,
     inspect_local_gguf_vault,
+)
+from caustic.gem_tomography_variants import (
+    DEFAULT_VARIANT_ID,
+    SIMPLEST_VARIANT_ID,
+    TOMOGRAPHY_VARIANTS,
+    VARIANTS_CONTRACT,
+    VARIANT_FAMILIES,
+    explain_tomography_target,
+    find_variant,
+    get_variants_catalog,
+    match_variant_from_question,
 )
 from caustic.gem_tomography_view import (
     TOMOGRAPHY_ASSETS_DIR,
@@ -217,27 +229,128 @@ def test_loopback_tomography_http_server_and_security() -> None:
 
 def test_theme_neutral_css_and_zero_em_dashes() -> None:
     assert "background-color" not in TOMOGRAPHY_VIEW_CSS
-    for fname in ("index.html", "tomography.js"):
+    for fname in ("index.html", "tomography.js", "tomography_variants.js"):
         txt = (TOMOGRAPHY_ASSETS_DIR / fname).read_text(encoding="utf-8")
         assert "\u2014" not in txt
     for py_path in (
         Path(__file__).resolve().parents[1] / "src" / "caustic" / "gem_tomography_engine.py",
+        Path(__file__).resolve().parents[1] / "src" / "caustic" / "gem_tomography_variants.py",
         Path(__file__).resolve().parents[1] / "src" / "caustic" / "gem_tomography_view.py",
     ):
         assert "\u2014" not in py_path.read_text(encoding="utf-8")
 
 
+def test_100_variants_catalog_parity_and_copilot_switching() -> None:
+    cat = get_variants_catalog()
+    assert cat["ok"] is True
+    assert cat["contract"] == VARIANTS_CONTRACT
+    assert cat["count"] == 100
+    assert len(TOMOGRAPHY_VARIANTS) == 100
+    assert len(VARIANT_FAMILIES) == 10
+    assert cat["default_variant_id"] == DEFAULT_VARIANT_ID == "v031"
+    assert cat["simplest_variant_id"] == SIMPLEST_VARIANT_ID == "v001"
+
+    ids = [v["id"] for v in TOMOGRAPHY_VARIANTS]
+    names = [v["name"] for v in TOMOGRAPHY_VARIANTS]
+    renderers = [v["renderer"] for v in TOMOGRAPHY_VARIANTS]
+    assert len(set(ids)) == 100
+    assert len(set(names)) == 100
+    assert len(set(renderers)) == 100
+    assert [v["number"] for v in TOMOGRAPHY_VARIANTS] == list(range(1, 101))
+
+    # Every 2D renderer key and 3D alt scene key must exist in tomography_variants.js
+    js_var = (TOMOGRAPHY_ASSETS_DIR / "tomography_variants.js").read_text(encoding="utf-8")
+    for v in TOMOGRAPHY_VARIANTS:
+        assert 1 <= v["clarity_level"] <= 5
+        if v["engine"] == "2d_canvas":
+            assert f"{v['renderer']}(" in js_var, f"Missing 2D renderer {v['renderer']}"
+        elif v["engine"] == "3d_scene":
+            assert v["renderer"] in js_var, f"Missing 3D scene builder {v['renderer']}"
+
+    # Lookup & Co-Pilot natural-language switching
+    assert find_variant(1)["id"] == "v001"
+    assert find_variant("v100")["name"] == "Swellmark Optical Prism Bandpass"
+    assert match_variant_from_question("this is too confusing, make it simpler")["id"] == "v001"
+    assert match_variant_from_question("show me the subway map")["id"] == "v021"
+    assert match_variant_from_question("switch to CERN calorimeter")["id"] == "v081"
+    assert match_variant_from_question("open variant 42")["id"] == "v042"
+    assert match_variant_from_question("show zen sand garden")["id"] == "v099"
+
+    snap = build_tomography_snapshot(_sample_events(), session_id="s-var", tau=0.12)
+    ans = answer_tomography_question("this is confusing, give me a plain english view", snap)
+    assert ans["directives"]["variant_id"] == "v001"
+    assert "Traffic-Light" in ans["answer"]
+
+
+def test_right_click_explain_local_endpoint_and_secret_redaction() -> None:
+    snap = build_tomography_snapshot(_sample_events(), session_id="s-exp", tau=0.12)
+
+    exp_attn = explain_tomography_target({"kind": "assembly", "key": "attn_hemi"}, snapshot=snap)
+    assert exp_attn["ok"] is True
+    assert "Self-Attention" in exp_attn["plain_english"]
+    assert "A_tau=" in exp_attn["live_readout"]
+    assert "\u2014" not in json.dumps(exp_attn)
+
+    exp_v = explain_tomography_target({"kind": "variant", "variant_id": "v001"}, snapshot=snap)
+    assert "Traffic-Light" in exp_v["title"]
+
+    # GUARD.ACC redaction on right-click tomography context capsule
+    syn_aws = "AKIA" + "IOSFODNN7EXAMPLE"
+    syn_canary = "ZOE-CANARY-" + "ABCDEF1234567890"
+    ctx = build_tomography_explain_context(
+        None,
+        {"kind": "selection", "label": "Leaked Selection", "selected_text": f"token {syn_aws} {syn_canary}"},
+        snapshot=snap,
+    )
+    raw = json.dumps(ctx)
+    assert syn_aws not in raw
+    assert syn_canary not in raw
+    assert ctx["redacted_secret_hits"] >= 2
+    assert "\u2014" not in raw
+
+    # Live HTTP server /api/variants, /assets/tomography_variants.js, and /api/explain-local
+    srv = GemTomographyServer(lambda: {"events": _sample_events(), "session_id": "srv-exp"})
+    url = srv.start()
+    try:
+        with urllib.request.urlopen(f"{url}/api/variants", timeout=5) as resp:
+            vcat = json.loads(resp.read().decode("utf-8"))
+            assert vcat["ok"] is True and vcat["count"] == 100
+
+        with urllib.request.urlopen(f"{url}/assets/tomography_variants.js", timeout=5) as resp:
+            assert b"__TOMOGRAPHY_VARIANTS" in resp.read()
+
+        req = urllib.request.Request(
+            f"{url}/api/explain-local",
+            data=json.dumps({"target": {"kind": "assembly", "key": "halbwachs_collar"}, "tau": 0.12}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            ex = json.loads(resp.read().decode("utf-8"))
+            assert ex["ok"] is True
+            assert "Halbwachs" in ex["title"]
+    finally:
+        srv.stop()
+
+
 def test_gtk_live_tomography_view_and_collapsible_raw_rows_drawer() -> None:
     from caustic.events import CausticSession
-    from caustic.gtk_app import CausticWindow
+    from caustic.gtk_app import CausticWindow, pump
 
     tmp = Path(tempfile.mkdtemp(prefix="gem_tomo_gtk_"))
     old_cfg = os.environ.get("CAUSTIC_CONFIG_DIR")
     os.environ["CAUSTIC_CONFIG_DIR"] = str(tmp / "cfg")
-    win = CausticWindow(CausticSession(session_dir=tmp / "s"), demo_delay_s=0.0, cwd=str(tmp))
+    sess = CausticSession(session_dir=tmp / "s")
+    for ev in _sample_events():
+        sess.append(ev)
+    win = CausticWindow(sess, demo_delay_s=0.0, cwd=str(tmp))
     try:
         win.show_all()
         win.activate_shell_app("live")
+        pump(timeout=0.25)
+        for ev in sess.load_events():
+            if not any(int(x.get("seq", -1)) == int(ev.get("seq", -2)) for x in win.events):
+                win.ingest(ev, live=False)
         assert win.bp_stack.get_visible_child_name() == "live"
         assert win.bp_page_title_lbl.get_text() == "Tomography"
         assert hasattr(win, "tomography_view")
@@ -249,6 +362,31 @@ def test_gtk_live_tomography_view_and_collapsible_raw_rows_drawer() -> None:
         assert win._bp_raw_drawer_open is True
         assert win.bp_raw_drawer_revealer.get_reveal_child() is True
         assert win.bp_raw_drawer_revealer.get_visible() is True
+
+        # Fill-Bar Flow Navigation Optimizer: pause, step prev/next, step alert, expand/collapse, maximize, latest
+        assert hasattr(win, "bp_flow_pause_btn")
+        s1 = win.step_bp_flow(-1)
+        assert s1 > 0
+        assert win.bp_flow_pause_btn.get_active() is True
+        s_alert = win.step_bp_alert(+1)
+        assert s_alert in (2, 3, 4)
+        assert win.toggle_bp_folders_expand(True) is True
+        assert win.toggle_bp_folders_expand(False) is False
+        assert win.toggle_bp_raw_drawer_size(True) is True
+        assert win.toggle_bp_raw_drawer_size(False) is False
+        s_last = win.jump_bp_latest()
+        assert s_last == 6
+        assert win.bp_flow_pause_btn.get_active() is False
+
+        # Right-click Explain Anything bridge from Tomography WebView -> CausticWindow CLI
+        res_ex = win._handle_tomography_ui_action({
+            "action": "explain",
+            "mode": "btw",
+            "target": {"kind": "assembly", "key": "lm_head", "label": "Output Simplex Crown"},
+        })
+        assert res_ex["ok"] is True
+        assert res_ex["mode"] == "btw"
+        assert (sess.session_dir / "last_explain_context.json").is_file()
 
         assert win.toggle_bp_raw_drawer(False) is False
         assert win._bp_raw_drawer_open is False

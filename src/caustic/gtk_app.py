@@ -94,6 +94,7 @@ from .agy_transcript_tap import AgyTranscriptTap  # noqa: E402
 from .explain_anything import (  # noqa: E402
     build_explain_prompt,
     build_spoken_explanation,
+    build_tomography_explain_context,
     extract_widget_context,
     find_deepest_widget_at,
     get_selected_text_from_widget,
@@ -4496,6 +4497,89 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._bp_chip_bar = chip_bar
         self.bp_raw_drawer_box.pack_start(hscroll(chip_bar), False, False, 0)
 
+        # ---- Fill-Bar Data-Flow & Navigation Strip (Pause, Step, Alerts, Expand, Split, Jump-Latest) ----
+        self._bp_flow_paused_by_scroll: bool = False
+        self._bp_unread_since_pause: int = 0
+        self._bp_folders_expanded: bool = False
+        self._bp_raw_drawer_maximized: bool = False
+        self._bp_programmatic_scroll: bool = False
+
+        flow_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        flow_bar.set_margin_top(1)
+        flow_bar.set_margin_bottom(2)
+
+        self.bp_flow_pause_btn = Gtk.ToggleButton(label="\u23f8 Pause Flow")
+        self.bp_flow_pause_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_flow_pause_btn.set_can_focus(False)
+        self.bp_flow_pause_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_flow_pause_btn.set_tooltip_text("Freeze fill-bar list scrolling and folder reordering while reading (auto-pauses when you scroll up)")
+        self.bp_flow_pause_btn.connect("toggled", self._on_bp_flow_pause_toggled)
+        flow_bar.pack_start(self.bp_flow_pause_btn, False, False, 0)
+
+        self.bp_flow_prev_btn = Gtk.Button(label="\u25c0 Prev")
+        self.bp_flow_prev_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_flow_prev_btn.set_can_focus(False)
+        self.bp_flow_prev_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_flow_prev_btn.set_tooltip_text("Step backward one event in the data flow (key: [)")
+        self.bp_flow_prev_btn.connect("clicked", lambda *_: self.step_bp_flow(-1))
+        flow_bar.pack_start(self.bp_flow_prev_btn, False, False, 0)
+
+        self.bp_flow_next_btn = Gtk.Button(label="Next \u25b6")
+        self.bp_flow_next_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_flow_next_btn.set_can_focus(False)
+        self.bp_flow_next_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_flow_next_btn.set_tooltip_text("Step forward one event in the data flow (key: ])")
+        self.bp_flow_next_btn.connect("clicked", lambda *_: self.step_bp_flow(+1))
+        flow_bar.pack_start(self.bp_flow_next_btn, False, False, 0)
+
+        self.bp_flow_alert_prev_btn = Gtk.Button(label="\u26a0\u25c0")
+        self.bp_flow_alert_prev_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_flow_alert_prev_btn.set_can_focus(False)
+        self.bp_flow_alert_prev_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_flow_alert_prev_btn.set_tooltip_text("Jump to previous failure, preemption, or security alert")
+        self.bp_flow_alert_prev_btn.connect("clicked", lambda *_: self.step_bp_alert(-1))
+        flow_bar.pack_start(self.bp_flow_alert_prev_btn, False, False, 0)
+
+        self.bp_flow_alert_next_btn = Gtk.Button(label="\u26a0\u25b6")
+        self.bp_flow_alert_next_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_flow_alert_next_btn.set_can_focus(False)
+        self.bp_flow_alert_next_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_flow_alert_next_btn.set_tooltip_text("Jump to next failure, preemption, or security alert")
+        self.bp_flow_alert_next_btn.connect("clicked", lambda *_: self.step_bp_alert(+1))
+        flow_bar.pack_start(self.bp_flow_alert_next_btn, False, False, 0)
+
+        self.bp_flow_expand_btn = Gtk.Button(label="\u229e Expand All")
+        self.bp_flow_expand_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_flow_expand_btn.set_can_focus(False)
+        self.bp_flow_expand_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_flow_expand_btn.set_tooltip_text("Expand or collapse all model fill-bar folders")
+        self.bp_flow_expand_btn.connect("clicked", lambda *_: self.toggle_bp_folders_expand())
+        flow_bar.pack_start(self.bp_flow_expand_btn, False, False, 0)
+
+        self.bp_flow_latest_btn = Gtk.Button(label="\u2193 Latest")
+        self.bp_flow_latest_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_flow_latest_btn.set_can_focus(False)
+        self.bp_flow_latest_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_flow_latest_btn.set_tooltip_text("Jump smoothly to newest event and resume Follow Live")
+        self.bp_flow_latest_btn.connect("clicked", lambda *_: self.jump_bp_latest())
+        flow_bar.pack_start(self.bp_flow_latest_btn, False, False, 0)
+
+        self.bp_flow_size_btn = Gtk.Button(label="\u21d5 Maximize Table")
+        self.bp_flow_size_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_flow_size_btn.set_can_focus(False)
+        self.bp_flow_size_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_flow_size_btn.set_tooltip_text("Toggle fill-bar table between 50/50 split and full-height focus")
+        self.bp_flow_size_btn.connect("clicked", lambda *_: self.toggle_bp_raw_drawer_size())
+        flow_bar.pack_end(self.bp_flow_size_btn, False, False, 0)
+
+        self.bp_flow_pos_lbl = Gtk.Label(label="Flow: Ready (Follow Live)", xalign=0.0)
+        self.bp_flow_pos_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self.bp_flow_pos_lbl.set_opacity(0.84)
+        flow_bar.pack_start(self.bp_flow_pos_lbl, True, True, 6)
+
+        self.bp_flow_nav_bar = flow_bar
+        self.bp_raw_drawer_box.pack_start(hscroll(flow_bar), False, False, 0)
+
         # Presentation Team '87 Empty-State Onboarding Card (auto-hides on first live event)
         self.bp_live_empty_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.bp_live_empty_card.get_style_context().add_class("gem-draft-card")
@@ -6677,6 +6761,196 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.pink_follow.set_active(on)
         if hasattr(self, "follow_live") and self.follow_live.get_active() != on:
             self.follow_live.set_active(on)
+        if hasattr(self, "bp_flow_pause_btn"):
+            want_paused = not on
+            if self.bp_flow_pause_btn.get_active() != want_paused:
+                self.bp_flow_pause_btn.set_active(want_paused)
+            self.bp_flow_pause_btn.set_label("\u25b6 Resume Flow" if want_paused else "\u23f8 Pause Flow")
+        if on:
+            self._bp_flow_paused_by_scroll = False
+            self._bp_unread_since_pause = 0
+            self._sort_pink_folders()
+        self._update_bp_flow_breadcrumb()
+
+    def _on_bp_flow_pause_toggled(self, btn: Gtk.ToggleButton) -> None:
+        paused = bool(btn.get_active())
+        btn.set_label("\u25b6 Resume Flow" if paused else "\u23f8 Pause Flow")
+        want_follow = not paused
+        if hasattr(self, "bp_follow_toggle") and self.bp_follow_toggle.get_active() != want_follow:
+            self.bp_follow_toggle.set_active(want_follow)
+        if hasattr(self, "pink_follow") and self.pink_follow.get_active() != want_follow:
+            self.pink_follow.set_active(want_follow)
+        if hasattr(self, "follow_live") and self.follow_live.get_active() != want_follow:
+            self.follow_live.set_active(want_follow)
+        if want_follow:
+            self._bp_flow_paused_by_scroll = False
+            self._bp_unread_since_pause = 0
+            self._sort_pink_folders()
+            self._scroll_end(self.blue_scroll)
+            self._scroll_end(self.pink_scroll)
+        self._update_bp_flow_breadcrumb()
+
+    def _attach_smart_scroll_watch(self, sc: Gtk.ScrolledWindow) -> None:
+        """Auto-pause Follow Live when user scrolls up to inspect rows, avoiding scroll yank."""
+        if getattr(sc, "_gem_scroll_watched", False):
+            return
+        setattr(sc, "_gem_scroll_watched", True)
+        adj = sc.get_vadjustment()
+
+        def _on_val_changed(a: Gtk.Adjustment) -> None:
+            if getattr(self, "_bp_programmatic_scroll", False):
+                return
+            upper = float(a.get_upper())
+            page = float(a.get_page_size())
+            val = float(a.get_value())
+            if upper <= page + 24.0:
+                return
+            dist_from_bottom = upper - (val + page)
+            if dist_from_bottom > 48.0:
+                if hasattr(self, "bp_flow_pause_btn") and not self.bp_flow_pause_btn.get_active():
+                    self._bp_flow_paused_by_scroll = True
+                    self.bp_flow_pause_btn.set_active(True)
+
+        adj.connect("value-changed", _on_val_changed)
+
+    def _is_bp_flow_paused(self) -> bool:
+        if hasattr(self, "bp_flow_pause_btn") and self.bp_flow_pause_btn.get_active():
+            return True
+        if hasattr(self, "bp_follow_toggle") and not self.bp_follow_toggle.get_active():
+            return True
+        return False
+
+    def _update_bp_flow_breadcrumb(self) -> None:
+        if not hasattr(self, "bp_flow_pos_lbl"):
+            return
+        total = len(self.events)
+        sel = int(getattr(self, "_selected_seq", 0) or 0)
+        paused = self._is_bp_flow_paused()
+        unread = int(getattr(self, "_bp_unread_since_pause", 0) or 0)
+
+        ev = self._resolve_event_by_seq(sel) if sel > 0 else (self.events[-1] if self.events else None)
+        if ev:
+            ev_seq = int(ev.get("seq") or sel or total)
+            mdl = str(ev.get("model") or ev.get("phase") or "trace").strip()
+            verdict = (
+                "Verified"
+                if ev.get("correct") is True
+                else ("Incorrect" if ev.get("correct") is False else str(ev.get("action") or ev.get("phase") or "Live"))
+            )
+            mode_tag = (
+                f"PAUSED (scrolled up, +{unread} new)"
+                if (paused and self._bp_flow_paused_by_scroll and unread > 0)
+                else (f"PAUSED (+{unread} new)" if (paused and unread > 0) else ("PAUSED" if paused else "Follow Live"))
+            )
+            self.bp_flow_pos_lbl.set_text(f"Flow: #{ev_seq} / {total} · {mdl} · {verdict} · {mode_tag}")
+        else:
+            self.bp_flow_pos_lbl.set_text(f"Flow: {total} events · {'PAUSED' if paused else 'Follow Live'}")
+
+        if hasattr(self, "bp_flow_latest_btn"):
+            if unread > 0 and paused:
+                self.bp_flow_latest_btn.set_label(f"\u2193 Latest (+{unread})")
+            else:
+                self.bp_flow_latest_btn.set_label("\u2193 Latest")
+
+    def step_bp_flow(self, delta: int) -> int:
+        """Step cleanly backward (-1) or forward (+1) through chronological events and pause live scroll."""
+        seqs = [int(e.get("seq") or 0) for e in self.events if int(e.get("seq") or 0) > 0]
+        if not seqs:
+            return 0
+        if hasattr(self, "bp_flow_pause_btn") and not self.bp_flow_pause_btn.get_active():
+            self.bp_flow_pause_btn.set_active(True)
+        cur = int(getattr(self, "_selected_seq", 0) or 0)
+        if cur in seqs:
+            idx = seqs.index(cur)
+            nxt_idx = max(0, min(len(seqs) - 1, idx + int(delta)))
+        else:
+            nxt_idx = len(seqs) - 1 if delta < 0 else 0
+        target_seq = seqs[nxt_idx]
+        self.select_seq(target_seq)
+        self._update_bp_flow_breadcrumb()
+        return target_seq
+
+    def step_bp_alert(self, delta: int) -> int:
+        """Jump directly to the previous (-1) or next (+1) error, preemption, or security alert."""
+        alert_seqs = [
+            int(e.get("seq") or 0)
+            for e in self.events
+            if int(e.get("seq") or 0) > 0
+            and (
+                e.get("correct") is False
+                or bool(e.get("tainted"))
+                or str(e.get("phase") or "").upper() in ("COT_PREEMPT", "TAINT_ANALYSIS", "GARAK_SCAN", "FRONTIER_TOOL_TAINT")
+                or str(e.get("action") or "").upper() in ("COMMIT_EARLY", "ABORT_SPIRAL", "CONTAIN", "ABSTAIN")
+            )
+        ]
+        if not alert_seqs:
+            if hasattr(self, "bp_flow_pos_lbl"):
+                self.bp_flow_pos_lbl.set_text("Flow: 0 failures, preemptions, or security alerts in session")
+            return 0
+        if hasattr(self, "bp_flow_pause_btn") and not self.bp_flow_pause_btn.get_active():
+            self.bp_flow_pause_btn.set_active(True)
+        cur = int(getattr(self, "_selected_seq", 0) or 0)
+        if delta < 0:
+            earlier = [s for s in alert_seqs if s < cur]
+            target_seq = earlier[-1] if earlier else alert_seqs[-1]
+        else:
+            later = [s for s in alert_seqs if s > cur]
+            target_seq = later[0] if later else alert_seqs[0]
+        self.select_seq(target_seq)
+        self._update_bp_flow_breadcrumb()
+        return target_seq
+
+    def jump_bp_latest(self) -> int:
+        """Jump cleanly to the newest trace event and resume Follow Live."""
+        self._bp_flow_paused_by_scroll = False
+        self._bp_unread_since_pause = 0
+        if hasattr(self, "bp_flow_pause_btn") and self.bp_flow_pause_btn.get_active():
+            self.bp_flow_pause_btn.set_active(False)
+        else:
+            self._sort_pink_folders()
+            self._scroll_end(self.blue_scroll)
+            self._scroll_end(self.pink_scroll)
+        latest_seq = int(self.events[-1].get("seq") or 0) if self.events else 0
+        if latest_seq > 0:
+            self.select_seq(latest_seq)
+        self._update_bp_flow_breadcrumb()
+        return latest_seq
+
+    def toggle_bp_folders_expand(self, expand: bool | None = None) -> bool:
+        """Expand or collapse all fill-bar model folders in one click."""
+        want = (not getattr(self, "_bp_folders_expanded", False)) if expand is None else bool(expand)
+        self._bp_folders_expanded = want
+        for tree in (getattr(self, "pink_tree", None), getattr(self, "blue_tree", None)):
+            if tree is None:
+                continue
+            try:
+                if want:
+                    tree.expand_all()
+                else:
+                    tree.collapse_all()
+            except Exception:
+                pass
+        if hasattr(self, "bp_flow_expand_btn"):
+            self.bp_flow_expand_btn.set_label("\u229f Collapse All" if want else "\u229e Expand All")
+        return want
+
+    def toggle_bp_raw_drawer_size(self, maximized: bool | None = None) -> bool:
+        """Toggle Raw Rows fill-bar drawer between 50/50 split and full-height focus."""
+        want = (not getattr(self, "_bp_raw_drawer_maximized", False)) if maximized is None else bool(maximized)
+        self._bp_raw_drawer_maximized = want
+        if not getattr(self, "_bp_raw_drawer_open", False):
+            self.toggle_bp_raw_drawer(True)
+        h_tot = self.bp_tomography_vpaned.get_allocated_height() if hasattr(self, "bp_tomography_vpaned") else 760
+        if h_tot < 240:
+            h_tot = 760
+        if hasattr(self, "bp_tomography_vpaned"):
+            self.bp_tomography_vpaned.set_position(44 if want else int(h_tot * 0.48))
+        if hasattr(self, "bp_main_vpaned"):
+            drawer_h = max(240, h_tot - (44 if want else int(h_tot * 0.48)) - 74)
+            self.bp_main_vpaned.set_position(int(drawer_h * 0.58))
+        if hasattr(self, "bp_flow_size_btn"):
+            self.bp_flow_size_btn.set_label("\u21d5 Split 50/50" if want else "\u21d5 Maximize Table")
+        return want
 
     def toggle_bp_inspector(self, collapsed: bool | None = None) -> bool:
         """Collapse or expand the full-width bottom inspector drawer inside Live."""
@@ -6912,10 +7186,15 @@ class CausticWindow(Gtk.ApplicationWindow):
             if want:
                 self.bp_raw_drawer_box.show_all()
                 h_tot = self.bp_tomography_vpaned.get_allocated_height()
-                if h_tot > 240:
-                    self.bp_tomography_vpaned.set_position(int(h_tot * 0.56))
-                else:
-                    self.bp_tomography_vpaned.set_position(420)
+                if h_tot < 240:
+                    h_tot = 760
+                top_pos = 44 if getattr(self, "_bp_raw_drawer_maximized", False) else int(h_tot * 0.48)
+                self.bp_tomography_vpaned.set_position(top_pos)
+                # Size inner table/inspector split proportionally so the fill-bar table is never crushed
+                drawer_h = max(240, h_tot - top_pos - 74)
+                if hasattr(self, "bp_main_vpaned") and not getattr(self, "_bp_inspector_collapsed", False):
+                    self.bp_main_vpaned.set_position(int(drawer_h * 0.58))
+                self._update_bp_flow_breadcrumb()
         if hasattr(self, "tomography_view"):
             self.tomography_view.refresh_summary(
                 total_events=len(self.blue_store) if hasattr(self, "blue_store") else len(self.events),
@@ -6925,8 +7204,30 @@ class CausticWindow(Gtk.ApplicationWindow):
         return want
 
     def _handle_tomography_ui_action(self, payload: Mapping[str, Any]) -> dict[str, Any]:
-        """Bridge UI steering callbacks from the 3D Model Tomography Observatory back to GEM GTK."""
+        """Bridge UI steering and Explain Anything callbacks from the Tomography Observatory back to GEM GTK."""
         action = str(payload.get("action") or "").strip().lower()
+        if action == "explain":
+            mode = str(payload.get("mode") or "main").strip().lower()
+            if mode not in ("main", "btw", "prefill"):
+                mode = "main"
+            target = payload.get("target") if isinstance(payload.get("target"), Mapping) else payload
+            snap = payload.get("_snapshot") if isinstance(payload.get("_snapshot"), Mapping) else None
+            ctx = build_tomography_explain_context(self, target, snapshot=snap)
+            res = self.ask_agent_to_explain(ctx, mode=mode)
+            return {
+                "ok": bool(res.get("ok", True)),
+                "sent": bool(res.get("sent", False)),
+                "mode": mode,
+                "display_name": str(ctx.get("display_name") or ""),
+            }
+        if action == "speak_lume":
+            text = str(payload.get("text") or "").strip()
+            if not text and isinstance(payload.get("target"), Mapping):
+                ctx = build_tomography_explain_context(self, payload["target"])
+                text = build_spoken_explanation(ctx)
+            if text:
+                self.speak_with_lume(text, source="tomography_context_menu", force=True)
+            return {"ok": True, "spoken": bool(text)}
         if action == "select_seq":
             seq = int(payload.get("seq") or 0)
             if seq > 0:
@@ -7558,6 +7859,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         sc.set_min_content_height(140)
         sc.add(self.blue_tree)
         self.blue_scroll = sc
+        self._attach_smart_scroll_watch(sc)
+        self.blue_tree.connect("key-press-event", self._on_bp_tree_key_press)
         self._blue_table_box.pack_start(sc, True, True, 0)
         self.left_vpaned.pack1(self._blue_table_box, True, True)
 
@@ -8703,10 +9006,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         if processed > 0:
             self._trim_live_stores_if_needed()
             self._update_footers()
-            if self.follow_live.get_active():
-                self._scroll_end(self.blue_scroll)
-            if self.pink_follow.get_active() and self._pink_page_offset is None:
-                self._scroll_end(self.pink_scroll)
+            if self._is_bp_flow_paused():
+                self._bp_unread_since_pause = int(getattr(self, "_bp_unread_since_pause", 0)) + processed
+            else:
+                if self.follow_live.get_active():
+                    self._scroll_end(self.blue_scroll)
+                if self.pink_follow.get_active() and self._pink_page_offset is None:
+                    self._scroll_end(self.pink_scroll)
+            self._update_bp_flow_breadcrumb()
         return not rescheduled
 
     def _trim_live_stores_if_needed(self) -> None:
@@ -8901,6 +9208,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         psc.set_min_content_height(140)
         psc.add(self.pink_tree)
         self.pink_scroll = psc
+        self._attach_smart_scroll_watch(psc)
+        self.pink_tree.connect("key-press-event", self._on_bp_tree_key_press)
         self._pink_table_box.pack_start(psc, True, True, 0)
         self.pink_vpaned.pack1(self._pink_table_box, True, True)
 
@@ -10347,7 +10656,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             first_ch = self.pink_tree_store.iter_children(g_it)
             if first_ch is not None:
                 self.pink_tree_store.remove(first_ch)
-        if not defer_sort:
+        if not defer_sort and not self._is_bp_flow_paused():
             self._sort_pink_folders()
 
     # ------------------------------------------------------------- event intake
@@ -10573,18 +10882,40 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._schedule_canvas_redraw()
             if not self._pending_events:
                 self._update_footers()
-                if self.follow_live.get_active():
-                    self._scroll_end(self.blue_scroll)
-                if self.pink_follow.get_active() and self._pink_page_offset is None:
-                    self._scroll_end(self.pink_scroll)
+                if self._is_bp_flow_paused():
+                    self._bp_unread_since_pause = int(getattr(self, "_bp_unread_since_pause", 0)) + 1
+                else:
+                    if self.follow_live.get_active():
+                        self._scroll_end(self.blue_scroll)
+                    if self.pink_follow.get_active() and self._pink_page_offset is None:
+                        self._scroll_end(self.pink_scroll)
+                self._update_bp_flow_breadcrumb()
+        return False
+
+    def _on_bp_tree_key_press(self, _widget: Gtk.Widget, event: Gdk.EventKey) -> bool:
+        """Keyboard flow shortcuts on fill-bar trace trees: '[' Prev, ']' Next, 'End' Latest."""
+        kv = int(getattr(event, "keyval", 0))
+        if kv == Gdk.KEY_bracketleft:
+            self.step_bp_flow(-1)
+            return True
+        if kv == Gdk.KEY_bracketright:
+            self.step_bp_flow(+1)
+            return True
+        if kv == Gdk.KEY_End:
+            self.jump_bp_latest()
+            return True
         return False
 
     def derived_state(self) -> dict[str, Any]:
         return dict(self._canvas_state)
 
     def _scroll_end(self, sc: Gtk.ScrolledWindow) -> None:
-        adj = sc.get_vadjustment()
-        adj.set_value(adj.get_upper() - adj.get_page_size())
+        self._bp_programmatic_scroll = True
+        try:
+            adj = sc.get_vadjustment()
+            adj.set_value(max(0.0, adj.get_upper() - adj.get_page_size()))
+        finally:
+            self._bp_programmatic_scroll = False
 
     def _on_sunburst_scope_selected(
         self,
@@ -10792,7 +11123,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             if best_path.get_depth() > 1:
                 tree.expand_to_path(best_path)
             tree.get_selection().select_path(best_path)
-            tree.scroll_to_cell(best_path, None, False, 0, 0)
+            tree.scroll_to_cell(best_path, None, True, 0.45, 0.0)
         finally:
             self._syncing = False
 
@@ -10807,6 +11138,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._populate_inspectors_for_seq(seq, side="pink")
         self._lock_to(seq)
         self._publish_selection(seq)
+        self._update_bp_flow_breadcrumb()
 
     def _star_selected(self) -> None:
         model, it = self.blue_tree.get_selection().get_selected()
