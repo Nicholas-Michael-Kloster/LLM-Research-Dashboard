@@ -272,6 +272,10 @@ def _select_portable_backend(
 
     ollama = list_ollama_models(timeout=0.8)
     if ollama:
+        for item in ollama:
+            sp = str(item.get("spec") or "")
+            if sp == "ollama/zoe-brain:latest" or sp.startswith("ollama/zoe-brain:"):
+                return (sp, "zoe_sovereign_brain_default")
         return (str(ollama[0]["spec"]), "ollama_portable_fallback")
     return ("offline/grounded", "offline_deterministic")
 

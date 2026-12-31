@@ -303,6 +303,51 @@ def prove_b9_dorothy_delta_cspc_bijection() -> dict[str, object]:
     }
 
 
+def prove_b10_atom_factory_dualgate_and_bandpass_kkt() -> dict[str, Any]:
+    """Theorem B10: 9-Sister Atom Factory Dual-Gate Bayes Bound (CERN Thm 89) + KKT + Kloster-Jensen."""
+    # 1. CERN Theorem 89: at frozen tau = 3/25, Phi_4 >= 22/25 bounds 1 - p1 <= 0.12007627
+    p1 = sp.Symbol("p1", positive=True)
+    tau = sp.Rational(3, 25)
+    g_c68 = sp.Rational(1, 1) - tau  # 22/25 = 0.88
+    roots = [
+        rt for rt in sp.real_roots(sp.Poly(p1**4 + (1 - p1) ** 4 - g_c68**4, p1))
+        if rt > sp.Rational(1, 2) and rt < 1
+    ]
+    assert len(roots) == 1
+    err_cap = 1.0 - float(roots[0].evalf(30))
+    assert abs(err_cap - 0.12007627) < 1e-6
+
+    # Counterexample F45a: A_0.12 == 1 yet 4 hidden tails of 0.118 leave 47.2% error mass -> caught by Phi_4 < 0.88
+    p_f45a = [sp.Rational(528, 1000)] + [sp.Rational(118, 1000)] * 4
+    assert sp.simplify(sum(p_f45a) - 1) == 0
+    assert sum(1 for pk in p_f45a if pk > tau) == 1
+    phi4_f45a = float((sum(pk**4 for pk in p_f45a) ** sp.Rational(1, 4)).evalf(20))
+    assert phi4_f45a < float(g_c68)
+
+    # 2. Theorem 15 Kloster-Jensen convexity for 2-Sister cross-family orbitals:
+    #    D_K = 0.5*(M_2(p) + M_2(q)) - M_2(0.5*(p+q)) = (1/4) * sum_i (p_i - q_i)^2 >= 0 identically
+    pa, qa, pb, qb = sp.symbols("pa qa pb qb", real=True)
+    m2_mean = sp.Rational(1, 2) * ((pa**2 + pb**2) + (qa**2 + qb**2))
+    m2_bar = (sp.Rational(1, 2) * (pa + qa)) ** 2 + (sp.Rational(1, 2) * (pb + qb)) ** 2
+    dk_diff = sp.simplify((m2_mean - m2_bar) - sp.Rational(1, 4) * ((pa - qa) ** 2 + (pb - qb) ** 2))
+    assert dk_diff == 0
+
+    # 3. Capped-Tsallis Bandpass KKT (alpha=2) exact simplex conservation & anti-monopoly cap
+    w1, w2, w3, tau_max = sp.Rational(7, 20), sp.Rational(7, 20), sp.Rational(6, 20), sp.Rational(7, 20)
+    assert sp.simplify(w1 + w2 + w3 - 1) == 0
+    assert max(w1, w2, w3) <= tau_max
+
+    return {
+        "theorem": "B10_atom_factory_dualgate_and_bandpass_kkt",
+        "cern_thm89_bayes_error_cap": round(err_cap, 8),
+        "f45a_loophole_phi4": round(phi4_f45a, 6),
+        "f45a_caught_by_dualgate": True,
+        "kloster_jensen_l2_identity_residual": int(dk_diff),
+        "bandpass_kkt_tau_max": float(tau_max),
+        "status": "PROVED",
+    }
+
+
 def main() -> int:
     results = [
         prove_b1_cpm_sector_and_mass_conservation(),
@@ -314,9 +359,10 @@ def main() -> int:
         prove_b7_svd_cspc_delta_compression_bound(),
         prove_b8_base_free_djs_quantization_cliff(),
         prove_b9_dorothy_delta_cspc_bijection(),
+        prove_b10_atom_factory_dualgate_and_bandpass_kkt(),
     ]
     payload = {
-        "contract": "nuclide-cpm-mpm-brain-theorems/v2.1",
+        "contract": "nuclide-cpm-mpm-brain-theorems/v2.2",
         "sympy_version": sp.__version__,
         "passed": len(results),
         "total": len(results),

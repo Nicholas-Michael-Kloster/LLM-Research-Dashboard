@@ -257,9 +257,22 @@ class GemZoeAppView:
         card.set_size_request(500, -1)
         self._fb_title = Gtk.Label(xalign=0.0)
         self._fb_title.set_markup("<big><b>Zoe · Creative Intelligence</b></big>")
+        zoe_default_spec = "ollama/zoe-brain:latest"
+        zoe_ver_txt = "CP/M Sovereign Weight Flywheel (zero subscription)"
+        try:
+            from .zoe_weight_flywheel import resolve_default_creative_intelligence
+
+            zinfo = resolve_default_creative_intelligence(check_live=False)
+            zoe_default_spec = str(zinfo.get("spec") or zoe_default_spec)
+            zv = int(zinfo.get("zoe_active_version") or 0)
+            if zv > 0:
+                zoe_ver_txt = f"zoe-brain:v{zv} ({zinfo.get('zoe_cycles_promoted', 0)} promoted cycles, zero subscription)"
+        except Exception:
+            pass
         self._fb_desc = Gtk.Label(
             label=(
-                f"Connects over loopback ({self.base_url}) to the Unified Zoe Program "
+                f"Default GEM Creative Intelligence: {zoe_default_spec} ({zoe_ver_txt}). "
+                f"Also connects over loopback ({self.base_url}) to the Unified Zoe Program "
                 "(Talk, 9 Sisters, Voice Studio, 3D Brain, Creative Labs), unified directly "
                 "with Creative Intelligence Studio (formerly Presentation Team), Full GEM "
                 "Access, and transparent Silicon & Hardware controls."

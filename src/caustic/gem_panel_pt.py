@@ -901,8 +901,8 @@ def extract_panel_pt_bundle(
         bdor = dict(bsnap.get("dorothy_sector_counts") or {})
         extra_bullets = [
             f"Fleet: {bsum.get('total_logical_human', '0 B')} -> {bsum.get('total_hot_nvme_human', '0 B')} Hot ({float(bsum.get('local_nvme_reduction_ratio', 1.0)):.1f}x) | Freed +{bemp.get('cycle1_nvme_reclaimed_human', '0 B')}",
-            f"CP/M CAT: {int(bsum.get('sector_count', 0))}x128B ({int(bsum.get('catalog_cpm_bytes', 0)):,}B) | D: {int(bdor.get('dorothy_floppy', 0))} DRI + {int(bdor.get('dorothy_atlas', 0))} MNI + {int(bdor.get('zoe_weights', 0))} Zoe",
-            f"CSPC .CPW: {float(bemp.get('cycle3_gemma3_claude_cpw_ratio', 0.0)):.1f}x | Floppy: {float(bemp.get('cycle3_floppy_ratio', 0.0)):,.0f}x | Zoe5L {float(bemp.get('zoe1_5lora_ratio', 0.0)):.2f}x | C47 {float(bemp.get('core47_mlp_ratio', 0.0)):.2f}x",
+            f"CP/M CAT: {int(bsum.get('sector_count', 0))}x128B ({int(bsum.get('catalog_cpm_bytes', 0)):,}B) | D: {int(bdor.get('dorothy_floppy', 0))} DRI + {int(bdor.get('dorothy_atlas', 0))} MNI + {int(bdor.get('zoe_weights', 0))} Zoe + {int(bdor.get('zoe_flywheel', 0))} FW",
+            f"Zoe Atom Factory: v{int(bemp.get('zoe_flywheel_version', 0))} ({int(bemp.get('zoe_flywheel_cycles', 0))} cycles) | 9/9 Sisters F16 Ring | CSPC {float(bemp.get('cycle3_gemma3_claude_cpw_ratio', 0.0)):.1f}x",
             f"MP/M-II RAM: {int(bsum.get('active_host_ram_mib', 0))}/{int(bsum.get('max_host_ram_mib', 16384))} MiB | I1/I4/B1 OK | SHA-384 {str(bsnap.get('sha384', ''))[:18]}",
         ]
         summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:cpm_mpm_brain", bookmarked_seqs=bmarks)

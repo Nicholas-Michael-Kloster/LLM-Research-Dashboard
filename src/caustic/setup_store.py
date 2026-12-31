@@ -43,6 +43,16 @@ PROVIDER_LABELS: dict[str, str] = {
 
 OMR_METHOD_PRESETS: list[dict[str, Any]] = [
     {
+        "id": "zoe_sovereign_creative",
+        "title": "Zoe Sovereign Creative Intelligence (Zero Subscription, CP/M Flywheel)",
+        "summary": "Default local zero-subscription Creative Intelligence (`ollama/zoe-brain:latest`) upgraded via benchmark-gated HF open-weight fusion, C99 D_JS < 0.25 gating, CP/M .CPW compression, and F16 cross-family peers.",
+        "preferred_scouts": ["ollama/qwen3.5:4b", "ollama/granite4:3b", "ollama/nemotron-3-nano:4b"],
+        "fallback_scouts": ["demo/qwen3-coder:30b", "demo/gpt-oss:20b", "demo/gemma4:e4b"],
+        "preferred_target": "ollama/zoe-brain:latest",
+        "fallback_target": "ollama/gemma4:e4b",
+        "cli_command": "gem-dashboard brain-cpm zoe-default && gem-dashboard brain-cpm flywheel-status",
+    },
+    {
         "id": "omr_3family_scouts",
         "title": "3-Family Cross-Vendor Scout Jury (Entries 015-016)",
         "summary": "Zero-lineage upward steering with 3 distinct scout families and conformal NO_TRADE gating.",

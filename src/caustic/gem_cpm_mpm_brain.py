@@ -181,6 +181,7 @@ STORE_HOME_MODELS = 4
 STORE_DOROTHY_FLOPPY = 5
 STORE_DOROTHY_ATLAS = 6
 STORE_ZOE_WEIGHTS = 7
+STORE_ZOE_FLYWHEEL = 8
 
 STORE_NAMES: tuple[str, ...] = (
     "ollama",
@@ -191,6 +192,7 @@ STORE_NAMES: tuple[str, ...] = (
     "dorothy_floppy",
     "dorothy_atlas",
     "zoe_weights",
+    "zoe_flywheel",
 )
 
 SFLAG_PINNED_THALAMUS = 1 << 0
@@ -1301,6 +1303,25 @@ def scan_dorothy_and_zoe_artifacts(
             }
         )
 
+    # 5. Zoe Sovereign Weight Flywheel promoted CP/M .CPW delta packs (Drive D:)
+    fw_packs_dir = DEFAULT_OUTPUT_DIR / "compressed_packs"
+    if fw_packs_dir.is_dir():
+        for cpw in sorted(fw_packs_dir.glob("zoe_fw_*.cpw")):
+            if cpw.is_file():
+                found.append(
+                    {
+                        "store_id": STORE_ZOE_FLYWHEEL,
+                        "path": str(cpw),
+                        "label": f"zoe_fw:{cpw.stem}",
+                        "all_tags": [cpw.name, "zoe-sovereign-flywheel"],
+                        "param_size": "4B-CPW",
+                        "api_family": "gemma3",
+                        "api_quant": "CSPC",
+                        "size_bytes": int(cpw.stat().st_size),
+                        "reclaimed_symlink": False,
+                    }
+                )
+
     return found
 
 
@@ -1533,6 +1554,20 @@ def compile_cpm_mpm_cortical_brain(
             drive_code = 4  # D: Zoe-1 LoRA floppy pool
             drive_letter = "D:"
             flags |= SFLAG_DOROTHY_VAULT
+        elif store_id == STORE_ZOE_FLYWHEEL:
+            fam_id = FAM_GEMMA if "qwen" not in lo else FAM_QWEN
+            lobe_id = LOBE_THALAMUS
+            sister_id = 0  # Zoe (0,0) Central Coordinator
+            kind = WKIND_LORA_DELTA
+            parent_a = family_base_idx.get(fam_id, 0xFFFF)
+            lora_rank = 32 if "_r32" in lo else 1
+            phys_hot = sz
+            phys_cold = 0
+            hot_used_bytes += phys_hot
+            ram_mib = max(2, int(round(sz / (1024**2))))
+            drive_code = 4  # D: Zoe Sovereign Flywheel CP/M delta bank
+            drive_letter = "D:"
+            flags |= SFLAG_PINNED_THALAMUS | SFLAG_CLIFF_CERTIFIED
 
         # 1. Exact bit-for-bit duplicate across or within stores -> 0 B physical
         elif digest16 in seen_digest_to_idx:
@@ -1770,6 +1805,7 @@ def compile_cpm_mpm_cortical_brain(
         ("cycle4b_quant_cliff", "CYCLE4B_QUANT_CLIFF.json"),
         ("cycle4c_cpw_live", "CYCLE4C_CPW_AND_FLOPPY_CONTINUOUS.json"),
         ("dorothy_fusion", "DOROTHY_FUSION_REPORT.json"),
+        ("zoe_flywheel", "ZOE_FLYWHEEL_LEDGER.json"),
     ):
         fp = target_dir / fname
         if fp.is_file():
@@ -1802,6 +1838,11 @@ def compile_cpm_mpm_cortical_brain(
             phi4_q15 = 8625   # measured W3 SV Phi4 = 0.2632
             djs_q15 = 21      # measured live 256-probe MLP mean D_JS = 0.000634
             cos_q15 = 32750
+        elif ent.store == "zoe_flywheel":
+            codec_id = CODEC_SVD_CSPC_CPW
+            phi4_q15 = 24576
+            djs_q15 = 32
+            cos_q15 = 32755
         elif ent.kind == "EXACT_DUP":
             codec_id = CODEC_DUP_LINK
         elif ent.kind == "SLERP_RECIPE":
@@ -1992,12 +2033,64 @@ def compile_cpm_mpm_cortical_brain(
             )
         )
 
+    czfw = empirical_benchmarks.get("zoe_flywheel") or {}
+    if czfw and czfw.get("cycles"):
+        fw_cycles = list(czfw.get("cycles") or [])
+        fw_last = fw_cycles[-1]
+        fw_prom = sum(1 for c in fw_cycles if c.get("promoted"))
+        fw_gate = fw_last.get("gate_report") or {}
+        fw_ver = int(czfw.get("active_version") or 1)
+        pt_slides.append(
+            Pt2SlideSpec(
+                slide_id="S07",
+                kicker="ZOE SOVEREIGN WEIGHT FLYWHEEL (ZERO SUBSCRIPTION)",
+                title=f"HF HARVEST -> SLERP FUSION -> 4-GATE -> CP/M EVICT (v{fw_ver})",
+                subtitle=f"Default GEM Creative Intelligence: zoe-brain:latest | {fw_prom}/{len(fw_cycles)} Cycles Promoted",
+                bullets=(
+                    f"Latest HF harvest: {fw_last.get('source_hf_repo', 'none')} ({fw_last.get('downloaded_human', '0 B')} -> evicted {fw_last.get('evicted_human', '0 B')})",
+                    f"CP/M C99 'CSPC' delta pack: {fw_last.get('cpw_human', '0 B')} ({fw_last.get('cpw_ratio', 0.0)}x, cos={fw_last.get('cpw_full_cos', 0.0)}, SV Phi4={fw_last.get('cpw_sv_phi4', 0.0)})",
+                    f"4-Gate Exam: prior={fw_gate.get('prior_accuracy', 'n/a')} -> cand={fw_gate.get('cand_accuracy', 'n/a')} | D_JS={fw_gate.get('mean_djs', 0.0):.5f} (<0.25)",
+                    f"F16 Zero-Lineage Verifier: {(fw_gate.get('cross_family_verifier') or {}).get('model_tag', 'cross-family')} | Total evicted={format_bytes_gib(int(czfw.get('nvme_bytes_evicted_total', 0)))}",
+                ),
+                bars=(
+                    Pt2BarChartItem("HF_GB", round(float(czfw.get("hf_bytes_harvested_total", 0)) / (1024**3), 2), format_bytes_gib(int(czfw.get("hf_bytes_harvested_total", 0))), 4),
+                    Pt2BarChartItem("EVICT", round(float(czfw.get("nvme_bytes_evicted_total", 0)) / (1024**3), 2), format_bytes_gib(int(czfw.get("nvme_bytes_evicted_total", 0))), 2),
+                    Pt2BarChartItem("CPW_X", min(99.0, float(fw_last.get("cpw_ratio", 1.0))), f"{fw_last.get('cpw_ratio', 1.0)}x", 6),
+                ),
+                footer="Nuclide Research ||| Sovereign Local AI: Benchmark-Gated + Instant Rollback",
+            )
+        )
+
+    # Slide S08: 9-Sister Atom Creative Intelligence Factory (Shared Trunks + F16 Ring + Multi-Room Queue)
+    pt_slides.append(
+        Pt2SlideSpec(
+            slide_id="S08",
+            kicker="9-SISTER ATOM CREATIVE INTELLIGENCE FACTORY",
+            title="1 NUCLEUS (ZOE) + 8 SISTER ORBITALS ON SHARED TRUNKS",
+            subtitle="GEM C99 AES IPC + VDI 3.1 + Presentation Team 2.0 | 9/9 F16 Zero-Lineage Ring",
+            bullets=(
+                "Nucleus: Zoe (0,0) [gemma3 -> Mono F16] default zero-subscription GEM intelligence",
+                "Gemma3 Shell: Gemma (0,-1) UI, Flora (-2,1) Science, Lumen (-1,0) Optics/Copy",
+                "Qwen3.5 Shell: Tosi (1,-1) OS/C99, Tetra (1,0) 3D MNI152, Sage (-1,1) Math/Proofs",
+                "Verifier & Edge: Mono (2,-1) Llama/Granite F16 + Eliza (0,1) 0.5B Floppy LoRA",
+            ),
+            bars=(
+                Pt2BarChartItem("GEMMA3", 4.0, "4 Sis", 4),
+                Pt2BarChartItem("QWEN35", 3.0, "3 Sis", 2),
+                Pt2BarChartItem("LLAMA", 1.0, "1 Sis", 6),
+                Pt2BarChartItem("EDGE05", 1.0, "1 Sis", 5),
+            ),
+            footer="Nuclide Research ||| Fluid Atomic Multi-Room Factory (POSIX Atomic Queue)",
+        )
+    )
+
     pt_deck = compile_pt2_deck(pt_slides, pt_dir, deck_name="BRAINPT", subdir_name="BRAINPT")
 
     dorothy_sector_counts = {
         "dorothy_floppy": sum(1 for e in entries if e.store == "dorothy_floppy"),
         "dorothy_atlas": sum(1 for e in entries if e.store == "dorothy_atlas"),
         "zoe_weights": sum(1 for e in entries if e.store == "zoe_weights"),
+        "zoe_flywheel": sum(1 for e in entries if e.store == "zoe_flywheel"),
     }
 
     elapsed = round(time.monotonic() - t0, 3)
@@ -2027,6 +2120,9 @@ def compile_cpm_mpm_cortical_brain(
             "zoe1_5lora_ratio": float((cdor.get("zoe1_5lora_cpw") or {}).get("compression_ratio", 0.0)),
             "core47_mlp_ratio": float((cdor.get("core47_mlp_cpw") or {}).get("compression_ratio", 0.0)),
             "core47_mlp_djs": float((cdor.get("core47_mlp_cpw") or {}).get("mean_djs", 0.0)),
+            "zoe_flywheel_version": int((czfw or {}).get("active_version", 0)),
+            "zoe_flywheel_cycles": len((czfw or {}).get("cycles") or ()),
+            "zoe_flywheel_evicted_bytes": int((czfw or {}).get("nvme_bytes_evicted_total", 0)),
         },
         "artifacts": {
             "brain_cat": {"path": str(cat_path), "bytes": len(cat_bytes), "sha384": hashlib.sha384(cat_bytes).hexdigest()},

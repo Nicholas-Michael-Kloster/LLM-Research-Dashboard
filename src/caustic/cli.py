@@ -4505,18 +4505,48 @@ def build_parser() -> argparse.ArgumentParser:
         "brain_action",
         nargs="?",
         default="compile",
-        choices=["compile", "status", "prove", "dedup-reclaim", "compress-delta", "quant-cliff", "dorothy-fuse"],
-        help="Action: compile, status, prove (SymPy B1-B9), dedup-reclaim, compress-delta, quant-cliff, or dorothy-fuse.",
+        choices=[
+            "compile",
+            "status",
+            "prove",
+            "dedup-reclaim",
+            "compress-delta",
+            "quant-cliff",
+            "dorothy-fuse",
+            "flywheel-scout",
+            "flywheel-run",
+            "flywheel-status",
+            "flywheel-gap",
+            "flywheel-rollback",
+            "zoe-default",
+            "zoe-ask",
+            "atom-status",
+            "atom-run",
+            "atom-queue",
+            "atom-gem",
+        ],
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, or 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-gem).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
     bc_p.add_argument("--hot-budget-gib", type=float, default=28.0, help="Hot NVMe working-set budget in GiB.")
     bc_p.add_argument("--no-vdi", action="store_true", help="Skip 4-backend C99 VDI plate generation.")
     bc_p.add_argument("--apply", action="store_true", help="Apply verified SHA-256 duplicate reclamation (dedup-reclaim).")
-    bc_p.add_argument("--base-gguf", default="", help="Base backbone GGUF path (compress-delta / quant-cliff).")
-    bc_p.add_argument("--spec-gguf", default="", help="Specialist GGUF path (compress-delta).")
+    bc_p.add_argument("--base-gguf", default="", help="Base backbone GGUF path (compress-delta / quant-cliff / flywheel seed).")
+    bc_p.add_argument("--spec-gguf", default="", help="Specialist GGUF path (compress-delta / local flywheel candidate).")
     bc_p.add_argument("--svd-rank", type=int, default=32, help="Truncated SVD rank r for .CPW delta pack.")
     bc_p.add_argument("--deadzone", type=int, default=1, help="Freestanding C99 CSPC deadzone threshold tau.")
+    bc_p.add_argument("--domain", default="", help="Target usage-gap domain (coding/reasoning/math/science/creative/systems).")
+    bc_p.add_argument("--repo", default="", help="Explicit public Hugging Face repo ID for flywheel-run.")
+    bc_p.add_argument("--filename", default="", help="Explicit GGUF filename inside --repo for flywheel-run.")
+    bc_p.add_argument("--blend-t", type=float, default=0.25, help="SLERP blend weight t for flywheel fusion (default 0.25).")
+    bc_p.add_argument("--version", type=int, default=1, help="Target version vN for flywheel-rollback.")
+    bc_p.add_argument("--prompt", default="", help="Prompt for zoe-ask local zero-subscription Creative Intelligence query.")
+    bc_p.add_argument("--a-tau", type=int, default=2, help="Accessible volume A_tau for flywheel-gap.")
+    bc_p.add_argument("--phi4", type=float, default=0.55, help="Quartic sharpness Phi_4 for flywheel-gap.")
+    bc_p.add_argument("--sister", default="zoe", help="Target 9-Sister orbital ID (zoe/gemma/tosi/mono/tetra/eliza/sage/flora/lumen) for atom-run/atom-queue.")
+    bc_p.add_argument("--room-id", default="nucleus-zoe", help="Worker room ID for multi-room atom-queue.")
+    bc_p.add_argument("--keep-staging", action="store_true", help="Keep raw staging HF download after flywheel-run.")
     bc_p.add_argument("--json", action="store_true")
 
     lp_p = sub.add_parser(
@@ -7453,6 +7483,200 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
             print(f"  Dorothy 3D  : {dm.get('total_vertices', 0):,}v/{dm.get('total_triangles', 0):,}t -> {dm.get('cpw_human', '0 B')} ({dm.get('ratio_vs_js', 0)}x, bit_exact={dm.get('bit_exact_roundtrip', False)})")
             print(f"  Zoe-1 5xLoRA: {zl.get('orig_human', '0 B')} -> {zl.get('cpw_human', '0 B')} ({zl.get('compression_ratio', 0)}x, cos={zl.get('mean_cos', 0)})")
             print(f"  Core-47 MLP : {c47.get('orig_human', '0 B')} -> {c47.get('cpw_human', '0 B')} ({c47.get('compression_ratio', 0)}x, agree={c47.get('live_probe_agree', '')}, D_JS={c47.get('mean_djs', 0):.5f})")
+        return 0
+    if act == "flywheel-scout":
+        from .zoe_weight_flywheel import ZoeFlywheelLedger, find_default_zoe_seed_gguf, scout_hf_open_weights
+
+        ledger = ZoeFlywheelLedger(out_dir=out_dir)
+        anc = Path(args.base_gguf).expanduser() if getattr(args, "base_gguf", "") else (
+            Path(str(ledger.data.get("active_q8_path") or "")) if ledger.data.get("active_q8_path") else find_default_zoe_seed_gguf()
+        )
+        if anc is None or not anc.is_file():
+            raise SystemExit("flywheel-scout requires a local Q8_0 anchor GGUF (--base-gguf).")
+        dom = str(getattr(args, "domain", "") or ledger.next_priority_gap_domain())
+        res_sc = scout_hf_open_weights(anc, domain=dom, ledger=ledger, max_candidates=5)
+        if getattr(args, "json", False):
+            print(json.dumps(res_sc, indent=2))
+        else:
+            print(f"Zoe HF Open-Weight Scout (arch={res_sc['anchor_arch']}, tensors={res_sc['anchor_tensors']}, domain={dom}): {res_sc['compatible_count']} compatible / {res_sc['probed_count']} probed")
+            for row in res_sc["compatible"]:
+                print(f"  {row['repo_id']} :: {row['filename']} ({row['remote_total_human']}, lic={row['license']}, dl={row['downloads']:,}) [{row['parity_reason']}]")
+        return 0
+    if act == "flywheel-run":
+        from .zoe_weight_flywheel import run_zoe_flywheel_cycle
+
+        res_fw = run_zoe_flywheel_cycle(
+            out_dir=out_dir,
+            domain=str(getattr(args, "domain", "") or ""),
+            repo_id=str(getattr(args, "repo", "") or ""),
+            filename=str(getattr(args, "filename", "") or ""),
+            local_candidate_gguf=Path(args.spec_gguf).expanduser() if getattr(args, "spec_gguf", "") else None,
+            seed_q8_gguf=Path(args.base_gguf).expanduser() if getattr(args, "base_gguf", "") else None,
+            blend_t=float(getattr(args, "blend_t", 0.25)),
+            svd_rank=int(getattr(args, "svd_rank", 32)),
+            deadzone=int(getattr(args, "deadzone", 1)),
+            keep_staging=bool(getattr(args, "keep_staging", False)),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(res_fw, indent=2))
+        else:
+            cyc = res_fw["cycle"]
+            gt = res_fw["gate"]
+            verdict = "PROMOTED" if cyc["promoted"] else "HELD (NON-REGRESSION GUARD)"
+            print(f"Zoe Sovereign Flywheel Cycle #{cyc['cycle_index']} [{verdict}] ({cyc['elapsed_sec']}s):")
+            print(f"  Harvest : {cyc['source_hf_repo']} :: {cyc['source_hf_file']} ({cyc['downloaded_human']} -> evicted {cyc['evicted_human']})")
+            print(f"  CP/M CPW: {cyc['cpw_human']} ({cyc['cpw_ratio']}x, full_cos={cyc['cpw_full_cos']}, SV_Phi4={cyc['cpw_sv_phi4']}, CRC={cyc['cpw_crc32c_hex']})")
+            print(f"  4-Gate  : prior={gt['prior_accuracy']} -> cand={gt['cand_accuracy']} | D_JS={gt['mean_djs']:.5f} (max={gt['max_djs']:.5f}) | F16={gt['cross_family_verifier']['model_tag']}")
+            print(f"  NVMe    : {cyc['nvme_free_start_human']} -> {cyc['nvme_free_after_dl_human']} (peak) -> {cyc['nvme_free_after_evict_human']} (after eviction)")
+        return 0
+    if act == "flywheel-status":
+        from .zoe_weight_flywheel import ZoeFlywheelLedger, resolve_default_creative_intelligence
+
+        snap_fw = {
+            "default_creative_intelligence": resolve_default_creative_intelligence(check_live=True, out_dir=out_dir),
+            "ledger": ZoeFlywheelLedger(out_dir=out_dir).summary(),
+        }
+        if getattr(args, "json", False):
+            print(json.dumps(snap_fw, indent=2))
+        else:
+            ls = snap_fw["ledger"]
+            dc = snap_fw["default_creative_intelligence"]
+            print(f"Zoe Sovereign Weight Flywheel: default={dc['spec']} (installed={dc['zoe_brain_installed']}, sub_required=False)")
+            print(f"  Active  : v{ls['active_version']} ({ls['active_version_tag'] or 'unseeded'}) | arch={ls['backbone_arch'] or 'none'} | cycles={ls['promoted_count']}/{ls['cycle_count']} promoted")
+            print(f"  Storage : harvested={ls['hf_harvested_human']} | evicted={ls['nvme_evicted_human']} | CP/M .CPW={ls['cpw_stored_human']} | next_gap={ls['priority_gap_domain']}")
+        return 0
+    if act == "flywheel-gap":
+        from .zoe_weight_flywheel import ZoeFlywheelLedger
+
+        ledger = ZoeFlywheelLedger(out_dir=out_dir)
+        rec = ledger.record_usage_gap(
+            str(getattr(args, "domain", "") or "coding"),
+            a_tau=int(getattr(args, "a_tau", 2)),
+            phi4=float(getattr(args, "phi4", 0.55)),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rec, indent=2))
+        else:
+            print(f"Recorded anonymized Zoe usage gap: domain={rec['entry']['domain']} A_tau={rec['entry']['a_tau']} Phi4={rec['entry']['phi4']} -> next_priority={rec['priority_gap_domain']}")
+        return 0
+    if act == "flywheel-rollback":
+        from .zoe_weight_flywheel import rollback_zoe_brain
+
+        rb = rollback_zoe_brain(int(getattr(args, "version", 1)), out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(rb, indent=2))
+        else:
+            print(f"Rolled back zoe-brain:latest: v{rb['from_version']} -> v{rb['to_version']} ({rb['version_tag']})")
+        return 0
+    if act == "zoe-default":
+        from .zoe_weight_flywheel import (
+            DEFAULT_ZOE_CREATIVE_SPEC,
+            resolve_default_creative_intelligence,
+            set_default_creative_intelligence,
+        )
+
+        if getattr(args, "apply", False):
+            set_default_creative_intelligence(DEFAULT_ZOE_CREATIVE_SPEC)
+        info = resolve_default_creative_intelligence(check_live=True, out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(info, indent=2))
+        else:
+            print(f"GEM Default Creative Intelligence: {info['spec']} (source={info['source']}, zoe_v={info['zoe_active_version']}, subscription_required=False)")
+        return 0
+    if act == "zoe-ask":
+        from .zoe_weight_flywheel import ask_zoe_creative
+
+        q = str(getattr(args, "prompt", "") or "").strip()
+        if not q:
+            raise SystemExit("zoe-ask requires --prompt \"...\"")
+        res_ask = ask_zoe_creative(q, domain=str(getattr(args, "domain", "") or "reasoning"), out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(res_ask, indent=2))
+        else:
+            print(f"[{res_ask['model_spec']} | v{res_ask['zoe_version']} | A_tau={res_ask['eq18']['max_a_tau']} Phi4={res_ask['eq18']['mean_phi4']} gate={res_ask['eq18']['decision_gate']}]")
+            print(res_ask["answer"])
+        return 0
+    if act == "atom-status":
+        from .zoe_weight_flywheel import get_atom_factory_status
+
+        st_at = get_atom_factory_status(out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(st_at, indent=2))
+        else:
+            print(
+                f"Nuclide Research ||| 9-Sister Atom Creative Intelligence Factory: "
+                f"sisters={st_at['sister_count']} | F16_ring_zero_lineage={st_at['f16_ring_zero_lineage_verified']} | "
+                f"trunks={','.join(st_at['shared_trunk_families'])} | queue={st_at['multi_room_queue']}"
+            )
+            for orb in st_at["orbitals"]:
+                print(
+                    f"  {orb['name']:6s} {str(orb['coord']):8s} [{orb['shell']:9s}] arch={orb['backbone_arch']:6s} "
+                    f"dom={orb['primary_domain']:9s} v={orb['active_version']} ver={orb['verifier_sister']}({orb['verifier_tag']}) "
+                    f"F16={orb['f16_zero_lineage_ok']} seed={orb['seed_available']}"
+                )
+        return 0
+    if act == "atom-run":
+        from .zoe_weight_flywheel import run_sister_flywheel_cycle
+
+        sid = str(getattr(args, "sister", "zoe") or "zoe").strip().lower()
+        res_sr = run_sister_flywheel_cycle(
+            sid,
+            out_dir=out_dir,
+            domain=str(getattr(args, "domain", "") or ""),
+            repo_id=str(getattr(args, "repo", "") or ""),
+            filename=str(getattr(args, "filename", "") or ""),
+            local_candidate_gguf=Path(args.spec_gguf).expanduser() if getattr(args, "spec_gguf", "") else None,
+            seed_q8_gguf=Path(args.base_gguf).expanduser() if getattr(args, "base_gguf", "") else None,
+            blend_t=float(getattr(args, "blend_t", 0.25)),
+            svd_rank=int(getattr(args, "svd_rank", 32)),
+            deadzone=int(getattr(args, "deadzone", 1)),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(res_sr, indent=2))
+        else:
+            cyc = res_sr["cycle"]
+            orb = res_sr["atom_orbital"]
+            print(
+                f"Atom Orbital [{orb['name']} {orb['coord']} | {orb['backbone_arch']}] "
+                f"promoted={cyc['promoted']} v{cyc['active_version_after']} | "
+                f"CPW={cyc['cpw_human']} ({cyc['cpw_ratio']}x) | evicted={cyc['evicted_human']}"
+            )
+        return 0
+    if act == "atom-queue":
+        from .zoe_weight_flywheel import claim_factory_job, get_atom_factory_status, submit_factory_job
+
+        if getattr(args, "apply", False):
+            res_q = submit_factory_job(
+                str(getattr(args, "sister", "sage") or "sage"),
+                domain=str(getattr(args, "domain", "") or ""),
+                repo_id=str(getattr(args, "repo", "") or ""),
+                filename=str(getattr(args, "filename", "") or ""),
+                blend_t=float(getattr(args, "blend_t", 0.25)),
+                submitted_by_room=str(getattr(args, "room_id", "nucleus-zoe") or "nucleus-zoe"),
+                out_dir=out_dir,
+            )
+        else:
+            res_q = {"queue": get_atom_factory_status(out_dir=out_dir)["multi_room_queue"]}
+        if getattr(args, "json", False):
+            print(json.dumps(res_q, indent=2))
+        else:
+            print(json.dumps(res_q, indent=2))
+        return 0
+    if act == "atom-gem":
+        from .zoe_weight_flywheel import process_atom_factory_in_gem_aes_vdi
+
+        res_ag = process_atom_factory_in_gem_aes_vdi(out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(res_ag, indent=2))
+        else:
+            print(
+                f"GEM C99 AES + VDI 3.1 + PT 2.0 Atom Factory ({res_ag['elapsed_sec']}s): "
+                f"AES_apps={res_ag['aes_c99_apps_registered']}/9 | "
+                f"AES_IPC={res_ag['aes_c99_ipc_verified']}/{res_ag['aes_c99_ipc_dispatched']} | "
+                f"AES_wins={res_ag['aes_c99_windows_opened']} | F16_ring={res_ag['f16_ring_zero_lineage_verified']}"
+            )
+            for k, v in res_ag["vdi_4backends"].items():
+                print(f"  VDI {k:18s}: {v['path']} ({v['bytes']:,} B)")
         return 0
     if act == "status":
         snap = load_cached_brain_snapshot(out_dir=out_dir)

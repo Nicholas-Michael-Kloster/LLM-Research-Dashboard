@@ -5930,7 +5930,14 @@ class GemSettingsView:
         if self._session_lbl is not None:
             self._session_lbl.set_text(f"{rt.get('session_id', 'default')} ({rt.get('events', 0)} events)")
         if self._model_lbl is not None:
-            self._model_lbl.set_text(str(rt.get("target_spec") or "ollama/gemma4:e4b"))
+            default_ci = "ollama/zoe-brain:latest"
+            try:
+                from .zoe_weight_flywheel import resolve_default_creative_intelligence
+
+                default_ci = str(resolve_default_creative_intelligence(check_live=False).get("spec") or default_ci)
+            except Exception:
+                pass
+            self._model_lbl.set_text(str(rt.get("target_spec") or default_ci))
         if self._spatial_proof_lbl is not None:
             aud = evaluate_spatial_layout()
             g = aud.get("gestalt") or {}

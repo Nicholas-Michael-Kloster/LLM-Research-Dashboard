@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B9 proofs
+    # SymPy B1-B10 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 9 and data["total"] == 9
+    assert data["all_proved"] is True and data["passed"] == 10 and data["total"] == 10
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -385,5 +385,260 @@ def test_dorothy_8floppy_mesh_bit_exact_and_core47_mlp_fusion(tmp_path: Path) ->
         render_vdi=False,
     )
     assert res["crc32c_verified"] == {"ok": 3, "total": 3}
-    assert res["dorothy_sector_counts"] == {"dorothy_floppy": 1, "dorothy_atlas": 1, "zoe_weights": 1}
+    assert res["dorothy_sector_counts"] == {
+        "dorothy_floppy": 1,
+        "dorothy_atlas": 1,
+        "zoe_weights": 1,
+        "zoe_flywheel": 0,
+    }
+
+
+def _write_tiny_q8_gguf(path: Path, arch: str, weights: dict[str, "np.ndarray"]) -> None:
+    import struct
+    from caustic.lauren_brain_merger import quantize_q8_0_array
+
+    def _pstr(s: str) -> bytes:
+        b = s.encode("utf-8")
+        return struct.pack("<Q", len(b)) + b
+
+    # Minimal valid GGUF v3 header with 2 KV pairs (general.architecture, general.alignment)
+    kv_buf = bytearray()
+    kv_buf.extend(_pstr("general.architecture"))
+    kv_buf.extend(struct.pack("<I", 8))  # GGUF_TYPE_STRING
+    kv_buf.extend(_pstr(arch))
+    kv_buf.extend(_pstr("general.alignment"))
+    kv_buf.extend(struct.pack("<II", 4, 32))  # GGUF_TYPE_UINT32 = 32
+
+    header = bytearray(struct.pack("<4sIQQ", b"GGUF", 3, len(weights), 2))
+    header.extend(kv_buf)
+
+    encoded: list[tuple[str, tuple[int, ...], bytes]] = []
+    cur_off = 0
+    for name, arr in weights.items():
+        raw = quantize_q8_0_array(arr)
+        dims = tuple(reversed(arr.shape))
+        header.extend(_pstr(name))
+        header.extend(struct.pack("<I", len(dims)))
+        for d in dims:
+            header.extend(struct.pack("<Q", int(d)))
+        header.extend(struct.pack("<IQ", 8, cur_off))  # ggml_type 8 = Q8_0
+        encoded.append((name, dims, raw))
+        cur_off += ((len(raw) + 31) // 32) * 32
+
+    pad = ((len(header) + 31) // 32) * 32 - len(header)
+    header.extend(b"\x00" * pad)
+
+    with path.open("wb") as fh:
+        fh.write(header)
+        for _n, _d, raw in encoded:
+            fh.write(raw)
+            rem = ((len(raw) + 31) // 32) * 32 - len(raw)
+            if rem:
+                fh.write(b"\x00" * rem)
+
+
+def test_zoe_sovereign_weight_flywheel_offline_e2e(tmp_path: Path, monkeypatch) -> None:
+    import numpy as np
+
+    from caustic.setup_store import OMR_METHOD_PRESETS
+    from caustic.zoe_weight_flywheel import (
+        DEFAULT_ZOE_CREATIVE_SPEC,
+        ZOE_HELDOUT_EXAM,
+        ZoeFlywheelLedger,
+        resolve_default_creative_intelligence,
+        rollback_zoe_brain,
+        run_zoe_flywheel_cycle,
+        scout_hf_open_weights,
+        verify_c99_f16_zero_lineage,
+    )
+
+    monkeypatch.setenv("CAUSTIC_CONFIG_DIR", str(tmp_path / "cfg"))
+
+    # 1. Preset wiring check
+    assert any(p["id"] == "zoe_sovereign_creative" for p in OMR_METHOD_PRESETS)
+
+    # 2. Live C99 F16 zero-lineage guard: same family blocked, cross family passes
+    f16 = verify_c99_f16_zero_lineage("gemma3", "granite4:3b")
+    assert f16["distinct_vendor_family"] is True
+    assert f16["f16_same_family_echo_blocked"] is True
+    assert f16["f16_cross_family_allowed"] is True
+    assert f16["gamma_id"] == 0.0
+
+    # 3. Synthetic tiny Q8_0 GGUF pair (base + rank-2 specialist update)
+    rng = np.random.default_rng(2026)
+    base_w = {
+        "blk.0.attn_q.weight": rng.normal(0.0, 0.25, size=(64, 64)).astype(np.float32),
+        "blk.0.ffn_up.weight": rng.normal(0.0, 0.25, size=(64, 64)).astype(np.float32),
+    }
+    u = rng.normal(0.0, 0.15, size=(64, 2)).astype(np.float32)
+    v = rng.normal(0.0, 0.15, size=(2, 64)).astype(np.float32)
+    spec_w = {k: (arr + (u @ v)).astype(np.float32) for k, arr in base_w.items()}
+
+    base_gguf = tmp_path / "base_gemma3_q8.gguf"
+    spec_gguf = tmp_path / "spec_gemma3_q8.gguf"
+    _write_tiny_q8_gguf(base_gguf, "gemma3", base_w)
+    _write_tiny_q8_gguf(spec_gguf, "gemma3", spec_w)
+
+    # 4. Usage-gap tracking (strictly anonymized, zero PII)
+    fw_out = tmp_path / "brain_fw"
+    ledger = ZoeFlywheelLedger(out_dir=fw_out)
+    g_rec = ledger.record_usage_gap("math", a_tau=3, phi4=0.42, decision_gate="GATHER_MORE")
+    assert g_rec["triggered_gap"] is True
+    assert g_rec["priority_gap_domain"] == "math"
+
+    # 5. Stage 0 HF scout filtering (blocks gated & abliterated, accepts exact parity)
+    def _mock_search(_q: str) -> list[dict]:
+        return [
+            {"id": "bad/gemma-3-4b-abliterated-GGUF", "gated": False, "downloads": 9999, "tags": [], "siblings": [{"rfilename": "x.Q8_0.gguf"}]},
+            {"id": "gated/gemma-3-4b-GGUF", "gated": True, "downloads": 5000, "tags": [], "siblings": [{"rfilename": "g.Q8_0.gguf"}]},
+            {"id": "open/gemma-3-4b-math-GGUF", "gated": False, "downloads": 1200, "tags": ["license:apache-2.0"], "siblings": [{"rfilename": "m.Q8_0.gguf"}]},
+        ]
+
+    def _mock_probe(_repo: str, fn: str) -> dict:
+        return {
+            "ok": True,
+            "architecture": "gemma3",
+            "tensor_count": 2,
+            "remote_total_bytes": 1024 * 1024,
+            "fetched_bytes": 4096,
+            "mergeable_types": True,
+            "tensors": {k: ([64, 64], 8) for k in base_w},
+            "url": f"https://example.invalid/{fn}",
+        }
+
+    sc = scout_hf_open_weights(base_gguf, domain="math", ledger=ledger, search_fn=_mock_search, probe_fn=_mock_probe)
+    assert sc["compatible_count"] == 1
+    assert sc["compatible"][0]["repo_id"] == "open/gemma-3-4b-math-GGUF"
+
+    # 6. Build synthetic held-out probe rows (14/16 prior -> 15/16 cand, D_JS << 0.25)
+    idx_map = {"A": 0, "B": 1, "C": 2, "D": 3}
+
+    def _make_rows(correct_n: int, sharp: float = 0.90) -> list[dict]:
+        rows = []
+        for i, item in enumerate(ZOE_HELDOUT_EXAM):
+            ans = item["answer"]
+            ai = idx_map[ans]
+            if i < correct_n:
+                vec = [(1.0 - sharp) / 3.0] * 4
+                vec[ai] = sharp
+                pred = ans
+            else:
+                wi = (ai + 1) % 4
+                vec = [(1.0 - sharp) / 3.0] * 4
+                vec[wi] = sharp
+                pred = ("A", "B", "C", "D")[wi]
+            rows.append({"id": item["id"], "answer": ans, "pred": pred, "correct": pred == ans, "probs_abcd": vec})
+        return rows
+
+    ver_rows = [{"id": it["id"], "domain": it["domain"], "answer": it["answer"], "pred": it["answer"], "correct": True} for it in ZOE_HELDOUT_EXAM]
+
+    # 6a. Promotion path: v1 -> v2 passes all 4 gates + generates CRC-32C .CPW delta + Slide S07
+    res_ok = run_zoe_flywheel_cycle(
+        out_dir=fw_out,
+        domain="math",
+        local_candidate_gguf=spec_gguf,
+        seed_q8_gguf=base_gguf,
+        blend_t=0.35,
+        svd_rank=4,
+        deadzone=1,
+        skip_ollama=True,
+        skip_quantize=True,
+        skip_recompile_brain=True,
+        verifier_tag="granite4:3b",
+        prior_probe_rows=_make_rows(14, 0.88),
+        cand_probe_rows=_make_rows(15, 0.91),
+        verifier_rows=ver_rows,
+    )
+    assert res_ok["cycle"]["promoted"] is True
+    assert res_ok["ledger_summary"]["active_version"] == 2
+    assert Path(res_ok["cycle"]["cpw_path"]).is_file()
+    assert res_ok["gate"]["gates"]["G1_supply_chain_and_finite"] is True
+    assert res_ok["gate"]["gates"]["G2_heldout_non_regression"] is True
+    assert res_ok["gate"]["gates"]["G3_c99_djs_cliff_safe"] is True
+    assert res_ok["gate"]["gates"]["G4_f16_zero_lineage"] is True
+    assert res_ok["gate"]["gates"]["G5_cern_thm89_dualgate"] is True
+
+    # Verify NR-TR-2026-40 Capped-Tsallis Bandpass KKT & Theorem 15 Kloster-Jensen diversity
+    from caustic.zoe_weight_flywheel import (
+        compute_bandpass_kkt_fusion_weights,
+        compute_kloster_jensen_diversity,
+    )
+
+    kkt_w = compute_bandpass_kkt_fusion_weights([0.95, 0.80, 0.72, 0.10], tau_max=0.35)
+    assert abs(sum(kkt_w) - 1.0) < 1e-4
+    assert max(kkt_w) <= 0.3501
+    assert kkt_w[-1] == 0.0  # 0.00% noise-tail leak
+    kj_same = compute_kloster_jensen_diversity([[0.9, 0.1], [0.9, 0.1]])
+    kj_diff = compute_kloster_jensen_diversity([[0.9, 0.1], [0.2, 0.8]])
+    assert kj_same["d_k"] == 0.0 and kj_diff["d_k"] > 0.10
+
+    # Default Creative Intelligence resolver picks up saved zoe-brain:latest cleanly
+    dci = resolve_default_creative_intelligence(check_live=False, out_dir=fw_out)
+    assert dci["spec"] == DEFAULT_ZOE_CREATIVE_SPEC
+    assert dci["zoe_active_version"] == 2
+    assert dci["subscription_required"] is False
+
+    # 6b. Anti-collapse rejection path: regression (15/16 -> 11/16) MUST be held without overwriting v2
+    res_rej = run_zoe_flywheel_cycle(
+        out_dir=fw_out,
+        domain="coding",
+        local_candidate_gguf=spec_gguf,
+        blend_t=0.50,
+        svd_rank=4,
+        skip_ollama=True,
+        skip_quantize=True,
+        skip_recompile_brain=True,
+        verifier_tag="granite4:3b",
+        prior_probe_rows=_make_rows(15, 0.91),
+        cand_probe_rows=_make_rows(11, 0.80),
+        verifier_rows=ver_rows,
+    )
+    assert res_rej["cycle"]["promoted"] is False
+    assert res_rej["ledger_summary"]["active_version"] == 2
+    assert any("G2_accuracy_regression" in r for r in res_rej["gate"]["reject_reasons"])
+
+    # 7. Instant non-destructive rollback v2 -> v1
+    rb = rollback_zoe_brain(1, out_dir=fw_out, skip_ollama=True)
+    assert rb["ok"] is True
+    assert rb["from_version"] == 2
+    assert rb["to_version"] == 1
+    assert ZoeFlywheelLedger(out_dir=fw_out).summary()["active_version"] == 1
+
+    # 8. 9-Sister Atom Creative Intelligence Factory: all 9 orbitals F16 zero-lineage + atomic multi-room queue
+    from caustic.zoe_weight_flywheel import (
+        claim_factory_job,
+        complete_factory_job,
+        get_atom_factory_status,
+        submit_factory_job,
+    )
+
+    atom = get_atom_factory_status(out_dir=fw_out)
+    assert atom["sister_count"] == 9
+    assert atom["f16_ring_zero_lineage_verified"] is True
+    assert all(orb["f16_zero_lineage_ok"] for orb in atom["orbitals"])
+
+    sub = submit_factory_job("sage", domain="math", submitted_by_room="nucleus-zoe", out_dir=fw_out)
+    assert sub["ok"] is True
+    claimed = claim_factory_job("room-sage-qwen35", sister_ids=("sage", "tosi"), out_dir=fw_out)
+    assert claimed is not None
+    assert claimed["job"]["sister_id"] == "sage"
+    # Second claim on same job returns None (atomic POSIX rename prevents races!)
+    assert claim_factory_job("room-other", sister_ids=("sage",), out_dir=fw_out) is None
+    done = complete_factory_job(claimed["job"]["job_id"], {"promoted": True, "version": 2}, out_dir=fw_out)
+    assert done["ok"] is True
+    assert get_atom_factory_status(out_dir=fw_out)["multi_room_queue"]["completed"] == 1
+
+    # 9. GEM C99 AES + VDI 3.1 + Presentation Team 2.0 Atom Factory processing
+    from caustic.zoe_weight_flywheel import process_atom_factory_in_gem_aes_vdi
+
+    ag = process_atom_factory_in_gem_aes_vdi(out_dir=fw_out)
+    assert ag["aes_c99_apps_registered"] == 9
+    assert ag["aes_c99_ipc_verified"] == 9
+    assert ag["aes_c99_windows_opened"] == 2
+    assert ag["f16_ring_zero_lineage_verified"] is True
+    assert Path(ag["vdi_4backends"]["argb32_png"]["path"]).is_file()
+    assert Path(ag["vdi_4backends"]["metafile_gem"]["path"]).is_file()
+    assert Path(ag["vdi_4backends"]["svg_vector"]["path"]).is_file()
+    assert Path(ag["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
+
 
