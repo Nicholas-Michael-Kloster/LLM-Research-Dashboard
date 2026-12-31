@@ -132,6 +132,69 @@ int main(void) {
     assert(sum.rpl_gate_blocks == 2u);
     assert(sum.prl_relocations_applied == 6u);
 
+    /* Verify v2.0 Zero-log() EQ-18 Phi_4, Base-Free D_JS Cliff Gate & CSPC Tensor Codec */
+    {
+        uint16_t p_sharp[4]   = {31000u, 1000u, 500u, 268u};
+        uint16_t p_split[4]   = {16384u, 16384u, 0u, 0u};
+        uint16_t q_near[4]    = {30000u, 1800u, 600u, 368u};
+        uint16_t q_flipped[4] = {200u, 31500u, 700u, 368u};
+        cpm_eq18_result_t eq_s, eq_u;
+        uint16_t djs_near, djs_flip;
+        int8_t w_in[4096], w_out[4096];
+        uint8_t cspc_buf[8192];
+        size_t cspc_len = 0;
+        uint32_t dec_n = 0;
+        cpm_spectral_stats_t st0, st2;
+
+        assert(gem_cpm_mpm_eq18_eval_q15(p_sharp, 4u, 3932u, &eq_s) == CPM_MPM_OK);
+        assert(eq_s.a_tau == 1u && eq_s.phi4_q15 > 30000u);
+        assert(gem_cpm_mpm_eq18_eval_q15(p_split, 4u, 3932u, &eq_u) == CPM_MPM_OK);
+        assert(eq_u.a_tau == 2u && eq_u.phi4_q15 > 19400u && eq_u.phi4_q15 < 19550u);
+
+        djs_near = gem_cpm_mpm_djs_q15(p_sharp, q_near, 4u);
+        djs_flip = gem_cpm_mpm_djs_q15(p_sharp, q_flipped, 4u);
+        assert(djs_near < CPM_MPM_DJS_CLIFF_Q15);
+        assert(djs_flip > 25000u);
+
+        /* Certify sector: safe passes, flipped returns CPM_MPM_ERR_CLIFF_FLIP & preserves CRC-32C */
+        assert(gem_cpm_mpm_certify_sector(&g_brain, idx_qw, eq_s.phi4_q15, djs_near,
+                                          CPM_CODEC_SVD_CSPC_CPW, 1u, 32600u) == CPM_MPM_OK);
+        assert(gem_cpm_mpm_verify_sector(&g_brain.sectors[idx_qw]) == CPM_MPM_OK);
+        assert((g_brain.sectors[idx_qw].flags & CPM_SFLAG_CLIFF_CERTIFIED) != 0u);
+        assert(gem_cpm_mpm_certify_sector(&g_brain, idx_slerp, eq_u.phi4_q15, djs_flip,
+                                          CPM_CODEC_GGUF_QUANT, 2u, 28000u) == CPM_MPM_ERR_CLIFF_FLIP);
+        assert(gem_cpm_mpm_verify_sector(&g_brain.sectors[idx_slerp]) == CPM_MPM_OK);
+
+        /* Build synthetic sparse + small-nibble + outlier neural delta tensor */
+        memset(w_in, 0, sizeof(w_in));
+        for (uint32_t k = 0; k < 4096u; ++k) {
+            if (k % 37u == 0u) w_in[k] = (int8_t)((k % 11u) - 5);
+            if (k >= 100u && k < 140u) w_in[k] = (int8_t)(((int)(k % 13) - 6) ? ((int)(k % 13) - 6) : 3);
+            if (k % 512u == 17u) w_in[k] = 73;
+            if (k % 512u == 19u) w_in[k] = -64;
+        }
+        /* Lossless tau=0 round-trip must be 100% bit-exact */
+        assert(gem_cpm_mpm_spectral_compress_i8(w_in, 4096u, 0u, cspc_buf, sizeof(cspc_buf), &cspc_len, &st0) == CPM_MPM_OK);
+        assert(cspc_len < 400u); /* >10x lossless compression on sparse neural delta */
+        assert(st0.energy_retained_q15 == CPM_MPM_Q15_ONE);
+        assert(gem_cpm_mpm_spectral_decompress_i8(cspc_buf, cspc_len, w_out, 4096u, &dec_n) == CPM_MPM_OK);
+        assert(dec_n == 4096u && memcmp(w_in, w_out, 4096u) == 0);
+
+        /* Spectral deadzone tau=2 shrinks even further while retaining >95% squared energy */
+        assert(gem_cpm_mpm_spectral_compress_i8(w_in, 4096u, 2u, cspc_buf, sizeof(cspc_buf), &cspc_len, &st2) == CPM_MPM_OK);
+        assert(cspc_len < st0.compressed_bytes && st2.energy_retained_q15 > 31000u);
+        assert(gem_cpm_mpm_spectral_decompress_i8(cspc_buf, cspc_len, w_out, 4096u, &dec_n) == CPM_MPM_OK);
+        assert(dec_n == 4096u);
+
+        /* Flip 1 bit -> Castagnoli CRC-32C MUST catch corruption */
+        cspc_buf[cspc_len - 1u] ^= 0x01u;
+        assert(gem_cpm_mpm_spectral_decompress_i8(cspc_buf, cspc_len, w_out, 4096u, &dec_n) == CPM_MPM_ERR_CRC);
+
+        printf("PASS v2 spectral: phi4_s=%u phi4_u=%u djs_near=%u djs_flip=%u cspc0=%uB cspc2=%uB E_ret=%u\n",
+               eq_s.phi4_q15, eq_u.phi4_q15, djs_near, djs_flip,
+               st0.compressed_bytes, st2.compressed_bytes, st2.energy_retained_q15);
+    }
+
     printf("PASS test_gem_cpm_mpm_brain: sectors=%u cat=%uB relocs=%u steps=%u bdos=%u gsx=%u\n",
            sum.sector_count, sum.catalog_cpm_bytes, sum.prl_relocations_applied,
            sum.cpu_steps_executed, sum.bdos_xdos_calls, sum.gsx_vdi_calls);

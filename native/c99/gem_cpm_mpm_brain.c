@@ -108,12 +108,10 @@ static void cb_putc(gem_cpm_mpm_brain_t *b, char ch) {
     }
 }
 
-/* Castagnoli CRC-32C (bit-serial, zero lookup table -> zero .rodata bloat, zero FPU) */
-uint32_t gem_cpm_mpm_crc32c(const uint8_t *data, size_t len) {
-    uint32_t crc = 0xFFFFFFFFu;
+/* Incremental Castagnoli CRC-32C (bit-serial, zero .rodata bloat, zero FPU) */
+static uint32_t cb_crc32c_update(uint32_t crc, const uint8_t *data, size_t len) {
     size_t i;
     uint32_t bit;
-    if (!data) return 0u;
     for (i = 0u; i < len; ++i) {
         crc ^= (uint32_t)data[i];
         for (bit = 0u; bit < 8u; ++bit) {
@@ -121,7 +119,12 @@ uint32_t gem_cpm_mpm_crc32c(const uint8_t *data, size_t len) {
             crc = (crc >> 1) ^ (0x82F63B78u & mask);
         }
     }
-    return ~crc;
+    return crc;
+}
+
+uint32_t gem_cpm_mpm_crc32c(const uint8_t *data, size_t len) {
+    if (!data) return 0u;
+    return ~cb_crc32c_update(0xFFFFFFFFu, data, len);
 }
 
 /* Banked 8080 Memory Access: [0x0000..0xBFFF] -> bank_ram[bank], [0xC000..0xFFFF] -> common_ram */
@@ -1137,7 +1140,13 @@ int32_t gem_cpm_mpm_compute_summary(const gem_cpm_mpm_brain_t *b, cpm_mpm_summar
  * Direct 4-Backend C99 VDI Cortical Atlas & MP/M-II Bank Map Renderer
  * ------------------------------------------------------------------------- */
 
-static void cb_vdi_call(void *ctx, cpm_mpm_vdi_dispatch_fn disp,
+#if defined(__GNUC__)
+#define CB_NOINLINE __attribute__((noinline))
+#else
+#define CB_NOINLINE
+#endif
+
+static CB_NOINLINE void cb_vdi_call(void *ctx, cpm_mpm_vdi_dispatch_fn disp,
                         int16_t op, int16_t sub, int16_t handle,
                         int16_t npts, int16_t *ptsin,
                         int16_t nint, int16_t *intin) {
@@ -1156,7 +1165,7 @@ static void cb_vdi_call(void *ctx, cpm_mpm_vdi_dispatch_fn disp,
     (void)disp(ctx, &pb);
 }
 
-static void cb_vdi_i1(void *ctx, cpm_mpm_vdi_dispatch_fn disp,
+static CB_NOINLINE void cb_vdi_i1(void *ctx, cpm_mpm_vdi_dispatch_fn disp,
                       int16_t op, int16_t handle, int16_t v) {
     int16_t in[1];
     in[0] = v;
@@ -1177,6 +1186,18 @@ static void cb_vdi_bar(void *ctx, cpm_mpm_vdi_dispatch_fn disp, int16_t handle,
     pts[0] = x0; pts[1] = y0; pts[2] = x1; pts[3] = y1;
     cb_vdi_call(ctx, disp, VDI_OP_GDP, VDI_GDP_BAR, handle, 2, pts, 0, NULL);
 }
+
+static CB_NOINLINE void cb_vdi_fill_bar(void *ctx, cpm_mpm_vdi_dispatch_fn disp, int16_t handle,
+                            int16_t interior, int16_t color,
+                            int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
+    cb_vdi_i1(ctx, disp, VDI_OP_VSWR_MODE, handle, VDI_MD_REPLACE);
+    cb_vdi_i1(ctx, disp, VDI_OP_VSF_INTERIOR, handle, interior);
+    cb_vdi_i1(ctx, disp, VDI_OP_VSF_COLOR, handle, color);
+    cb_vdi_bar(ctx, disp, handle, x0, y0, x1, y1);
+}
+
+static void cb_vdi_trans_text(void *ctx, cpm_mpm_vdi_dispatch_fn disp, int16_t handle,
+                              int16_t color, int16_t x, int16_t y, const char *txt);
 
 static void cb_vdi_line(void *ctx, cpm_mpm_vdi_dispatch_fn disp, int16_t handle,
                         int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
@@ -1210,6 +1231,13 @@ static void cb_vdi_text(void *ctx, cpm_mpm_vdi_dispatch_fn disp, int16_t handle,
     if (n > 0) {
         cb_vdi_call(ctx, disp, VDI_OP_GTEXT, 0, handle, 1, pts, n, chars);
     }
+}
+
+static void cb_vdi_trans_text(void *ctx, cpm_mpm_vdi_dispatch_fn disp, int16_t handle,
+                              int16_t color, int16_t x, int16_t y, const char *txt) {
+    cb_vdi_i1(ctx, disp, VDI_OP_VSWR_MODE, handle, VDI_MD_TRANS);
+    cb_vdi_i1(ctx, disp, VDI_OP_VST_COLOR, handle, color);
+    cb_vdi_text(ctx, disp, handle, x, y, txt);
 }
 
 int32_t gem_cpm_mpm_render_vdi(void *vdi_ctx,
@@ -1267,15 +1295,13 @@ int32_t gem_cpm_mpm_render_vdi(void *vdi_ctx,
     }
 
     /* Background + Menu & Status Bars */
-    cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_REPLACE);
-    cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_INTERIOR, handle, VDI_FIS_SOLID);
     cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_PERIMETER, handle, 0);
-    cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_COLOR, handle, col_bg);
-    cb_vdi_bar(vdi_ctx, dispatch, handle, (int16_t)rx0, (int16_t)ry0, (int16_t)rx1, (int16_t)ry1);
-
-    cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_COLOR, handle, monochrome_hatch_mode ? col_bg : col_panel);
-    cb_vdi_bar(vdi_ctx, dispatch, handle, (int16_t)rx0, (int16_t)ry0, (int16_t)rx1, (int16_t)(ry0 + 18));
-    cb_vdi_bar(vdi_ctx, dispatch, handle, (int16_t)rx0, (int16_t)(ry1 - 18), (int16_t)rx1, (int16_t)ry1);
+    cb_vdi_fill_bar(vdi_ctx, dispatch, handle, VDI_FIS_SOLID, col_bg,
+                    (int16_t)rx0, (int16_t)ry0, (int16_t)rx1, (int16_t)ry1);
+    cb_vdi_fill_bar(vdi_ctx, dispatch, handle, VDI_FIS_SOLID, monochrome_hatch_mode ? col_bg : col_panel,
+                    (int16_t)rx0, (int16_t)ry0, (int16_t)rx1, (int16_t)(ry0 + 18));
+    cb_vdi_fill_bar(vdi_ctx, dispatch, handle, VDI_FIS_SOLID, monochrome_hatch_mode ? col_bg : col_panel,
+                    (int16_t)rx0, (int16_t)(ry1 - 18), (int16_t)rx1, (int16_t)ry1);
 
     cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSL_TYPE, handle, 1);
     cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSL_COLOR, handle, col_ink);
@@ -1297,9 +1323,7 @@ int32_t gem_cpm_mpm_render_vdi(void *vdi_ctx,
         p = cb_append_u32(p, e, hot_gb);
         p = cb_append_str(p, e, "G HOT");
         *p = '\0';
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_TRANS);
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VST_COLOR, handle, col_ink);
-        cb_vdi_text(vdi_ctx, dispatch, handle, (int16_t)(rx0 + 8), (int16_t)(ry0 + 13), hdr);
+        cb_vdi_trans_text(vdi_ctx, dispatch, handle, col_ink, (int16_t)(rx0 + 8), (int16_t)(ry0 + 13), hdr);
     }
 
     /* LEFT 56%: CP/M 2.2 128-Byte Weight Compression Waterfall */
@@ -1346,14 +1370,11 @@ int32_t gem_cpm_mpm_render_vdi(void *vdi_ctx,
             char *e = lbl + 47;
             if (bw < 3 && bar_vals[i] > 0ull) bw = 3;
 
-            cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_REPLACE);
-            cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_INTERIOR, handle,
-                      monochrome_hatch_mode ? VDI_FIS_HATCH : VDI_FIS_SOLID);
             cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_STYLE, handle, (int16_t)((i % 6u) + 1u));
-            cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_COLOR, handle, bar_cols[i]);
-            cb_vdi_bar(vdi_ctx, dispatch, handle,
-                       (int16_t)(bx0 + 102), (int16_t)y_top,
-                       (int16_t)(bx0 + 102 + bw), (int16_t)y_bot);
+            cb_vdi_fill_bar(vdi_ctx, dispatch, handle,
+                            monochrome_hatch_mode ? VDI_FIS_HATCH : VDI_FIS_SOLID, bar_cols[i],
+                            (int16_t)(bx0 + 102), (int16_t)y_top,
+                            (int16_t)(bx0 + 102 + bw), (int16_t)y_bot);
 
             cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSL_COLOR, handle, col_ink);
             cb_vdi_box(vdi_ctx, dispatch, handle,
@@ -1361,16 +1382,11 @@ int32_t gem_cpm_mpm_render_vdi(void *vdi_ctx,
                        (int16_t)(bx0 + 102 + max_bw), (int16_t)y_bot);
 
             if (monochrome_hatch_mode) {
-                cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_REPLACE);
-                cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_INTERIOR, handle, VDI_FIS_SOLID);
-                cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_COLOR, handle, col_bg);
-                cb_vdi_bar(vdi_ctx, dispatch, handle,
-                           (int16_t)(bx0 + 105), (int16_t)(y_top + 2),
-                           (int16_t)(bx0 + 174), (int16_t)(y_top + 16));
+                cb_vdi_fill_bar(vdi_ctx, dispatch, handle, VDI_FIS_SOLID, col_bg,
+                                (int16_t)(bx0 + 105), (int16_t)(y_top + 2),
+                                (int16_t)(bx0 + 174), (int16_t)(y_top + 16));
             }
-            cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_TRANS);
-            cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VST_COLOR, handle, col_ink);
-            cb_vdi_text(vdi_ctx, dispatch, handle, (int16_t)bx0, (int16_t)(y_top + 12), bar_labels[i]);
+            cb_vdi_trans_text(vdi_ctx, dispatch, handle, col_ink, (int16_t)bx0, (int16_t)(y_top + 12), bar_labels[i]);
 
             p = cb_append_u32(p, e, gib);
             p = cb_append_str(p, e, " GiB");
@@ -1387,20 +1403,14 @@ int32_t gem_cpm_mpm_render_vdi(void *vdi_ctx,
         int32_t bh  = (rh - 96) / 9;
         if (bh < 16) bh = 16;
 
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_TRANS);
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VST_COLOR, handle, col_ink);
-        cb_vdi_text(vdi_ctx, dispatch, handle, (int16_t)mx0, (int16_t)(ry0 + 32), "MP/M-II 8-BANK MEMSEG + 0xC000 COMMON");
+        cb_vdi_trans_text(vdi_ctx, dispatch, handle, col_ink, (int16_t)mx0, (int16_t)(ry0 + 32), "MP/M-II 8-BANK MEMSEG + 0xC000 COMMON");
 
         /* Common Base 0xC000..0xFFFF banner */
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_REPLACE);
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_INTERIOR, handle, VDI_FIS_SOLID);
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_COLOR, handle, monochrome_hatch_mode ? col_bg : col_pink);
-        cb_vdi_bar(vdi_ctx, dispatch, handle, (int16_t)mx0, (int16_t)my, (int16_t)mx1, (int16_t)(my + bh - 3));
+        cb_vdi_fill_bar(vdi_ctx, dispatch, handle, VDI_FIS_SOLID, monochrome_hatch_mode ? col_bg : col_pink,
+                        (int16_t)mx0, (int16_t)my, (int16_t)mx1, (int16_t)(my + bh - 3));
         cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSL_COLOR, handle, col_ink);
         cb_vdi_box(vdi_ctx, dispatch, handle, (int16_t)mx0, (int16_t)my, (int16_t)mx1, (int16_t)(my + bh - 3));
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_TRANS);
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VST_COLOR, handle, col_ink);
-        cb_vdi_text(vdi_ctx, dispatch, handle, (int16_t)(mx0 + 6), (int16_t)(my + 11), "0xC000 COMMON: SYSDAT + MXRAM + pre()");
+        cb_vdi_trans_text(vdi_ctx, dispatch, handle, col_ink, (int16_t)(mx0 + 6), (int16_t)(my + 11), "0xC000 COMMON: SYSDAT + MXRAM + pre()");
 
         for (i = 0u; i < CPM_MPM_MAX_BANKS; ++i) {
             const mpm_memseg_t *seg = &b->banks[i];
@@ -1410,12 +1420,10 @@ int32_t gem_cpm_mpm_render_vdi(void *vdi_ctx,
             char *p = row;
             char *e = row + 63;
 
-            cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_REPLACE);
-            cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_INTERIOR, handle,
-                      (seg->in_use && monochrome_hatch_mode) ? VDI_FIS_HATCH : VDI_FIS_SOLID);
-            cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_COLOR, handle,
-                      seg->in_use ? (i == 0u ? col_cyan : col_blue) : (monochrome_hatch_mode ? col_bg : col_panel));
-            cb_vdi_bar(vdi_ctx, dispatch, handle, (int16_t)mx0, (int16_t)y0, (int16_t)mx1, (int16_t)y1);
+            cb_vdi_fill_bar(vdi_ctx, dispatch, handle,
+                            (seg->in_use && monochrome_hatch_mode) ? VDI_FIS_HATCH : VDI_FIS_SOLID,
+                            seg->in_use ? (i == 0u ? col_cyan : col_blue) : (monochrome_hatch_mode ? col_bg : col_panel),
+                            (int16_t)mx0, (int16_t)y0, (int16_t)mx1, (int16_t)y1);
             cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSL_COLOR, handle, col_ink);
             cb_vdi_box(vdi_ctx, dispatch, handle, (int16_t)mx0, (int16_t)y0, (int16_t)mx1, (int16_t)y1);
 
@@ -1432,16 +1440,11 @@ int32_t gem_cpm_mpm_render_vdi(void *vdi_ctx,
             }
             *p = '\0';
             if (monochrome_hatch_mode && seg->in_use) {
-                cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_REPLACE);
-                cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_INTERIOR, handle, VDI_FIS_SOLID);
-                cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSF_COLOR, handle, col_bg);
-                cb_vdi_bar(vdi_ctx, dispatch, handle,
-                           (int16_t)(mx0 + 3), (int16_t)(y0 + 2),
-                           (int16_t)(mx1 - 3), (int16_t)(y0 + 15));
+                cb_vdi_fill_bar(vdi_ctx, dispatch, handle, VDI_FIS_SOLID, col_bg,
+                                (int16_t)(mx0 + 3), (int16_t)(y0 + 2),
+                                (int16_t)(mx1 - 3), (int16_t)(y0 + 15));
             }
-            cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_TRANS);
-            cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VST_COLOR, handle, col_ink);
-            cb_vdi_text(vdi_ctx, dispatch, handle, (int16_t)(mx0 + 6), (int16_t)(y0 + 11), row);
+            cb_vdi_trans_text(vdi_ctx, dispatch, handle, col_ink, (int16_t)(mx0 + 6), (int16_t)(y0 + 11), row);
         }
     }
 
@@ -1461,10 +1464,422 @@ int32_t gem_cpm_mpm_render_vdi(void *vdi_ctx,
         p = cb_append_str(p, e, (sum.inv_i1_mx_conservation && sum.inv_i4_ram_and_common && sum.inv_b1_mass_conserved)
                               ? "  I1/I4/B1:OK" : "  INV:FAIL");
         *p = '\0';
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VSWR_MODE, handle, VDI_MD_TRANS);
-        cb_vdi_i1(vdi_ctx, dispatch, VDI_OP_VST_COLOR, handle, col_ink);
-        cb_vdi_text(vdi_ctx, dispatch, handle, (int16_t)(rx0 + 8), (int16_t)(ry1 - 5), foot);
+        cb_vdi_trans_text(vdi_ctx, dispatch, handle, col_ink, (int16_t)(rx0 + 8), (int16_t)(ry1 - 5), foot);
     }
 
+    return CPM_MPM_OK;
+}
+
+/* -------------------------------------------------------------------------
+ * v2.0 Zero-log() EQ-18 Quartic Sharpness, Base-Free D_JS Cliff Gate &
+ * Freestanding "CSPC" Neural Tensor Spectral Block Compressor (0 libc/FPU)
+ * ------------------------------------------------------------------------- */
+
+static uint64_t cb_isqrt64(uint64_t x) {
+    uint64_t res = 0ull;
+    uint64_t bit = 1ull << 62;
+    while (bit > x) {
+        bit >>= 2;
+    }
+    while (bit != 0ull) {
+        if (x >= res + bit) {
+            x -= res + bit;
+            res = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
+    }
+    return res;
+}
+
+/*
+ * Pure-integer base-2 logarithm log2(x) in Q16.15 for x > 0 (zero FPU/libm).
+ * Uses 16-segment piecewise-linear mantissa table over [1.0, 2.0) -> max error < 6e-4.
+ */
+static int32_t cb_log2_q15(uint32_t x) {
+    static const uint16_t log2_lut[17] = {
+            0u,  2860u,  5568u,  8139u, 10582u, 12912u, 15137u, 17266u,
+        19309u, 21270u, 23158u, 24977u, 26733u, 28430u, 30072u, 31663u,
+        32768u
+    };
+    uint32_t k = 0u;
+    uint32_t t = x;
+    uint32_t mant_q12, idx, frac, frac_q15;
+
+    if (x == 0u) return 0;
+    while (t >= 2u) {
+        t >>= 1;
+        k++;
+    }
+    /* Normalize mantissa into [0, 4096) representing fractional part of x / 2^k - 1 */
+    if (k >= 12u) {
+        mant_q12 = (x >> (k - 12u)) & 0xFFFu;
+    } else {
+        mant_q12 = (x << (12u - k)) & 0xFFFu;
+    }
+    idx = mant_q12 >> 8;     /* 0..15 */
+    frac = mant_q12 & 0xFFu; /* 0..255 */
+    frac_q15 = (uint32_t)log2_lut[idx] +
+               (((uint32_t)(log2_lut[idx + 1u] - log2_lut[idx]) * frac) >> 8);
+    return (int32_t)((k << 15) + frac_q15);
+}
+
+int32_t gem_cpm_mpm_eq18_eval_q15(const uint16_t *probs_q15,
+                                  uint32_t n,
+                                  uint16_t tau_q15,
+                                  cpm_eq18_result_t *out) {
+    uint32_t i;
+    uint16_t a_tau = 0u;
+    uint16_t top1 = 0u, top2 = 0u;
+    uint64_t sum_p4_q40 = 0ull;
+    uint64_t s2_q20, phi4;
+
+    if (!probs_q15 || n == 0u || !out) {
+        return CPM_MPM_ERR_INVAL;
+    }
+    for (i = 0u; i < n; ++i) {
+        uint16_t p = probs_q15[i];
+        uint64_t p2_q20, p4_q40;
+        if (p > CPM_MPM_Q15_ONE) p = CPM_MPM_Q15_ONE;
+        if (p > tau_q15) {
+            if (a_tau < 65535u) a_tau++;
+        }
+        if (p >= top1) {
+            top2 = top1;
+            top1 = p;
+        } else if (p > top2) {
+            top2 = p;
+        }
+        p2_q20 = ((uint64_t)p * (uint64_t)p) >> 10;
+        p4_q40 = p2_q20 * p2_q20;
+        sum_p4_q40 += p4_q40;
+    }
+    s2_q20 = cb_isqrt64(sum_p4_q40);
+    phi4 = cb_isqrt64(s2_q20 << 10);
+    if (phi4 > CPM_MPM_Q15_ONE) phi4 = CPM_MPM_Q15_ONE;
+
+    out->a_tau = a_tau;
+    out->phi4_q15 = (uint16_t)phi4;
+    out->top1_q15 = top1;
+    out->margin_q15 = (uint16_t)(top1 - top2);
+    return CPM_MPM_OK;
+}
+
+uint16_t gem_cpm_mpm_djs_q15(const uint16_t *p_q15,
+                             const uint16_t *q_q15,
+                             uint32_t n) {
+    uint32_t i;
+    int64_t acc_q30 = 0;
+    int64_t djs;
+
+    if (!p_q15 || !q_q15 || n == 0u) {
+        return 0u;
+    }
+    for (i = 0u; i < n; ++i) {
+        uint32_t p = (p_q15[i] > CPM_MPM_Q15_ONE) ? CPM_MPM_Q15_ONE : (uint32_t)p_q15[i];
+        uint32_t q = (q_q15[i] > CPM_MPM_Q15_ONE) ? CPM_MPM_Q15_ONE : (uint32_t)q_q15[i];
+        /* Use m2 = p + q so log2(p/m) = log2(2*p / (p+q)) = 1 + log2(p) - log2(p+q) */
+        uint32_t m2 = p + q;
+        if (m2 == 0u) continue;
+        {
+            int32_t log_m2 = cb_log2_q15(m2);
+            if (p > 0u) {
+                int32_t term_p = (int32_t)CPM_MPM_Q15_ONE + cb_log2_q15(p) - log_m2;
+                acc_q30 += (int64_t)p * (int64_t)term_p;
+            }
+            if (q > 0u) {
+                int32_t term_q = (int32_t)CPM_MPM_Q15_ONE + cb_log2_q15(q) - log_m2;
+                acc_q30 += (int64_t)q * (int64_t)term_q;
+            }
+        }
+    }
+    if (acc_q30 <= 0) return 0u;
+    /* Divide by 2 (for 1/2 factor) and by 2^15 (Q30 -> Q15) */
+    djs = acc_q30 >> 16;
+    if (djs > (int64_t)CPM_MPM_Q15_ONE) djs = (int64_t)CPM_MPM_Q15_ONE;
+    return (uint16_t)djs;
+}
+
+int32_t gem_cpm_mpm_certify_sector(gem_cpm_mpm_brain_t *b,
+                                   uint16_t sector_index,
+                                   uint16_t phi4_q15,
+                                   uint16_t djs_q15,
+                                   uint8_t codec_id,
+                                   uint8_t cluster_id,
+                                   uint16_t delta_cos_q15) {
+    cpm_weight_sector_t *s;
+    int32_t rc = CPM_MPM_OK;
+
+    if (!b || b->magic != CPM_MPM_BRAIN_MAGIC || sector_index >= b->sector_count) {
+        return CPM_MPM_ERR_INVAL;
+    }
+    s = &b->sectors[sector_index];
+    /* Pack v2 spectral metadata into unused CP/M FCB allocation map bytes 20..27 */
+    cb_buf_wr16(s->fcb, 20u, phi4_q15);
+    cb_buf_wr16(s->fcb, 22u, djs_q15);
+    s->fcb[24] = codec_id;
+    s->fcb[25] = cluster_id;
+    cb_buf_wr16(s->fcb, 26u, delta_cos_q15);
+
+    s->flags = (uint8_t)(s->flags & (uint8_t)(~(CPM_SFLAG_CLIFF_CERTIFIED | CPM_SFLAG_CLIFF_TRIPPED)));
+    if (djs_q15 >= CPM_MPM_DJS_CLIFF_Q15) {
+        s->flags = (uint8_t)(s->flags | CPM_SFLAG_CLIFF_TRIPPED);
+        rc = CPM_MPM_ERR_CLIFF_FLIP;
+    } else {
+        s->flags = (uint8_t)(s->flags | CPM_SFLAG_CLIFF_CERTIFIED);
+    }
+    s->crc32c = gem_cpm_mpm_crc32c((const uint8_t *)s, 124u);
+    return rc;
+}
+
+static void cb_buf_wr32(uint8_t *buf, size_t off, uint32_t v) {
+    buf[off]      = (uint8_t)(v & 0xFFu);
+    buf[off + 1u] = (uint8_t)((v >> 8) & 0xFFu);
+    buf[off + 2u] = (uint8_t)((v >> 16) & 0xFFu);
+    buf[off + 3u] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static uint32_t cb_buf_rd32(const uint8_t *buf, size_t off) {
+    return (uint32_t)buf[off]
+         | ((uint32_t)buf[off + 1u] << 8)
+         | ((uint32_t)buf[off + 2u] << 16)
+         | ((uint32_t)buf[off + 3u] << 24);
+}
+
+static int8_t cb_apply_deadzone(int8_t v, uint8_t tau) {
+    int32_t av = (v < 0) ? -(int32_t)v : (int32_t)v;
+    return (av <= (int32_t)tau) ? (int8_t)0 : v;
+}
+
+static int cb_is_small_nibble(int8_t v) {
+    return (v >= -7 && v <= 7 && v != 0) ? 1 : 0;
+}
+
+/*
+ * Freestanding C99 "CSPC" Neural Tensor Spectral Block Compressor.
+ * Token tags:
+ *   0x00..0x7F : Zero run of length (tag + 1)             [1..128 zeros in 1 B]
+ *   0x80..0x9F : Long zero run 129 + ((tag&0x1F)<<8)|b1   [129..8320 zeros in 2 B]
+ *   0xA0..0xBF : Nibble-packed run of ((tag&0x1F)+1) pairs of signed [-7..+7] (biased +8)
+ *   0xC0..0xFF : Literal int8 run of ((tag&0x3F)+1) raw bytes [1..64 outliers]
+ */
+int32_t gem_cpm_mpm_spectral_compress_i8(const int8_t *in_weights,
+                                         uint32_t count,
+                                         uint8_t deadzone_tau,
+                                         uint8_t *out_buf,
+                                         size_t out_cap,
+                                         size_t *out_len,
+                                         cpm_spectral_stats_t *out_stats) {
+    size_t pos = CPM_MPM_CSPC_HDR_BYTES;
+    uint32_t i = 0u;
+    uint32_t nnz = 0u, zeros = 0u, nibbles = 0u, literals = 0u;
+    uint64_t energy_orig = 0ull, energy_surv = 0ull;
+    uint32_t crc, payload_len;
+    uint16_t nnz_pm;
+
+    if (!in_weights || !out_buf || !out_len || out_cap < CPM_MPM_CSPC_HDR_BYTES) {
+        return CPM_MPM_ERR_INVAL;
+    }
+
+    /* Pre-pass energy & sparsity accounting */
+    for (i = 0u; i < count; ++i) {
+        int32_t raw = (int32_t)in_weights[i];
+        int32_t q = (int32_t)cb_apply_deadzone(in_weights[i], deadzone_tau);
+        energy_orig += (uint64_t)(raw * raw);
+        energy_surv += (uint64_t)(q * q);
+    }
+
+    i = 0u;
+    while (i < count) {
+        int8_t v = cb_apply_deadzone(in_weights[i], deadzone_tau);
+
+        /* 1. Zero run encoding */
+        if (v == 0) {
+            uint32_t run = 1u;
+            while (i + run < count && run < 8320u &&
+                   cb_apply_deadzone(in_weights[i + run], deadzone_tau) == 0) {
+                run++;
+            }
+            if (run <= 128u) {
+                if (pos + 1u > out_cap) return CPM_MPM_ERR_BOUNDS;
+                out_buf[pos++] = (uint8_t)(run - 1u);
+            } else {
+                uint32_t rem = run - 129u;
+                if (pos + 2u > out_cap) return CPM_MPM_ERR_BOUNDS;
+                out_buf[pos++] = (uint8_t)(0x80u | ((rem >> 8) & 0x1Fu));
+                out_buf[pos++] = (uint8_t)(rem & 0xFFu);
+            }
+            zeros += run;
+            i += run;
+            continue;
+        }
+
+        /* 2. Packed 4-bit signed nibble run (at least 4 consecutive small non-zeros in [-7..+7]) */
+        if (cb_is_small_nibble(v)) {
+            uint32_t run = 1u;
+            while (i + run < count && run < 64u) {
+                int8_t nxt = cb_apply_deadzone(in_weights[i + run], deadzone_tau);
+                if (!cb_is_small_nibble(nxt)) break;
+                run++;
+            }
+            if (run >= 4u) {
+                uint32_t pairs = run >> 1; /* even count 2..32 pairs */
+                uint32_t p;
+                if (pos + 1u + pairs > out_cap) return CPM_MPM_ERR_BOUNDS;
+                out_buf[pos++] = (uint8_t)(0xA0u | (pairs - 1u));
+                for (p = 0u; p < pairs; ++p) {
+                    int8_t a = cb_apply_deadzone(in_weights[i + 2u * p], deadzone_tau);
+                    int8_t b = cb_apply_deadzone(in_weights[i + 2u * p + 1u], deadzone_tau);
+                    uint8_t lo = (uint8_t)(a + 8) & 0x0Fu;
+                    uint8_t hi = (uint8_t)(b + 8) & 0x0Fu;
+                    out_buf[pos++] = (uint8_t)(lo | (hi << 4));
+                }
+                nibbles += pairs * 2u;
+                nnz += pairs * 2u;
+                i += pairs * 2u;
+                continue;
+            }
+        }
+
+        /* 3. Literal int8 run (only breaks on >=3 consecutive zeros or >=4 small nibbles) */
+        {
+            uint32_t run = 1u;
+            uint32_t k;
+            while (i + run < count && run < 64u) {
+                int8_t cur = cb_apply_deadzone(in_weights[i + run], deadzone_tau);
+                if (cur == 0 && i + run + 2u < count &&
+                    cb_apply_deadzone(in_weights[i + run + 1u], deadzone_tau) == 0 &&
+                    cb_apply_deadzone(in_weights[i + run + 2u], deadzone_tau) == 0) {
+                    break;
+                }
+                if (cb_is_small_nibble(cur) && i + run + 3u < count &&
+                    cb_is_small_nibble(cb_apply_deadzone(in_weights[i + run + 1u], deadzone_tau)) &&
+                    cb_is_small_nibble(cb_apply_deadzone(in_weights[i + run + 2u], deadzone_tau)) &&
+                    cb_is_small_nibble(cb_apply_deadzone(in_weights[i + run + 3u], deadzone_tau))) {
+                    break;
+                }
+                run++;
+            }
+            if (pos + 1u + run > out_cap) return CPM_MPM_ERR_BOUNDS;
+            out_buf[pos++] = (uint8_t)(0xC0u | (run - 1u));
+            for (k = 0u; k < run; ++k) {
+                int8_t val = cb_apply_deadzone(in_weights[i + k], deadzone_tau);
+                out_buf[pos++] = (uint8_t)val;
+                if (val == 0) zeros++;
+                else { nnz++; literals++; }
+            }
+            i += run;
+        }
+    }
+
+    payload_len = (uint32_t)(pos - CPM_MPM_CSPC_HDR_BYTES);
+    nnz_pm = (count > 0u) ? (uint16_t)(((uint64_t)nnz * 1000ull) / (uint64_t)count) : 0u;
+
+    /* Write 20-byte CSPC header and seal with Castagnoli CRC-32C */
+    cb_buf_wr32(out_buf,  0u, CPM_MPM_CSPC_MAGIC);
+    cb_buf_wr32(out_buf,  4u, count);
+    cb_buf_wr32(out_buf,  8u, payload_len);
+    out_buf[12] = deadzone_tau;
+    out_buf[13] = 1u; /* nibble packing enabled */
+    cb_buf_wr16(out_buf, 14u, nnz_pm);
+    cb_buf_wr32(out_buf, 16u, 0u);
+    crc = gem_cpm_mpm_crc32c(out_buf, pos);
+    cb_buf_wr32(out_buf, 16u, crc);
+
+    *out_len = pos;
+    if (out_stats) {
+        out_stats->orig_count = count;
+        out_stats->compressed_bytes = (uint32_t)pos;
+        out_stats->nnz_count = nnz;
+        out_stats->zero_count = zeros;
+        out_stats->nibble_count = nibbles;
+        out_stats->literal_count = literals;
+        if (energy_orig == 0ull) {
+            out_stats->energy_retained_q15 = CPM_MPM_Q15_ONE;
+        } else {
+            uint64_t er = (energy_surv * (uint64_t)CPM_MPM_Q15_ONE) / energy_orig;
+            out_stats->energy_retained_q15 = (uint16_t)((er > CPM_MPM_Q15_ONE) ? CPM_MPM_Q15_ONE : er);
+        }
+        out_stats->reserved0 = 0u;
+        out_stats->crc32c = crc;
+    }
+    return CPM_MPM_OK;
+}
+
+int32_t gem_cpm_mpm_spectral_decompress_i8(const uint8_t *in_buf,
+                                           size_t in_len,
+                                           int8_t *out_weights,
+                                           uint32_t out_cap,
+                                           uint32_t *out_count) {
+    uint32_t magic, count, payload_len, stored_crc, calc_crc;
+    size_t pos, end;
+    uint32_t out_i = 0u;
+    uint8_t hdr_copy[CPM_MPM_CSPC_HDR_BYTES];
+
+    if (!in_buf || in_len < CPM_MPM_CSPC_HDR_BYTES || !out_weights || !out_count) {
+        return CPM_MPM_ERR_INVAL;
+    }
+    magic = cb_buf_rd32(in_buf, 0u);
+    count = cb_buf_rd32(in_buf, 4u);
+    payload_len = cb_buf_rd32(in_buf, 8u);
+    stored_crc = cb_buf_rd32(in_buf, 16u);
+
+    if (magic != CPM_MPM_CSPC_MAGIC) {
+        return CPM_MPM_ERR_INVAL;
+    }
+    if ((size_t)CPM_MPM_CSPC_HDR_BYTES + (size_t)payload_len > in_len || count > out_cap) {
+        return CPM_MPM_ERR_BOUNDS;
+    }
+
+    /* Verify Castagnoli CRC-32C incrementally without mutating const input */
+    cb_memcpy(hdr_copy, in_buf, CPM_MPM_CSPC_HDR_BYTES);
+    cb_buf_wr32(hdr_copy, 16u, 0u);
+    {
+        uint32_t crc = cb_crc32c_update(0xFFFFFFFFu, hdr_copy, CPM_MPM_CSPC_HDR_BYTES);
+        crc = cb_crc32c_update(crc, in_buf + CPM_MPM_CSPC_HDR_BYTES, (size_t)payload_len);
+        calc_crc = ~crc;
+    }
+    if (calc_crc != stored_crc) {
+        return CPM_MPM_ERR_CRC;
+    }
+
+    pos = CPM_MPM_CSPC_HDR_BYTES;
+    end = CPM_MPM_CSPC_HDR_BYTES + (size_t)payload_len;
+    while (pos < end && out_i < count) {
+        uint8_t tag = in_buf[pos++];
+        if (tag < 0x80u) {
+            uint32_t run = (uint32_t)tag + 1u;
+            uint32_t k;
+            if (out_i + run > count) return CPM_MPM_ERR_BOUNDS;
+            for (k = 0u; k < run; ++k) out_weights[out_i++] = 0;
+        } else if (tag < 0xA0u) {
+            uint32_t run, k;
+            if (pos >= end) return CPM_MPM_ERR_BOUNDS;
+            run = 129u + (((uint32_t)(tag & 0x1Fu) << 8) | (uint32_t)in_buf[pos++]);
+            if (out_i + run > count) return CPM_MPM_ERR_BOUNDS;
+            for (k = 0u; k < run; ++k) out_weights[out_i++] = 0;
+        } else if (tag < 0xC0u) {
+            uint32_t pairs = (uint32_t)(tag & 0x1Fu) + 1u;
+            uint32_t p;
+            if (pos + pairs > end || out_i + pairs * 2u > count) return CPM_MPM_ERR_BOUNDS;
+            for (p = 0u; p < pairs; ++p) {
+                uint8_t packed = in_buf[pos++];
+                out_weights[out_i++] = (int8_t)((int32_t)(packed & 0x0Fu) - 8);
+                out_weights[out_i++] = (int8_t)((int32_t)((packed >> 4) & 0x0Fu) - 8);
+            }
+        } else {
+            uint32_t run = (uint32_t)(tag & 0x3Fu) + 1u;
+            uint32_t k;
+            if (pos + run > end || out_i + run > count) return CPM_MPM_ERR_BOUNDS;
+            for (k = 0u; k < run; ++k) {
+                out_weights[out_i++] = (int8_t)in_buf[pos++];
+            }
+        }
+    }
+    if (out_i != count || pos != end) {
+        return CPM_MPM_ERR_BOUNDS;
+    }
+    *out_count = out_i;
     return CPM_MPM_OK;
 }

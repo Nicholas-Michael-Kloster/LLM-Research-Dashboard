@@ -897,10 +897,11 @@ def extract_panel_pt_bundle(
                     "message": _clean_ascii(f"CP/M 128B FCB class {kname}: {kcnt} weight sectors", 96),
                 }
             )
+        bemp = dict(bsnap.get("empirical_benchmarks") or {})
         extra_bullets = [
-            f"Weight Fleet: {bsum.get('total_logical_human', '0 B')} -> {bsum.get('total_hot_nvme_human', '0 B')} Hot NVMe ({float(bsum.get('local_nvme_reduction_ratio', 1.0)):.2f}x)",
+            f"Fleet: {bsum.get('total_logical_human', '0 B')} -> {bsum.get('total_hot_nvme_human', '0 B')} Hot ({float(bsum.get('local_nvme_reduction_ratio', 1.0)):.1f}x) | Freed +{bemp.get('cycle1_nvme_reclaimed_human', '0 B')}",
             f"CP/M BRAIN.CAT: {int(bsum.get('sector_count', 0))} x 128B = {int(bsum.get('catalog_cpm_bytes', 0)):,} B | Cold G:\\: {bsum.get('total_cold_g_human', '0 B')}",
-            f"Exact Dedup: {bsum.get('total_dedup_eliminated_human', '0 B')} | Procedural Recipes: {bsum.get('total_recipe_eliminated_human', '0 B')}",
+            f"C99 CSPC+SVD .CPW: {float(bemp.get('cycle3_gemma3_claude_cpw_ratio', 0.0)):.1f}x (cos={float(bemp.get('cycle3_gemma3_claude_full_cos', 0.0)):.5f}) | 1.44MB Floppy: {float(bemp.get('cycle3_floppy_ratio', 0.0)):,.1f}x",
             f"MP/M-II 8-Bank RAM: {int(bsum.get('active_host_ram_mib', 0))}/{int(bsum.get('max_host_ram_mib', 16384))} MiB | I1/I4/B1 OK | SHA-384 {str(bsnap.get('sha384', ''))[:18]}",
         ]
         summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:cpm_mpm_brain", bookmarked_seqs=bmarks)

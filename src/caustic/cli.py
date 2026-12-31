@@ -4505,13 +4505,18 @@ def build_parser() -> argparse.ArgumentParser:
         "brain_action",
         nargs="?",
         default="compile",
-        choices=["compile", "status", "prove"],
-        help="Action: compile (read-only 599 GiB -> BRAIN.CAT/COM/PRL/SUB/PTP), status, or prove (SymPy B1-B5).",
+        choices=["compile", "status", "prove", "dedup-reclaim", "compress-delta", "quant-cliff"],
+        help="Action: compile, status, prove (SymPy B1-B8), dedup-reclaim, compress-delta (.CPW), or quant-cliff (D_JS).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
     bc_p.add_argument("--hot-budget-gib", type=float, default=28.0, help="Hot NVMe working-set budget in GiB.")
     bc_p.add_argument("--no-vdi", action="store_true", help="Skip 4-backend C99 VDI plate generation.")
+    bc_p.add_argument("--apply", action="store_true", help="Apply verified SHA-256 duplicate reclamation (dedup-reclaim).")
+    bc_p.add_argument("--base-gguf", default="", help="Base backbone GGUF path (compress-delta / quant-cliff).")
+    bc_p.add_argument("--spec-gguf", default="", help="Specialist GGUF path (compress-delta).")
+    bc_p.add_argument("--svd-rank", type=int, default=32, help="Truncated SVD rank r for .CPW delta pack.")
+    bc_p.add_argument("--deadzone", type=int, default=1, help="Freestanding C99 CSPC deadzone threshold tau.")
     bc_p.add_argument("--json", action="store_true")
 
     lp_p = sub.add_parser(
@@ -7377,6 +7382,60 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
         script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
         p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
         print(p.stdout.strip())
+        return 0
+    if act == "dedup-reclaim":
+        from .gem_cpm_mpm_compress import reclaim_verified_duplicates
+
+        r = reclaim_verified_duplicates(apply=bool(getattr(args, "apply", False)), out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(r, indent=2))
+        else:
+            mode = "APPLIED" if r["apply"] else "DRY-RUN"
+            print(
+                f"CP/M+MP/M Dedup Reclaim [{mode}]: {r['processed_count']}/{r['candidate_count']} files | "
+                f"Logical={r['reclaimed_logical_human']} | NVMe Free: {r['disk_free_before_human']} -> {r['disk_free_after_human']}"
+            )
+        return 0
+    if act == "compress-delta":
+        from .gem_cpm_mpm_compress import compress_backbone_delta_cpw
+
+        if not getattr(args, "base_gguf", "") or not getattr(args, "spec_gguf", ""):
+            raise SystemExit("compress-delta requires --base-gguf and --spec-gguf")
+        p_base = Path(args.base_gguf).expanduser()
+        p_spec = Path(args.spec_gguf).expanduser()
+        out_cpw = out_dir / "compressed_packs" / f"{p_spec.stem}_r{int(args.svd_rank)}.cpw"
+        r = compress_backbone_delta_cpw(
+            p_base,
+            p_spec,
+            out_cpw,
+            svd_rank=int(getattr(args, "svd_rank", 32)),
+            cspc_deadzone=int(getattr(args, "deadzone", 1)),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(r, indent=2))
+        else:
+            print(
+                f"CP/M .CPW Delta Pack: {r['orig_tensors_human']} -> {r['cpw_file_human']} ({r['compression_ratio']}x) | "
+                f"full_cos={r['mean_full_weight_cos']} | CRC-32C={r['cpw_crc32c_hex']} | {r['cpw_path']}"
+            )
+        return 0
+    if act == "quant-cliff":
+        from .gem_cpm_mpm_compress import build_quantization_ladder, run_djs_quant_cliff_experiment
+
+        if not getattr(args, "base_gguf", ""):
+            raise SystemExit("quant-cliff requires --base-gguf (Q8_0 GGUF)")
+        rungs = build_quantization_ladder(Path(args.base_gguf).expanduser(), out_dir / "quant_ladder")
+        res_cliff = run_djs_quant_cliff_experiment(rungs)
+        if getattr(args, "json", False):
+            print(json.dumps(res_cliff, indent=2))
+        else:
+            for row in res_cliff["rungs"]:
+                cert = "SAFE (D_JS<0.25)" if row["djs_cliff_certified"] else "CLIFF TRIPPED"
+                print(
+                    f"  {row['rung']:16s} {row['human']:>8s} ({row['ratio_vs_ref']:4.2f}x) | "
+                    f"acc={row['accuracy']} agree={row['agreement_vs_ref']} | "
+                    f"Phi4={row['mean_eq18_phi4']:.4f} D_JS={row['mean_djs']:.4f} [{cert}]"
+                )
         return 0
     if act == "status":
         snap = load_cached_brain_snapshot(out_dir=out_dir)

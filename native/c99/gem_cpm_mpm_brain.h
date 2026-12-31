@@ -38,8 +38,9 @@ extern "C" {
 #endif
 
 #define CPM_MPM_BRAIN_MAGIC           0x434D4252u /* "CMBR" */
-#define CPM_MPM_BRAIN_ABI_VERSION     0x02020100u /* CP/M 2.2 + MP/M-II v1.0 */
+#define CPM_MPM_BRAIN_ABI_VERSION     0x02020200u /* CP/M 2.2 + MP/M-II v2.0 Spectral Codec */
 #define CPM_MPM_SECTOR_MAGIC          0x43504D57u /* "CPMW" */
+#define CPM_MPM_CSPC_MAGIC            0x43535043u /* "CSPC" CP/M Spectral Packed Chunk */
 #define CPM_MPM_CONSTITUTIONAL_MASK   0x09u       /* advisory_only=1, wet_lab_validation_required=1 */
 
 #define CPM_MPM_SECTOR_BYTES          128u
@@ -60,6 +61,8 @@ extern "C" {
 #define CPM_MPM_MAX_8080_STEPS        4096u
 #define CPM_MPM_Q15_ONE               32768u
 #define CPM_MPM_PHI4_COMMIT_Q15       21299u      /* 0.65 * 32768 */
+#define CPM_MPM_DJS_CLIFF_Q15         8192u       /* 0.25 * 32768: base-free quant cliff */
+#define CPM_MPM_CSPC_HDR_BYTES        20u
 
 /* Canonical CP/M 2.2 + GSX-80 + GEM-N + MP/M-II XDOS Function Numbers (Reg C) */
 #define CPM_FN_TERMCPM                0x00u
@@ -92,7 +95,8 @@ typedef enum cpm_mpm_status {
     CPM_MPM_ERR_RPL_GATE      = -7,
     CPM_MPM_ERR_CRC           = -8,
     CPM_MPM_ERR_OPCODE        = -9,
-    CPM_MPM_ERR_BUDGET        = -10
+    CPM_MPM_ERR_BUDGET        = -10,
+    CPM_MPM_ERR_CLIFF_FLIP    = -11
 } cpm_mpm_status_t;
 
 /* Cortical Weight Sector Rewrite Kind */
@@ -145,6 +149,41 @@ typedef enum cpm_store_id {
 #define CPM_SFLAG_VERIFIED_DIGEST   (1u << 1)
 #define CPM_SFLAG_ACTIVE_IN_RAM     (1u << 2)
 #define CPM_SFLAG_COLD_STUB_G       (1u << 3)
+#define CPM_SFLAG_CLIFF_CERTIFIED   (1u << 4) /* D_JS < 0.25 verified safe */
+#define CPM_SFLAG_CLIFF_TRIPPED     (1u << 5) /* D_JS >= 0.25 quant cliff flip */
+#define CPM_SFLAG_DEDUP_RECLAIMED   (1u << 6) /* On-disk duplicate reclaimed via SHA-256 link */
+
+/* Weight Compression Codec IDs (packed into FCB[24]) */
+typedef enum cpm_codec_id {
+    CPM_CODEC_RAW           = 0,
+    CPM_CODEC_DUP_LINK      = 1,
+    CPM_CODEC_SLERP_128B    = 2,
+    CPM_CODEC_CSPC_DELTA    = 3,
+    CPM_CODEC_SVD_CSPC_CPW  = 4,
+    CPM_CODEC_GGUF_QUANT    = 5,
+    CPM_CODEC_COLD_STUB     = 6
+} cpm_codec_id_t;
+
+/* Freestanding C99 EQ-18 Spectral Evaluation Result (Zero log(), Zero FPU) */
+typedef struct cpm_eq18_result {
+    uint16_t a_tau;               /* Strict superlevel volume |{i : p_i > tau}| */
+    uint16_t phi4_q15;            /* Quartic sharpness (sum p_i^4)^(1/4) in Q0.15 */
+    uint16_t top1_q15;            /* max_i p_i in Q0.15 */
+    uint16_t margin_q15;          /* top1 - top2 margin in Q0.15 */
+} cpm_eq18_result_t;
+
+/* Freestanding C99 "CSPC" Neural Tensor Spectral Block Codec Telemetry */
+typedef struct cpm_spectral_stats {
+    uint32_t orig_count;
+    uint32_t compressed_bytes;
+    uint32_t nnz_count;
+    uint32_t zero_count;
+    uint32_t nibble_count;
+    uint32_t literal_count;
+    uint16_t energy_retained_q15; /* sum(surv^2) / sum(orig^2) in Q0.15 */
+    uint16_t reserved0;
+    uint32_t crc32c;
+} cpm_spectral_stats_t;
 
 /* MP/M-II PD States & Flags (Primary-Source MPM_II / MPM-86) */
 #define MPM_PD_FREE                 0u
@@ -432,6 +471,47 @@ int32_t  gem_cpm_mpm_render_vdi(void *vdi_ctx,
                                 const gem_cpm_mpm_brain_t *b,
                                 const int16_t rect_xy[4],
                                 uint8_t monochrome_hatch_mode);
+
+/*
+ * v2.0 Spectral Compression & Quantization-Cliff Gate (Zero log() EQ-18, Zero FPU):
+ *   - gem_cpm_mpm_eq18_eval_q15:   exact Q15 A_tau(p) & Phi_4(p) = (sum p_i^4)^(1/4)
+ *   - gem_cpm_mpm_djs_q15:         base-free D_JS(p || q) in Q15 (8192 = 0.25 cliff)
+ *   - gem_cpm_mpm_certify_sector:  writes EQ-18 Phi_4, D_JS, codec, cluster & cosine
+ *                                  into FCB[20..27] of the 128-byte sector + CRC-32C.
+ *   - gem_cpm_mpm_spectral_compress_i8 / decompress_i8:
+ *                                  freestanding "CSPC" zero-run + 4-bit nibble + raw
+ *                                  int8 neural weight/delta compressor with CRC-32C.
+ */
+int32_t  gem_cpm_mpm_eq18_eval_q15(const uint16_t *probs_q15,
+                                   uint32_t n,
+                                   uint16_t tau_q15,
+                                   cpm_eq18_result_t *out);
+
+uint16_t gem_cpm_mpm_djs_q15(const uint16_t *p_q15,
+                             const uint16_t *q_q15,
+                             uint32_t n);
+
+int32_t  gem_cpm_mpm_certify_sector(gem_cpm_mpm_brain_t *b,
+                                    uint16_t sector_index,
+                                    uint16_t phi4_q15,
+                                    uint16_t djs_q15,
+                                    uint8_t codec_id,
+                                    uint8_t cluster_id,
+                                    uint16_t delta_cos_q15);
+
+int32_t  gem_cpm_mpm_spectral_compress_i8(const int8_t *in_weights,
+                                          uint32_t count,
+                                          uint8_t deadzone_tau,
+                                          uint8_t *out_buf,
+                                          size_t out_cap,
+                                          size_t *out_len,
+                                          cpm_spectral_stats_t *out_stats);
+
+int32_t  gem_cpm_mpm_spectral_decompress_i8(const uint8_t *in_buf,
+                                            size_t in_len,
+                                            int8_t *out_weights,
+                                            uint32_t out_cap,
+                                            uint32_t *out_count);
 
 #ifdef __cplusplus
 }

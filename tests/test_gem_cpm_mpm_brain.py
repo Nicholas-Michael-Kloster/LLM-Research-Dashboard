@@ -9,8 +9,11 @@ import sys
 import pytest
 
 from caustic.gem_cpm_mpm_brain import (
+    CODEC_GGUF_QUANT,
+    CODEC_SVD_CSPC_CPW,
     CONSTITUTIONAL_FLAGS,
     CPM_MPM_BRAIN_CONTRACT,
+    CPM_MPM_ERR_CLIFF_FLIP,
     CPM_MPM_ERR_F16_ECHO,
     CPM_MPM_ERR_MX_BUSY,
     CPM_MPM_ERR_RAM_CEILING,
@@ -236,8 +239,57 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B5 proofs
+    # SymPy B1-B8 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 5 and data["total"] == 5
+    assert data["all_proved"] is True and data["passed"] == 8 and data["total"] == 8
+
+
+def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
+    import numpy as np
+
+    k = CpmMpmBrainKernel(max_host_ram_mib=16384)
+    eq_sharp = k.eq18_eval([0.94, 0.03, 0.02, 0.01], tau=0.12)
+    eq_unif2 = k.eq18_eval([0.50, 0.50, 0.0, 0.0], tau=0.12)
+    assert eq_sharp["a_tau"] == 1 and eq_sharp["phi4"] > 0.93
+    assert eq_unif2["a_tau"] == 2 and abs(eq_unif2["phi4"] - (2.0 ** -0.75)) < 0.002
+
+    dj_safe = k.djs_eval([0.94, 0.03, 0.02, 0.01], [0.91, 0.05, 0.03, 0.01])
+    dj_flip = k.djs_eval([0.94, 0.03, 0.02, 0.01], [0.02, 0.94, 0.02, 0.02])
+    assert dj_safe["cliff_safe"] is True and dj_safe["djs"] < 0.05
+    assert dj_flip["cliff_safe"] is False and dj_flip["djs"] > 0.75
+
+    idx = k.add_sector(
+        drive_code=3, name8="HERMES32", ext3="LOR", short_label="hermes3-r32",
+        kind=WKIND_HOT_BASE, family_id=FAM_QWEN, lobe_id=LOBE_CODE_MATH, sister_id=6,
+        store_id=STORE_OLLAMA, quant_bits_x10=80,
+        logical_bytes=100 * 1024**2, physical_hot_bytes=100 * 1024**2, physical_cold_bytes=0,
+        ram_req_mib=512, digest16=b"\x33" * 16,
+    )
+    assert k.certify_sector(idx, phi4_q15=eq_sharp["phi4_q15"], djs_q15=dj_safe["djs_q15"], codec_id=CODEC_SVD_CSPC_CPW) == CPM_MPM_OK
+    assert k.certify_sector(idx, phi4_q15=eq_unif2["phi4_q15"], djs_q15=dj_flip["djs_q15"], codec_id=CODEC_GGUF_QUANT) == CPM_MPM_ERR_CLIFF_FLIP
+    ok, tot = k.verify_catalog_crc32c(k.export_catalog())
+    assert ok == 1 and tot == 1
+
+    # Real CSPC lossless (tau=0) and deadzone (tau=2) compression + CRC-32C tamper check
+    rng = np.random.default_rng(7)
+    arr = np.zeros(8192, dtype=np.int8)
+    arr[::19] = rng.integers(-6, 7, size=arr[::19].size, dtype=np.int8)
+    arr[400:460] = rng.integers(-7, 8, size=60, dtype=np.int8)
+    arr[::257] = 68
+    raw = arr.tobytes()
+
+    c0, st0 = k.spectral_compress_i8(raw, deadzone_tau=0)
+    assert st0["ratio"] > 5.0 and st0["energy_retained"] == 1.0
+    assert k.spectral_decompress_i8(c0, len(raw)) == raw
+
+    c2, st2 = k.spectral_compress_i8(raw, deadzone_tau=2)
+    assert len(c2) < len(c0) and st2["energy_retained"] > 0.90
+    dec2 = k.spectral_decompress_i8(c2, len(raw))
+    assert len(dec2) == len(raw)
+
+    tampered = bytearray(c0)
+    tampered[-1] ^= 0x01
+    with pytest.raises(RuntimeError):
+        k.spectral_decompress_i8(bytes(tampered), len(raw))
