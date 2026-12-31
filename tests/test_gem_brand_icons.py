@@ -1,4 +1,4 @@
-"""Verification tests for GEM's 36 official company brand logos and look overrides."""
+"""Verification tests for GEM's 44 official company brand logos and look overrides."""
 from __future__ import annotations
 
 import os
@@ -44,13 +44,21 @@ EXPECTED_BRAND_IDS: tuple[str, ...] = (
     "brave",
     "tor_browser",
     "mullvad_vpn",
+    "cisco_vpn",
+    "forticlient_vpn",
+    "cisco_packet_tracer",
+    "netsec_lab",
     "vim",
     "transmission",
     # App Center Optional Store Catalog Web Apps
     "arxiv_reader",
+    "cisco_devnet",
+    "cisco_talos",
     "colab_notebooks",
     "desmos_graphing",
     "excalidraw_board",
+    "fortiguard_labs",
+    "fortinet_docs",
     "hacker_news",
     "proton_mail",
     "pubmed_bench",
@@ -68,8 +76,8 @@ def _surface_rgb_pixels(surf: cairo.ImageSurface) -> list[tuple[int, int, int, i
     return out
 
 
-def test_all_36_brand_png_assets_exist_with_attribution_and_packaging() -> None:
-    assert len(BUILTIN_BRAND_ICON_FILES) == 36
+def test_all_44_brand_png_assets_exist_with_attribution_and_packaging() -> None:
+    assert len(BUILTIN_BRAND_ICON_FILES) == 44
     assert set(EXPECTED_BRAND_IDS) == set(BUILTIN_BRAND_ICON_FILES.keys())
 
     brands_dir = None

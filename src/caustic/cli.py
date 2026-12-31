@@ -4683,6 +4683,29 @@ def build_parser() -> argparse.ArgumentParser:
     st_sec.add_argument("--receipt", default="", help="Optional receipt JSON path for vault-verify.")
     st_sec.add_argument("--cac-cert", default="", help="Optional CAC Slot 9D certificate PEM path for hardware-wrapped vault-seal.")
     st_sec.add_argument("--json", action="store_true")
+
+    st_netsec = sub.add_parser(
+        "netsec",
+        help="Cisco & Fortinet Enterprise VPNs, free security tools, and private BYOI QEMU/KVM appliance lab.",
+    )
+    st_netsec.add_argument(
+        "netsec_action",
+        nargs="?",
+        default="probe",
+        choices=["probe", "vpn-list", "vpn-add", "vpn-remove", "inspect", "kvm-plan", "rclone-list"],
+        help="Action: probe, vpn-list, vpn-add, vpn-remove, inspect, kvm-plan, or rclone-list.",
+    )
+    st_netsec.add_argument("target", nargs="?", default="", help="Profile ID, image path, or rclone remote (e.g. gdrive:).")
+    st_netsec.add_argument("--name", default="", help="VPN profile name for vpn-add.")
+    st_netsec.add_argument("--vendor", default="cisco_anyconnect", choices=["cisco_anyconnect", "fortinet_ssl"], help="VPN vendor for vpn-add.")
+    st_netsec.add_argument("--gateway", default="", help="VPN gateway hostname or IP for vpn-add.")
+    st_netsec.add_argument("--port", type=int, default=443, help="VPN gateway port for vpn-add.")
+    st_netsec.add_argument("--username", default="", help="Optional login username for vpn-add.")
+    st_netsec.add_argument("--authgroup", default="", help="Optional Cisco auth group or Fortinet realm for vpn-add.")
+    st_netsec.add_argument("--servercert", default="", help="Optional servercert SHA-256 pin for vpn-add.")
+    st_netsec.add_argument("--subpath", default="", help="Optional rclone folder subpath for rclone-list.")
+    st_netsec.add_argument("--profiles-path", default="", help="Optional custom VPN profiles JSON path.")
+    st_netsec.add_argument("--json", action="store_true")
     return ap
 
 
@@ -8093,6 +8116,87 @@ def cmd_security(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_netsec(args: argparse.Namespace) -> int:
+    from .gem_netsec_apps import (
+        build_isolated_kvm_plan,
+        delete_enterprise_vpn_profile,
+        inspect_appliance_image,
+        list_rclone_appliance_images,
+        load_enterprise_vpn_profiles,
+        probe_netsec_environment,
+        save_enterprise_vpn_profile,
+    )
+
+    action = str(getattr(args, "netsec_action", "probe") or "probe").strip()
+    ppath = Path(args.profiles_path) if getattr(args, "profiles_path", "") else None
+
+    if action == "probe":
+        res = probe_netsec_environment()
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Cisco ASA VPN ready: {res['cisco']['ready_for_asa_vpn']} (openconnect={res['cisco']['openconnect'] or 'missing'})")
+            print(f"Fortinet VPN ready:  {res['fortinet']['ready_for_fortigate_vpn']} (forticlient={res['fortinet']['forticlient_gui'] or 'missing'})")
+            print(f"BYOI KVM Lab ready:  {res['kvm_lab']['ready_for_qcow2']} (kvm={res['kvm_lab']['kvm_accel']})")
+        return 0
+
+    if action == "vpn-list":
+        profs = [p.to_dict() for p in load_enterprise_vpn_profiles(ppath)]
+        if args.json:
+            print(json.dumps({"ok": True, "profiles": profs}, indent=2))
+        else:
+            for p in profs:
+                print(f"{p['profile_id']}  {p['vendor']}  {p['name']}  {p['gateway']}:{p['port']}")
+        return 0
+
+    if action == "vpn-add":
+        res = save_enterprise_vpn_profile(
+            name=args.name or args.target,
+            vendor=args.vendor,
+            gateway=args.gateway,
+            port=args.port,
+            username=args.username,
+            authgroup=args.authgroup,
+            servercert=args.servercert,
+            profiles_path=ppath,
+        )
+        print(json.dumps(res, indent=2) if args.json else (f"Saved {res['profile']['profile_id']}" if res.get("ok") else res.get("error")))
+        return 0 if res.get("ok") else 1
+
+    if action == "vpn-remove":
+        res = delete_enterprise_vpn_profile(args.target, profiles_path=ppath)
+        print(json.dumps(res, indent=2) if args.json else (f"Deleted {args.target}" if res.get("ok") else res.get("error")))
+        return 0 if res.get("ok") else 1
+
+    if action == "inspect":
+        if not args.target:
+            print(json.dumps({"ok": False, "error": "Provide an image file path."}) if args.json else "Provide an image file path.")
+            return 1
+        try:
+            info = inspect_appliance_image(args.target, compute_sha384=True)
+            out = {"ok": True, "image": info.to_dict()}
+            print(json.dumps(out, indent=2) if args.json else f"{info.filename} | {info.vendor} | {info.product} | {info.image_format} | sha384={info.sha384[:24]}...")
+            return 0
+        except Exception as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}) if args.json else str(exc))
+            return 1
+
+    if action == "kvm-plan":
+        if not args.target:
+            print(json.dumps({"ok": False, "error": "Provide a .qcow2 path."}) if args.json else "Provide a .qcow2 path.")
+            return 1
+        plan = build_isolated_kvm_plan(args.target)
+        print(json.dumps(plan, indent=2) if args.json else (plan.get("shell_preview") if plan.get("ok") else plan.get("error")))
+        return 0 if plan.get("ok") else 1
+
+    if action == "rclone-list":
+        res = list_rclone_appliance_images(args.target or "gdrive:", args.subpath)
+        print(json.dumps(res, indent=2) if args.json else f"Found {len(res.get('items') or [])} image(s)")
+        return 0 if res.get("ok") else 1
+
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -8249,6 +8353,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "store": cmd_store,
         "cac": cmd_cac,
         "security": cmd_security,
+        "netsec": cmd_netsec,
     }[args.cmd](args)
 
 

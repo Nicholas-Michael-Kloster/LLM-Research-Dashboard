@@ -43,15 +43,15 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) == 96
+    assert len(GEM_APP_CATALOG) == 100
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 16 Security, CAC Verifier, SYSTAT, Comms, Tracking, Settings; Page 2 = 17 1989 GEM Suite & Studio apps; Page 3 = 25 AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, Hugging Face, GitHub, Model Safety, SafeConvert & Everyome Apps; Page 4 = 23 Full Desktop OS, App Center, Software Updater, Profiles & Office Suite apps
+    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 16 Security, CAC Verifier, SYSTAT, Comms, Tracking, Settings; Page 2 = 17 1989 GEM Suite & Studio apps; Page 3 = 25 AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, Hugging Face, GitHub, Model Safety, SafeConvert & Everyome Apps; Page 4 = 27 Full Desktop OS, App Center, Software Updater, Profiles, Office Suite & Cisco/Fortinet NetSec apps
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 16
     assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 17
     assert len([s for s in GEM_APP_CATALOG if s.page == 3]) == 25
-    assert len([s for s in GEM_APP_CATALOG if s.page == 4]) == 23
+    assert len([s for s in GEM_APP_CATALOG if s.page == 4]) == 27
     for s in GEM_APP_CATALOG:
         assert s.accent in ("blue", "pink", "slate")
         assert "\u2014" not in s.description
@@ -67,7 +67,8 @@ def test_catalog_integrity_and_zero_em_dashes() -> None:
         "oreilly_learn", "huggingface", "github", "model_safety", "safeconvert", "ablation", "everyome", "app_store", "profiles",
         "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
         "libreoffice", "doc_viewer", "camera", "vlc", "shotwell", "brave", "tor_browser",
-        "mullvad_vpn", "transmission", "vim", "htop", "security_center", "software_updater",
+        "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab",
+        "transmission", "vim", "htop", "security_center", "software_updater",
         "optics", "automaton", "sunburst", "discordance", "intercept", "browser",
         "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety",
     ):

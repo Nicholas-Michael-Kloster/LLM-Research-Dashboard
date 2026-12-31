@@ -1,8 +1,8 @@
 {
   "contract": "gem-app-store-catalog/v1.0",
-  "epoch": 2,
+  "epoch": 3,
   "publisher": "Nuclide Research",
-  "updated_at": "2026-12-31T00:53:33Z",
+  "updated_at": "2026-12-31T01:05:16Z",
   "constitutional": {
     "advisory_only": true,
     "clinical_action_authorized": false,
@@ -62,6 +62,58 @@
         "cerotto",
         "--help"
       ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "cisco_devnet",
+      "title": "Cisco DevNet Labs",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Free Cisco DevNet Always-On Sandboxes for IOS-XE, ASA, NX-OS, and network automation APIs inside GEM Browser.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "cisco",
+        "devnet",
+        "sandbox",
+        "asa",
+        "ios-xe",
+        "nx-os",
+        "lab",
+        "network"
+      ],
+      "entry_kind": "web",
+      "launch_url": "https://devnetsandbox.cisco.com/",
+      "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "cisco_talos",
+      "title": "Cisco Talos Intel",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Free Cisco Talos IP and domain reputation lookup, vulnerability reports, and threat intelligence inside GEM Browser.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "cisco",
+        "talos",
+        "threat",
+        "intel",
+        "reputation",
+        "cve",
+        "firewall",
+        "security"
+      ],
+      "entry_kind": "web",
+      "launch_url": "https://talosintelligence.com/",
+      "launch_command": [],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -132,6 +184,58 @@
       ],
       "entry_kind": "web",
       "launch_url": "https://excalidraw.com/",
+      "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "fortiguard_labs",
+      "title": "FortiGuard Labs",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Free Fortinet FortiGuard PSIRT advisories, CVE lookup, IPS/AV encyclopedia, and threat research inside GEM Browser.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "fortinet",
+        "fortiguard",
+        "psirt",
+        "cve",
+        "fortigate",
+        "firewall",
+        "threat",
+        "intel"
+      ],
+      "entry_kind": "web",
+      "launch_url": "https://www.fortiguard.com/",
+      "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "fortinet_docs",
+      "title": "Fortinet Docs",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Free official Fortinet documentation library for FortiOS, FortiGate, FortiFirewall, FortiClient, and CLI references.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "fortinet",
+        "fortios",
+        "fortigate",
+        "fortifirewall",
+        "forticlient",
+        "docs",
+        "cli",
+        "reference"
+      ],
+      "entry_kind": "web",
+      "launch_url": "https://docs.fortinet.com/",
       "launch_command": [],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -263,5 +367,5 @@
       "default_on_canvas": false
     }
   ],
-  "catalog_sha384": "56b8331445a9dd3e9acc1d7d57d091128d13adc23f7cddfc94b782766679cd763a3d2ed56c503cfc2269106ad5dc23c2"
+  "catalog_sha384": "2d49dd07c873a931eab1fb6a3a560f0d84777b4c93ca33b24a06d1c9042c65bfc843fcd96229652f8932fdd31da824cf"
 }

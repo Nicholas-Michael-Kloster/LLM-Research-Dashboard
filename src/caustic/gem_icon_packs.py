@@ -2564,6 +2564,22 @@ def _draw_presentation_glyph(
         cr.line_to(cx + w * 0.18, p + w * 0.34)
         cr.stroke()
 
+    elif app_id in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab", "cisco_talos", "cisco_devnet", "fortiguard_labs", "fortinet_docs"):
+        cr.set_source_rgb(*rim)
+        cr.move_to(cx, p + w * 0.12)
+        cr.line_to(p + w * 0.84, p + w * 0.28)
+        cr.line_to(p + w * 0.78, p + w * 0.68)
+        cr.line_to(cx, p + w * 0.88)
+        cr.line_to(p + w * 0.22, p + w * 0.68)
+        cr.line_to(p + w * 0.16, p + w * 0.28)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        for bx in (-0.18, -0.06, 0.06, 0.18):
+            bh = 0.20 if abs(bx) < 0.10 else 0.12
+            cr.move_to(cx + w * bx, cy - w * bh)
+            cr.line_to(cx + w * bx, cy + w * bh)
+        cr.stroke()
     elif app_id == "software_updater":
         # Ubuntu-style Software Updater: dual circular sync arcs + upward upgrade chevron
         cr.set_line_width(max(1.6, s * 0.050))
@@ -2590,7 +2606,7 @@ def _draw_presentation_glyph(
         cr.line_to(cx + w * 0.13, cy - w * 0.04)
         cr.stroke()
 
-    elif app_id in ("logs", "doc_viewer", "fonts", "characters", "vim", "htop", "resources", "firmware_drivers", "scrcpy", "dosbox_x", "security_center", "camera", "vlc", "shotwell", "brave", "tor_browser", "mullvad_vpn", "transmission"):
+    elif app_id in ("logs", "doc_viewer", "fonts", "characters", "vim", "htop", "resources", "firmware_drivers", "scrcpy", "dosbox_x", "security_center", "camera", "vlc", "shotwell", "brave", "tor_browser", "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab", "cisco_talos", "cisco_devnet", "fortiguard_labs", "fortinet_docs", "transmission"):
         # Distinct minimalist OS instrument glyphs grouped cleanly
         cr.set_line_width(max(1.5, s * 0.046))
         if app_id in ("camera", "shotwell"):
@@ -2609,7 +2625,7 @@ def _draw_presentation_glyph(
             cr.fill_preserve()
             cr.set_source_rgb(*ink)
             cr.stroke()
-        elif app_id in ("brave", "tor_browser", "mullvad_vpn", "security_center"):
+        elif app_id in ("brave", "tor_browser", "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab", "cisco_talos", "cisco_devnet", "fortiguard_labs", "fortinet_docs", "security_center"):
             cr.set_source_rgb(*acc)
             cr.move_to(cx, p + w * 0.10)
             cr.line_to(p + w * 0.86, p + w * 0.26)
@@ -3375,6 +3391,22 @@ def _draw_optical_glyph(
         cr.line_to(cx, p + w * 0.16)
         cr.line_to(cx + w * 0.16, p + w * 0.32)
         cr.stroke()
+    elif app_id in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab", "cisco_talos", "cisco_devnet", "fortiguard_labs", "fortinet_docs"):
+        cr.set_source_rgb(*rim)
+        cr.move_to(cx, p + w * 0.12)
+        cr.line_to(p + w * 0.84, p + w * 0.28)
+        cr.line_to(p + w * 0.78, p + w * 0.68)
+        cr.line_to(cx, p + w * 0.88)
+        cr.line_to(p + w * 0.22, p + w * 0.68)
+        cr.line_to(p + w * 0.16, p + w * 0.28)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        for bx in (-0.18, -0.06, 0.06, 0.18):
+            bh = 0.20 if abs(bx) < 0.10 else 0.12
+            cr.move_to(cx + w * bx, cy - w * bh)
+            cr.line_to(cx + w * bx, cy + w * bh)
+        cr.stroke()
     elif app_id == "software_updater":
         cr.set_source_rgb(*rim)
         cr.arc(cx, cy, w * 0.34, -math.pi * 0.82, -math.pi * 0.15)
@@ -3578,13 +3610,21 @@ BUILTIN_BRAND_ICON_FILES: dict[str, Path] = {
     "brave": _BRAND_ICONS_DIR / "brave.png",
     "tor_browser": _BRAND_ICONS_DIR / "tor_browser.png",
     "mullvad_vpn": _BRAND_ICONS_DIR / "mullvad_vpn.png",
+    "cisco_vpn": _BRAND_ICONS_DIR / "cisco_vpn.png",
+    "forticlient_vpn": _BRAND_ICONS_DIR / "forticlient_vpn.png",
+    "cisco_packet_tracer": _BRAND_ICONS_DIR / "cisco_packet_tracer.png",
+    "netsec_lab": _BRAND_ICONS_DIR / "netsec_lab.png",
     "vim": _BRAND_ICONS_DIR / "vim.png",
     "transmission": _BRAND_ICONS_DIR / "transmission.png",
     # App Center Optional Store Catalog Web Apps
     "arxiv_reader": _BRAND_ICONS_DIR / "arxiv_reader.png",
+    "cisco_devnet": _BRAND_ICONS_DIR / "cisco_devnet.png",
+    "cisco_talos": _BRAND_ICONS_DIR / "cisco_talos.png",
     "colab_notebooks": _BRAND_ICONS_DIR / "colab_notebooks.png",
     "desmos_graphing": _BRAND_ICONS_DIR / "desmos_graphing.png",
     "excalidraw_board": _BRAND_ICONS_DIR / "excalidraw_board.png",
+    "fortiguard_labs": _BRAND_ICONS_DIR / "fortiguard_labs.png",
+    "fortinet_docs": _BRAND_ICONS_DIR / "fortinet_docs.png",
     "hacker_news": _BRAND_ICONS_DIR / "hacker_news.png",
     "proton_mail": _BRAND_ICONS_DIR / "proton_mail.png",
     "pubmed_bench": _BRAND_ICONS_DIR / "pubmed_bench.png",

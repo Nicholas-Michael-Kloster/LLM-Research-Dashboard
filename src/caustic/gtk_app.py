@@ -1127,6 +1127,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("cac_verifier")
 
     @property
+    def gem_netsec_lab_view(self) -> Any:
+        return self._ensure_bp_panel("netsec_lab")
+
+    @property
     def gem_files_view(self) -> Any:
         return self._ensure_bp_panel("files")
 
@@ -3049,7 +3053,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -3476,9 +3480,19 @@ class CausticWindow(Gtk.ApplicationWindow):
             if hasattr(self, "gem_canvas_view"):
                 self.gem_canvas_view.refresh()
             return
-        from .gem_os_apps_suite import OS_DESKTOP_APP_BY_ID, launch_host_os_app
+        from .gem_os_apps_suite import OS_DESKTOP_APP_BY_ID, launch_host_os_app, probe_os_app_availability
         os_spec = OS_DESKTOP_APP_BY_ID.get(aid)
         if os_spec is not None and not os_spec.native_page:
+            if aid in ("cisco_vpn", "forticlient_vpn"):
+                probe = probe_os_app_availability(os_spec)
+                if not probe.get("installed"):
+                    self.activate_shell_app("netsec_lab")
+                    if hasattr(self, "gem_netsec_lab_view"):
+                        self.gem_netsec_lab_view.set_mode("vpn")
+                    self._set_research_status(
+                        f"Opened GEM NetSec Lab ({os_spec.label} ready via OpenConnect / Settings Network VPN)."
+                    )
+                    return
             if self.is_show_apps_open():
                 self.toggle_show_apps(False)
             res = launch_host_os_app(
@@ -3501,7 +3515,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -3528,7 +3542,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -3582,6 +3596,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_profiles_view.refresh()
             elif aid == "cac_verifier" and hasattr(self, "gem_cac_verifier_view"):
                 self.gem_cac_verifier_view.refresh()
+            elif aid == "netsec_lab" and hasattr(self, "gem_netsec_lab_view"):
+                self.gem_netsec_lab_view.refresh()
             elif aid == "files" and hasattr(self, "gem_files_view"):
                 self.gem_files_view.refresh()
             elif aid == "clock" and hasattr(self, "gem_clock_view"):
@@ -3893,6 +3909,19 @@ class CausticWindow(Gtk.ApplicationWindow):
             win.add(suv.widget)
             win.show_all()
             win.present()
+        elif aid == "netsec_lab":
+            from .gem_netsec_apps import GemNetSecLabView
+            win = Gtk.Window(title="GEM NetSec Lab (Cisco & Fortinet)")
+            win.set_default_size(980, 700)
+            nsv = GemNetSecLabView(
+                on_open_vte_command=self._open_os_vte_command,
+                on_open_web=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_open_app=self.activate_shell_app,
+                on_status=self._set_research_status,
+            )
+            win.add(nsv.widget)
+            win.show_all()
+            win.present()
         elif aid == "files":
             from .gem_files_app import GemFilesAppView
             win = Gtk.Window(title="GEM Files")
@@ -4023,6 +4052,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "software_updater": ("Software Updater", "blue"),
             "profiles": ("Team Profiles", "blue"),
             "cac_verifier": ("CAC Verifier", "pink"),
+            "netsec_lab": ("NetSec Lab", "pink"),
             "files": ("Files", "pink"),
             "clock": ("Clock", "blue"),
             "calendar": ("Calendar", "blue"),
@@ -4087,6 +4117,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "software_updater": "software_updater",
             "profiles": "profiles",
             "cac_verifier": "cac_verifier",
+            "netsec_lab": "netsec_lab",
             "files": "files",
             "clock": "clock",
             "calendar": "calendar",
@@ -5330,6 +5361,16 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, CAC_VIEW_CSS
 
+        def _build_netsec_lab_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_netsec_apps import NETSEC_LAB_CSS, GemNetSecLabView
+            v = GemNetSecLabView(
+                on_open_vte_command=self._open_os_vte_command,
+                on_open_web=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_open_app=self.activate_shell_app,
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, NETSEC_LAB_CSS
+
         def _build_files_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_files_app import FILES_APP_CSS, GemFilesAppView
             v = GemFilesAppView(
@@ -5404,6 +5445,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_software_updater = _make_lazy_host("software_updater", _build_software_updater_panel)
         self._page_bp_profiles = _make_lazy_host("profiles", _build_profiles_panel)
         self._page_bp_cac_verifier = _make_lazy_host("cac_verifier", _build_cac_verifier_panel)
+        self._page_bp_netsec_lab = _make_lazy_host("netsec_lab", _build_netsec_lab_panel)
         self._page_bp_files = _make_lazy_host("files", _build_files_panel)
         self._page_bp_clock = _make_lazy_host("clock", _build_clock_panel)
         self._page_bp_calendar = _make_lazy_host("calendar", _build_calendar_panel)
@@ -5504,6 +5546,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("software_updater", "Software Updater", self._page_bp_software_updater, "blue"),
             ("profiles", "Team Profiles", self._page_bp_profiles, "blue"),
             ("cac_verifier", "CAC Verifier", self._page_bp_cac_verifier, "pink"),
+            ("netsec_lab", "NetSec Lab", self._page_bp_netsec_lab, "pink"),
             ("files", "Files", self._page_bp_files, "pink"),
             ("clock", "Clock", self._page_bp_clock, "blue"),
             ("calendar", "Calendar", self._page_bp_calendar, "blue"),

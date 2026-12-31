@@ -179,12 +179,13 @@ def test_excel_formula_engine_and_xlsx_reader(tmp_path: Path) -> None:
 
 
 def test_os_apps_catalog_and_helpers() -> None:
-    assert len(OS_DESKTOP_APPS) == 40
+    assert len(OS_DESKTOP_APPS) == 44
     for req in (
         "files", "clock", "calendar", "excel", "libreoffice", "libreoffice_writer",
         "libreoffice_calc", "doc_viewer", "doc_scanner", "shotwell", "vlc", "camera",
         "characters", "fonts", "language_support", "brave", "tor_browser", "transmission",
-        "mullvad_vpn", "shodan", "security_center", "vim", "htop", "black_box", "idle",
+        "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab",
+        "shodan", "security_center", "vim", "htop", "black_box", "idle",
         "winetricks", "resources", "sysprof", "scrcpy", "gscriptor", "dosbox_x", "xdot",
         "software_center", "software_updater", "startup_disk", "firmware_drivers", "logs",
     ):

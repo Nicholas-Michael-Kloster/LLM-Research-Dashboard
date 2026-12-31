@@ -1,6 +1,6 @@
 # GEM Official Brand Icons Attribution & Trademark Notice
 
-The 36 bundled 256x256 PNG brand emblems in `src/caustic/icons/brands/` identify external
+The 44 bundled 256x256 PNG brand emblems in `src/caustic/icons/brands/` identify external
 websites, AI workspaces, model hubs, and desktop tools launched inside GEM's isolated
 WebKit2GTK Browser or CLI compartments.
 
@@ -27,4 +27,5 @@ not affiliated with, sponsored by, or endorsed by any third-party brand depicted
 - **VideoLAN VLC (`vlc`, GNU GPL v2.0+):**
   `vlc`.
 - **Clean-Room Procedural Cairo Emblems (Nuclide Research, GNU GPL v3.0):**
-  `desmos_graphing`, `white_house`.
+  `desmos_graphing`, `white_house`, `cisco_vpn`, `forticlient_vpn`, `cisco_packet_tracer`,
+  `netsec_lab`, `cisco_talos`, `cisco_devnet`, `fortiguard_labs`, `fortinet_docs`.

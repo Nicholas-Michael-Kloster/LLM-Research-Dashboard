@@ -101,6 +101,20 @@ class VpnProfile:
     autoconnect: bool = False
     active: bool = False
     device: str = ""
+    service_type: str = ""
+
+
+def vpn_type_label(vpn_type: str, service_type: str = "") -> str:
+    """Return concise human-readable VPN protocol label for Network Settings rows."""
+    vt = str(vpn_type or "").strip().lower()
+    st = str(service_type or "").strip().lower()
+    if vt == "wireguard":
+        return "WireGuard"
+    if "fortinet" in st or "fortisslvpn" in st or vt == "fortinet":
+        return "Fortinet SSL-VPN"
+    if "openconnect" in st or "anyconnect" in st or "vpnc" in st or vt in ("openconnect", "cisco", "anyconnect"):
+        return "Cisco AnyConnect / ASA"
+    return "VPN"
 
 
 @dataclass
@@ -483,6 +497,110 @@ def import_vpn_file(file_path: str, vpn_type: str | None = None) -> tuple[bool, 
     return (rc == 0, err or out or f"Imported {vtype} VPN profile.")
 
 
+def build_nmcli_enterprise_vpn_args(
+    *,
+    name: str,
+    gateway: str,
+    protocol: str = "anyconnect",
+    port: int = 443,
+    username: str = "",
+    authgroup: str = "",
+    servercert: str = "",
+) -> tuple[bool, list[str] | str]:
+    """Build sanitized `nmcli` arguments for Cisco ASA/AnyConnect or Fortinet SSL-VPN."""
+    from .gem_netsec_apps import (
+        _sanitize_cert_pin,
+        _sanitize_profile_token,
+        normalize_vpn_port,
+        validate_vpn_gateway,
+    )
+
+    clean_name = str(name or "").strip()[:64]
+    if not clean_name:
+        return (False, "VPN profile name is required.")
+    ok_gw, gw_or_err = validate_vpn_gateway(gateway)
+    if not ok_gw:
+        return (False, gw_or_err)
+    proto = str(protocol or "anyconnect").strip().lower()
+    if proto not in ("anyconnect", "fortinet"):
+        return (False, f"Unsupported OpenConnect VPN protocol: {protocol!r}")
+    p = normalize_vpn_port(port, 443)
+    endpoint = f"{gw_or_err}:{p}" if p != 443 else gw_or_err
+
+    ok_u, uname = _sanitize_profile_token(username)
+    if not ok_u:
+        return (False, f"Invalid username: {uname}")
+    ok_g, agroup = _sanitize_profile_token(authgroup)
+    if not ok_g:
+        return (False, f"Invalid auth group / realm: {agroup}")
+    ok_c, cert = _sanitize_cert_pin(servercert)
+    if not ok_c:
+        return (False, cert)
+
+    vpn_kv: list[str] = [
+        f"gateway={endpoint}",
+        f"protocol={proto}",
+        "authtype=password",
+    ]
+    if uname:
+        vpn_kv.append(f"username={uname}")
+    if agroup:
+        vpn_kv.append(f"authgroup={agroup}")
+    if cert:
+        vpn_kv.append(f"servercert={cert}")
+
+    argv = [
+        "nmcli",
+        "connection",
+        "add",
+        "type",
+        "vpn",
+        "con-name",
+        clean_name,
+        "vpn-type",
+        "openconnect",
+        "autoconnect",
+        "no",
+        "--",
+        "vpn.data",
+        ", ".join(vpn_kv),
+    ]
+    return (True, argv)
+
+
+def add_enterprise_vpn_profile(
+    *,
+    name: str,
+    gateway: str,
+    protocol: str = "anyconnect",
+    port: int = 443,
+    username: str = "",
+    authgroup: str = "",
+    servercert: str = "",
+) -> tuple[bool, str]:
+    """Create a Cisco ASA/AnyConnect or Fortinet SSL-VPN NetworkManager profile (zero saved passwords)."""
+    ok, argv_or_err = build_nmcli_enterprise_vpn_args(
+        name=name,
+        gateway=gateway,
+        protocol=protocol,
+        port=port,
+        username=username,
+        authgroup=authgroup,
+        servercert=servercert,
+    )
+    if not ok or not isinstance(argv_or_err, list):
+        return (False, str(argv_or_err))
+
+    label = "Fortinet SSL-VPN" if protocol == "fortinet" else "Cisco ASA / AnyConnect"
+    if _in_test_runner():
+        return (True, f"Created {label} profile {name!r} (test guarded).")
+    rc, out, err = _run_cmd(argv_or_err, timeout=10.0)
+    if rc != 0:
+        hint = " Install plugin with: sudo apt install network-manager-openconnect-gnome"
+        return (False, f"{err or out or 'nmcli failed'}.{hint}")
+    return (True, out or f"Added {label} profile {name!r} to NetworkManager.")
+
+
 def delete_network_connection(identifier: str, *, is_uuid: bool = True) -> tuple[bool, str]:
     if not identifier:
         return (False, "No connection specified.")
@@ -753,7 +871,7 @@ class UbuntuNetworkSettingsPanel:
             if snap.vpn_profiles:
                 v_rows = []
                 for vp in snap.vpn_profiles:
-                    tlabel = "WireGuard" if vp.vpn_type == "wireguard" else "VPN"
+                    tlabel = vpn_type_label(vp.vpn_type, vp.service_type)
                     sub = f"Connected - {tlabel}" if vp.active else tlabel
                     ctrl = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
                     ctrl.set_valign(Gtk.Align.CENTER)
@@ -939,7 +1057,7 @@ class UbuntuNetworkSettingsPanel:
                 return make_action_row(label, suffix=vl)
 
             rows = [
-                _kv("Type", "WireGuard" if vp.vpn_type == "wireguard" else "VPN"),
+                _kv("Type", vpn_type_label(vp.vpn_type, vp.service_type)),
                 _kv("Status", "Connected" if vp.active else "Disconnected"),
                 _kv("Interface", vp.device or "Inactive"),
                 _kv("IPv4 Address", d.get("ipv4") or "None"),
@@ -984,7 +1102,7 @@ class UbuntuNetworkSettingsPanel:
         Gtk = self._Gtk
         dlg, area = self._make_dialog("Add VPN", width=440)
         sub = Gtk.Label(
-            label="Import a WireGuard (.conf) or OpenVPN (.ovpn) profile into NetworkManager.",
+            label="Import WireGuard/OpenVPN or add a Cisco ASA / Fortinet SSL-VPN profile into NetworkManager.",
             xalign=0,
         )
         sub.set_line_wrap(True)
@@ -1042,6 +1160,18 @@ class UbuntuNetworkSettingsPanel:
                 on_click=lambda: _pick_and_import("openvpn"),
             ),
             make_action_row(
+                "Cisco AnyConnect / ASA SSL-VPN...",
+                "Add Cisco ASA / Firepower gateway via OpenConnect",
+                show_chevron=True,
+                on_click=lambda: (dlg.destroy(), self._open_enterprise_vpn_dialog("anyconnect")),
+            ),
+            make_action_row(
+                "Fortinet FortiGate SSL-VPN...",
+                "Add FortiGate SSL-VPN gateway via OpenConnect / Fortinet protocol",
+                show_chevron=True,
+                on_click=lambda: (dlg.destroy(), self._open_enterprise_vpn_dialog("fortinet")),
+            ),
+            make_action_row(
                 "More VPN Plugins (GNOME Network)...",
                 "Configure PPTP, L2TP, IPsec, or enterprise VPN plugins",
                 show_chevron=True,
@@ -1056,6 +1186,112 @@ class UbuntuNetworkSettingsPanel:
         cancel_b.get_style_context().add_class("gem-adw-pill-btn")
         cancel_b.connect("clicked", lambda *_: dlg.destroy())
         btn_row.pack_start(cancel_b, False, False, 0)
+        area.pack_start(btn_row, False, False, 4)
+        dlg.show_all()
+
+    def _open_enterprise_vpn_dialog(self, protocol: str = "anyconnect") -> None:
+        Gtk = self._Gtk
+        is_forti = str(protocol or "").strip().lower() == "fortinet"
+        title = "Add Fortinet FortiGate SSL-VPN" if is_forti else "Add Cisco AnyConnect / ASA VPN"
+        dlg, area = self._make_dialog(title, width=480)
+
+        sub = Gtk.Label(
+            label=(
+                "Creates a NetworkManager OpenConnect profile and saves non-secret gateway metadata "
+                "for GEM NetSec Lab. Passwords are prompted at connect time and never stored on disk."
+            ),
+            xalign=0,
+        )
+        sub.set_line_wrap(True)
+        sub.get_style_context().add_class("gem-adw-row-sub")
+        area.pack_start(sub, False, False, 0)
+
+        def _field_row(label: str, placeholder: str, default: str = "") -> tuple[Any, Any]:
+            r = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            lbl = Gtk.Label(label=label, xalign=0)
+            lbl.set_size_request(116, -1)
+            lbl.get_style_context().add_class("gem-adw-row-title")
+            ent = Gtk.Entry()
+            ent.set_placeholder_text(placeholder)
+            if default:
+                ent.set_text(default)
+            r.pack_start(lbl, False, False, 0)
+            r.pack_start(ent, True, True, 0)
+            return r, ent
+
+        r_name, e_name = _field_row(
+            "Profile Name",
+            "FortiGate Lab VPN" if is_forti else "Cisco ASA Corp VPN",
+            "FortiGate SSL-VPN" if is_forti else "Cisco ASA VPN",
+        )
+        r_gw, e_gw = _field_row("Gateway Host", "vpn.example.org")
+        r_port_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        p_lbl = Gtk.Label(label="Port", xalign=0)
+        p_lbl.set_size_request(116, -1)
+        p_lbl.get_style_context().add_class("gem-adw-row-title")
+        e_port = Gtk.SpinButton.new_with_range(1, 65535, 1)
+        e_port.set_value(10443 if is_forti else 443)
+        r_port_box.pack_start(p_lbl, False, False, 0)
+        r_port_box.pack_start(e_port, False, False, 0)
+        r_user, e_user = _field_row("Username", "Optional login user")
+        r_grp, e_grp = _field_row(
+            "Realm" if is_forti else "Auth Group",
+            "Optional realm" if is_forti else "Optional tunnel group",
+        )
+        r_cert, e_cert = _field_row("ServerCert Pin", "Optional pin-sha256:...")
+
+        for w in (r_name, r_gw, r_port_box, r_user, r_grp, r_cert):
+            area.pack_start(w, False, False, 0)
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_row.set_halign(Gtk.Align.END)
+        cancel_b = Gtk.Button(label="Cancel")
+        cancel_b.get_style_context().add_class("gem-adw-pill-btn")
+        cancel_b.connect("clicked", lambda *_: dlg.destroy())
+        add_b = Gtk.Button(label="Add VPN")
+        add_b.get_style_context().add_class("gem-adw-suggested-btn")
+
+        def _on_submit(*_a: Any) -> None:
+            pname = e_name.get_text().strip()
+            gw = e_gw.get_text().strip()
+            port = int(e_port.get_value())
+            uname = e_user.get_text().strip()
+            grp = e_grp.get_text().strip()
+            cert = e_cert.get_text().strip()
+            dlg.destroy()
+
+            def _do_add() -> tuple[bool, str]:
+                from .gem_netsec_apps import save_enterprise_vpn_profile
+
+                save_enterprise_vpn_profile(
+                    name=pname,
+                    vendor="fortinet_ssl" if is_forti else "cisco_anyconnect",
+                    gateway=gw,
+                    port=port,
+                    username=uname,
+                    authgroup=grp,
+                    servercert=cert,
+                )
+                return add_enterprise_vpn_profile(
+                    name=pname,
+                    gateway=gw,
+                    protocol="fortinet" if is_forti else "anyconnect",
+                    port=port,
+                    username=uname,
+                    authgroup=grp,
+                    servercert=cert,
+                )
+
+            def _done(res: Any) -> None:
+                ok, msg = res if isinstance(res, tuple) else (False, str(res))
+                self._set_banner(msg, is_error=not ok)
+                self.refresh()
+
+            self._run_async(_do_add, _done)
+
+        add_b.connect("clicked", _on_submit)
+        btn_row.pack_start(cancel_b, False, False, 0)
+        btn_row.pack_start(add_b, False, False, 0)
         area.pack_start(btn_row, False, False, 4)
         dlg.show_all()
 

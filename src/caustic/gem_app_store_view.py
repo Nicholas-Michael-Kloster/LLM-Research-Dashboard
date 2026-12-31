@@ -166,7 +166,7 @@ _CATEGORY_RULES: tuple[tuple[str, frozenset[str]], ...] = (
     ),
     (
         "Development",
-        frozenset({"terminal", "github", "antigravity", "claude", "codex", "ablation", "vim", "htop", "sid_debug", "vdi", "dr_suite", "action:gemz_os", "idea_vault", "os_apps", "app_library"}),
+        frozenset({"terminal", "github", "antigravity", "claude", "codex", "ablation", "vim", "htop", "sid_debug", "vdi", "dr_suite", "action:gemz_os", "idea_vault", "os_apps", "app_library", "cisco_packet_tracer"}),
     ),
     (
         "AI & Web",
@@ -178,7 +178,7 @@ _CATEGORY_RULES: tuple[tuple[str, frozenset[str]], ...] = (
     ),
     (
         "System & Privacy",
-        frozenset({"model_safety", "software_updater", "profiles", "safeconvert", "mullvad_vpn", "transmission", "security_center", "logs", "evals", "intercept", "fuzzer", "attest", "ptq_audit", "storage", "camera", "vlc", "shotwell"}),
+        frozenset({"model_safety", "software_updater", "profiles", "safeconvert", "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "netsec_lab", "transmission", "security_center", "logs", "evals", "intercept", "fuzzer", "attest", "ptq_audit", "storage", "camera", "vlc", "shotwell"}),
     ),
 )
 
@@ -187,6 +187,9 @@ FEATURED_APP_IDS: tuple[str, ...] = (
     "huggingface",
     "github",
     "model_safety",
+    "netsec_lab",
+    "cisco_vpn",
+    "forticlient_vpn",
     "software_updater",
     "files",
     "excel",

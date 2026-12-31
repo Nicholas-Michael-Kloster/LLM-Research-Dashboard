@@ -10,12 +10,12 @@
   "min_python": "3.10",
   "security_advisory": false,
   "release_notes": [
-    "Ubuntu-style signed GEM Software Updater with SHA-384 + optional Ed25519 verification, staged apply, and automatic rollback",
-    "36 official company brand logos (Amazon, Grok, Claude, OpenAI Codex, Gemini, GitHub, Hugging Face, etc.)",
-    "Native Hugging Face, GitHub, and 5-layer Model Safety apps with 0600 per-profile vaults and automatic post-download vetting"
+    "Cisco & Fortinet Enterprise VPNs (OpenConnect ASA/Fortinet, FortiClient VPN, OpenFortiVPN), Packet Tracer, App Center intel tools, Settings Network VPN dialogs, and Private BYOI QEMU/KVM Appliance Lab",
+    "44 official company brand logos including Cisco, Fortinet, Packet Tracer, Talos, DevNet, FortiGuard, and Fortinet Docs",
+    "Ubuntu-style signed GEM Software Updater with SHA-384 verification, staged apply, and automatic rollback"
   ],
-  "store_catalog_epoch": 2,
-  "store_catalog_sha384": "56b8331445a9dd3e9acc1d7d57d091128d13adc23f7cddfc94b782766679cd763a3d2ed56c503cfc2269106ad5dc23c2",
+  "store_catalog_epoch": 3,
+  "store_catalog_sha384": "2d49dd07c873a931eab1fb6a3a560f0d84777b4c93ca33b24a06d1c9042c65bfc843fcd96229652f8932fdd31da824cf",
   "artifacts": {},
   "constitutional": {
     "advisory_only": true,
@@ -27,5 +27,5 @@
     "l5_agi_qualified": false,
     "tokens_used": 0
   },
-  "manifest_sha384": "ac527f9c3f42f61933de4fa4e41228ea32329ee0356b60b42029e7d5f81c976880fd1bfc5288d58379ec854c92005d8d"
+  "manifest_sha384": "6094988b1cfb0c0eeb1b9cace7906331fceb5f8f954a75d1fec0dfa4cf956833f43a7696aa876ef2b0e670904d476a89"
 }
