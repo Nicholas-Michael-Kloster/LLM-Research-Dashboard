@@ -1182,7 +1182,7 @@ def test_zoe_upgrade_and_layered_auto_ask_offline_e2e(tmp_path: Path) -> None:
     assert starter_p is not None and starter_p.is_file()
     fresh_led = GemNCrystalLedger(out_dir=tmp_path / "fresh_user")
     seeded = _seed_ledger_from_starter_if_empty(fresh_led)
-    assert seeded >= 20
+    assert seeded >= 44
     assert _classify_ollama_vendor_family("gemma3:4b") == "google"
     assert _classify_ollama_vendor_family("qwen2.5:3b") == "alibaba"
     assert _classify_ollama_vendor_family("granite4:3b") == "ibm"

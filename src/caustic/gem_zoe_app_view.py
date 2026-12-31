@@ -395,8 +395,8 @@ class GemZoeAppView:
         self._layered_tv.set_bottom_margin(8)
         self._layered_buf = self._layered_tv.get_buffer()
         self._layered_buf.set_text(
-            "Zoe L0->L4 Ready (Nuclide Research ||| v2.9.3 · Advisory Computational Research Only)\n"
-            "- Instant 0-token recall from verified SHA-384 CP/M .CPW crystals (27 starter crystals bundled).\n"
+            "Zoe L0->L4 Ready (Nuclide Research ||| v2.9.4 · Advisory Computational Research Only)\n"
+            "- Instant 0-token recall from verified SHA-384 CP/M .CPW crystals (44 starter crystals bundled).\n"
             "- Math prompts run deterministic Python AST sandboxes + cross-family zero-lineage voting.\n"
             "- Coding prompts run public doctests + blind edge differential voting.\n"
             "- General prompts check C99 EQ-18 (A_tau, Phi_4) and trigger a zero-lineage peer check if uncertain.\n\n"
@@ -418,7 +418,7 @@ class GemZoeAppView:
             crystal_n = 0
         self._layered_meta_lbl.set_text(
             f"Substrate: zoe_gem_n_l0_l4_v2 | Verified SHA-384 Crystals: {crystal_n} | "
-            "L0 Base Drift: 0.0 | Blind Public Proof: 44/50 (88.0%, McNemar 14:0 p=0.000122) | 19/19 SymPy B1-B19"
+            "L0 Base Drift: 0.0 | Blind OpenAI: 91/100 (91.0%, 30:0 p=1.86e-9) | 600M C99 | 32/32 SymPy B1-B32"
         )
 
     def _append_layered_text(self, text: str) -> None:

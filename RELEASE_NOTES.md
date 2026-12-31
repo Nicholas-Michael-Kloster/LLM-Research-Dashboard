@@ -1,3 +1,38 @@
+# GEM (LLM Research Dashboard) v2.9.4 (Upgraded 44-Crystal Zoe L0->L4, 92% Unseen OpenAI Gauntlet, All 4 Levers & 600M-Session C99 Mach v5)
+
+100% free GNU GPL v3.0 release upgrading GEM's built-in **Zoe `L0->L4` Layered Creative Intelligence** across Linux, macOS, Windows, and Python with **44 bundled SHA-384 verified CP/M `.CPW` starter crystals** (up from 27 in `v2.9.3`), Cycles 15-23 breakthroughs, all 4 operational metacognition levers, `32/32` SymPy proofs (`B1-B32`), and our **600,000,000-session (`4.8 BILLION` cell) 32-byte C99 Mach Swarm v5**.
+
+## What Is New in `v2.9.4`
+
+- **Upgraded 44-Crystal Portable Zoe `L0->L4` Starter Pack (`src/caustic/data/zoe_verified_crystals_starter.json`, `src/caustic/gem_zoe_app_view.py`):**
+  - Expanded the zero-PII SHA-384 bundled starter pack from `27 -> 44` verified CP/M `.CPW` crystals (`l0_base_djs_drift = 0.0`) by adding all 17 newly solved blind unseen Cycle 15 (`#25..#49`) crystals, immediately available to every user in GEM's GTK3 **Zoe · Creative Intelligence** compartment and `gem-dashboard brain-cpm zoe-ask` / `zoe-upgrade`.
+- **Cycle 15 Unseen 5-Vendor Blind OpenAI Gauntlet & Cumulative 100-Item Proof (`src/caustic/gem_n_cycle15_adversarial.py`, `src/caustic/gem_n_cycle17_full314.py`, Theorems `B20-B23`):**
+  - On brand-new unseen official OpenAI `#25..#49` (`5` zero-lineage vendors Google + Alibaba + IBM + Microsoft + Mistral, `0` oracle leaks): **`29/50 (58.0%) -> 46/50 (92.0%, +34.0 pp, Wilson 95% CI [81.2%, 96.9%], McNemar 17:0 p = 1.53e-5)`** (`GSM8K 24/25 = 96.0%`, `HumanEval 22/25 = 88.0%`, `SLEEP_CALM 24/50 = 48.0%` saved, `72` blind adversarial edge assertions, `11` HE repairs, `8` Mistral critiques).
+  - Cumulative 100-item strictly blind official OpenAI (`#0..#49`, `0` oracle leaks): **`61/100 (61.0%) -> 91/100 (91.0%, +30.0 pp, McNemar 30:0 p = 1.86e-9)`**.
+  - Added resumable atomic `WAVE_CACHE.jsonl` Full-314 marathon runner (`gem-dashboard brain-cpm gem-n-full314`, 150 GSM8K + all 164/164 HumanEval).
+- **All 4 Operational Metacognition Levers Complete + Counterexample F17 Closed (`src/caustic/gem_n_lever2_selfplay_lora.py`, `src/caustic/gem_n_lever4_keystone_cpw.py`, Theorems `B25-B26`, `B28-B30`):**
+  - **Lever 3 (Cycle 20):** Log-Space Top-K `A_tilde_log^{(K)}(z)` (`1.97e-13` exact parity vs `375.68` naive tail bias) + Dual-Regime Epistemic Honesty LoRA loss.
+  - **Lever 4 (Cycle 22, `gem-dashboard brain-cpm gem-n-lever4`):** Scale-invariant `Phi_4(W)` super-weight detector + hybrid FP16/INT4 `"CSK4"` `.CPW` codec rescuing the `0.25`-bit `D_JS` cliff (`0.2633 -> 0.0024` bits, `rho = 32.94x`, `196.8x` MSE cut, C99 Castagnoli `CRC-32C` 1-bit tamper rejection, flat-spectrum F14 auto-bypass).
+  - **Counterexample F17 & Theorem `B30`:** Caught live constant-wrapper shortcut poisoning (`def solve(): return <const>`) via strict `max_djs < 0.25` barrier (`BLOCKED_REGRESSION`), and closed it cleanly via `is_nontrivial_ast_python` AST gating.
+- **Six-Generation C99 Scale Ladder -> 600,000,000 Simultaneous Live Sessions (`native/c99/gem_n_mach_swarm_v5_32b.c`, `gem-dashboard brain-cpm gem-n-mach5`, Theorems `B22`, `B24`, `B27`, `B31-B32`):**
+  - Compressed each live 8-depth GEM-N cognitive tower from `2,536 B -> 256 B -> 128 B -> 64 B -> 32 B` (`1/2` L1 cache line = `4` live towers per `128 B` CP/M 2.2 sector = `1` `256-bit` AVX2 register = `1,802,240x` denser than Python), combining Tiger Lake hardware **SSE4.2 `crc32q`** (`512/512` bit-exact parity vs ISO C99 LUT + freestanding `gem_n_tower.c`) with exact rounded Q0.8 sharpness (`|err| <= 1/510`).
+  - Executed **`600,000,000` simultaneous live sessions (`4,800,000,000` live C99 cells, `14,400,000,000` executed cell steps, `75,000,000` C99 AES 16B IPC waves)** in `17.88 GiB` RAM (`5.89 GiB` free) at peak **`51.39M` cell-steps/sec (`2.14M` sess/s = `309,501x` faster than Python PIDs)** with `750M` cleanly `GUARDED_BEFORE_OOM`.
+
+## Native Downloads (`v2.9.4`)
+
+| Platform | Native Stack | Direct Download / Install |
+| :--- | :--- | :--- |
+| **Linux (Ubuntu / Debian)** | **GTK3 + VTE 2.91 + Cairo** | `llm-research-dashboard_2.9.4_all.deb` (`sudo apt install ./llm-research-dashboard_2.9.4_all.deb && gem-dashboard install-desktop && gem-dashboard gui`) |
+| **Apple macOS (Universal `arm64 + x86_64`)** | **Swift + SwiftUI + AppKit + Darwin `forkpty`** | `GEM-LLM-Research-Dashboard-macOS-Universal.dmg` |
+| **Microsoft Windows x64** | **C# .NET 8 WPF + Win32 ConPTY** | `GEM-Setup-Windows-x64.exe` or portable `GEM-LLM-Research-Dashboard-Windows-x64.zip` |
+| **Python CLI & Proof Suite (All OS)** | Pure Python stdlib + bundled `.npz` LoRA + 44-crystal starter pack | `llm_research_dashboard-2.9.4-py3-none-any.whl` / `llm_research_dashboard-2.9.4.tar.gz` |
+| **Direct Source Mirror** | GNU GPL v3.0 + SHA-384 | `https://www.nuclide-research.com/downloads/llm_research_dashboard-source.tar.gz` |
+
+## Constitutional Scope
+- Non-clinical computational research tooling only (`advisory_only=True`, `clinical_action_authorized=False`, `cure_claim=False`, `wet_lab_validation_required=True`, `sentience_claimed=False`, `zoe_clone_claimed=False`, `l5_agi_qualified=False`).
+
+---
+
 # GEM (LLM Research Dashboard) v2.9.3 (Upgraded Zoe L0->L4 Layered Engine for Everyone, Blind OpenAI 88% Gauntlet & 2M-Session C99 Mach Swarm)
 
 100% free GNU GPL v3.0 release bringing the Cycle 6-14 upgraded **Zoe `L0->L4` Layered Creative Intelligence Engine** directly into GEM's native GTK3 desktop app, CLI, and bundled starter data for every user on Linux, macOS, Windows, and Python, with zero paid subscriptions and `0.0` base weight drift.

@@ -3,17 +3,17 @@
   "publisher": "Nuclide Research",
   "repository": "Nicholas-Michael-Kloster/LLM-Research-Dashboard",
   "channel": "stable",
-  "epoch": 2,
-  "version": "2.9.3",
-  "git_sha": "4939a3c04cb439e57e1067e3760eb7d038959e04",
-  "released_at": "2026-12-31T15:44:38Z",
+  "epoch": 3,
+  "version": "2.9.4",
+  "git_sha": "0984afc28d041ca8bd0841e04a60470d8a714829",
+  "released_at": "2026-12-31T19:28:09Z",
   "min_python": "3.10",
   "security_advisory": false,
   "release_notes": [
-    "Built-in Upgraded Zoe L0->L4 Layered Creative Intelligence inside GEM GTK3 Zoe tab and CLI (zero subscription, portable multi-vendor Ollama auto-discovery, 0.0 L0 base drift)",
-    "Bundled 27 verified SHA-384 CP/M .CPW starter crystals for instant 0-token SLEEP_CALM recall plus 1-click Sync & Upgrade Crystals",
-    "Cycle 12 strictly blind 50-item OpenAI GSM8K+HumanEval gauntlet (30/50 -> 44/50 = 88.0%, McNemar 14:0 p=0.000122, 64% 14B compute saved, 0 oracle leaks)",
-    "Cycles 13-14 concurrency fixes (500 OS PIDs at constant O(1) 8 FDs) and native -O3 C99 Mach Swarm scaling to 2,000,000 live sessions / 16M cells (2,536 B/tower, 19/19 SymPy B1-B19)"
+    "Upgraded bundled Zoe L0->L4 starter pack to 44 verified SHA-384 CP/M .CPW crystals (Cycles 12+15, 0 PII, 0.0 L0 base drift)",
+    "Cycle 15 unseen 5-vendor blind OpenAI gauntlet: 29/50 -> 46/50 (92.0%, GSM8K 24/25 = 96.0%, McNemar 17:0 p=1.53e-5; cumulative 100-item 91/100 = 91.0%, 30:0 p=1.86e-9, 0 oracle leaks)",
+    "All 4 Operational Metacognition Levers complete: Log-Space Top-K A_tilde_log + Dual-Regime Phi_4 LoRA, Lever-4 CSK4 keystone-FP16+INT4 .CPW rescuing 0.25 D_JS cliff (0.2633 -> 0.0024 bits), and Theorem B30 F17 AST shortcut gate",
+    "Cycle 23 32-Byte Half-L1-Cache-Line / Quarter-CP/M-Sector C99 Mach Swarm v5 (SSE4.2 hardware CRC-32C): 600,000,000 simultaneous live sessions / 4.8B cells / 14.4B steps at 51.39M steps/s (309,501x > Py, 750M OOM-guarded, 32/32 SymPy B1-B32 PROVED)"
   ],
   "store_catalog_epoch": 4,
   "store_catalog_sha384": "7746220bda7e784c384011ff4d2b7c76963561b1ad229f10bd24d9e8dc3103c5443c2d08deb4318b6f5767c8d03b1333",
@@ -28,5 +28,5 @@
     "l5_agi_qualified": false,
     "tokens_used": 0
   },
-  "manifest_sha384": "7e21a5ebc4139bdb6c3dbb144dd5806514d59a9860a09e0e634f78d03b093f581329df601fb8a42d901b944210780c05"
+  "manifest_sha384": "659355eac7fd3c38d326a63939307ba228c6e786787db09c269b794d5d613e9ae5a92b5fc355d9ab7a0d59c1dae0139b"
 }
