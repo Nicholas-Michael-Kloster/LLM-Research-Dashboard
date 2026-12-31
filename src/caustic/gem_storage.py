@@ -522,21 +522,39 @@ def probe_storage_pools(*, extra_roots: Sequence[tuple[str, str, Path, str]] = (
     return payload
 
 
+def _is_writable_vault_candidate(cand: Path) -> bool:
+    """Return True only if cand (or its existing parent) is writable by the current user."""
+    try:
+        if cand.exists():
+            return cand.is_dir() and os.access(cand, os.W_OK | os.X_OK)
+        parent = cand.parent
+        return parent.is_dir() and os.access(parent, os.W_OK | os.X_OK)
+    except OSError:
+        return False
+
+
 def default_vault_root() -> Path:
-    """Choose a safe vault root with generous free space (never exhausting a 99%-full root NVMe)."""
+    """Choose a safe writable vault root with generous free space (never exhausting a 99%-full root NVMe)."""
+    import tempfile
+
     home = Path.home()
+    tmp_root = Path(tempfile.gettempdir())
     candidates = [
         Path("/media") / home.name / "research" / "gem_storage_vault",
-        Path("/tmp") / f"gem_storage_vault_{home.name}",
+        tmp_root / f"gem_storage_vault_{home.name}",
+        home / ".local" / "share" / "gem_storage_vault",
     ]
     for cand in candidates:
         parent = cand.parent
         try:
-            if parent.exists() and shutil.disk_usage(parent).free >= 2 * 1000**3:
+            if _is_writable_vault_candidate(cand) and shutil.disk_usage(parent).free >= 2 * 1000**3:
                 return cand
         except OSError:
             continue
-    return Path("/tmp") / "gem_storage_vault"
+    for cand in candidates[1:]:
+        if _is_writable_vault_candidate(cand):
+            return cand
+    return tmp_root / f"gem_storage_vault_{os.getpid()}"
 
 
 # ---------------------------------------------------------------------------

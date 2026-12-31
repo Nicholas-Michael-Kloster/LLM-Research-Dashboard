@@ -3,16 +3,17 @@
   "publisher": "Nuclide Research",
   "repository": "Nicholas-Michael-Kloster/LLM-Research-Dashboard",
   "channel": "stable",
-  "epoch": 1,
-  "version": "2.9.2",
-  "git_sha": "3a628b7064e11bef84f26ce9328efbc624946f8e",
-  "released_at": "2026-12-30T23:30:15Z",
+  "epoch": 2,
+  "version": "2.9.3",
+  "git_sha": "4939a3c04cb439e57e1067e3760eb7d038959e04",
+  "released_at": "2026-12-31T15:44:38Z",
   "min_python": "3.10",
   "security_advisory": false,
   "release_notes": [
-    "Cisco Products Suite (Webex, Modeling Labs CML Free, Meraki, Duo, Umbrella, ThousandEyes, Cisco U., Packet Tracer, Talos, DevNet) + Live Cisco Virtual Server Rack (RESTCONF + IOS-XE/ASA Console + 8-Core AES-256-GCM IPsec/ACL Engine)",
-    "51 official brand emblems including full Cisco & Fortinet suites with Settings -> Network VPN and RAM-backed tmpfs BYOI QEMU/KVM lab",
-    "Ubuntu-style signed GEM Software Updater with SHA-384 verification, staged apply, and automatic rollback"
+    "Built-in Upgraded Zoe L0->L4 Layered Creative Intelligence inside GEM GTK3 Zoe tab and CLI (zero subscription, portable multi-vendor Ollama auto-discovery, 0.0 L0 base drift)",
+    "Bundled 27 verified SHA-384 CP/M .CPW starter crystals for instant 0-token SLEEP_CALM recall plus 1-click Sync & Upgrade Crystals",
+    "Cycle 12 strictly blind 50-item OpenAI GSM8K+HumanEval gauntlet (30/50 -> 44/50 = 88.0%, McNemar 14:0 p=0.000122, 64% 14B compute saved, 0 oracle leaks)",
+    "Cycles 13-14 concurrency fixes (500 OS PIDs at constant O(1) 8 FDs) and native -O3 C99 Mach Swarm scaling to 2,000,000 live sessions / 16M cells (2,536 B/tower, 19/19 SymPy B1-B19)"
   ],
   "store_catalog_epoch": 4,
   "store_catalog_sha384": "7746220bda7e784c384011ff4d2b7c76963561b1ad229f10bd24d9e8dc3103c5443c2d08deb4318b6f5767c8d03b1333",
@@ -27,5 +28,5 @@
     "l5_agi_qualified": false,
     "tokens_used": 0
   },
-  "manifest_sha384": "d4f4415fe7b130d45e220452aa27e78a63d36f79f018ab1821f2092cf0077c3f59fdf0956cc834d8134741d5123f6d25"
+  "manifest_sha384": "7e21a5ebc4139bdb6c3dbb144dd5806514d59a9860a09e0e634f78d03b093f581329df601fb8a42d901b944210780c05"
 }

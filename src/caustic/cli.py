@@ -2234,6 +2234,22 @@ def cmd_zoe_status(args: argparse.Namespace) -> int:
 
 
 def cmd_zoe_ask(args: argparse.Namespace) -> int:
+    if getattr(args, "layered", False):
+        from .gem_n_public_gauntlet import ask_zoe_layered_verified
+
+        res_lay = ask_zoe_layered_verified(args.question, mode="auto")
+        if args.json:
+            print(json.dumps({"zoe_layered": res_lay}, indent=2, ensure_ascii=True))
+        else:
+            cons = res_lay.get("consensus") or {}
+            print(
+                f"[zoe-ask L0->L4] mode={res_lay['mode']} consensus={cons.get('decision_mode', 'OK')} "
+                f"wake={res_lay.get('woke_parent', False)} L0_drift=0.0 ({res_lay['elapsed_sec']}s)"
+            )
+            print(res_lay["answer"])
+            if res_lay.get("peer_second_opinion"):
+                print(f"\n[Zero-Lineage Peer Check]:\n{res_lay['peer_second_opinion']}")
+        return 0
     session = resolve_active_session(args.session)
     res = ask_zoe_about_session(
         args.question,
@@ -3662,6 +3678,7 @@ def build_parser() -> argparse.ArgumentParser:
     za.add_argument("--model", default=None, help="Explicit model spec override (default: Zoe :8088 -> active/custom -> offline).")
     za.add_argument("--url", default=None)
     za.add_argument("--offline", action="store_true", help="Force zero-cloud deterministic grounded summary.")
+    za.add_argument("--layered", action="store_true", help="Use upgraded L0->L4 layered Zoe engine (Crystal CAS + PoT AST + cross-family consensus).")
     za.add_argument("--max-tokens", type=int, default=384)
     za.add_argument("--session")
     za.add_argument("--json", action="store_true")

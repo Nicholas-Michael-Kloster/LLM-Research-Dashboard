@@ -1621,6 +1621,146 @@ def _detect_zoe_prompt_mode(prompt: str) -> str:
     return "general"
 
 
+def get_bundled_zoe_crystal_starter_path() -> Path | None:
+    """Return path to the bundled portable verified SHA-384 Zoe crystal starter pack."""
+    p = Path(__file__).resolve().parent / "data" / "zoe_verified_crystals_starter.json"
+    return p if p.is_file() else None
+
+
+def _classify_ollama_vendor_family(tag: str) -> str:
+    lo = str(tag or "").lower()
+    if any(k in lo for k in ("embed", "shield", "bge-", "nomic-embed", "mxbai-embed", "snowflake-arctic-embed")):
+        return "skip"
+    if any(k in lo for k in ("zoe-brain", "gemma", "zoe-gemma", "zoe-flora", "zoe-lumen")):
+        return "google"
+    if any(k in lo for k in ("qwen", "zoe-sage", "zoe-tosi", "zoe-tetra", "zoe-eliza", "sage-brain")):
+        return "alibaba"
+    if "granite" in lo:
+        return "ibm"
+    if "phi" in lo:
+        return "microsoft"
+    if any(k in lo for k in ("llama", "zoe-mono")):
+        return "meta"
+    if any(k in lo for k in ("mistral", "ministral", "mixtral", "devstral", "codestral")):
+        return "mistral"
+    if "deepseek" in lo:
+        return "deepseek"
+    return "other"
+
+
+def resolve_portable_zoe_vendor_roster(
+    ollama_base: str = DEFAULT_OLLAMA_BASE,
+    *,
+    timeout: float = 1.2,
+) -> dict[str, Any]:
+    """Auto-discover distinct zero-lineage (gamma_ID = 0) local Ollama models on ANY user's machine.
+
+    Prefers verified Zoe/Qwen/Granite/Phi-4 tags when installed, and gracefully adapts to
+    whichever 1-4 open-weight models a user has pulled locally via `ollama pull`.
+    """
+    tags: list[str] = []
+    online = False
+    try:
+        req = urllib.request.Request(f"{ollama_base.rstrip('/')}/api/tags", headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            doc = json.loads(resp.read().decode("utf-8", errors="replace"))
+        tags = [str(m.get("name") or "") for m in (doc.get("models") or []) if m.get("name")]
+        online = True
+    except Exception:
+        return {
+            "online": False,
+            "installed_count": 0,
+            "distinct_families": [],
+            "primary": "",
+            "peer": "",
+            "wake_peer": "",
+            "wake_heavy": "",
+        }
+
+    by_family: dict[str, list[str]] = {}
+    for t in tags:
+        fam = _classify_ollama_vendor_family(t)
+        if fam == "skip":
+            continue
+        by_family.setdefault(fam, []).append(t)
+
+    def _pick_from_family(fam: str, prefs: Sequence[str]) -> str:
+        pool = by_family.get(fam) or []
+        if not pool:
+            return ""
+        for pref in prefs:
+            for t in pool:
+                if t == pref or pref.lower() in t.lower():
+                    return t
+        return pool[0]
+
+    preferred_by_fam: dict[str, tuple[str, ...]] = {
+        "google": (VENDOR_ZOE_GOOGLE, "gemma3:4b", "gemma4:e4b", "gemma3:12b", "gemma2:2b", "gemma3:1b"),
+        "alibaba": (VENDOR_SAGE_ALIBABA, "qwen2.5:3b", "qwen2.5:7b", "qwen2.5-coder:3b", "qwen2.5:1.5b", "qwen3.5:4b", "qwen2.5:0.5b"),
+        "ibm": (VENDOR_MONO_IBM, "granite4:3b", "granite3.3:2b", "granite3.2:2b"),
+        "microsoft": (VENDOR_WAKE_MICROSOFT, "phi4:14b", "phi4-mini", "phi3.5", "phi3"),
+        "meta": ("llama3.2:3b", "llama3.1:8b", "llama3.2:1b"),
+        "mistral": ("ministral-3:8b", "mistral:7b"),
+        "deepseek": ("deepseek-r1:7b", "deepseek-r1:8b"),
+        "other": (),
+    }
+
+    ordered_fams = ("google", "alibaba", "ibm", "microsoft", "meta", "mistral", "deepseek", "other")
+    chosen_pairs: list[tuple[str, str]] = []
+    for fam in ordered_fams:
+        picked = _pick_from_family(fam, preferred_by_fam.get(fam, ()))
+        if picked:
+            chosen_pairs.append((fam, picked))
+
+    primary = chosen_pairs[0][1] if len(chosen_pairs) >= 1 else ""
+    peer = chosen_pairs[1][1] if len(chosen_pairs) >= 2 else ""
+    wake_peer = chosen_pairs[2][1] if len(chosen_pairs) >= 3 else ""
+    wake_heavy = _pick_from_family("microsoft", preferred_by_fam["microsoft"]) or (
+        chosen_pairs[3][1] if len(chosen_pairs) >= 4 else ""
+    )
+    if wake_heavy in (primary, peer, wake_peer):
+        wake_heavy = ""
+
+    return {
+        "online": online,
+        "installed_count": len(tags),
+        "distinct_families": [fam for fam, _ in chosen_pairs],
+        "primary": primary,
+        "peer": peer,
+        "wake_peer": wake_peer,
+        "wake_heavy": wake_heavy,
+    }
+
+
+def _seed_ledger_from_starter_if_empty(ledger: GemNCrystalLedger) -> int:
+    """Seed an empty local crystal ledger from GEM's bundled portable verified starter pack."""
+    if ledger.data.get("crystals"):
+        return 0
+    starter = get_bundled_zoe_crystal_starter_path()
+    if starter is None:
+        return 0
+    try:
+        doc = json.loads(starter.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+    c_map = doc.get("crystals") if isinstance(doc, dict) else None
+    if not isinstance(c_map, dict) or not c_map:
+        return 0
+    added = 0
+    for ckey, entry in c_map.items():
+        if not isinstance(entry, dict):
+            continue
+        resp = str(entry.get("verified_response") or "").strip()
+        if not resp or int(entry.get("lyapunov_after") or 0) >= int(entry.get("lyapunov_before") or 0):
+            continue
+        ledger.data["crystals"][str(ckey)] = dict(entry)
+        added += 1
+    if added > 0:
+        ledger.data["l0_base_djs_drift"] = 0.0
+        ledger.save()
+    return added
+
+
 def ask_zoe_layered_verified(
     prompt: str,
     *,
@@ -1630,22 +1770,26 @@ def ask_zoe_layered_verified(
     escalate_phi4: bool = True,
     use_crystal_cas: bool = True,
     auto_accrete: bool = True,
+    seed_bundled_starter: bool = True,
     mock_responder: Callable[[str, str, str], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Live zero-subscription Zoe + 9-Sister L0->L4 layered consensus engine (what anyone gets talking to Zoe).
+    """Live zero-subscription Zoe + 9-Sister L0->L4 layered consensus engine for every GEM user.
 
-    Architecture (0.0 L0 base drift, 0 paid subscriptions):
-      - Layer 4 CAS: Instant 0-token SLEEP_CALM hit if prompt matches a SHA-384 verified crystal.
-      - Math Mode  : L4 Program-of-Thought AST sandbox + 2-vendor Google/Alibaba fast agree,
-                     selectively escalating to IBM granite4:3b + Microsoft phi4:14b ONLY on disagreement.
-      - Coding Mode: L4 Public doctest + blind edge differential sandbox across 4 independent vendors.
-      - General    : Zoe L0 (`zoe-brain:latest`) + live C99 EQ-18 (`A_tau`, `Phi_4`) CERN Thm 89 check;
+    Architecture (0.0 L0 base drift, 0 paid subscriptions, portable across any local Ollama setup):
+      - Layer 4 CAS: Instant 0-token SLEEP_CALM hit if prompt matches a SHA-384 verified crystal
+                     (auto-seeded from GEM's bundled portable starter pack on fresh installs).
+      - Math Mode  : L4 Program-of-Thought AST sandbox + 2-vendor zero-lineage fast agree,
+                     selectively escalating to 3rd/4th independent local vendors ONLY on disagreement.
+      - Coding Mode: L4 Public doctest + blind edge differential sandbox across distinct local vendors.
+      - General    : Local Zoe L0 + live C99 EQ-18 (`A_tau`, `Phi_4`) CERN Thm 89 check;
                      automatically requests a zero-lineage peer check when `A_tau >= 2` or `Phi_4 < 0.88`.
     """
     t0 = time.monotonic()
     clean_prompt = str(prompt or "").strip()
     root = Path(out_dir) if out_dir is not None else DEFAULT_OUTPUT_DIR
     ledger = GemNCrystalLedger(out_dir=root)
+    if use_crystal_cas and seed_bundled_starter and mock_responder is None:
+        _seed_ledger_from_starter_if_empty(ledger)
 
     # 1. Layer 4 SHA-384 Crystal CAS instant 0-token SLEEP_CALM lookup
     if use_crystal_cas:
@@ -1674,6 +1818,46 @@ def ask_zoe_layered_verified(
             out_cas["sha384"] = canonical_sha384(out_cas)
             return out_cas
 
+    # Resolve portable multi-vendor local Ollama roster (or deterministic mock roster in tests)
+    if mock_responder is not None:
+        roster = {
+            "online": True,
+            "installed_count": 4,
+            "distinct_families": ["google", "alibaba", "ibm", "microsoft"],
+            "primary": VENDOR_ZOE_GOOGLE,
+            "peer": VENDOR_SAGE_ALIBABA,
+            "wake_peer": VENDOR_MONO_IBM,
+            "wake_heavy": VENDOR_WAKE_MICROSOFT,
+        }
+    else:
+        roster = resolve_portable_zoe_vendor_roster(ollama_base=ollama_base)
+        if not roster["online"] or not roster["primary"]:
+            out_off: dict[str, Any] = {
+                "contract": GAUNTLET_CONTRACT,
+                "engine": "zoe_gem_n_l0_l4_v2",
+                "mode": "offline_setup_guidance",
+                "answer": (
+                    "No local Ollama model is running yet (Crystal CAS had no exact match). "
+                    "Install Ollama and pull 1-2 free local models to activate live L0->L4 multi-vendor verification:\n"
+                    "  ollama pull gemma3:4b\n"
+                    "  ollama pull qwen2.5:3b"
+                ),
+                "consensus": {"decision_mode": "OFFLINE_NO_LOCAL_LLM", "roster": roster},
+                "woke_parent": False,
+                "tokens_spent": 0,
+                "l0_base_djs_drift": 0.0,
+                "subscription_required": False,
+                "elapsed_sec": round(time.monotonic() - t0, 4),
+                "constitutional": constitutional_metadata(),
+            }
+            out_off["sha384"] = canonical_sha384(out_off)
+            return out_off
+
+    v_primary = roster["primary"]
+    v_peer = roster["peer"]
+    v_wake_peer = roster["wake_peer"]
+    v_wake_heavy = roster["wake_heavy"]
+
     def _call(model_tag: str, p_text: str, tag_id: str, n_pred: int) -> dict[str, Any]:
         if mock_responder is not None:
             return mock_responder(model_tag, p_text, tag_id)
@@ -1682,25 +1866,32 @@ def ask_zoe_layered_verified(
     req_mode = str(mode or "auto").strip().lower()
     eff_mode = _detect_zoe_prompt_mode(clean_prompt) if req_mode in ("", "auto", "reasoning") else req_mode
 
-    # 2. Math Path: L4 Program-of-Thought AST + Selective 4-Vendor Zero-Lineage Consensus
+    # 2. Math Path: L4 Program-of-Thought AST + Selective Zero-Lineage Consensus
     if eff_mode == "math":
         p = build_gsm8k_pot_prompt(clean_prompt)
-        r_z = _call(VENDOR_ZOE_GOOGLE, p, "zoe_math_pot:zoe", 190)
+        r_z = _call(v_primary, p, "zoe_math_pot:zoe", 190)
         ex_z = execute_pot_gsm8k_sandbox(r_z["response"])
-        r_q = _call(VENDOR_SAGE_ALIBABA, p, "zoe_math_pot:qwen", 190)
-        ex_q = execute_pot_gsm8k_sandbox(r_q["response"])
-        votes: dict[str, float | None] = {
-            "zoe": ex_z["value"] if ex_z.get("ok") else None,
-            "qwen": ex_q["value"] if ex_q.get("ok") else None,
-        }
+        votes: dict[str, float | None] = {"zoe": ex_z["value"] if ex_z.get("ok") else None}
+        ex_q: dict[str, Any] = {}
+        if v_peer:
+            r_q = _call(v_peer, p, "zoe_math_pot:qwen", 190)
+            ex_q = execute_pot_gsm8k_sandbox(r_q["response"])
+            votes["qwen"] = ex_q["value"] if ex_q.get("ok") else None
         woke = False
-        if not (votes["zoe"] is not None and votes["qwen"] is not None and numeric_close(votes["zoe"], votes["qwen"])):
-            woke = True
-            r_g = _call(VENDOR_MONO_IBM, p, "zoe_math_pot:granite", 190)
-            ex_g = execute_pot_gsm8k_sandbox(r_g["response"])
-            votes["granite"] = ex_g["value"] if ex_g.get("ok") else None
-            if escalate_phi4:
-                r_p = _call(VENDOR_WAKE_MICROSOFT, p, "zoe_math_pot:phi4", 210)
+        two_agree = (
+            votes.get("zoe") is not None
+            and votes.get("qwen") is not None
+            and numeric_close(float(votes["zoe"]), float(votes["qwen"]))
+        )
+        if v_peer and not two_agree:
+            if v_wake_peer:
+                woke = True
+                r_g = _call(v_wake_peer, p, "zoe_math_pot:granite", 190)
+                ex_g = execute_pot_gsm8k_sandbox(r_g["response"])
+                votes["granite"] = ex_g["value"] if ex_g.get("ok") else None
+            if escalate_phi4 and v_wake_heavy:
+                woke = True
+                r_p = _call(v_wake_heavy, p, "zoe_math_pot:phi4", 210)
                 ex_p = execute_pot_gsm8k_sandbox(r_p["response"])
                 votes["phi4"] = ex_p["value"] if ex_p.get("ok") else None
         cons = resolve_blind_gsm8k_consensus(votes)
@@ -1714,7 +1905,7 @@ def ask_zoe_layered_verified(
                 prompt=clean_prompt,
                 verified_response=formatted,
                 verifier_reason=f"live_l4_pot_{cons['decision_mode']}",
-                source_model="zoe+qwen+granite+phi4" if woke else "zoe+qwen",
+                source_model="+".join(v for v in (v_primary, v_peer, v_wake_peer if woke else "", v_wake_heavy if woke else "") if v),
                 source_sister="zoe+sage+mono" if woke else "zoe+sage",
                 d_k_discordance=0.10 if woke else 0.01,
                 lyapunov_before=2560,
@@ -1730,6 +1921,7 @@ def ask_zoe_layered_verified(
             "answer": formatted,
             "numeric_value": val,
             "votes": votes,
+            "roster": roster,
             "consensus": cons,
             "woke_parent": woke,
             "crystal_accreted": accreted,
@@ -1741,7 +1933,7 @@ def ask_zoe_layered_verified(
         out_m["sha384"] = canonical_sha384(out_m)
         return out_m
 
-    # 3. Coding Path: L4 Public Doctest + Blind Edge Differential 4-Vendor Sandbox
+    # 3. Coding Path: L4 Public Doctest + Blind Edge Differential Sandbox
     if eff_mode == "coding":
         m_fn = re.search(r"def\s+([A-Za-z_]\w*)\s*\(", clean_prompt)
         entry_point = m_fn.group(1) if m_fn else ""
@@ -1757,19 +1949,22 @@ def ask_zoe_layered_verified(
                 esig = evaluate_edge_signature(prog, edge_calls) if pub_res["syntax_ok"] else []
                 return {"response": r["response"], "program": prog, "public": pub_res, "edge_sig": esig}
 
-            cands: dict[str, dict[str, Any]] = {
-                "zoe": _eval_vendor_code(VENDOR_ZOE_GOOGLE, "zoe_code:zoe", 260),
-                "qwen": _eval_vendor_code(VENDOR_SAGE_ALIBABA, "zoe_code:qwen", 260),
-            }
+            cands: dict[str, dict[str, Any]] = {"zoe": _eval_vendor_code(v_primary, "zoe_code:zoe", 260)}
+            if v_peer:
+                cands["qwen"] = _eval_vendor_code(v_peer, "zoe_code:qwen", 260)
             z_ok = bool(cands["zoe"]["public"]["all_public_ok"])
-            q_ok = bool(cands["qwen"]["public"]["all_public_ok"])
-            both_agree = z_ok and q_ok and (cands["zoe"]["edge_sig"] == cands["qwen"]["edge_sig"])
+            q_ok = bool(cands["qwen"]["public"]["all_public_ok"]) if "qwen" in cands else z_ok
+            both_agree = z_ok and q_ok and (
+                ("qwen" not in cands) or (cands["zoe"]["edge_sig"] == cands["qwen"]["edge_sig"])
+            )
             woke = False
-            if not both_agree:
-                woke = True
-                cands["granite"] = _eval_vendor_code(VENDOR_MONO_IBM, "zoe_code:granite", 260)
-                if escalate_phi4:
-                    cands["phi4"] = _eval_vendor_code(VENDOR_WAKE_MICROSOFT, "zoe_code:phi4", 280)
+            if v_peer and not both_agree:
+                if v_wake_peer:
+                    woke = True
+                    cands["granite"] = _eval_vendor_code(v_wake_peer, "zoe_code:granite", 260)
+                if escalate_phi4 and v_wake_heavy:
+                    woke = True
+                    cands["phi4"] = _eval_vendor_code(v_wake_heavy, "zoe_code:phi4", 280)
             sel = resolve_blind_humaneval_selection(cands, edge_calls)
             chosen_prog = str(sel.get("program") or "").replace("\u2014", " - ")
             accreted = False
@@ -1798,6 +1993,7 @@ def ask_zoe_layered_verified(
                 "mode": "coding_l4_doctest_4vendor",
                 "entry_point": entry_point,
                 "answer": chosen_prog,
+                "roster": roster,
                 "consensus": {
                     "decision_mode": sel["decision_mode"],
                     "selected_vendor": sel["selected_vendor"],
@@ -1814,14 +2010,14 @@ def ask_zoe_layered_verified(
             out_c["sha384"] = canonical_sha384(out_c)
             return out_c
 
-    # 4. General / Advisory Path: Zoe L0 + Freestanding C99 EQ-18 Gate + Zero-Lineage Peer Second Opinion
-    r_z = _call(VENDOR_ZOE_GOOGLE, clean_prompt, "zoe_general:zoe", 256)
+    # 4. General / Advisory Path: Local Zoe L0 + Freestanding C99 EQ-18 Gate + Zero-Lineage Peer Check
+    r_z = _call(v_primary, clean_prompt, "zoe_general:zoe", 256)
     cpm = CpmMpmBrainKernel()
     eq = cpm.eq18_eval(r_z.get("probs") or [0.75, 0.15, 0.06, 0.04], tau=0.12)
-    needs_peer = (int(eq["a_tau"]) >= 2) or (float(eq["phi4"]) < 0.88)
+    needs_peer = bool(v_peer) and ((int(eq["a_tau"]) >= 2) or (float(eq["phi4"]) < 0.88))
     peer_text = ""
     if needs_peer:
-        r_peer = _call(VENDOR_SAGE_ALIBABA, clean_prompt, "zoe_general:qwen", 220)
+        r_peer = _call(v_peer, clean_prompt, "zoe_general:qwen", 220)
         peer_text = str(r_peer.get("response") or "").strip().replace("\u2014", " - ")
     out_g: dict[str, Any] = {
         "contract": GAUNTLET_CONTRACT,
@@ -1829,10 +2025,11 @@ def ask_zoe_layered_verified(
         "mode": "general_l0_eq18_peer_gated",
         "answer": str(r_z.get("response") or "").strip().replace("\u2014", " - "),
         "c99_eq18": eq,
+        "roster": roster,
         "consensus": {
             "decision_mode": "WAKE_PEER_EPISTEMIC_CHECK" if needs_peer else "SLEEP_CALM_SHARP_L0",
             "cern_thm89_floor": 0.88,
-            "peer_model": VENDOR_SAGE_ALIBABA if needs_peer else "",
+            "peer_model": v_peer if needs_peer else "",
         },
         "peer_second_opinion": peer_text,
         "woke_parent": bool(needs_peer),
@@ -1849,6 +2046,7 @@ def upgrade_zoe_brain_substrate(
     *,
     out_dir: Path | None = None,
     update_default_config: bool = True,
+    include_bundled_starter: bool = True,
 ) -> dict[str, Any]:
     """Consolidate Cycles 7-14 verified crystals, L1 .CPW packs, and layered L0->L4 config into live Zoe.
 
@@ -1868,8 +2066,11 @@ def upgrade_zoe_brain_substrate(
     master_ledger = GemNCrystalLedger(out_dir=root)
     before_count = len(master_ledger.data["crystals"])
 
-    # Gather every sister & gauntlet crystal ledger safely (strict validation: V_after < V_before, pre_arm_token)
+    # Gather bundled starter pack + every local sister & gauntlet crystal ledger safely
     source_paths: list[tuple[str, Path]] = []
+    starter_p = get_bundled_zoe_crystal_starter_path()
+    if starter_p is not None and include_bundled_starter:
+        source_paths.append(("bundled_zoe_starter_v293", starter_p))
     dance_sisters_dir = root / "dance_9proc" / "sisters"
     if dance_sisters_dir.is_dir():
         for p in sorted(dance_sisters_dir.glob("*/GEM_N_CRYSTAL_LEDGER.json")):

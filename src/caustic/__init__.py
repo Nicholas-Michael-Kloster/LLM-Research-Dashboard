@@ -7,7 +7,7 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-CAUSTIC_VERSION = "2.9.2"
+CAUSTIC_VERSION = "2.9.3"
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "CONSTITUTIONAL_INVARIANTS": ("zoe_mode.engine", "CONSTITUTIONAL_INVARIANTS"),

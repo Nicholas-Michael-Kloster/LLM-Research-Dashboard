@@ -1164,12 +1164,29 @@ def test_zoe_upgrade_and_layered_auto_ask_offline_e2e(tmp_path: Path) -> None:
         pre_arm_token="b" * 24,
     )
 
-    up = upgrade_zoe_brain_substrate(out_dir=tmp_path, update_default_config=False)
+    up = upgrade_zoe_brain_substrate(out_dir=tmp_path, update_default_config=False, include_bundled_starter=False)
     assert up["l0_base_djs_drift"] == 0.0
     assert up["crystal_cas"]["crystals_after"] == 2
     assert up["crystal_cas"]["master_cpw_bytes"] % 128 == 0
     assert Path(up["crystal_cas"]["master_cpw_path"]).is_file()
     assert Path(up["receipt_path"]).is_file()
+
+    # Verify bundled portable starter pack ships inside package & seeds fresh installs cleanly
+    from caustic.gem_n_public_gauntlet import (
+        _classify_ollama_vendor_family,
+        _seed_ledger_from_starter_if_empty,
+        get_bundled_zoe_crystal_starter_path,
+    )
+
+    starter_p = get_bundled_zoe_crystal_starter_path()
+    assert starter_p is not None and starter_p.is_file()
+    fresh_led = GemNCrystalLedger(out_dir=tmp_path / "fresh_user")
+    seeded = _seed_ledger_from_starter_if_empty(fresh_led)
+    assert seeded >= 20
+    assert _classify_ollama_vendor_family("gemma3:4b") == "google"
+    assert _classify_ollama_vendor_family("qwen2.5:3b") == "alibaba"
+    assert _classify_ollama_vendor_family("granite4:3b") == "ibm"
+    assert _classify_ollama_vendor_family("phi4:14b") == "microsoft"
 
     # 1. Instant 0-token SLEEP_CALM CAS recall on upgraded crystal (mock never invoked!)
     calls = {"n": 0}
