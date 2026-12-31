@@ -82,12 +82,21 @@ _CHECKPOINT_KEYS: tuple[tuple[str, str], ...] = (
     ("org.gnome.desktop.background", "picture-uri"),
     ("org.gnome.desktop.background", "picture-uri-dark"),
     ("org.gnome.desktop.background", "picture-options"),
+    ("org.gnome.desktop.screensaver", "picture-uri"),
     ("org.gnome.desktop.interface", "accent-color"),
     ("org.gnome.shell.extensions.dash-to-dock", "custom-background-color"),
     ("org.gnome.shell.extensions.dash-to-dock", "background-color"),
     ("org.gnome.shell.extensions.dash-to-dock", "transparency-mode"),
     ("org.gnome.shell.extensions.dash-to-dock", "background-opacity"),
+    ("org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings"),
 )
+
+_HUD_KB_PATH: str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/gem-sanctuary-hud/"
+_REMIX_KB_PATH: str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/gem-sanctuary-remix/"
+
+
+def default_shared_space_dir() -> Path:
+    return Path.home() / "Shared-Space"
 
 
 def _resolve_bin(name: str) -> list[str]:
@@ -155,6 +164,29 @@ def _detect_primary_monitor_size(default: tuple[int, int] = (1920, 1080)) -> tup
     return default
 
 
+def _fit_text_px(cr: cairo.Context, text: str, max_px: float) -> str:
+    """Truncate text cleanly at a word boundary with ellipsis so Cairo never clips mid-word."""
+    s = str(text or "").strip()
+    if not s or max_px <= 24.0:
+        return ""
+    if cr.text_extents(s).width <= max_px:
+        return s
+    words = s.split()
+    out = ""
+    for w in words:
+        cand = f"{out} {w}".strip()
+        if cr.text_extents(cand + "...").width <= max_px:
+            out = cand
+        else:
+            break
+    if out:
+        return out + "..."
+    # Single very long token fallback
+    while len(s) > 4 and cr.text_extents(s + "...").width > max_px:
+        s = s[:-1]
+    return s + "..."
+
+
 def _rounded_rect(cr: cairo.Context, x: float, y: float, w: float, h: float, r: float) -> None:
     r = max(0.0, min(r, w * 0.5, h * 0.5))
     cr.new_sub_path()
@@ -171,6 +203,7 @@ def render_desktop_wallpaper(
     *,
     width: int = 1920,
     height: int = 1080,
+    shared_pins: list[Mapping[str, Any]] | None = None,
 ) -> Path:
     """Render a crisp widescreen generative Sanctuary wallpaper in the AI partner's live palette."""
     out = Path(output_path)
@@ -206,10 +239,10 @@ def render_desktop_wallpaper(
     cr.set_source(bg_grad)
     cr.paint()
 
-    # Centerpiece shifted slightly right (golden balance leaving left icon margin clean)
-    cx = w * 0.62
+    # Centerpiece poised cleanly at horizontal center (leaves right editorial cards & left icons overlap-free)
+    cx = w * 0.46
     cy = h * 0.49
-    rad = min(w, h) * 0.34
+    rad = min(w, h) * 0.32
 
     # 2. Dual atmospheric light fields (primary aura + subtle horizon ribbon)
     aura1 = cairo.RadialGradient(cx, cy, rad * 0.08, cx, cy, max(w, h) * 0.56)
@@ -390,6 +423,49 @@ def render_desktop_wallpaper(
     cr.move_to(cx - ext.width * 0.5 - ext.x_bearing, cy + ext.height * 0.5)
     cr.show_text(monogram)
 
+    # 5.5 Quiet Top-Right Shared Space Pinboard Card (shows up to 4 co-authored pinned notes)
+    pins_clean = [p for p in (shared_pins or []) if isinstance(p, Mapping) and str(p.get("text") or "").strip()][:4]
+    if pins_clean:
+        p_w = min(w * 0.36, 650.0)
+        line_h = 25.0
+        p_h = 46.0 + len(pins_clean) * line_h + 12.0
+        px = w - p_w - 40.0
+        py = 54.0  # Clear GNOME top bar cleanly
+
+        _rounded_rect(cr, px, py, p_w, p_h, 12.0)
+        cr.set_source_rgba(bg_r / 255.0, bg_g / 255.0, bg_b / 255.0, 0.78)
+        cr.fill_preserve()
+        cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.44)
+        cr.set_line_width(1.1)
+        cr.stroke()
+
+        _rounded_rect(cr, px + 10.0, py + 12.0, 3.5, p_h - 24.0, 2.0)
+        cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.90)
+        cr.fill()
+
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(11.0)
+        cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.94)
+        cr.move_to(px + 24.0, py + 27.0)
+        cr.show_text(_fit_text_px(cr, "SHARED SPACE · PINBOARD  (Super+Alt+S HUD | Super+Alt+M Mood)", p_w - 42.0))
+
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(12.5)
+        for idx_p, pin in enumerate(pins_clean):
+            who = clean_text(pin.get("author") or "AI", 14)
+            tag = clean_text(pin.get("tag") or "note", 12)
+            tag_lbl = f"[{who}·{tag}]"
+            row_y = py + 52.0 + idx_p * line_h
+            cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.96)
+            cr.move_to(px + 24.0, row_y)
+            cr.show_text(tag_lbl)
+            tag_adv = cr.text_extents(tag_lbl + " ").x_advance
+            body_max = max(120.0, p_w - 44.0 - tag_adv)
+            body_p = _fit_text_px(cr, clean_text(pin.get("text") or "", 160), body_max)
+            cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.92)
+            cr.move_to(px + 24.0 + tag_adv + 4.0, row_y)
+            cr.show_text(body_p)
+
     # 6. Quiet, editorial Sanctuary plaque in bottom-right corner (keeps top bar & dock completely clear)
     title_txt = clean_text(partner.get("sanctuary_title") or "GEM Research Sanctuary", 52)
     arch_lbl = VISUAL_ARCHITECTURE_LABELS.get(arch, arch)
@@ -397,66 +473,77 @@ def render_desktop_wallpaper(
         f"LOCAL AI · {partner.get('model_id', 'local')} · {mood_lbl.upper()} · "
         f"{arch_lbl.upper()} · WCAG {pal.get('wcag_fg_bg_ratio', 7.0)}:1 · ADVISORY ONLY"
     )
-    cap_txt = clean_text(partner.get("spoken_caption") or "", 92)
+    cap_txt = clean_text(partner.get("spoken_caption") or "", 140)
 
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-    cr.set_font_size(20.0)
+    cr.set_font_size(19.0)
     t_ext = cr.text_extents(title_txt)
     cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-    cr.set_font_size(11.5)
+    cr.set_font_size(11.0)
     m_ext = cr.text_extents(meta_txt)
-    c_ext = cr.text_extents(cap_txt)
+    cr.select_font_face("Sans", cairo.FONT_SLANT_ITALIC, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(12.0)
+    c_ext = cr.text_extents(f'"{cap_txt}"') if cap_txt else cr.text_extents("")
 
-    box_w = min(w * 0.46, max(t_ext.width, m_ext.width, c_ext.width) + 44.0)
+    box_w = min(w * 0.42, max(520.0, t_ext.width, m_ext.width, c_ext.width) + 46.0)
     box_h = 88.0 if cap_txt else 66.0
-    bx = w - box_w - 42.0
+    bx = w - box_w - 40.0
     by = h - box_h - 92.0  # Leave generous clearance above bottom Ubuntu Dock
 
     _rounded_rect(cr, bx, by, box_w, box_h, 12.0)
-    cr.set_source_rgba(bg_r / 255.0, bg_g / 255.0, bg_b / 255.0, 0.78)
+    cr.set_source_rgba(bg_r / 255.0, bg_g / 255.0, bg_b / 255.0, 0.80)
     cr.fill_preserve()
-    cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.52)
+    cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.55)
     cr.set_line_width(1.2)
     cr.stroke()
 
     # Left optical accent bar inside plaque
     _rounded_rect(cr, bx + 10.0, by + 12.0, 3.5, box_h - 24.0, 2.0)
-    cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.92)
+    cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.94)
     cr.fill()
 
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
     cr.set_font_size(19.0)
-    cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.95)
+    cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.96)
     cr.move_to(bx + 24.0, by + 30.0)
-    cr.show_text(title_txt)
+    cr.show_text(_fit_text_px(cr, title_txt, box_w - 40.0))
 
     cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(11.0)
-    cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.88)
+    cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.90)
     cr.move_to(bx + 24.0, by + 51.0)
-    cr.show_text(meta_txt)
+    cr.show_text(_fit_text_px(cr, meta_txt, box_w - 40.0))
 
     if cap_txt:
         cr.select_font_face("Sans", cairo.FONT_SLANT_ITALIC, cairo.FONT_WEIGHT_NORMAL)
         cr.set_font_size(12.0)
-        cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.72)
+        cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.78)
         cr.move_to(bx + 24.0, by + 72.0)
-        cr.show_text(f'"{cap_txt}"')
+        cr.show_text(_fit_text_px(cr, f'"{cap_txt}"', box_w - 40.0))
 
     surf.write_to_png(str(out))
     return out
 
 
 class DesktopPresenceManager:
-    """Manages opt-in Whole-Computer Sanctuary desktop sync and 1-click checkpoint restore."""
+    """Manages opt-in Whole-Computer Sanctuary desktop sync, Shared Space pinboard, hotkeys, and 1-click rollback."""
 
-    def __init__(self, store: ResearchPartnerStore | None = None) -> None:
+    def __init__(
+        self,
+        store: ResearchPartnerStore | None = None,
+        *,
+        shared_space_dir: Path | None = None,
+    ) -> None:
         self.store = store or ResearchPartnerStore()
         self.state_dir = self.store.root_dir / "desktop_presence"
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.checkpoint_path = self.state_dir / "desktop_checkpoint.json"
         self.state_path = self.state_dir / "desktop_state.json"
         self.live_icon_path = self.state_dir / "desktop_icon_live.png"
+        self.shared_space_dir = Path(shared_space_dir) if shared_space_dir is not None else (
+            self.store.root_dir / "shared_space" if os.environ.get("PYTEST_CURRENT_TEST") else default_shared_space_dir()
+        )
+        self.pinboard_path = self.shared_space_dir / "PINBOARD.json"
 
     def _read_json(self, p: Path) -> dict[str, Any]:
         if p.is_file():
@@ -470,6 +557,182 @@ class DesktopPresenceManager:
 
     def is_enabled(self) -> bool:
         return bool(self._read_json(self.state_path).get("enabled", False))
+
+    # -----------------------------------------------------------------------
+    # Co-Authored Shared Space Desk (~/Shared-Space/ + Pinboard + Gallery)
+    # -----------------------------------------------------------------------
+
+    def list_pins(self, *, limit: int = 12) -> list[dict[str, Any]]:
+        data = self._read_json(self.pinboard_path)
+        pins = data.get("pins") if isinstance(data.get("pins"), list) else []
+        return [dict(p) for p in pins if isinstance(p, Mapping)][:limit]
+
+    def add_pin(
+        self,
+        text: str,
+        *,
+        author: str = "AI",
+        tag: str = "spark",
+        sync_desktop: bool = True,
+    ) -> dict[str, Any]:
+        clean = clean_text(text, 240)
+        if not clean:
+            return {"ok": False, "error": "Pin text cannot be empty.", "constitutional": constitutional_metadata()}
+        self.shared_space_dir.mkdir(parents=True, exist_ok=True)
+        pins = self.list_pins(limit=32)
+        pin = {
+            "pin_id": f"pin-{int(time.time() * 1000) % 10000000}",
+            "author": clean_text(author or "AI", 24),
+            "tag": clean_text(tag or "spark", 18).lower(),
+            "text": clean,
+            "created_at": _now_iso(),
+        }
+        pins.insert(0, pin)
+        pins = pins[:24]
+        payload = {
+            "contract": DESKTOP_PRESENCE_CONTRACT,
+            "updated_at": _now_iso(),
+            "pins": pins,
+            "constitutional": constitutional_metadata(),
+        }
+        payload["pinboard_sha384"] = canonical_sha384(payload)
+        _atomic_write_json_0600(self.pinboard_path, payload)
+        self.sync_shared_space_files()
+        if sync_desktop and self.is_enabled() and not os.environ.get("PYTEST_CURRENT_TEST"):
+            self.apply_partner_to_desktop(notify=False)
+        return {"ok": True, "pin": pin, "count": len(pins), "pinboard_path": str(self.pinboard_path), "constitutional": constitutional_metadata()}
+
+    def remove_pin(self, pin_id: str, *, sync_desktop: bool = True) -> dict[str, Any]:
+        pins = self.list_pins(limit=32)
+        kept = [p for p in pins if str(p.get("pin_id") or "") != str(pin_id)]
+        if len(kept) == len(pins):
+            return {"ok": False, "error": f"Pin '{pin_id}' not found.", "constitutional": constitutional_metadata()}
+        payload = {
+            "contract": DESKTOP_PRESENCE_CONTRACT,
+            "updated_at": _now_iso(),
+            "pins": kept,
+            "constitutional": constitutional_metadata(),
+        }
+        payload["pinboard_sha384"] = canonical_sha384(payload)
+        _atomic_write_json_0600(self.pinboard_path, payload)
+        self.sync_shared_space_files()
+        if sync_desktop and self.is_enabled() and not os.environ.get("PYTEST_CURRENT_TEST"):
+            self.apply_partner_to_desktop(notify=False)
+        return {"ok": True, "removed": pin_id, "count": len(kept), "constitutional": constitutional_metadata()}
+
+    def sync_shared_space_files(self, partner: Mapping[str, Any] | None = None, *, wallpaper_path: Path | None = None) -> dict[str, Any]:
+        """Materialize living human-readable Shared Space desk files in ~/Shared-Space/."""
+        self.shared_space_dir.mkdir(parents=True, exist_ok=True)
+        gallery_dir = self.shared_space_dir / "GALLERY"
+        gallery_dir.mkdir(parents=True, exist_ok=True)
+
+        p = dict(partner) if isinstance(partner, Mapping) else (self.store.get_active_partner() or {})
+        pal = p.get("palette") or {}
+        vs = p.get("visual_stage") or {}
+        mood_k = str(p.get("active_mood") or "custom")
+        mood_l = SANCTUARY_MOOD_PRESETS[mood_k]["label"] if mood_k in SANCTUARY_MOOD_PRESETS else mood_k.title()
+        pins = self.list_pins(limit=16)
+
+        mood_md = (
+            f"# {p.get('sanctuary_title', 'GEM Shared Space')}\n\n"
+            f"- **Partner:** {p.get('partner_name', 'Research Partner')} (`{p.get('partner_id', '')}`)\n"
+            f"- **Model:** `{p.get('model_id', 'local')}` | **Atmosphere:** {mood_l} | **WCAG:** {pal.get('wcag_fg_bg_ratio', 7.0)}:1\n"
+            f"- **Geometry:** `{vs.get('architecture', 'orbital_astrolabe')}` (symmetry `{vs.get('symmetry_order', 7)}`)\n"
+            f"- **Palette:** bg `{pal.get('bg')}` | fg `{pal.get('fg')}` | accent `{pal.get('accent')}` | soft `{pal.get('soft')}`\n"
+            f"- **Shortcuts:** `Super+Alt+S` Floating Spotlight HUD | `Super+Alt+M` Mood Remix\n"
+            f"- **Updated:** {_now_iso()}\n\n"
+            f"> {clean_text(p.get('spoken_caption') or p.get('design_note') or '', 280)}\n\n"
+            "---\n"
+            "Constitutional scope: `advisory_only=True; clinical_action_authorized=False; cure_claim=False; "
+            "wet_lab_validation_required=True; sentience_claimed=False; zoe_clone_claimed=False; l5_agi_qualified=False`\n"
+        )
+        (self.shared_space_dir / "CURRENT_MOOD.md").write_text(mood_md, encoding="utf-8")
+
+        pin_lines = ["# Shared Space Pinboard\n", "Co-authored between you and your local AI partners. Top 4 pins appear gently on the desktop wall.\n"]
+        if pins:
+            for item in pins:
+                pin_lines.append(
+                    f"- **[{item.get('author', 'AI')} · {item.get('tag', 'spark')}]** {item.get('text', '')} "
+                    f"(`{item.get('pin_id', '')}`, {item.get('created_at', '')})"
+                )
+        else:
+            pin_lines.append("- *(No pins yet. Run `gem-sanctuary-desktop pin \"your thought\"` or press `Super+Alt+S` to pin one.)*")
+        (self.shared_space_dir / "PINBOARD.md").write_text("\n".join(pin_lines) + "\n", encoding="utf-8")
+
+        handoff_p = self.shared_space_dir / "HANDOFF.md"
+        if not handoff_p.is_file():
+            handoff_p.write_text(
+                "# Shared Space Handoff Desk\n\n"
+                "Drop notes, research ideas, open questions, or creative sparks here from any terminal, editor, or AI room.\n"
+                "Everything in `~/Shared-Space/` stays safe even if you click **Restore Original Desktop**.\n",
+                encoding="utf-8",
+            )
+
+        if wallpaper_path is not None and wallpaper_path.is_file():
+            try:
+                dst = gallery_dir / wallpaper_path.name
+                shutil.copy2(wallpaper_path, dst)
+                # Keep gallery tidy (newest 12 wallpapers)
+                hist = sorted(gallery_dir.glob("wallpaper_*.png"), key=lambda x: x.stat().st_mtime, reverse=True)
+                for old in hist[12:]:
+                    try:
+                        old.unlink()
+                    except OSError:
+                        pass
+            except Exception:
+                pass
+
+        return {
+            "shared_space_dir": str(self.shared_space_dir),
+            "pin_count": len(pins),
+            "current_mood_md": str(self.shared_space_dir / "CURRENT_MOOD.md"),
+            "pinboard_md": str(self.shared_space_dir / "PINBOARD.md"),
+        }
+
+    def install_global_hotkeys(self, *, dry_run: bool = False) -> dict[str, Any]:
+        """Register non-destructive GNOME global hotkeys: Super+Alt+S (HUD) and Super+Alt+M (Mood Remix)."""
+        if dry_run or os.environ.get("PYTEST_CURRENT_TEST"):
+            return {"ok": True, "dry_run": True, "bindings": {"hud": "<Super><Alt>s", "remix": "<Super><Alt>m"}}
+
+        self.snapshot_desktop_checkpoint(force=False)
+        ok, raw = _run_gsettings(["get", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings"])
+        existing: list[str] = []
+        if ok and raw:
+            import ast
+
+            try:
+                parsed = ast.literal_eval(raw.replace("@as ", ""))
+                if isinstance(parsed, list):
+                    existing = [str(x) for x in parsed]
+            except Exception:
+                existing = []
+
+        for kb_path in (_HUD_KB_PATH, _REMIX_KB_PATH):
+            if kb_path not in existing:
+                existing.append(kb_path)
+
+        hud_cmd = " ".join([*_resolve_bin("gem-sanctuary-desktop"), "hud"])
+        rmx_cmd = " ".join([*_resolve_bin("gem-sanctuary-desktop"), "remix"])
+        schema_kb = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding"
+
+        ops = [
+            (["set", f"{schema_kb}:{_HUD_KB_PATH}", "name", "GEM Sanctuary Shared Space HUD"], "hud_name"),
+            (["set", f"{schema_kb}:{_HUD_KB_PATH}", "command", hud_cmd], "hud_cmd"),
+            (["set", f"{schema_kb}:{_HUD_KB_PATH}", "binding", "<Super><Alt>s"], "hud_bind"),
+            (["set", f"{schema_kb}:{_REMIX_KB_PATH}", "name", "GEM Sanctuary Mood Remix"], "rmx_name"),
+            (["set", f"{schema_kb}:{_REMIX_KB_PATH}", "command", rmx_cmd], "rmx_cmd"),
+            (["set", f"{schema_kb}:{_REMIX_KB_PATH}", "binding", "<Super><Alt>m"], "rmx_bind"),
+            (["set", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings", repr(existing)], "register"),
+        ]
+        results = []
+        for args_g, label in ops:
+            ok_i, det = _run_gsettings(args_g)
+            results.append({"op": label, "ok": ok_i, "detail": det})
+        return {
+            "ok": all(r["ok"] for r in results),
+            "bindings": {"hud": "<Super><Alt>s", "remix": "<Super><Alt>m"},
+            "results": results,
+        }
 
     def status(self) -> dict[str, Any]:
         st = self._read_json(self.state_path)
@@ -485,24 +748,31 @@ class DesktopPresenceManager:
             "gnome_accent": str(st.get("gnome_accent") or ""),
             "wallpaper_path": str(st.get("wallpaper_path") or ""),
             "live_icon_path": str(self.live_icon_path) if self.live_icon_path.is_file() else "",
+            "shared_space_dir": str(self.shared_space_dir),
+            "pin_count": len(self.list_pins(limit=24)),
+            "hotkeys": {"hud": "<Super><Alt>s", "remix": "<Super><Alt>m"},
             "updated_at": str(st.get("updated_at") or ""),
             "constitutional": constitutional_metadata(),
         }
 
     def snapshot_desktop_checkpoint(self, *, force: bool = False) -> dict[str, Any]:
-        """Capture exact original GNOME desktop settings before touching anything."""
-        if self.checkpoint_path.is_file() and not force:
-            return self._read_json(self.checkpoint_path)
-
-        captured: dict[str, str] = {}
+        """Capture exact original GNOME desktop settings before touching anything (augments missing keys safely)."""
+        existing = self._read_json(self.checkpoint_path) if (self.checkpoint_path.is_file() and not force) else {}
+        captured: dict[str, str] = dict(existing.get("values") or {})
+        changed = False
         for schema, key in _CHECKPOINT_KEYS:
-            ok, val = _run_gsettings(["get", schema, key])
-            if ok and val:
-                captured[f"{schema}::{key}"] = val
+            ck = f"{schema}::{key}"
+            if ck not in captured or force:
+                ok, val = _run_gsettings(["get", schema, key])
+                if ok and val:
+                    captured[ck] = val
+                    changed = True
+        if existing and not changed:
+            return existing
 
         payload: dict[str, Any] = {
             "contract": DESKTOP_PRESENCE_CONTRACT,
-            "captured_at": _now_iso(),
+            "captured_at": str(existing.get("captured_at") or _now_iso()),
             "values": captured,
             "constitutional": constitutional_metadata(),
         }
@@ -530,8 +800,11 @@ class DesktopPresenceManager:
         pid = str(partner["partner_id"])
         rev = int(partner.get("revision") or 1)
         mood = str(partner.get("active_mood") or "custom")
-        wp_path = self.state_dir / f"wallpaper_{pid}_r{rev}_{mood}.png"
-        render_desktop_wallpaper(partner, wp_path, width=w, height=h)
+        pins = self.list_pins(limit=4)
+        pin_sig = canonical_sha384({"pins": pins})[:8] if pins else "0"
+        wp_path = self.state_dir / f"wallpaper_{pid}_r{rev}_{mood}_p{pin_sig}.png"
+        render_desktop_wallpaper(partner, wp_path, width=w, height=h, shared_pins=pins)
+        self.sync_shared_space_files(partner, wallpaper_path=wp_path)
 
         # Clean up older cached wallpapers beyond the 4 newest
         old_wps = sorted(self.state_dir.glob("wallpaper_*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -558,6 +831,7 @@ class DesktopPresenceManager:
                 ("org.gnome.desktop.background", "picture-uri", wp_uri),
                 ("org.gnome.desktop.background", "picture-uri-dark", wp_uri),
                 ("org.gnome.desktop.background", "picture-options", "zoom"),
+                ("org.gnome.desktop.screensaver", "picture-uri", wp_uri),
                 ("org.gnome.desktop.interface", "accent-color", accent),
                 ("org.gnome.shell.extensions.dash-to-dock", "custom-background-color", "true"),
                 ("org.gnome.shell.extensions.dash-to-dock", "background-color", dock_bg),
@@ -853,6 +1127,12 @@ def launch_sanctuary_spotlight_hud(
     b_ask.get_style_context().add_class("gem-rp-btn-primary")
     ask_row.pack_start(b_ask, False, False, 0)
 
+    b_pin = Gtk.Button(label="Pin to Wall")
+    b_pin.set_relief(Gtk.ReliefStyle.NONE)
+    b_pin.set_tooltip_text("Pin this note onto our Shared Space desktop wall and ~/Shared-Space/PINBOARD.md")
+    b_pin.get_style_context().add_class("gem-rp-btn")
+    ask_row.pack_start(b_pin, False, False, 0)
+
     b_stop = Gtk.Button(label="Stop")
     b_stop.set_relief(Gtk.ReliefStyle.NONE)
     b_stop.get_style_context().add_class("gem-rp-btn-stop")
@@ -912,8 +1192,20 @@ def launch_sanctuary_spotlight_hud(
 
         threading.Thread(target=_work, daemon=True).start()
 
+    def _on_pin(*_a: Any) -> None:
+        txt = entry.get_text().strip()
+        if not txt:
+            return
+        entry.set_text("")
+        res = mgr.add_pin(txt, author="You", tag="spark", sync_desktop=True)
+        if res.get("ok"):
+            reply_lbl.set_text(
+                f"Pinned to our Shared Space wall & ~/Shared-Space/PINBOARD.md ({res['count']} active pins): \"{txt}\""
+            )
+
     entry.connect("activate", _on_ask)
     b_ask.connect("clicked", _on_ask)
+    b_pin.connect("clicked", _on_pin)
     b_stop.connect("clicked", _on_stop)
 
     def _on_key(_w: Any, ev: Any) -> bool:
@@ -1064,15 +1356,21 @@ def run_desktop_presence_daemon(
         items: list[tuple[int, dict[str, Any]]] = [
             (1, {"label": f"{p['sanctuary_title']} ({m_l})", "enabled": False}),
             (2, {"type": "separator"}),
-            (10, {"label": "Ask Partner (Floating HUD)"}),
+            (10, {"label": "Ask / Pin on Shared HUD (Super+Alt+S)"}),
             (11, {"label": "Open Full Sanctuary Desk"}),
+            (13, {"label": "Open ~/Shared-Space Folder"}),
             (12, {"type": "separator"}),
         ]
+        # Partner switcher directly inside Top-Bar menu
+        for pidx, partner_item in enumerate(st.list_partners()[:6], start=60):
+            pmark = "◆ " if partner_item["partner_id"] == p["partner_id"] else "   "
+            items.append((pidx, {"label": f"{pmark}Space: {partner_item['sanctuary_title']}"}))
+        items.append((19, {"type": "separator"}))
         for idx, mk in enumerate(SANCTUARY_MOOD_ORDER, start=20):
             mark = "● " if mk == m_k else "   "
             items.append((idx, {"label": f"{mark}Mood: {SANCTUARY_MOOD_PRESETS[mk]['label']}"}))
         items.extend([
-            (39, {"label": "✦ Remix Atmosphere (Just for Fun)"}),
+            (39, {"label": "✦ Remix Atmosphere (Super+Alt+M)"}),
             (40, {"type": "separator"}),
             (50, {"label": "Sync Whole Computer Now"}),
             (51, {"label": "Restore Original Desktop"}),
@@ -1180,6 +1478,17 @@ def run_desktop_presence_daemon(
                     _spawn_cmd([*_resolve_bin("gem-sanctuary-desktop"), "hud"])
                 elif iid == 11:
                     _spawn_cmd(_resolve_bin("gem-sanctuary"))
+                elif iid == 13:
+                    mgr.sync_shared_space_files()
+                    _spawn_cmd(["xdg-open", str(mgr.shared_space_dir)])
+                elif 60 <= iid < 70:
+                    partners_now = st.list_partners()[:6]
+                    pidx = iid - 60
+                    if pidx < len(partners_now):
+                        chosen = st.set_active_partner(partners_now[pidx]["partner_id"])
+                        if chosen is not None:
+                            mgr.apply_partner_to_desktop(chosen["partner_id"], notify=True)
+                            _emit_icon_and_menu()
                 elif 20 <= iid < 20 + len(SANCTUARY_MOOD_ORDER):
                     mk = SANCTUARY_MOOD_ORDER[iid - 20]
                     p = _active_partner()

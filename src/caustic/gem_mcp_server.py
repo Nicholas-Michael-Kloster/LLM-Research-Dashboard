@@ -497,6 +497,30 @@ def _tool_gem_partner_desktop_sync(args: Mapping[str, Any]) -> dict[str, Any]:
     raise ValueError(f"Unknown desktop action: {action}")
 
 
+def _tool_gem_partner_shared_pin(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_desktop_presence import DesktopPresenceManager
+    from .gem_research_partner import ResearchPartnerStore
+
+    root = Path(str(args["store_dir"])).expanduser() if args.get("store_dir") else None
+    sp_dir = Path(str(args["shared_space_dir"])).expanduser() if args.get("shared_space_dir") else None
+    st = ResearchPartnerStore(root_dir=root)
+    mgr = DesktopPresenceManager(st, shared_space_dir=sp_dir)
+    action = str(args.get("action") or "list").strip().lower()
+    if action == "list":
+        pins = mgr.list_pins()
+        return {"ok": True, "count": len(pins), "pins": pins, "shared_space_dir": str(mgr.shared_space_dir), "constitutional": constitutional_metadata()}
+    if action == "add":
+        return mgr.add_pin(
+            str(args.get("text") or ""),
+            author=str(args.get("author") or "AI"),
+            tag=str(args.get("tag") or "spark"),
+            sync_desktop=bool(args.get("sync_desktop", True)),
+        )
+    if action == "remove":
+        return mgr.remove_pin(str(args.get("pin_id") or ""), sync_desktop=bool(args.get("sync_desktop", True)))
+    raise ValueError(f"Unknown shared pin action: {action}")
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -758,6 +782,25 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_partner_desktop_sync,
+    },
+    {
+        "name": "gem_partner_shared_pin",
+        "description": "Read, pin, or remove co-authored notes on the Shared Space desktop pinboard (renders directly onto the living 1080p Shared Space wallpaper and ~/Shared-Space/PINBOARD.md).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["list", "add", "remove"], "default": "list"},
+                "text": {"type": "string", "default": ""},
+                "author": {"type": "string", "default": "AI"},
+                "tag": {"type": "string", "default": "spark"},
+                "pin_id": {"type": "string", "default": ""},
+                "sync_desktop": {"type": "boolean", "default": True},
+                "store_dir": {"type": "string"},
+                "shared_space_dir": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_partner_shared_pin,
     },
 ]
 

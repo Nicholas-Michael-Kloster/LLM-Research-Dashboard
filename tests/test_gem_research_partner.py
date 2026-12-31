@@ -381,13 +381,38 @@ def test_whole_computer_desktop_presence_wallpaper_checkpoint_and_mcp(tmp_path: 
     p_foc = st.get_partner(pid)
     assert gnome_accent_for_partner(p_foc) == "green"
 
-    # 2. Generative 1920x1080 wallpaper renders cleanly
+    # 2. Shared Space Pinboard + Generative 1920x1080 wallpaper with pinned notes
+    p_add = mgr.add_pin("Keep every feedback loop bounded by pre(state).", author="AI", tag="focus", sync_desktop=False)
+    assert p_add["ok"] is True and p_add["count"] == 1
+    assert (mgr.shared_space_dir / "PINBOARD.md").is_file()
+    assert (mgr.shared_space_dir / "CURRENT_MOOD.md").is_file()
+    assert (mgr.shared_space_dir / "HANDOFF.md").is_file()
+
+    r_pin = call_mcp_tool(
+        "gem_partner_shared_pin",
+        {
+            "action": "add",
+            "text": "Test orbital astrolabe sapphire-rose wall",
+            "author": "You",
+            "tag": "spark",
+            "sync_desktop": False,
+            "store_dir": str(tmp_path / "desk_store"),
+            "shared_space_dir": str(mgr.shared_space_dir),
+        },
+    )
+    assert r_pin["isError"] is False
+    assert json.loads(r_pin["content"][0]["text"])["count"] == 2
+
     wp_out = tmp_path / "wp_test.png"
-    render_desktop_wallpaper(p_foc, wp_out, width=1280, height=720)
+    render_desktop_wallpaper(p_foc, wp_out, width=1280, height=720, shared_pins=mgr.list_pins(limit=4))
     raw = wp_out.read_bytes()
     assert raw[:8] == b"\x89PNG\r\n\x1a\n"
     assert int.from_bytes(raw[16:20], "big") == 1280
     assert int.from_bytes(raw[20:24], "big") == 720
+
+    # Hotkey dry-run
+    hk = mgr.install_global_hotkeys(dry_run=True)
+    assert hk["ok"] is True and hk["bindings"]["hud"] == "<Super><Alt>s"
 
     # 3. MCP opt-in boundary: agent cannot enable desktop presence without human opt-in
     r_blk = call_mcp_tool("gem_partner_desktop_sync", {"action": "sync", "store_dir": str(tmp_path / "desk_store"), "dry_run": True})

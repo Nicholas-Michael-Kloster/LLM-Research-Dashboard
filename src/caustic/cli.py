@@ -4720,7 +4720,9 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["list", "summon", "show", "self-author", "mood", "desktop", "hud", "room", "style-gem", "restore-gem", "export", "import", "smoke", "delete"],
         help="Action: list, summon, show, self-author, mood, desktop, hud, room, style-gem, restore-gem, export, import, smoke, or delete.",
     )
-    st_sanc.add_argument("target", nargs="?", default="", help="Model ID (summon), mood ID (mood), desktop op (enable|sync|restore|status|daemon), partner ID, or bundle file path.")
+    st_sanc.add_argument("target", nargs="?", default="", help="Model ID (summon), mood ID (mood), desktop op (enable|sync|restore|status|daemon|hotkeys|remix|pin|pins), partner ID, or bundle path.")
+    st_sanc.add_argument("--tag", default="spark", help="Tag for Shared Space pin (spark, focus, mood, question, note).")
+    st_sanc.add_argument("--author", default="You", help="Author label for Shared Space pin.")
     st_sanc.add_argument("--dry-run", action="store_true", help="Render artifacts without mutating OS desktop settings.")
     st_sanc.add_argument("--partner-id", default="", help="Optional explicit partner ID for mood shift.")
     st_sanc.add_argument("--caption", default="", help="Optional spoken caption override for mood shift.")
@@ -8429,12 +8431,45 @@ def cmd_sanctuary(args: argparse.Namespace) -> int:
         dry = bool(getattr(args, "dry_run", False))
         if op in ("enable", "sync", "on"):
             res = mgr.apply_partner_to_desktop(pid, dry_run=dry, notify=not dry)
+            if op == "enable" and not dry:
+                res["hotkeys"] = mgr.install_global_hotkeys(dry_run=dry)
             print(
                 json.dumps(res, indent=2)
                 if args.json
                 else f"Synced whole computer to {res['sanctuary_title']} ({res['mood']} mood, {res['gnome_accent']} GNOME accent)."
             )
             return 0 if res.get("ok") else 1
+        if op == "hotkeys":
+            res = mgr.install_global_hotkeys(dry_run=dry)
+            print(json.dumps(res, indent=2) if args.json else f"Installed hotkeys: {res.get('bindings')}")
+            return 0 if res.get("ok") else 1
+        if op == "remix":
+            p_id = pid or (st.get_active_partner() or {}).get("partner_id", "")
+            sres = shift_partner_mood(st, p_id, "remix", authored_by="hotkey_mood_remix")
+            dres = mgr.apply_partner_to_desktop(p_id, dry_run=dry, notify=not dry) if sres.get("ok") else sres
+            print(json.dumps(dres, indent=2) if args.json else f"Remixed Shared Space to {sres.get('mood')} mood.")
+            return 0 if sres.get("ok") else 1
+        if op == "pin":
+            pin_txt = str(getattr(args, "note", "") or getattr(args, "caption", "") or "").strip()
+            if not pin_txt:
+                print(json.dumps({"ok": False, "error": "Provide pin text via --note \"...\"."}) if args.json else "Provide pin text via --note \"...\".")
+                return 1
+            res = mgr.add_pin(
+                pin_txt,
+                author=str(getattr(args, "author", "You") or "You"),
+                tag=str(getattr(args, "tag", "spark") or "spark"),
+                sync_desktop=not dry,
+            )
+            print(json.dumps(res, indent=2) if args.json else f"Pinned to Shared Space ({res.get('count')} pins): {pin_txt}")
+            return 0 if res.get("ok") else 1
+        if op == "pins":
+            pins = mgr.list_pins()
+            if args.json:
+                print(json.dumps({"ok": True, "count": len(pins), "pins": pins}, indent=2))
+            else:
+                for p_it in pins:
+                    print(f"[{p_it['author']}·{p_it['tag']}] {p_it['text']} ({p_it['pin_id']})")
+            return 0
         if op in ("restore", "off", "disable"):
             res = mgr.restore_original_desktop(dry_run=dry, notify=not dry)
             print(
