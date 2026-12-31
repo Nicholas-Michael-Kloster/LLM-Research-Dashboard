@@ -7940,7 +7940,11 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
             print(f"  Global Acc   : {a_str} | Global Lyapunov V: {e_str} (monotone={rep_d['global_lyapunov_monotone']})")
             print(
                 f"  Crystals     : {rep_d['total_crystals_accreted']} accreted | "
-                f"F16 Cross-Pollinations: {rep_d['total_f16_cross_pollinations']} | L0 Drift: {rep_d['global_l0_djs_drift']}"
+                f"F16 Cross-Pollinations: {rep_d['total_f16_cross_pollinations']} | "
+                f"L4 PoT Repairs: {rep_d.get('total_pot_repairs_local', 0)} local + "
+                f"{rep_d.get('total_pot_repairs_f16_peer', 0)} F16-peer | "
+                f"L1 .CPW Overlays: {rep_d.get('l1_cpw_overlays_active', 0)} | "
+                f"L0 Drift: {rep_d['global_l0_djs_drift']}"
             )
             print(
                 f"  GEM AES+CP/M : AES IPC {rep_d['c99_gem_aes_ipc']['aes_ipc_verified']}/9 OK | "

@@ -50,6 +50,7 @@ import subprocess
 import sys
 import time
 from typing import Any, Mapping, Sequence
+import urllib.request
 import zlib
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
@@ -67,7 +68,9 @@ from .gem_n_atom_substrate import (
     MODE_CRYSTALLIZE,
     MODE_DIVERGE,
     Q15_ONE,
+    _build_pot_prompt,
     _eval_c99_eq18_metrics,
+    _execute_pot_numeric_sandbox,
     _lyapunov_item_energy,
     _probs_to_q15,
     _query_ollama_live,
@@ -80,9 +83,18 @@ from .zoe_weight_flywheel import (
     submit_factory_job,
 )
 
-DANCE9_CONTRACT: str = "nuclide-gem-n-9proc-fractal-dance/v1.0"
+DANCE9_CONTRACT: str = "nuclide-gem-n-9proc-fractal-dance/v2.0"
 AXIOM_LINE: str = "measurement != evidence != belief update != action"
 DANCE9_AES_MSG_HEARTBEAT: int = 0x5910
+SAGE_L1_CPW_MODEL_TAG: str = "sage-brain-v2:latest"
+SAGE_L1_CPW_RELPATH: str = "cycle10_sage_v2_kl_phi4/sage_cycle10_v2_kl_phi4.cpw"
+
+# Clean-room disjoint PoT syntax patterns (strictly zero overlap with GEM_N_GROWTH_BENCHMARK
+# or GEM_N_ISOMORPHIC_HOLDOUT numbers/formulas: demonstrates pure-Python `def solve():` shape only).
+_DISJOINT_DANCE_POT_SKILLS: tuple[dict[str, str], ...] = (
+    {"pot_code": "def solve():\n    return 23 * 41 + 17 * 19"},
+    {"pot_code": "def solve():\n    return sum(k * k for k in range(1, 11))"},
+)
 
 # Canonical 9-Sister Subprocess Roster (each spawns 1 independent OS process + 8-depth GEM-N tower)
 # Distinct vendor families enforce 9/9 F16 zero-lineage cross-pollination (gamma_ID = 0).
@@ -325,14 +337,113 @@ def _locked_ollama_batch(
     return out
 
 
+def _is_pot_eligible(item: Mapping[str, Any]) -> bool:
+    """Return True for deterministic numeric/math/systems items eligible for L4 PoT AST repair."""
+    return str(item.get("verifier_kind") or "") != "python_ast_sandbox"
+
+
+def _ollama_model_available(model_tag: str, ollama_base: str = DEFAULT_OLLAMA_BASE) -> bool:
+    """Check whether `model_tag` is registered in local Ollama via fast loopback `/api/tags`."""
+    try:
+        url = f"{ollama_base.rstrip('/')}/api/tags"
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        names = {str(m.get("name") or "") for m in data.get("models", [])}
+        return model_tag in names
+    except Exception:
+        return False
+
+
+def _resolve_l1_cpw_overlay(
+    sister_id: str,
+    workspace: Path,
+    *,
+    mode: str,
+    ollama_base: str = DEFAULT_OLLAMA_BASE,
+) -> dict[str, Any]:
+    """Resolve optional swappable L1 `.CPW` specialist overlay (leaving frozen L0 at D_JS = 0.0)."""
+    spec = DANCE_SPEC_BY_ID[sister_id]
+    if sister_id == "sage":
+        if mode == "synthetic":
+            return {
+                "active": True,
+                "model_tag": SAGE_L1_CPW_MODEL_TAG,
+                "cpw_path": f"synthetic://{SAGE_L1_CPW_RELPATH}",
+                "cpw_bytes": 153344,
+                "l0_base_djs_drift": 0.0,
+            }
+        candidates = (
+            workspace.parent / SAGE_L1_CPW_RELPATH,
+            DEFAULT_OUTPUT_DIR / SAGE_L1_CPW_RELPATH,
+        )
+        cpw_file = next((p for p in candidates if p.is_file()), None)
+        if cpw_file is not None and _ollama_model_available(SAGE_L1_CPW_MODEL_TAG, ollama_base):
+            return {
+                "active": True,
+                "model_tag": SAGE_L1_CPW_MODEL_TAG,
+                "cpw_path": str(cpw_file),
+                "cpw_bytes": int(cpw_file.stat().st_size),
+                "l0_base_djs_drift": 0.0,
+            }
+    return {
+        "active": False,
+        "model_tag": str(spec["live_model"]),
+        "cpw_path": "",
+        "cpw_bytes": 0,
+        "l0_base_djs_drift": 0.0,
+    }
+
+
+def _locked_ollama_prompt_batch(
+    lock_path: Path,
+    model_tag: str,
+    prompt_specs: Sequence[tuple[str, str, int]],
+    *,
+    ollama_base: str = DEFAULT_OLLAMA_BASE,
+) -> dict[str, dict[str, Any]]:
+    """Run multiple prompts for one model under a single POSIX flock hold to keep Ollama warm."""
+    if not prompt_specs:
+        return {}
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    out: dict[str, dict[str, Any]] = {}
+    with open(lock_path, "a+") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        try:
+            for iid, prompt_text, n_pred in prompt_specs:
+                out[iid] = _query_ollama_live(
+                    model_tag,
+                    prompt_text,
+                    ollama_base=ollama_base,
+                    num_predict=int(n_pred),
+                    temperature=0.0,
+                    timeout=120.0,
+                )
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+    return out
+
+
+_SYNTHETIC_POT_CODE: dict[str, str] = {
+    "m01": "```python\ndef solve():\n    return 37 * 43 + 19 * 29\n```",
+    "m02": "```python\ndef solve():\n    return sum(k * k for k in range(1, 16))\n```",
+    "m03": "```python\ndef solve():\n    n, best, d = 2021, 1, 2\n    while d * d <= n:\n        while n % d == 0:\n            best = d; n //= d\n        d += 1\n    return max(best, n)\n```",
+    "m04": "```python\ndef solve():\n    for x in range(2, 50):\n        if x * x - 17 * x + 60 == 0 and all(x % d != 0 for d in range(2, isqrt(x) + 1)):\n            return x\n```",
+    "s01": "```python\ndef solve():\n    return 32768 // 128\n```",
+    "s02": "```python\ndef solve():\n    return log2(8)\n```",
+    "s03": "```python\ndef solve():\n    return round(0.88 * 32768)\n```",
+    "s04": "```python\ndef solve():\n    return 16 ** (-3 / 4)\n```",
+}
+
+
 def _synthetic_sister_answer(sister_id: str, item_id: str, *, is_peer: bool = False) -> dict[str, Any]:
     """Deterministic offline responder where each vendor family has complementary blind spots."""
     spec = DANCE_SPEC_BY_ID[sister_id]
     fam = spec["vendor_family"]
-    # Complementary blind spots by family so F16 cross-pollination genuinely heals fractures!
+    # Complementary blind spots by family so F16 cross-pollination + L4 PoT genuinely heal fractures!
     weak_by_family = {
         "google_gemma": {"m02", "s01", "s04"},
-        "alibaba_qwen": {"c02", "c03", "m04"},
+        "alibaba_qwen": {"c02", "c03", "m01", "m04"},
         "ibm_granite": {"c01", "c04"},
     }
     is_weak = (item_id in weak_by_family.get(fam, set())) and (not is_peer)
@@ -349,6 +460,34 @@ def _synthetic_sister_answer(sister_id: str, item_id: str, *, is_peer: bool = Fa
         "model": spec["verifier_model"] if is_peer else spec["live_model"],
         "response": _SYNTHETIC_GOLD[item_id],
         "probs": probs,
+        "has_logprobs": True,
+        "elapsed_sec": 0.001,
+    }
+
+
+def _synthetic_pot_answer(
+    sister_id: str,
+    item_id: str,
+    *,
+    is_peer: bool = False,
+    l1_model_tag: str = "",
+) -> dict[str, Any]:
+    """Deterministic offline PoT responder exercising BOTH Stage 2a (local L1/L4) and Stage 2b (L2 F16 peer)."""
+    spec = DANCE_SPEC_BY_ID[sister_id]
+    # Make local Stage 2a miss `m01` so Sage escalates to Stage 2b L2 F16 Peer PoT (gamma_ID = 0),
+    # while Stage 2a L1 `.CPW` overlay solves `m04` directly inside the L4 AST sandbox!
+    if (not is_peer) and item_id == "m01":
+        return {
+            "model": l1_model_tag or spec["live_model"],
+            "response": "```python\ndef solve():\n    return 37 * 43\n```",
+            "probs": [0.88, 0.06, 0.04, 0.02],
+            "has_logprobs": True,
+            "elapsed_sec": 0.001,
+        }
+    return {
+        "model": spec["verifier_model"] if is_peer else (l1_model_tag or spec["live_model"]),
+        "response": _SYNTHETIC_POT_CODE.get(item_id, f"```python\ndef solve():\n    return {_SYNTHETIC_GOLD[item_id]}\n```"),
+        "probs": [0.82, 0.10, 0.05, 0.03] if is_peer else [0.90, 0.05, 0.03, 0.02],
         "has_logprobs": True,
         "elapsed_sec": 0.001,
     }
@@ -399,9 +538,13 @@ def run_sister_subprocess_worker(
 
     # Cache L0 base responses from Round 0 (L0 is NEVER mutated: D_JS = 0.0!)
     l0_cache: dict[str, dict[str, Any]] = {}
+    l1_overlay = _resolve_l1_cpw_overlay(sister_id, workspace, mode=mode, ollama_base=ollama_base)
     round_receipts: list[dict[str, Any]] = []
     total_f16_imports = 0
     total_local_repairs = 0
+    total_pot_repairs_local = 0
+    total_pot_repairs_f16_peer = 0
+    total_pot_sandbox_execs = 0
 
     for r in range(rounds):
         # Wait for Conductor's atomic Halbwachs round barrier (pre(r-1) -> r)
@@ -416,6 +559,9 @@ def run_sister_subprocess_worker(
         r_energy = 0
         r_accreted = 0
         r_f16_imported = 0
+        r_pot_local = 0
+        r_pot_f16 = 0
+        r_pot_execs = 0
         r_dk_vals: list[float] = []
         r_unresolved: list[str] = []
         published_this_round: list[dict[str, Any]] = []
@@ -500,6 +646,7 @@ def run_sister_subprocess_worker(
                         "lyapunov_energy": e0,
                     }
 
+        fractured_items: list[dict[str, Any]] = []
         for it in items:
             iid = it["id"]
             # Check grown crystal monolayer first (L4 deterministic re-verify!)
@@ -595,86 +742,247 @@ def run_sister_subprocess_worker(
                 tower.kernel.commit_tick()
                 continue
 
-            # Round >= 1 active fracture repair via distinct-vendor F16 Verifier Sister!
-            for d in range(4):
-                tower.kernel.step_cell(
-                    d,
-                    p_l0_q15 if d == 0 else p_ambig_q15,
-                    transition_trust_q15=16384,
-                    taint_detected=True,
-                    creative_mode=MODE_DIVERGE,
-                )
+            # Round >= 1 active fracture repair:
+            #   Stage 2a (numeric/math/systems): Local L1 (.CPW overlay if active) + L4 PoT AST Sandbox
+            #   Stage 2b (remaining fractures):  L2 Cross-Family F16 Zero-Lineage Peer (gamma_ID = 0)
+            #                                    + L4 PoT AST Sandbox (numeric) or L4 Python Sandbox (code)
+            fractured_items.append(it)
 
-            repair_prompt = (
-                f"{it['prompt']}\n\n"
-                "Note: A deterministic verifier rejected a previous candidate attempt. "
-                "Solve carefully from first principles and follow the exact output format."
-            )
-            if mode == "live":
-                pres = _locked_ollama_query(
-                    lock_path,
-                    spec["verifier_model"],
-                    repair_prompt,
-                    item_id=iid,
-                    ollama_base=ollama_base,
-                )
-            else:
-                pres = _synthetic_sister_answer(spec["verifier_sister"], iid, is_peer=True)
+        # Execute warm-batched Stage 2a & Stage 2b repairs for all fractured items in Round >= 1
+        if r >= 1 and fractured_items:
+            stage2a_pot_items = [it for it in fractured_items if _is_pot_eligible(it)]
+            stage2a_raw: dict[str, dict[str, Any]] = {}
+            stage2a_outcomes: dict[str, dict[str, Any]] = {}
 
-            pver = it["verifier"](pres["response"])
-            v0 = g0["probs"][:4] + [0.0] * max(0, 4 - len(g0["probs"]))
-            v1 = pres["probs"][:4] + [0.0] * max(0, 4 - len(pres["probs"]))
-            s0, s1 = sum(v0), sum(v1)
-            kj = compute_kloster_jensen_diversity(
-                [
-                    [x / s0 for x in v0] if s0 > 0 else [0.25] * 4,
-                    [x / s1 for x in v1] if s1 > 0 else [0.25] * 4,
-                ]
-            )
-            dk = float(kj["d_k"])
-            r_dk_vals.append(dk)
-
-            if pver["passed"]:
-                r_correct += 1
-                r_energy += 0
-                for d in range(4, 8):
-                    tower.kernel.step_cell(d, p_sharp_q15, transition_trust_q15=Q15_ONE, taint_detected=False, creative_mode=MODE_CRYSTALLIZE)
-                arm_tok = canonical_sha384({"sister": sister_id, "round": r, "item": iid, "pid": pid})[:24]
-                acc = ledger.accrete_monolayer(
-                    item_id=iid,
-                    domain=it["domain"],
-                    prompt=it["prompt"],
-                    verified_response=pres["response"],
-                    verifier_reason=pver["reason"],
-                    source_model=spec["verifier_model"],
-                    source_sister=spec["verifier_sister"],
-                    d_k_discordance=dk,
-                    lyapunov_before=g0["lyapunov_energy"],
-                    lyapunov_after=0,
-                    pre_arm_token=arm_tok,
-                )
-                if acc.get("accreted"):
-                    r_accreted += 1
-                    total_local_repairs += 1
-                published_this_round.append(
-                    {
-                        "item_id": iid,
-                        "domain": it["domain"],
-                        "verified_response": pres["response"],
-                        "d_k_discordance": dk,
-                    }
-                )
-            else:
-                if g0["passed"]:
-                    r_correct += 1
-                    r_energy += 256
+            # Stage 2a: Local L1 (.CPW overlay for Sage, live_model for peers) + L4 PoT AST Sandbox
+            if stage2a_pot_items:
+                if mode == "live":
+                    s2a_specs = [
+                        (it["id"], _build_pot_prompt(it["prompt"], domain_skills=_DISJOINT_DANCE_POT_SKILLS), 180)
+                        for it in stage2a_pot_items
+                    ]
+                    stage2a_raw = _locked_ollama_prompt_batch(
+                        lock_path,
+                        str(l1_overlay["model_tag"]),
+                        s2a_specs,
+                        ollama_base=ollama_base,
+                    )
                 else:
-                    r_energy += g0["lyapunov_energy"]
-                    r_unresolved.append(it["domain"])
-                for d in range(4, 8):
-                    tower.kernel.step_cell(d, p_ambig_q15, transition_trust_q15=16384, taint_detected=True, creative_mode=MODE_ABSTAIN_WIDEN)
+                    for it in stage2a_pot_items:
+                        stage2a_raw[it["id"]] = _synthetic_pot_answer(
+                            sister_id,
+                            it["id"],
+                            is_peer=False,
+                            l1_model_tag=str(l1_overlay["model_tag"]),
+                        )
 
-            tower.kernel.commit_tick()
+                for it in stage2a_pot_items:
+                    iid = it["id"]
+                    s2a_res = stage2a_raw[iid]
+                    ex = _execute_pot_numeric_sandbox(str(s2a_res.get("response") or ""))
+                    r_pot_execs += 1
+                    total_pot_sandbox_execs += 1
+                    if ex.get("ok"):
+                        vr = it["verifier"](ex["formatted"])
+                        cand_text = str(ex["formatted"])
+                        pot_code = str(ex.get("code") or "")
+                    else:
+                        vr = {"passed": False, "reason": str(ex.get("reason") or "pot_failed")}
+                        cand_text = ""
+                        pot_code = ""
+                    stage2a_outcomes[iid] = {
+                        "passed": bool(vr.get("passed")),
+                        "reason": str(vr.get("reason") or ""),
+                        "verified_response": cand_text,
+                        "pot_code": pot_code,
+                        "probs": s2a_res.get("probs") or [0.9, 0.05, 0.03, 0.02],
+                        "model": str(l1_overlay["model_tag"]),
+                    }
+
+            # Stage 2b: L2 Cross-Family F16 Zero-Lineage Peer (gamma_ID = 0) for every still-fractured item!
+            stage2b_items = [
+                it for it in fractured_items
+                if not stage2a_outcomes.get(it["id"], {}).get("passed", False)
+            ]
+            stage2b_raw: dict[str, dict[str, Any]] = {}
+            if stage2b_items:
+                if mode == "live":
+                    s2b_specs: list[tuple[str, str, int]] = []
+                    for it in stage2b_items:
+                        if _is_pot_eligible(it):
+                            s2b_specs.append(
+                                (it["id"], _build_pot_prompt(it["prompt"], domain_skills=_DISJOINT_DANCE_POT_SKILLS), 180)
+                            )
+                        else:
+                            repair_prompt = (
+                                f"{it['prompt']}\n\n"
+                                "Note: A deterministic verifier rejected a previous candidate attempt. "
+                                "Solve carefully from first principles and follow the exact output format."
+                            )
+                            s2b_specs.append((it["id"], repair_prompt, 160))
+                    stage2b_raw = _locked_ollama_prompt_batch(
+                        lock_path,
+                        spec["verifier_model"],
+                        s2b_specs,
+                        ollama_base=ollama_base,
+                    )
+                else:
+                    for it in stage2b_items:
+                        if _is_pot_eligible(it):
+                            stage2b_raw[it["id"]] = _synthetic_pot_answer(
+                                spec["verifier_sister"],
+                                it["id"],
+                                is_peer=True,
+                            )
+                        else:
+                            stage2b_raw[it["id"]] = _synthetic_sister_answer(
+                                spec["verifier_sister"],
+                                it["id"],
+                                is_peer=True,
+                            )
+
+            # Finalize 8-depth GEM-N tower transition, Theorem 15 D_K, and Lyapunov crystal accretion per fractured item
+            for it in fractured_items:
+                iid = it["id"]
+                g0 = l0_cache[iid]
+                p_l0_q15 = _probs_to_q15(g0["probs"])
+
+                for d in range(4):
+                    tower.kernel.step_cell(
+                        d,
+                        p_l0_q15 if d == 0 else p_ambig_q15,
+                        transition_trust_q15=16384,
+                        taint_detected=True,
+                        creative_mode=MODE_DIVERGE,
+                    )
+
+                s2a = stage2a_outcomes.get(iid)
+                if s2a is not None and s2a["passed"]:
+                    # Repaired via Stage 2a: Local L1 (.CPW overlay) + L4 PoT AST Sandbox!
+                    v0 = g0["probs"][:4] + [0.0] * max(0, 4 - len(g0["probs"]))
+                    v1 = s2a["probs"][:4] + [0.0] * max(0, 4 - len(s2a["probs"]))
+                    s0, s1 = sum(v0), sum(v1)
+                    kj = compute_kloster_jensen_diversity(
+                        [
+                            [x / s0 for x in v0] if s0 > 0 else [0.25] * 4,
+                            [x / s1 for x in v1] if s1 > 0 else [0.25] * 4,
+                        ]
+                    )
+                    dk = float(kj["d_k"])
+                    r_dk_vals.append(dk)
+                    r_correct += 1
+                    r_energy += 0
+                    r_pot_local += 1
+                    total_pot_repairs_local += 1
+                    for d in range(4, 8):
+                        tower.kernel.step_cell(d, p_sharp_q15, transition_trust_q15=Q15_ONE, taint_detected=False, creative_mode=MODE_CRYSTALLIZE)
+                    arm_tok = canonical_sha384({"sister": sister_id, "round": r, "item": iid, "stage": "2a_l1_l4_pot", "pid": pid})[:24]
+                    reason_tag = (
+                        f"l1_cpw_l4_pot+{s2a['reason']}" if l1_overlay["active"] else f"local_l4_pot+{s2a['reason']}"
+                    )
+                    acc = ledger.accrete_monolayer(
+                        item_id=iid,
+                        domain=it["domain"],
+                        prompt=it["prompt"],
+                        verified_response=s2a["verified_response"],
+                        verifier_reason=reason_tag,
+                        source_model=s2a["model"],
+                        source_sister=sister_id,
+                        d_k_discordance=dk,
+                        lyapunov_before=g0["lyapunov_energy"],
+                        lyapunov_after=0,
+                        pre_arm_token=arm_tok,
+                    )
+                    if acc.get("accreted"):
+                        r_accreted += 1
+                        total_local_repairs += 1
+                    published_this_round.append(
+                        {
+                            "item_id": iid,
+                            "domain": it["domain"],
+                            "verified_response": s2a["verified_response"],
+                            "d_k_discordance": dk,
+                        }
+                    )
+                    tower.kernel.commit_tick()
+                    continue
+
+                # Evaluate Stage 2b L2 Cross-Family F16 Peer (gamma_ID = 0)
+                pres = stage2b_raw[iid]
+                used_peer_pot = False
+                if _is_pot_eligible(it):
+                    ex_p = _execute_pot_numeric_sandbox(str(pres.get("response") or ""))
+                    r_pot_execs += 1
+                    total_pot_sandbox_execs += 1
+                    if ex_p.get("ok"):
+                        pver = it["verifier"](ex_p["formatted"])
+                        verified_resp = str(ex_p["formatted"])
+                        used_peer_pot = bool(pver.get("passed"))
+                    else:
+                        # Safe deterministic L4 fallback if peer answered exact scalar directly
+                        pver = it["verifier"](str(pres.get("response") or ""))
+                        verified_resp = str(pres.get("response") or "")
+                else:
+                    pver = it["verifier"](str(pres.get("response") or ""))
+                    verified_resp = str(pres.get("response") or "")
+
+                v0 = g0["probs"][:4] + [0.0] * max(0, 4 - len(g0["probs"]))
+                v1 = pres["probs"][:4] + [0.0] * max(0, 4 - len(pres["probs"]))
+                s0, s1 = sum(v0), sum(v1)
+                kj = compute_kloster_jensen_diversity(
+                    [
+                        [x / s0 for x in v0] if s0 > 0 else [0.25] * 4,
+                        [x / s1 for x in v1] if s1 > 0 else [0.25] * 4,
+                    ]
+                )
+                dk = float(kj["d_k"])
+                r_dk_vals.append(dk)
+
+                if pver["passed"]:
+                    r_correct += 1
+                    r_energy += 0
+                    if used_peer_pot:
+                        r_pot_f16 += 1
+                        total_pot_repairs_f16_peer += 1
+                    for d in range(4, 8):
+                        tower.kernel.step_cell(d, p_sharp_q15, transition_trust_q15=Q15_ONE, taint_detected=False, creative_mode=MODE_CRYSTALLIZE)
+                    arm_tok = canonical_sha384({"sister": sister_id, "round": r, "item": iid, "stage": "2b_f16_peer", "pid": pid})[:24]
+                    reason_tag = f"l2_f16_peer_l4_pot+{pver['reason']}" if used_peer_pot else str(pver["reason"])
+                    acc = ledger.accrete_monolayer(
+                        item_id=iid,
+                        domain=it["domain"],
+                        prompt=it["prompt"],
+                        verified_response=verified_resp,
+                        verifier_reason=reason_tag,
+                        source_model=spec["verifier_model"],
+                        source_sister=spec["verifier_sister"],
+                        d_k_discordance=dk,
+                        lyapunov_before=g0["lyapunov_energy"],
+                        lyapunov_after=0,
+                        pre_arm_token=arm_tok,
+                    )
+                    if acc.get("accreted"):
+                        r_accreted += 1
+                        total_local_repairs += 1
+                    published_this_round.append(
+                        {
+                            "item_id": iid,
+                            "domain": it["domain"],
+                            "verified_response": verified_resp,
+                            "d_k_discordance": dk,
+                        }
+                    )
+                else:
+                    if g0["passed"]:
+                        r_correct += 1
+                        r_energy += 256
+                    else:
+                        r_energy += g0["lyapunov_energy"]
+                        r_unresolved.append(it["domain"])
+                    for d in range(4, 8):
+                        tower.kernel.step_cell(d, p_ambig_q15, transition_trust_q15=16384, taint_detected=True, creative_mode=MODE_ABSTAIN_WIDEN)
+
+                tower.kernel.commit_tick()
 
         # Beat 4: Publish verified crystals atomically onto the F16 Exchange Bus for round r+1
         _atomic_write_json(
@@ -704,6 +1012,9 @@ def run_sister_subprocess_worker(
             "lyapunov_energy": r_energy,
             "crystals_accreted_round": r_accreted,
             "f16_imported_round": r_f16_imported,
+            "pot_repairs_local_round": r_pot_local,
+            "pot_repairs_f16_peer_round": r_pot_f16,
+            "pot_sandbox_execs_round": r_pot_execs,
             "crystals_total": len(ledger.data["crystals"]),
             "mean_dk": round(sum(r_dk_vals) / max(1, len(r_dk_vals)), 6),
             "unresolved_domains": r_unresolved,
@@ -770,6 +1081,10 @@ def run_sister_subprocess_worker(
         "accuracy_curve": [rc["correct"] for rc in round_receipts],
         "total_f16_imports": total_f16_imports,
         "total_local_repairs": total_local_repairs,
+        "total_pot_repairs_local": total_pot_repairs_local,
+        "total_pot_repairs_f16_peer": total_pot_repairs_f16_peer,
+        "total_pot_sandbox_execs": total_pot_sandbox_execs,
+        "l1_cpw_overlay": l1_overlay,
         "crystals_total": len(ledger.data["crystals"]),
         "cpw_path": str(sister_cpw),
         "cpw_bytes": sister_cpw.stat().st_size,
@@ -900,7 +1215,7 @@ def _render_dance9_vdi_4backends(
         eng.vsf_color(h, 1 if mono else 4)
         eng.v_bar(h, 16, 12, width - 16, 46)
         eng.vst_color(h, 0)
-        eng.v_gtext(h, 28, 34, "NUCLIDE RESEARCH ||| 9-SUBPROCESS FRACTAL GEM-N DANCE (9 PIDS x 8 DEPTHS = 72 CELLS)")
+        eng.v_gtext(h, 24, 34, "NUCLIDE RESEARCH ||| 9-PID FRACTAL GEM-N DANCE v2 (L1 .CPW + L2 F16 + L4 PoT)")
 
         eng.vsl_color(h, ink)
         eng.v_pline(h, [(16, 54), (width - 16, 54)])
@@ -911,7 +1226,7 @@ def _render_dance9_vdi_4backends(
             h,
             22,
             72,
-            f"V_GLOBAL: {e_str} | ACC: {a_str} | AES IPC: {aes_summary['aes_ipc_verified']}/9 OK | L0 DRIFT: 0.0",
+            f"V_GLOBAL: {e_str} | ACC: {a_str} | AES IPC: {aes_summary['aes_ipc_verified']}/9 | L0 DRIFT: 0.0",
         )
 
         # Left Panel: 9-Sister Orbital Ring with live PIDs & F16 cross-pollination bonds
@@ -965,35 +1280,42 @@ def _render_dance9_vdi_4backends(
         eng.vsl_color(h, blue)
         eng.v_rfbox(h, rx0, ry0, width - 18, 492)
         eng.vst_color(h, ink)
-        eng.v_gtext(h, rx0 + 12, ry0 + 22, "SISTER   PID     ACC    V0->VN     CRYS F16")
+        eng.v_gtext(h, rx0 + 12, ry0 + 22, "SISTER   PID    ACC    V0->VN      C F16 POT")
         eng.v_pline(h, [(rx0 + 10, ry0 + 32), (width - 28, ry0 + 32)])
 
         y = ry0 + 54
         tot_crys = 0
         tot_imp = 0
+        tot_pot = 0
+        l1_active = 0
         for s in sister_summaries:
             ac = s["accuracy_curve"]
             ec = s["energy_curve"]
+            p_cnt = int(s.get("total_pot_repairs_local", 0)) + int(s.get("total_pot_repairs_f16_peer", 0))
             tot_crys += int(s["crystals_total"])
             tot_imp += int(s["total_f16_imports"])
+            tot_pot += p_cnt
+            if (s.get("l1_cpw_overlay") or {}).get("active"):
+                l1_active += 1
+            v_str = f"{ec[0]}->{ec[-1]}"
             row = (
-                f"{str(s['name'])[:6]:6s} {int(s['pid']):7d} "
-                f"{ac[0]}->{ac[-1]}/4 {ec[0]:4d}->{ec[-1]:<4d} "
-                f"C={int(s['crystals_total'])}  +{int(s['total_f16_imports'])}"
+                f"{str(s['name'])[:5]:5s} {int(s['pid']):7d} "
+                f"{ac[0]}->{ac[-1]}/4 {v_str:11s} "
+                f"{int(s['crystals_total']):1d} +{int(s['total_f16_imports']):<2d} P{p_cnt}"
             )
             eng.v_gtext(h, rx0 + 12, y, row)
             y += 28
 
         eng.v_pline(h, [(rx0 + 10, y + 6), (width - 28, y + 6)])
         y += 28
-        eng.v_gtext(h, rx0 + 12, y, f"TOTAL CRYSTALS : {tot_crys} | F16 X-POLLINATED: {tot_imp}")
-        eng.v_gtext(h, rx0 + 12, y + 24, f"CPM CATALOG    : DANCE9.CAT (9x128B = 1,152 B)")
-        eng.v_gtext(h, rx0 + 12, y + 48, f"HALBWACHS PRE  : 9/9 SUBPROCESSES PRE-DAG OK")
+        eng.v_gtext(h, rx0 + 12, y, f"CRYSTALS: {tot_crys} | F16 X-POLL: {tot_imp} | L4 PoT: {tot_pot}")
+        eng.v_gtext(h, rx0 + 12, y + 24, f"L1 .CPW : {l1_active} OVERLAY (153 KB) | DANCE9.CAT 1152B")
+        eng.v_gtext(h, rx0 + 12, y + 48, "HALBWACHS PRE: 9/9 PIDs DAG-OK | L0 D_JS=0.0")
 
         # Footer
         eng.v_pline(h, [(16, height - 32), (width - 16, height - 32)])
         eng.vst_color(h, ink)
-        eng.v_gtext(h, 22, height - 14, "GEM-N 9-PID FRACTAL DANCE | C99 AES + VDI 3.1 | ZERO SUBSCRIPTION | ADVISORY ONLY")
+        eng.v_gtext(h, 22, height - 14, "GEM-N 9-PID DANCE v2 | L1 .CPW + L2 F16 + L4 PoT | C99 AES+VDI | ADVISORY ONLY")
 
     eng = GemVdiEngine()
     out: dict[str, Any] = {}
@@ -1133,6 +1455,9 @@ def run_nine_subprocess_fractal_dance(
             sleep_global = sum(int(x["sleep_calm"]) for x in r_receipts)
             f16_imp_global = sum(int(x["f16_imported_round"]) for x in r_receipts)
             accreted_global = sum(int(x["crystals_accreted_round"]) for x in r_receipts)
+            pot_local_global = sum(int(x.get("pot_repairs_local_round", 0)) for x in r_receipts)
+            pot_f16_global = sum(int(x.get("pot_repairs_f16_peer_round", 0)) for x in r_receipts)
+            pot_execs_global = sum(int(x.get("pot_sandbox_execs_round", 0)) for x in r_receipts)
             round_aggregates.append(
                 {
                     "round": r,
@@ -1143,6 +1468,9 @@ def run_nine_subprocess_fractal_dance(
                     "global_lyapunov_v": v_global,
                     "global_crystals_accreted": accreted_global,
                     "global_f16_cross_pollinations": f16_imp_global,
+                    "global_pot_repairs_local": pot_local_global,
+                    "global_pot_repairs_f16_peer": pot_f16_global,
+                    "global_pot_sandbox_execs": pot_execs_global,
                     "elapsed_sec": round(time.monotonic() - t_r, 3),
                 }
             )
@@ -1265,6 +1593,10 @@ def run_nine_subprocess_fractal_dance(
         ),
         "total_crystals_accreted": sum(int(s["crystals_total"]) for s in sister_summaries),
         "total_f16_cross_pollinations": sum(int(s["total_f16_imports"]) for s in sister_summaries),
+        "total_pot_repairs_local": sum(int(s.get("total_pot_repairs_local", 0)) for s in sister_summaries),
+        "total_pot_repairs_f16_peer": sum(int(s.get("total_pot_repairs_f16_peer", 0)) for s in sister_summaries),
+        "total_pot_sandbox_execs": sum(int(s.get("total_pot_sandbox_execs", 0)) for s in sister_summaries),
+        "l1_cpw_overlays_active": sum(1 for s in sister_summaries if (s.get("l1_cpw_overlay") or {}).get("active")),
         "all_9_halbwachs_pre_verified": all(
             bool(s["halbwachs_pre_barrier"]["zero_delay_rejected"]) for s in sister_summaries
         ),

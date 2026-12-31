@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B14 proofs
+    # SymPy B1-B15 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 14 and data["total"] == 14
+    assert data["all_proved"] is True and data["passed"] == 15 and data["total"] == 15
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -781,8 +781,13 @@ def test_gem_n_9proc_fractal_dance_e2e(tmp_path: Path) -> None:
     assert rep["global_accuracy_curve"][-1] > rep["global_accuracy_curve"][0]
     assert rep["global_accuracy_curve"][-1] == rep["global_total_items"]
     assert rep["global_energy_curve"][-1] == 0
+    assert rep["contract"] == "nuclide-gem-n-9proc-fractal-dance/v2.0"
     assert rep["total_crystals_accreted"] > 0
     assert rep["total_f16_cross_pollinations"] > 0
+    assert rep["total_pot_repairs_local"] >= 1
+    assert rep["total_pot_repairs_f16_peer"] >= 1
+    assert rep["total_pot_sandbox_execs"] >= 2
+    assert rep["l1_cpw_overlays_active"] >= 1
     assert rep["all_9_halbwachs_pre_verified"] is True
     assert rep["global_l0_djs_drift"] == 0.0
 
