@@ -170,11 +170,24 @@ ADW_SETTINGS_CSS = """
     background: alpha(@theme_fg_color, 0.08);
     background-image: none;
     box-shadow: none;
+    color: alpha(@theme_fg_color, 0.92);
     font-size: 12.5px;
     font-weight: 600;
 }
+.gem-adw-pill-btn label {
+    color: alpha(@theme_fg_color, 0.92);
+}
 .gem-adw-pill-btn:hover {
     background: alpha(@theme_fg_color, 0.14);
+}
+.gem-os-settings-root combobox button,
+.gem-os-settings-root combobox button label,
+.gem-os-settings-root combobox cellview {
+    color: alpha(@theme_fg_color, 0.92);
+}
+.gem-os-settings-root scale highlight {
+    background: #E11D48;
+    border-color: #E11D48;
 }
 .gem-adw-suggested-btn {
     padding: 6px 18px;

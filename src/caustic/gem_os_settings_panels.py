@@ -376,38 +376,12 @@ def build_os_settings_panel(
         return disp_panel.widget, disp_panel.refresh
 
     if category == "sound":
-        vol_lbl = _info_lbl("PipeWire audio sink ready.")
+        from .gem_sound_settings import UbuntuSoundSettingsPanel
 
-        def _refresh_vol(force: bool = False) -> None:
-            vol_lbl.set_text(_cached_run_text(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], default="PipeWire audio sink ready.", force=force))
-
-        ctrl_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-
-        def _vol_cmd(args: list[str]) -> None:
-            if not _in_test_runner():
-                _safe_run_text(["wpctl", *args])
-                _refresh_vol(True)
-
-        for lbl, args in (
-            ("Mute / Unmute", ["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
-            ("Vol -5%", ["set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"]),
-            ("Vol +5%", ["set-volume", "@DEFAULT_AUDIO_SINK@", "5%+"]),
-        ):
-            b = Gtk.Button(label=lbl)
-            b.set_can_focus(False)
-            b.get_style_context().add_class("gem-os-seg-btn")
-            b.connect("clicked", lambda _w, a=args: _vol_cmd(a))
-            ctrl_row.pack_start(b, False, False, 0)
-        ctrl_row.pack_start(_gcc_btn("Full Audio Mixer...", "sound"), False, False, 0)
-        return wrap_page(
-            "Sound",
-            "PipeWire output volume, microphone input, and 5-band Lume audio tuning.",
-            "settings",
-            (
-                pref_card("Default Output Level", "Live PipeWire sink status.", vol_lbl),
-                pref_card("Quick Audio Controls", "Adjust default system output volume cleanly.", ctrl_row, stacked=True),
-            ),
-        ), lambda: _refresh_vol(False)
+        pin_btn = make_pin_button("settings") if make_pin_button is not None else None
+        snd_panel = UbuntuSoundSettingsPanel(pin_button=pin_btn)
+        snd_panel.widget._sound_panel = snd_panel
+        return snd_panel.widget, snd_panel.refresh
 
     if category == "power":
         hw = probe_system_hardware_summary()
