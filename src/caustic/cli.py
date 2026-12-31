@@ -4721,7 +4721,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Action: list, summon, show, self-author, mood, desktop, hud, room, style-gem, restore-gem, export, import, smoke, or delete.",
     )
     st_sanc.add_argument("target", nargs="?", default="", help="Model ID (summon), mood ID (mood), desktop op (enable|sync|restore|status|daemon|hotkeys|remix|pin|pins|wallpaper-env), partner ID, or bundle path.")
-    st_sanc.add_argument("--theme", default="ruby", choices=["ruby", "obsidian", "classic"], help="VDI palette for live GEM Wallpaper Presentation Environment.")
+    st_sanc.add_argument("--theme", default="aurora", choices=["aurora", "obsidian", "classic", "ruby"], help="Palette for live GEM Computer Wallpaper.")
     st_sanc.add_argument("--monitor", type=int, default=0, help="Monitor index for live GEM Wallpaper Presentation Environment.")
     st_sanc.add_argument("--surface", default="computer", choices=["computer", "aes_vdi", "rome_os", "sanctuary"], help="Initial surface for live GEM Computer Wallpaper.")
     st_sanc.add_argument("--tag", default="spark", help="Tag for Shared Space pin (spark, focus, mood, question, note).")
@@ -4788,7 +4788,7 @@ def build_parser() -> argparse.ArgumentParser:
     st_comp.add_argument("--focus", default="", help="Focus app label for say (desk|terminal|notes|files|inbox|aes_vdi).")
     st_comp.add_argument("--author", default="", help="Author label for drop/outbox.")
     st_comp.add_argument("--actor", default="ai", help="Actor label for command ledger (ai|human).")
-    st_comp.add_argument("--theme", default="ruby", choices=["ruby", "obsidian", "classic"], help="Theme on launch.")
+    st_comp.add_argument("--theme", default="aurora", choices=["aurora", "obsidian", "classic", "ruby"], help="Theme on launch.")
     st_comp.add_argument("--surface", default="computer", choices=["computer", "aes_vdi", "rome_os", "sanctuary"], help="Surface on launch.")
     st_comp.add_argument("--monitor", type=int, default=0, help="Monitor index on launch.")
     st_comp.add_argument("--out", default="", help="Output PNG path for snapshot/launch screenshot.")
@@ -8543,7 +8543,7 @@ def cmd_sanctuary(args: argparse.Namespace) -> int:
             from .gem_desktop_presence import launch_gem_wallpaper_presentation_env
 
             return launch_gem_wallpaper_presentation_env(
-                theme=str(getattr(args, "theme", "ruby") or "ruby"),
+                theme=str(getattr(args, "theme", "aurora") or "aurora"),
                 monitor_index=int(getattr(args, "monitor", 0) or 0),
                 start_surface=str(getattr(args, "surface", "computer") or "computer"),
                 store=st,
@@ -8607,7 +8607,7 @@ def cmd_computer(args: argparse.Namespace) -> int:
         from .gem_desktop_presence import launch_gem_wallpaper_presentation_env
 
         return launch_gem_wallpaper_presentation_env(
-            theme=str(getattr(args, "theme", "ruby") or "ruby"),
+            theme=str(getattr(args, "theme", "aurora") or "aurora"),
             monitor_index=int(getattr(args, "monitor", 0) or 0),
             start_surface=str(getattr(args, "surface", "computer") or "computer"),
             screenshot_out=str(getattr(args, "out", "") or ""),
@@ -8666,7 +8666,7 @@ def cmd_computer(args: argparse.Namespace) -> int:
     elif act == "surface":
         params["surface"] = args.arg1 or "computer"
     elif act == "theme":
-        params["theme"] = args.arg1 or "ruby"
+        params["theme"] = args.arg1 or "aurora"
     elif act == "autonomy":
         params["mode"] = args.arg1 or "collaborator"
     elif act == "vdi":

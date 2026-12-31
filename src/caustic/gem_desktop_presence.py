@@ -1803,7 +1803,27 @@ def launch_sanctuary_spotlight_hud(
     return 0
 
 
-# Ruby Velvet 16-color VDI 3.1 LUT (1000-scale RGB) for live GEM Wallpaper Presentation Environment
+# Aurora Chill 16-color VDI 3.1 LUT (1000-scale RGB) - Super-Future Twilight Glass & Glacier Sky
+AURORA_CHILL_VDI_RGB1000: dict[int, tuple[int, int, int]] = {
+    0: (55, 102, 184),     # Window client deep glacier (#0E1A2F)
+    1: (922, 957, 1000),   # Soft cloud-white ink (#EBF4FF)
+    2: (984, 443, 522),    # Gentle Coral alert (#FB7185)
+    3: (176, 831, 749),    # Aurora Mint verified (#2DD4BF)
+    4: (220, 741, 973),    # Glacier Cyan primary (#38BDF8)
+    5: (655, 545, 980),    # Twilight Lavender highlight (#A78BFA)
+    6: (992, 902, 541),    # Soft Starlight gold (#FDE68A)
+    7: (490, 827, 988),    # Optical Ice sky (#7DD3FC)
+    8: (90, 153, 259),     # Window chrome slate (#172742)
+    9: (35, 67, 122),      # Deep Twilight Sky desktop (#09111F)
+    10: (67, 125, 220),    # Frosted Menu bar (#112038)
+    11: (86, 157, 267),    # Inset glass card (#162844)
+    12: (8, 518, 780),     # Deep Glacier Accent (#0284C7)
+    13: (580, 639, 722),   # Misty Horizon Slate (#94A3B8)
+    14: (220, 741, 973),   # Crisp Sky Border (#38BDF8)
+    15: (43, 82, 149),     # Slide Stage (#0B1526)
+}
+
+# Ruby Velvet 16-color VDI 3.1 LUT (1000-scale RGB) - Optional Nocturne palette
 RUBY_VELVET_VDI_RGB1000: dict[int, tuple[int, int, int]] = {
     0: (98, 22, 46),       # Window client velvet (#19060C)
     1: (1000, 894, 914),   # Warm bone ink (#FFE4E9)
@@ -1824,9 +1844,9 @@ RUBY_VELVET_VDI_RGB1000: dict[int, tuple[int, int, int]] = {
 }
 
 
-def apply_vdi_wallpaper_theme(aes_view: Any, theme_name: str = "ruby") -> str:
-    """Apply Ruby Velvet, Obsidian, or Classic Teal palette live into the C99 VDI 3.1 LUT."""
-    t = str(theme_name or "ruby").strip().lower()
+def apply_vdi_wallpaper_theme(aes_view: Any, theme_name: str = "aurora") -> str:
+    """Apply Aurora Chill, Obsidian, Classic Teal, or Ruby palette live into the C99 VDI 3.1 LUT."""
+    t = str(theme_name or "aurora").strip().lower()
     desk = getattr(aes_view, "desktop", None)
     if desk is None:
         return t
@@ -1836,10 +1856,15 @@ def apply_vdi_wallpaper_theme(aes_view: Any, theme_name: str = "ruby") -> str:
     elif t == "obsidian":
         if desk.theme != "obsidian":
             desk.execute_action("vdi:theme")
-    else:
-        t = "ruby"
+    elif t == "ruby":
         desk.theme = "obsidian"
         for idx, (r, g, b) in RUBY_VELVET_VDI_RGB1000.items():
+            desk.vdi.vs_color(desk._wk_handle, idx, r, g, b)
+        desk.render()
+    else:
+        t = "aurora"
+        desk.theme = "obsidian"
+        for idx, (r, g, b) in AURORA_CHILL_VDI_RGB1000.items():
             desk.vdi.vs_color(desk._wk_handle, idx, r, g, b)
         desk.render()
     try:
@@ -1851,7 +1876,7 @@ def apply_vdi_wallpaper_theme(aes_view: Any, theme_name: str = "ruby") -> str:
 
 def launch_gem_wallpaper_presentation_env(
     *,
-    theme: str = "ruby",
+    theme: str = "aurora",
     monitor_index: int = 0,
     start_surface: str = "computer",
     store: ResearchPartnerStore | None = None,
@@ -1900,7 +1925,7 @@ def launch_gem_wallpaper_presentation_env(
     st = store or ResearchPartnerStore()
     active_p = st.get_active_partner() or st.list_partners()[0]
     norm_surface = start_surface if start_surface in ("computer", "aes_vdi", "rome_os", "sanctuary") else "computer"
-    norm_theme = theme if theme in ("ruby", "obsidian", "classic") else "ruby"
+    norm_theme = theme if theme in ("aurora", "obsidian", "classic", "ruby") else "aurora"
     kernel = GemComputerKernel(
         root_dir=computer_root,
         owner_name="Antigravity",
@@ -1919,15 +1944,57 @@ def launch_gem_wallpaper_presentation_env(
             + GEM_COMPUTER_CSS
             + """
             .gem-wp-bar {
-                padding: 4px 10px;
-                border-bottom: 1px solid alpha(#ec4899, 0.35);
-                background: linear-gradient(90deg, alpha(#dc143c, 0.18), alpha(#0b0b0d, 0.92), alpha(#3b82f6, 0.16));
+                padding: 6px 12px;
+                border-bottom: 1px solid alpha(#7DD3FC, 0.24);
+                background: linear-gradient(95deg, alpha(#38BDF8, 0.16), alpha(#0B1526, 0.94), alpha(#2DD4BF, 0.14), alpha(#A78BFA, 0.14));
+            }
+            .gem-wp-bar .gem-rp-title {
+                color: #E0F2FE;
+                letter-spacing: 0.8px;
+            }
+            .gem-wp-bar .gem-rp-chip {
+                border-radius: 999px;
+                border: 1px solid alpha(#7DD3FC, 0.24);
+                background: alpha(#122036, 0.72);
+                color: #CBD5E1;
+                padding: 4px 11px;
+            }
+            .gem-wp-bar .gem-rp-chip:hover {
+                border-color: alpha(#38BDF8, 0.55);
+                color: #F0F9FF;
+            }
+            .gem-wp-bar .gem-rp-chip-active {
+                background: linear-gradient(135deg, alpha(#38BDF8, 0.28), alpha(#2DD4BF, 0.22));
+                border-color: alpha(#38BDF8, 0.70);
+                color: #F0F9FF;
+            }
+            .gem-wp-bar .gem-rp-btn-primary,
+            .gem-comp-root .gem-rp-btn-primary {
+                border-radius: 999px;
+                background: linear-gradient(135deg, #0284C7, #0D9488);
+                border: 1px solid alpha(#7DD3FC, 0.55);
+                color: #F0F9FF;
+            }
+            .gem-wp-bar .gem-rp-btn,
+            .gem-comp-root .gem-rp-btn {
+                border-radius: 999px;
+                background: alpha(#162844, 0.86);
+                border: 1px solid alpha(#7DD3FC, 0.30);
+                color: #E0F2FE;
+            }
+            .gem-wp-bar .gem-rp-btn-stop,
+            .gem-comp-root .gem-rp-btn-stop {
+                border-radius: 999px;
+                background: alpha(#FB7185, 0.16);
+                border: 1px solid alpha(#FB7185, 0.45);
+                color: #FECDD3;
             }
             .gem-wp-dock-spacer {
                 min-height: 62px;
-                padding: 0 12px;
-                border-top: 1px solid alpha(@theme_fg_color, 0.10);
-                background: alpha(#0D0008, 0.94);
+                padding: 0 14px;
+                border-top: 1px solid alpha(#7DD3FC, 0.16);
+                background: alpha(#09111F, 0.96);
+                color: #94A3B8;
             }
             """
         )
@@ -2137,7 +2204,7 @@ def launch_gem_wallpaper_presentation_env(
             else:
                 ctx.remove_class("gem-rp-chip-active")
 
-    for pname, plbl in (("classic", "Classic"), ("obsidian", "Obsidian"), ("ruby", "Ruby")):
+    for pname, plbl in (("ruby", "Ruby"), ("classic", "Classic"), ("obsidian", "Obsidian"), ("aurora", "Aurora Chill")):
         pb_btn = Gtk.Button(label=plbl)
         pb_btn.set_relief(Gtk.ReliefStyle.NONE)
         pb_btn.get_style_context().add_class("gem-rp-chip")
@@ -2172,7 +2239,7 @@ def launch_gem_wallpaper_presentation_env(
                 sw, sh = max(ww, int(alloc.width)), max(wh, int(alloc.height))
                 surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sw, sh)
                 cr = cairo.Context(surf)
-                cr.set_source_rgb(0.051, 0.0, 0.031)
+                cr.set_source_rgb(0.035, 0.067, 0.122)
                 cr.paint()
                 win.draw(cr)
                 surf.write_to_png(str(out_p))
@@ -2209,7 +2276,7 @@ def launch_gem_wallpaper_presentation_env(
             if verb == "set_surface" and resp.get("ok"):
                 _switch_surface(str(resp.get("surface") or "computer"), persist=False)
             elif verb == "set_theme" and resp.get("ok"):
-                _set_vdi_pal(str(resp.get("theme") or "ruby"), persist=False)
+                _set_vdi_pal(str(resp.get("theme") or "aurora"), persist=False)
             elif verb == "set_autonomy" and resp.get("ok"):
                 _syncing_auto["busy"] = True
                 try:

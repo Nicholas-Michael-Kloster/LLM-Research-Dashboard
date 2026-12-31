@@ -235,7 +235,7 @@ class GemComputerKernel:
         *,
         owner_name: str = "Antigravity",
         initial_surface: str = "computer",
-        initial_theme: str = "ruby",
+        initial_theme: str = "aurora",
     ) -> None:
         self.root_dir: Path = (Path(root_dir).expanduser() if root_dir is not None else default_computer_root()).resolve()
         self.owner_name: str = _clean_text(owner_name, 48) or "Antigravity"
@@ -251,7 +251,7 @@ class GemComputerKernel:
 
         # Runtime state
         self._surface: str = initial_surface if initial_surface in ("computer", "aes_vdi", "rome_os", "sanctuary") else "computer"
-        self._theme: str = initial_theme if initial_theme in ("ruby", "obsidian", "classic") else "ruby"
+        self._theme: str = initial_theme if initial_theme in ("aurora", "obsidian", "classic", "ruby") else "aurora"
         self._autonomy: str = "collaborator"
         self._active_file: str = "notes/scratchpad.md"
         self._presence: dict[str, Any] = {
@@ -360,7 +360,7 @@ class GemComputerKernel:
                 if isinstance(data, Mapping):
                     if data.get("autonomy") in AUTONOMY_MODES:
                         self._autonomy = str(data["autonomy"])
-                    if data.get("theme") in ("ruby", "obsidian", "classic"):
+                    if data.get("theme") in ("aurora", "obsidian", "classic", "ruby"):
                         self._theme = str(data["theme"])
                     if data.get("surface") in ("computer", "aes_vdi", "rome_os", "sanctuary"):
                         self._surface = str(data["surface"])
@@ -583,7 +583,7 @@ class GemComputerKernel:
             elif kind == "surface":
                 self._surface = str(before.get("surface") or "computer")
             elif kind == "theme":
-                self._theme = str(before.get("theme") or "ruby")
+                self._theme = str(before.get("theme") or "aurora")
 
             self._save_persisted_state()
             undo_rec = self._record_command(
@@ -956,7 +956,7 @@ class GemComputerKernel:
     def set_theme(self, theme: str, *, actor: str = "ai") -> dict[str, Any]:
         with self._lock:
             t = str(theme or "").strip().lower()
-            if t not in ("ruby", "obsidian", "classic"):
+            if t not in ("aurora", "obsidian", "classic", "ruby"):
                 return {"ok": False, "error": f"Invalid theme '{theme}'.", "constitutional": constitutional_metadata()}
             before = {"kind": "theme", "theme": self._theme}
             self._theme = t
@@ -1536,77 +1536,96 @@ def send_gem_computer_rpc(
 # ---------------------------------------------------------------------------
 
 GEM_COMPUTER_CSS: str = """
+/* Default: Aurora Chill (Super-Future Twilight Glass & Glacier Sky) */
 .gem-comp-root {
-    background: #0D0008;
-    color: #FFE4E9;
+    background: linear-gradient(155deg, #09111F 0%, #0E1B30 50%, #0F2032 100%);
+    color: #EBF4FF;
 }
 .gem-comp-root.theme-obsidian {
-    background: #0B0B0F;
+    background: linear-gradient(155deg, #0B0D13 0%, #111622 100%);
     color: #F3F4F6;
 }
 .gem-comp-root.theme-classic {
-    background: #072A2E;
+    background: linear-gradient(155deg, #062529 0%, #0A373C 100%);
     color: #ECFEFF;
 }
+.gem-comp-root.theme-ruby {
+    background: #0D0008;
+    color: #FFE4E9;
+}
 .gem-comp-pane {
+    background: alpha(#122036, 0.88);
+    border: 1px solid alpha(#7DD3FC, 0.26);
+    border-radius: 12px;
+    margin: 7px;
+}
+.gem-comp-root.theme-obsidian .gem-comp-pane {
+    background: alpha(#121621, 0.94);
+    border: 1px solid alpha(#60A5FA, 0.34);
+}
+.gem-comp-root.theme-classic .gem-comp-pane {
+    background: alpha(#0B3A3E, 0.92);
+    border: 1px solid alpha(#22D3EE, 0.42);
+}
+.gem-comp-root.theme-ruby .gem-comp-pane {
     background: alpha(#19060C, 0.94);
     border: 1px solid alpha(#DC143C, 0.52);
     border-radius: 6px;
-    margin: 5px;
-}
-.gem-comp-root.theme-obsidian .gem-comp-pane {
-    background: alpha(#12141C, 0.95);
-    border: 1px solid alpha(#3B82F6, 0.48);
-}
-.gem-comp-root.theme-classic .gem-comp-pane {
-    background: alpha(#0B3A3E, 0.94);
-    border: 1px solid alpha(#22D3EE, 0.50);
 }
 .gem-comp-pane-hdr {
-    padding: 6px 10px;
-    background: linear-gradient(90deg, alpha(#4A0516, 0.95), alpha(#25040E, 0.92));
-    border-bottom: 1px solid alpha(#FF6B9D, 0.32);
+    padding: 8px 14px;
+    border-radius: 11px 11px 0 0;
+    background: linear-gradient(95deg, alpha(#38BDF8, 0.16), alpha(#2DD4BF, 0.11), alpha(#A78BFA, 0.13));
+    border-bottom: 1px solid alpha(#7DD3FC, 0.20);
 }
 .gem-comp-root.theme-obsidian .gem-comp-pane-hdr {
-    background: linear-gradient(90deg, alpha(#172554, 0.85), alpha(#111827, 0.92));
-    border-bottom: 1px solid alpha(#60A5FA, 0.32);
+    background: linear-gradient(90deg, alpha(#172554, 0.82), alpha(#111827, 0.92));
+    border-bottom: 1px solid alpha(#60A5FA, 0.28);
 }
 .gem-comp-root.theme-classic .gem-comp-pane-hdr {
     background: linear-gradient(90deg, alpha(#0F4C52, 0.95), alpha(#083344, 0.92));
-    border-bottom: 1px solid alpha(#67E8F9, 0.32);
+    border-bottom: 1px solid alpha(#67E8F9, 0.30);
+}
+.gem-comp-root.theme-ruby .gem-comp-pane-hdr {
+    border-radius: 5px 5px 0 0;
+    background: linear-gradient(90deg, alpha(#4A0516, 0.95), alpha(#25040E, 0.92));
+    border-bottom: 1px solid alpha(#FF6B9D, 0.32);
 }
 .gem-comp-pane-title {
     font-family: monospace;
     font-weight: 700;
     font-size: 12px;
-    letter-spacing: 0.6px;
+    letter-spacing: 0.7px;
+    color: #E0F2FE;
+}
+.gem-comp-root.theme-ruby .gem-comp-pane-title {
     color: #FFE4E9;
 }
 .gem-comp-status-pill {
-    padding: 2px 8px;
+    padding: 3px 10px;
     border-radius: 999px;
     font-family: monospace;
     font-size: 11px;
     font-weight: 700;
-    background: alpha(#10B981, 0.22);
-    color: #6EE7B7;
-    border: 1px solid alpha(#10B981, 0.55);
+    background: alpha(#2DD4BF, 0.18);
+    color: #99F6E4;
+    border: 1px solid alpha(#2DD4BF, 0.50);
 }
 .gem-comp-status-working {
-    background: alpha(#F59E0B, 0.22);
-    color: #FDE68A;
-    border-color: alpha(#F59E0B, 0.55);
+    background: alpha(#38BDF8, 0.20);
+    color: #BAE6FD;
+    border-color: alpha(#38BDF8, 0.55);
 }
 .gem-comp-status-paused {
-    background: alpha(#EF4444, 0.22);
-    color: #FCA5A5;
-    border-color: alpha(#EF4444, 0.60);
+    background: alpha(#FB7185, 0.20);
+    color: #FECDD3;
+    border-color: alpha(#FB7185, 0.55);
 }
 .gem-comp-mono {
     font-family: monospace;
     font-size: 12px;
-    background: #110308;
-    color: #FFE4E9;
+    background: #0B1526;
+    color: #E8F3FF;
 }
 .gem-comp-root.theme-obsidian .gem-comp-mono {
     background: #0D0F15;
@@ -1616,9 +1635,13 @@ GEM_COMPUTER_CSS: str = """
     background: #062528;
     color: #ECFEFF;
 }
-.gem-comp-console-text text {
-    background-color: #110308;
+.gem-comp-root.theme-ruby .gem-comp-mono {
+    background: #110308;
     color: #FFE4E9;
+}
+.gem-comp-console-text text {
+    background-color: #0B1526;
+    color: #E8F3FF;
 }
 .gem-comp-root.theme-obsidian .gem-comp-console-text text {
     background-color: #0D0F15;
@@ -1628,9 +1651,13 @@ GEM_COMPUTER_CSS: str = """
     background-color: #062528;
     color: #ECFEFF;
 }
-.gem-comp-surface {
+.gem-comp-root.theme-ruby .gem-comp-console-text text {
     background-color: #110308;
     color: #FFE4E9;
+}
+.gem-comp-surface {
+    background-color: #0B1526;
+    color: #E8F3FF;
 }
 .gem-comp-root.theme-obsidian .gem-comp-surface {
     background-color: #0D0F15;
@@ -1640,20 +1667,31 @@ GEM_COMPUTER_CSS: str = """
     background-color: #062528;
     color: #ECFEFF;
 }
+.gem-comp-root.theme-ruby .gem-comp-surface {
+    background-color: #110308;
+    color: #FFE4E9;
+}
 .gem-comp-surface row {
     background: transparent;
-    border-bottom: 1px solid alpha(#FF6B9D, 0.12);
+    border-bottom: 1px solid alpha(#7DD3FC, 0.10);
 }
 .gem-comp-surface row:selected,
 .gem-comp-surface row:hover {
+    background: alpha(#38BDF8, 0.16);
+}
+.gem-comp-root.theme-ruby .gem-comp-surface row {
+    border-bottom: 1px solid alpha(#FF6B9D, 0.12);
+}
+.gem-comp-root.theme-ruby .gem-comp-surface row:selected,
+.gem-comp-root.theme-ruby .gem-comp-surface row:hover {
     background: alpha(#DC143C, 0.24);
 }
 .gem-comp-card {
-    padding: 7px 10px;
-    margin: 3px 6px;
-    border-radius: 5px;
-    background: alpha(#2F0612, 0.72);
-    border: 1px solid alpha(#FF6B9D, 0.24);
+    padding: 9px 12px;
+    margin: 4px 6px;
+    border-radius: 10px;
+    background: alpha(#162844, 0.78);
+    border: 1px solid alpha(#7DD3FC, 0.22);
 }
 .gem-comp-root.theme-obsidian .gem-comp-card {
     background: alpha(#1E293B, 0.65);
@@ -1663,15 +1701,41 @@ GEM_COMPUTER_CSS: str = """
     background: alpha(#115E59, 0.55);
     border: 1px solid alpha(#5EEAD4, 0.26);
 }
+.gem-comp-root.theme-ruby .gem-comp-card {
+    border-radius: 5px;
+    background: alpha(#2F0612, 0.72);
+    border: 1px solid alpha(#FF6B9D, 0.24);
+}
 .gem-comp-card-outbox {
-    border-left: 3px solid #FF6B9D;
+    border-left: 3px solid #2DD4BF;
 }
 .gem-comp-card-inbox {
-    border-left: 3px solid #3B82F6;
+    border-left: 3px solid #38BDF8;
+}
+.gem-comp-root.theme-ruby .gem-comp-card-outbox {
+    border-left: 3px solid #FF6B9D;
 }
 .gem-comp-muted {
     font-size: 11px;
-    opacity: 0.78;
+    color: #94A3B8;
+}
+.gem-comp-root entry {
+    background: alpha(#0E1B30, 0.92);
+    color: #EBF4FF;
+    border: 1px solid alpha(#7DD3FC, 0.26);
+    border-radius: 8px;
+    padding: 5px 10px;
+}
+.gem-comp-root entry:focus {
+    border-color: #38BDF8;
+}
+.gem-comp-root notebook > header {
+    background: alpha(#0D182B, 0.90);
+    border-bottom: 1px solid alpha(#7DD3FC, 0.16);
+}
+.gem-comp-root notebook > header tab:checked {
+    border-bottom: 2px solid #2DD4BF;
+    color: #BAE6FD;
 }
 """
 
@@ -1829,8 +1893,8 @@ class GemAiComputerView:
                 term.set_mouse_autohide(True)
                 fg = self._Gdk.RGBA()
                 bg = self._Gdk.RGBA()
-                fg.parse("#FFE4E9")
-                bg.parse("#110308")
+                fg.parse("#E8F3FF")
+                bg.parse("#0B1526")
                 term.set_color_foreground(fg)
                 term.set_color_background(bg)
                 env_map = build_scrubbed_env(self.kernel.root_dir, mode=self.kernel._autonomy)
@@ -2073,11 +2137,14 @@ class GemAiComputerView:
         ctx = self.widget.get_style_context()
         ctx.remove_class("theme-obsidian")
         ctx.remove_class("theme-classic")
-        t = str(theme_name or "ruby").strip().lower()
+        ctx.remove_class("theme-ruby")
+        t = str(theme_name or "aurora").strip().lower()
         if t == "obsidian":
             ctx.add_class("theme-obsidian")
         elif t == "classic":
             ctx.add_class("theme-classic")
+        elif t == "ruby":
+            ctx.add_class("theme-ruby")
 
     def _set_folder_filter(self, fk: str) -> None:
         self._folder_filter = fk
