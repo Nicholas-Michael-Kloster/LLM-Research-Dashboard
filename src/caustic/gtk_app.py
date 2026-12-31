@@ -11275,13 +11275,6 @@ class CausticWindow(Gtk.ApplicationWindow):
         if ev.keyval == Gdk.KEY_Escape and self.is_show_apps_open():
             self.toggle_show_apps(False)
             return True
-        if (
-            ev.keyval == Gdk.KEY_Escape
-            and hasattr(self, "gem_canvas_view")
-            and self.gem_canvas_view.is_folder_open()
-        ):
-            self.gem_canvas_view.close_folder()
-            return True
         if self.is_show_apps_open() and not ctrl and not alt:
             se = self.show_apps_overlay.search_entry
             if not se.has_focus():
