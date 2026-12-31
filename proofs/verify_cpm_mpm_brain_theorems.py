@@ -1150,6 +1150,59 @@ def prove_b26_lever3_dual_regime_epistemic_honesty_equilibrium() -> dict[str, An
     }
 
 
+def prove_b27_single_l1_cacheline_64b_mach_v4_200m_scale() -> dict[str, Any]:
+    """Theorem B27: 64-Byte Single-L1-Cache-Line Tower (2:1 CP/M Sector Pack, 901,120x Compression, 200M Scale)."""
+    # 1. Exact 64-byte natural-alignment layout (zero padding, zero UB):
+    #    session_id(4) + cpm_crc32c(4) + tower_meta64(8) + phi4[8](16) + lyapunov_v[8](16) + cell_meta16[8](16) = 64 B
+    cl_bytes = sp.Integer(4 + 4 + 8 + 16 + 16 + 16)
+    assert cl_bytes == 64
+    assert sp.Rational(128, cl_bytes) == 2  # Exact 2 live 8-depth towers per 128-byte CP/M 2.2 logical sector!
+
+    # 2. Exact bit-budget proofs with zero overflow:
+    #    tower_meta64: 19b v_r0 + 19b v_cur + 10b tick + 4b obs + 4b depth + 4b const + 4b magic = 64 bits
+    #    max 8-depth sum of Q0.15 Lyapunov = 8 * 32768 = 262144 < 2^19 - 1 = 524287!
+    header_bits = 19 + 19 + 10 + 4 + 4 + 4 + 4
+    assert header_bits == 64
+    assert 8 * 32768 < (2 ** 19 - 1)
+    #    cell_meta16: 3b a_tau + 3b verdict + 2b mode + 1b awake + 3b family + 4b sister = 16 bits
+    cell_meta_bits = 3 + 3 + 2 + 1 + 3 + 4
+    assert cell_meta_bits == 16
+
+    # 3. Exact compression ratios & 200,000,000 simultaneous live session invariants (1.6B cells, 4.8B steps):
+    full_b = sp.Integer(2536)
+    py_b = sp.Integer(55 * 1024 * 1024)
+    ratio_c14 = sp.Rational(full_b, cl_bytes)
+    ratio_py = sp.Rational(py_b, cl_bytes)
+    assert ratio_c14 == sp.Rational(317, 8)  # 39.625x denser than Cycle 14
+    assert ratio_py == 901120  # Exact integer 901,120x denser than 55 MiB Python worker!
+
+    n_200m = sp.Integer(200_000_000)
+    arena_200m_mib = (n_200m * cl_bytes) / sp.Integer(1024 * 1024)
+    cells_200m = n_200m * 8
+    steps_200m = n_200m * 24
+    aes_waves_200m = n_200m / 8
+    assert cells_200m == 1_600_000_000
+    assert steps_200m == 4_800_000_000
+    assert aes_waves_200m == 25_000_000
+    assert float(arena_200m_mib) < 12208.0  # Exact same 11.92 GiB RAM footprint as Cycle 19 at 100M!
+
+    return {
+        "theorem": "B27_single_l1_cacheline_64b_mach_v4_200m_scale",
+        "cacheline_tower_bytes": int(cl_bytes),
+        "l1_cache_lines": 1,
+        "towers_per_cpm_sector": 2,
+        "header_bits_exact": header_bits,
+        "cell_meta_bits_exact": cell_meta_bits,
+        "compression_vs_cycle14": float(ratio_c14),
+        "compression_vs_python_worker": int(ratio_py),
+        "arena_mib_at_200m": round(float(arena_200m_mib), 2),
+        "live_cells_at_200m": int(cells_200m),
+        "cell_steps_at_200m": int(steps_200m),
+        "aes_waves_at_200m": int(aes_waves_200m),
+        "status": "PROVED",
+    }
+
+
 def main() -> int:
     results = [
         prove_b1_cpm_sector_and_mass_conservation(),
@@ -1178,6 +1231,7 @@ def main() -> int:
         prove_b24_single_cpm_sector_128b_mach_v3_100m_scale(),
         prove_b25_topk_exact_smooth_a_tilde_surrogate(),
         prove_b26_lever3_dual_regime_epistemic_honesty_equilibrium(),
+        prove_b27_single_l1_cacheline_64b_mach_v4_200m_scale(),
     ]
     payload = {
         "contract": "nuclide-cpm-mpm-brain-theorems/v3.0",

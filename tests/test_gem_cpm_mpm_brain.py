@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B26 proofs
+    # SymPy B1-B27 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 26 and data["total"] == 26
+    assert data["all_proved"] is True and data["passed"] == 27 and data["total"] == 27
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -1635,6 +1635,33 @@ def test_cycle20_lever3_topk_a_tilde_phi4_dual_regime_optimization(tmp_path: Pat
     assert exact_a_tau >= 2
     assert float(res_after["phi4_pen"].item()) < 0.002
     assert float(res_after["a_tilde_pen"].item()) < 0.005
+
+
+def test_cycle21_single_cacheline_64b_mach_v4(tmp_path: Path) -> None:
+    """Verify Cycle 21 64-byte Single-L1-Cache-Line C99 Mach Swarm v4 (-pedantic, 0-LSB parity, 4-backend VDI)."""
+    from caustic.gem_n_mach_v4_64b_cycle21 import run_cycle21_c99_mach_v4_64b
+
+    rep21 = run_cycle21_c99_mach_v4_64b(
+        out_dir=tmp_path / "c21",
+        ladder=(1000, 10000),
+        threads=2,
+        reserve_mib=512,
+        build_dir=tmp_path / "bin",
+    )
+    assert rep21["cacheline_tower_bytes"] == 64
+    assert rep21["compression_vs_cycle14"] == 39.625
+    assert rep21["compression_vs_cycle16"] == 4.0
+    assert rep21["compression_vs_cycle19"] == 2.0
+    assert rep21["ram_compression_vs_python"] == 901120.0
+    assert rep21["max_live_sessions_passed"] == 10000
+    assert rep21["max_live_c99_cells_passed"] == 80000
+    assert rep21["max_arena_bytes"] == 10000 * 64
+    assert rep21["all_halbwachs_pre_verified"] is True
+    assert rep21["all_aes_ipc_verified"] is True
+    assert rep21["all_zero_lsb_parity_verified"] is True
+    assert rep21["all_simultaneous_live_ok"] is True
+    assert rep21["vdi_4backends"]["svg_vector"]["ellipse_count"] == 0
+    assert Path(rep21["vdi_4backends"]["argb32_png"]["path"]).is_file()
 
 
 
