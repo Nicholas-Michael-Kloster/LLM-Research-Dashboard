@@ -4723,7 +4723,7 @@ def build_parser() -> argparse.ArgumentParser:
     st_sanc.add_argument("target", nargs="?", default="", help="Model ID (summon), mood ID (mood), desktop op (enable|sync|restore|status|daemon|hotkeys|remix|pin|pins|wallpaper-env), partner ID, or bundle path.")
     st_sanc.add_argument("--theme", default="ruby", choices=["ruby", "obsidian", "classic"], help="VDI palette for live GEM Wallpaper Presentation Environment.")
     st_sanc.add_argument("--monitor", type=int, default=0, help="Monitor index for live GEM Wallpaper Presentation Environment.")
-    st_sanc.add_argument("--surface", default="aes_vdi", choices=["aes_vdi", "rome_os", "sanctuary"], help="Initial surface for live GEM Wallpaper.")
+    st_sanc.add_argument("--surface", default="computer", choices=["computer", "aes_vdi", "rome_os", "sanctuary"], help="Initial surface for live GEM Computer Wallpaper.")
     st_sanc.add_argument("--tag", default="spark", help="Tag for Shared Space pin (spark, focus, mood, question, note).")
     st_sanc.add_argument("--author", default="You", help="Author label for Shared Space pin.")
     st_sanc.add_argument("--dry-run", action="store_true", help="Render artifacts without mutating OS desktop settings.")
@@ -4740,6 +4740,62 @@ def build_parser() -> argparse.ArgumentParser:
     st_sanc.add_argument("--store-dir", default="", help="Optional custom research_partners directory.")
     st_sanc.add_argument("--force-approve", action="store_true", help="Explicit human approval for style-gem.")
     st_sanc.add_argument("--json", action="store_true")
+
+    st_comp = sub.add_parser(
+        "computer",
+        help="Operate Antigravity's live GEM Computer on the desktop wallpaper layer (files, notes, isolated terminal, inbox/outbox, C99 VDI, Undo, snapshot).",
+    )
+    st_comp.add_argument(
+        "comp_action",
+        nargs="?",
+        default="state",
+        choices=[
+            "launch",
+            "ping",
+            "state",
+            "status",
+            "say",
+            "exec",
+            "stop",
+            "ls",
+            "read",
+            "write",
+            "append",
+            "delete",
+            "open",
+            "inbox",
+            "drop",
+            "reply",
+            "outbox",
+            "surface",
+            "theme",
+            "autonomy",
+            "undo",
+            "history",
+            "verify",
+            "vdi",
+            "snapshot",
+        ],
+        help="Action on Antigravity's GEM Computer.",
+    )
+    st_comp.add_argument("arg1", nargs="?", default="", help="Path, command, message, item ID, surface, theme, or autonomy mode.")
+    st_comp.add_argument("arg2", nargs="?", default="", help="File content, reply text, or VDI argument.")
+    st_comp.add_argument("--content", default="", help="Text content for write/append/say/reply.")
+    st_comp.add_argument("--content-file", default="", help="Read content from a local file for write/append.")
+    st_comp.add_argument("--cwd", default="", help="Relative subdirectory inside ~/GEM-Computer for exec.")
+    st_comp.add_argument("--timeout", type=float, default=15.0, help="Timeout in seconds for exec.")
+    st_comp.add_argument("--state", default="working", help="Presence state for say (online|working|idle|paused).")
+    st_comp.add_argument("--focus", default="", help="Focus app label for say (desk|terminal|notes|files|inbox|aes_vdi).")
+    st_comp.add_argument("--author", default="", help="Author label for drop/outbox.")
+    st_comp.add_argument("--actor", default="ai", help="Actor label for command ledger (ai|human).")
+    st_comp.add_argument("--theme", default="ruby", choices=["ruby", "obsidian", "classic"], help="Theme on launch.")
+    st_comp.add_argument("--surface", default="computer", choices=["computer", "aes_vdi", "rome_os", "sanctuary"], help="Surface on launch.")
+    st_comp.add_argument("--monitor", type=int, default=0, help="Monitor index on launch.")
+    st_comp.add_argument("--out", default="", help="Output PNG path for snapshot/launch screenshot.")
+    st_comp.add_argument("--root", default="", help="Optional custom GEM-Computer root directory.")
+    st_comp.add_argument("--socket", default="", help="Optional custom AF_UNIX RPC socket path.")
+    st_comp.add_argument("--vdi-params", default="", help="Optional JSON object for `vdi` sub-verb.")
+    st_comp.add_argument("--json", action="store_true")
     return ap
 
 
@@ -8489,7 +8545,7 @@ def cmd_sanctuary(args: argparse.Namespace) -> int:
             return launch_gem_wallpaper_presentation_env(
                 theme=str(getattr(args, "theme", "ruby") or "ruby"),
                 monitor_index=int(getattr(args, "monitor", 0) or 0),
-                start_surface=str(getattr(args, "surface", "aes_vdi") or "aes_vdi"),
+                start_surface=str(getattr(args, "surface", "computer") or "computer"),
                 store=st,
                 screenshot_out=str(getattr(args, "output", "") or ""),
             )
@@ -8538,6 +8594,153 @@ def main_sanctuary_desktop(argv: Sequence[str] | None = None) -> int:
     if raw[0] == "hud":
         return main(["sanctuary", "hud", *raw[1:]])
     return main(["sanctuary", "desktop", *raw])
+
+
+def cmd_computer(args: argparse.Namespace) -> int:
+    from .gem_ai_computer import GemComputerKernel, send_gem_computer_rpc
+
+    act = str(args.comp_action or "state").strip().lower()
+    sock = Path(args.socket).expanduser() if getattr(args, "socket", "") else None
+    root_p = Path(args.root).expanduser() if getattr(args, "root", "") else None
+
+    if act == "launch":
+        from .gem_desktop_presence import launch_gem_wallpaper_presentation_env
+
+        return launch_gem_wallpaper_presentation_env(
+            theme=str(getattr(args, "theme", "ruby") or "ruby"),
+            monitor_index=int(getattr(args, "monitor", 0) or 0),
+            start_surface=str(getattr(args, "surface", "computer") or "computer"),
+            screenshot_out=str(getattr(args, "out", "") or ""),
+            computer_root=root_p,
+            computer_socket=sock,
+        )
+
+    verb_map = {
+        "ping": "ping",
+        "state": "state",
+        "status": "state",
+        "say": "say",
+        "exec": "exec",
+        "stop": "stop",
+        "ls": "file_list",
+        "read": "file_read",
+        "write": "file_write",
+        "append": "file_append",
+        "delete": "file_delete",
+        "open": "open_file",
+        "inbox": "inbox_list",
+        "drop": "inbox_drop",
+        "reply": "inbox_reply",
+        "outbox": "outbox_post",
+        "surface": "set_surface",
+        "theme": "set_theme",
+        "autonomy": "set_autonomy",
+        "undo": "undo",
+        "history": "history",
+        "verify": "verify_ledger",
+        "vdi": "vdi_verb",
+        "snapshot": "snapshot",
+    }
+    verb = verb_map[act]
+    params: dict[str, Any] = {"actor": str(getattr(args, "actor", "ai") or "ai")}
+    content_val = str(getattr(args, "content", "") or "")
+    if getattr(args, "content_file", ""):
+        content_val = Path(args.content_file).expanduser().read_text(encoding="utf-8")
+
+    if act == "say":
+        params.update({"text": args.arg1 or content_val, "state": args.state, "focus_app": args.focus})
+    elif act == "exec":
+        params.update({"cmd": args.arg1, "cwd": args.cwd, "timeout_s": args.timeout})
+    elif act == "ls":
+        params["folder"] = args.arg1
+    elif act in ("read", "open", "delete"):
+        params["path"] = args.arg1
+    elif act in ("write", "append"):
+        params.update({"path": args.arg1, "content": content_val or args.arg2})
+    elif act == "drop":
+        params.update({"text": args.arg1 or content_val, "author": args.author or "You"})
+    elif act == "outbox":
+        params.update({"text": args.arg1 or content_val, "author": args.author or "Antigravity"})
+    elif act == "reply":
+        params.update({"id": args.arg1, "reply": content_val or args.arg2, "resolve": True})
+    elif act == "surface":
+        params["surface"] = args.arg1 or "computer"
+    elif act == "theme":
+        params["theme"] = args.arg1 or "ruby"
+    elif act == "autonomy":
+        params["mode"] = args.arg1 or "collaborator"
+    elif act == "vdi":
+        vp = json.loads(args.vdi_params) if getattr(args, "vdi_params", "") else {}
+        if args.arg2 and "text" not in vp and args.arg1 == "note":
+            vp["text"] = args.arg2
+        params.update({"vdi_verb": args.arg1 or "state", "vdi_params": vp})
+    elif act == "snapshot":
+        if getattr(args, "out", "") or args.arg1:
+            params["out"] = args.out or args.arg1
+
+    resp: dict[str, Any]
+    used_live = False
+    if root_p is None:
+        live = send_gem_computer_rpc(verb, params, socket_path=sock, timeout=max(5.0, float(args.timeout or 15.0) + 5.0))
+        if live.get("ok") or live.get("live_socket", True):
+            resp = live
+            used_live = True
+        else:
+            if verb in ("snapshot", "vdi_verb"):
+                resp = live
+            else:
+                k = GemComputerKernel(root_dir=root_p)
+                resp = k.dispatch_verb(verb, params)
+    else:
+        k = GemComputerKernel(root_dir=root_p)
+        resp = k.dispatch_verb(verb, params)
+
+    if args.json:
+        print(json.dumps({"live_wallpaper": used_live, **resp}, indent=2, ensure_ascii=True))
+    else:
+        if not resp.get("ok"):
+            print(f"ERROR: {resp.get('error') or resp}")
+            return 1
+        if act in ("state", "status"):
+            st = resp.get("state") or resp
+            pr = st.get("presence") or {}
+            print(
+                f"GEM Computer [{'LIVE' if used_live else 'OFFLINE'}] root={st.get('root_dir')} "
+                f"surface={st.get('surface')} theme={st.get('theme')} autonomy={st.get('autonomy')} "
+                f"state={pr.get('state')} files={st.get('file_count')} inbox_open={st.get('open_inbox_count')} "
+                f"undo={st.get('undo_depth')}"
+            )
+            if pr.get("activity"):
+                print(f"  activity: {pr['activity']}")
+        elif act == "ls":
+            for f in resp.get("files") or []:
+                mark = "*" if f.get("active") else " "
+                print(f"{mark} [{f.get('folder')}] {f.get('path')} ({f.get('bytes')} B)")
+        elif act == "read":
+            print(resp.get("content") or "")
+        elif act == "exec":
+            if resp.get("stdout"):
+                print(resp["stdout"], end="" if str(resp["stdout"]).endswith("\n") else "\n")
+            if resp.get("stderr"):
+                print(f"[stderr] {resp['stderr']}", file=sys.stderr)
+            print(f"[exit={resp.get('returncode')} {resp.get('duration_ms')}ms cmd={resp.get('cmd_id')}]")
+        elif act == "inbox":
+            for it in resp.get("items") or []:
+                print(f"[{it.get('id')}] ({it.get('direction')}/{it.get('status')}) {it.get('author')}: {it.get('text')}")
+                if it.get("reply"):
+                    print(f"    reply: {it['reply']}")
+        elif act == "history":
+            for e in resp.get("entries") or []:
+                print(f"#{e.get('seq'):04d} [{e.get('actor')}] {e.get('verb')}: {e.get('summary')} ({str(e.get('receipt_sha384'))[:12]})")
+        else:
+            print(f"OK [{act}] {'(live wallpaper)' if used_live else '(local desk)'}")
+    return 0 if resp.get("ok") else 1
+
+
+def main_gem_computer(argv: Sequence[str] | None = None) -> int:
+    """Direct entrypoint for `gem-computer` operating Antigravity's live GEM Computer wallpaper."""
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    return main(["computer", *raw])
 
 
 def main_gem_wallpaper(argv: Sequence[str] | None = None) -> int:
@@ -8704,6 +8907,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "security": cmd_security,
         "netsec": cmd_netsec,
         "sanctuary": cmd_sanctuary,
+        "computer": cmd_computer,
     }[args.cmd](args)
 
 

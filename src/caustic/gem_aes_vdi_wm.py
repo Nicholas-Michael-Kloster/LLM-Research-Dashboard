@@ -2676,11 +2676,11 @@ class GemAesVdiDesktop:
             self._menu_rects.append((x, 0, mw, self.MENU_BAR_H))
             x += mw + 4
 
-        # Right-aligned canonical wordmark + app identity badge (9px/char accounts for thickened bold glyphs)
+        # Right-aligned canonical wordmark + app identity badge (pure ASCII for 8x8 bitmap VDI font)
         tag = (
-            f"GEM · {self.app_label.upper()[:12]} AES+VDI"
+            f"GEM | {self.app_label.upper()[:12]} AES+VDI"
             if self._app_scoped
-            else "GEM · AES+VDI 3.1"
+            else "GEM | AES+VDI 3.1"
         )
         tx = max(x + 12, self.width - len(tag) * 9 - 20)
         self._vdi_text(h, tx, 16, tag, 4, bold=True)

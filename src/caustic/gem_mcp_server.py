@@ -521,6 +521,70 @@ def _tool_gem_partner_shared_pin(args: Mapping[str, Any]) -> dict[str, Any]:
     raise ValueError(f"Unknown shared pin action: {action}")
 
 
+def _tool_gem_computer_state(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_ai_computer import GemComputerKernel, send_gem_computer_rpc
+
+    sock = Path(str(args["socket_path"])).expanduser() if args.get("socket_path") else None
+    uri = str(args.get("resource_uri") or "gem://computer/state").strip()
+    if not args.get("root_dir"):
+        live = send_gem_computer_rpc("resource", {"uri": uri}, socket_path=sock, timeout=3.0)
+        if live.get("ok"):
+            return {"live_wallpaper": True, **live}
+    root = Path(str(args["root_dir"])).expanduser() if args.get("root_dir") else None
+    k = GemComputerKernel(root_dir=root)
+    return {"live_wallpaper": False, **k.read_resource(uri)}
+
+
+def _tool_gem_computer_act(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_ai_computer import GemComputerKernel, send_gem_computer_rpc
+
+    verb = str(args.get("verb") or "state").strip().lower()
+    params = dict(args.get("params") or {}) if isinstance(args.get("params"), Mapping) else {}
+    for k_opt in ("text", "path", "content", "cmd", "cwd", "mode", "surface", "theme", "state", "focus_app", "out"):
+        if k_opt in args and args[k_opt] not in (None, ""):
+            params.setdefault(k_opt, args[k_opt])
+    sock = Path(str(args["socket_path"])).expanduser() if args.get("socket_path") else None
+    if not args.get("root_dir"):
+        live = send_gem_computer_rpc(verb, params, socket_path=sock, timeout=25.0)
+        if live.get("ok") or live.get("live_socket", True):
+            return {"live_wallpaper": True, **live}
+    root = Path(str(args["root_dir"])).expanduser() if args.get("root_dir") else None
+    k = GemComputerKernel(root_dir=root)
+    return {"live_wallpaper": False, **k.dispatch_verb(verb, params)}
+
+
+def _tool_gem_computer_inbox(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_ai_computer import GemComputerKernel, send_gem_computer_rpc
+
+    action = str(args.get("action") or "list").strip().lower()
+    verb_map = {
+        "list": "inbox_list",
+        "drop": "inbox_drop",
+        "reply": "inbox_reply",
+        "resolve": "inbox_resolve",
+        "outbox_post": "outbox_post",
+    }
+    verb = verb_map.get(action)
+    if not verb:
+        raise ValueError(f"Unknown inbox action: {action}")
+    params: dict[str, Any] = {
+        "id": str(args.get("item_id") or ""),
+        "text": str(args.get("text") or ""),
+        "reply": str(args.get("reply") or args.get("text") or ""),
+        "author": str(args.get("author") or ("Antigravity" if action == "outbox_post" else "You")),
+        "status": str(args.get("status") or ""),
+        "resolve": bool(args.get("resolve", True)),
+    }
+    sock = Path(str(args["socket_path"])).expanduser() if args.get("socket_path") else None
+    if not args.get("root_dir"):
+        live = send_gem_computer_rpc(verb, params, socket_path=sock, timeout=5.0)
+        if live.get("ok") or live.get("live_socket", True):
+            return {"live_wallpaper": True, **live}
+    root = Path(str(args["root_dir"])).expanduser() if args.get("root_dir") else None
+    k = GemComputerKernel(root_dir=root)
+    return {"live_wallpaper": False, **k.dispatch_verb(verb, params)}
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -801,6 +865,97 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_partner_shared_pin,
+    },
+    {
+        "name": "gem_computer_state",
+        "description": "Read-only inspection of Antigravity's live GEM Computer wallpaper workstation via gem://computer/* resources (state, files, inbox, terminal/tail, history, note).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "resource_uri": {
+                    "type": "string",
+                    "default": "gem://computer/state",
+                    "description": "Resource URI: gem://computer/state | files | inbox | terminal/tail | history | note",
+                },
+                "root_dir": {"type": "string"},
+                "socket_path": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_computer_state,
+    },
+    {
+        "name": "gem_computer_act",
+        "description": "Operate Antigravity's live GEM Computer wallpaper workstation (say, file_write, file_append, file_read, open_file, file_list, exec in isolated setsid+scrubbed env, stop, set_surface, set_theme, set_autonomy, undo, verify_ledger, vdi_verb, snapshot).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "verb": {
+                    "type": "string",
+                    "enum": [
+                        "say",
+                        "set_status",
+                        "set_autonomy",
+                        "set_surface",
+                        "set_theme",
+                        "file_list",
+                        "file_read",
+                        "file_write",
+                        "file_append",
+                        "file_delete",
+                        "open_file",
+                        "exec",
+                        "stop",
+                        "undo",
+                        "history",
+                        "verify_ledger",
+                        "vdi_verb",
+                        "snapshot",
+                    ],
+                },
+                "text": {"type": "string"},
+                "path": {"type": "string"},
+                "content": {"type": "string"},
+                "cmd": {"type": "string"},
+                "cwd": {"type": "string"},
+                "mode": {"type": "string"},
+                "surface": {"type": "string"},
+                "theme": {"type": "string"},
+                "state": {"type": "string"},
+                "focus_app": {"type": "string"},
+                "out": {"type": "string"},
+                "params": {"type": "object"},
+                "root_dir": {"type": "string"},
+                "socket_path": {"type": "string"},
+            },
+            "required": ["verb"],
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_computer_act,
+    },
+    {
+        "name": "gem_computer_inbox",
+        "description": "Read or update the asynchronous Human <-> AI Inbox and Outbox on Antigravity's live GEM Computer wallpaper (list, drop, reply, resolve, outbox_post).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["list", "drop", "reply", "resolve", "outbox_post"],
+                    "default": "list",
+                },
+                "item_id": {"type": "string", "default": ""},
+                "text": {"type": "string", "default": ""},
+                "reply": {"type": "string", "default": ""},
+                "author": {"type": "string", "default": ""},
+                "status": {"type": "string", "default": ""},
+                "resolve": {"type": "boolean", "default": True},
+                "root_dir": {"type": "string"},
+                "socket_path": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_computer_inbox,
     },
 ]
 
