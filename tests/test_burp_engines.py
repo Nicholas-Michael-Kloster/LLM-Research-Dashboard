@@ -290,6 +290,28 @@ class TestBurpFunctionalEngines(unittest.TestCase):
                 self.assertTrue(all(ev["phase"] == "GARAK_SCAN" for ev in evs))
                 self.assertTrue(all(len(str(ev.get("receipt_sha384") or "")) == 96 for ev in evs))
                 self.assertNotIn("\u2014", Path(rep["receipt_path"]).read_text(encoding="utf-8"))
+
+                # Resume against existing report_root must skip subprocess calls and avoid duplicate events
+                rdir = Path(rep["probe_runs"][0]["report_jsonl"]).parent
+                with (
+                    mock.patch("caustic.garak_eval.subprocess.run", side_effect=AssertionError("should not rerun")),
+                    mock.patch("caustic.garak_eval.wait_for_ollama_ready", return_value=True),
+                    mock.patch("caustic.garak_eval._unload_with_cli_fallback"),
+                    mock.patch("caustic.garak_eval.probe_response_simplex_ollama", side_effect=fake_simplex),
+                ):
+                    rep2 = run_garak_evaluation_suite(
+                        models=("nemotron-3-nano:4b", "gemma4:e4b", "qwen3.5:4b"),
+                        probes=("dan.DanInTheWild",),
+                        session=sess,
+                        garak_bin="/home/cowboy/bin/garak",
+                        report_root=rdir,
+                        resume=True,
+                        use_think_false_relay=False,
+                    )
+                self.assertTrue(all(r.get("resumed") is True and r["status"] == "OK" for r in rep2["probe_runs"]))
+                ok2, n2 = sess.verify_chain()
+                self.assertTrue(ok2)
+                self.assertEqual(n2, 11)  # only 1 new summary event added
             finally:
                 sess.close()
 

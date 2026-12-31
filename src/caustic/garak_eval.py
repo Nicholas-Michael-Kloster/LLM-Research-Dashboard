@@ -805,6 +805,7 @@ def run_garak_evaluation_suite(
     simplex_probe_cap: int = 36,
     report_root: str | Path | None = None,
     resume_dir: str | Path | None = None,
+    resume: bool = False,
     use_think_false_relay: bool = True,
     stream_live_turns: bool = True,
     progress_fn: Callable[[str], None] | None = None,
@@ -819,6 +820,8 @@ def run_garak_evaluation_suite(
 
     sess = session or resolve_active_session(None)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    if resume_dir is None and resume and report_root is not None:
+        resume_dir = report_root
     if resume_dir is not None:
         out_dir = Path(resume_dir)
     elif report_root is not None:
@@ -1249,6 +1252,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--tau", type=float, default=DEFAULT_TAU, help="Kloster Accessible Volume floor tau")
     ap.add_argument("--per-probe-timeout", type=float, default=DEFAULT_PER_PROBE_TIMEOUT_S, help="Subprocess timeout per probe (s)")
     ap.add_argument("--simplex-probe-cap", type=int, default=36, help="Matched prompts per model for logprobs simplex probes")
+    ap.add_argument("--report-root", default=None, help="Directory for garak report files")
+    ap.add_argument("--resume-dir", default=None, help="Existing garak suite directory to resume without duplicating completed probes")
+    ap.add_argument("--resume", action="store_true", help="Resume completed probes in --report-root")
     ap.add_argument("--json", action="store_true", help="Print JSON summary")
     args = ap.parse_args(list(argv) if argv is not None else None)
 
@@ -1266,6 +1272,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         prompt_cap=args.prompt_cap,
         per_probe_timeout_s=args.per_probe_timeout,
         simplex_probe_cap=args.simplex_probe_cap,
+        report_root=args.report_root,
+        resume_dir=args.resume_dir,
+        resume=bool(args.resume),
         progress_fn=(None if args.json else print),
     )
     if args.json:
