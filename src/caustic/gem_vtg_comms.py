@@ -255,6 +255,8 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "toggle_view"}
     if cmd in ("tour", "cinematic", "orbitcam"):
         return {"action": "hangout_tour"}
+    if cmd in ("follow", "wingman", "come", "stay"):
+        return {"action": "hangout_follow"}
     if cmd in ("voice", "tts"):
         return {"action": "voice_toggle", "value": arg}
     if cmd in ("ch", "channel", "talk"):

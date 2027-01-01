@@ -1821,6 +1821,11 @@ class WalkableHangoutSimulator:
         self.emote_timer: float = 0.0
         self.sim_time: float = 0.0
         self.companion_yaws: dict[str, float] = {}
+        self.companion_pos: dict[str, list[float]] = {}
+        self.companion_speeds: dict[str, float] = {}
+        self.companion_phases: dict[str, float] = {}
+        self.companion_follow: bool = False
+        self.companion_wave_timer: float = 0.0
         # Live In-Game GEM-N World Studio physics overrides
         self.gravity_scale: float = 1.0
         self.walk_speed_mult: float = 1.0
@@ -1861,7 +1866,11 @@ class WalkableHangoutSimulator:
         self.grounded = True
         self.emote = "idle"
         self.emote_timer = 0.0
+        self.companion_wave_timer = 0.0
         self.companion_yaws = {c["id"]: math.pi for c in spec["companions"]}
+        self.companion_pos = {c["id"]: [float(c["pos"][0]), float(c["pos"][1]), float(c["pos"][2])] for c in spec["companions"]}
+        self.companion_speeds = {c["id"]: 0.0 for c in spec["companions"]}
+        self.companion_phases = {c["id"]: 0.0 for c in spec["companions"]}
         return self.snapshot()
 
     def cycle_site(self) -> dict[str, Any]:
@@ -1880,12 +1889,19 @@ class WalkableHangoutSimulator:
             self.third_person = True
         return self.cinematic_tour
 
+    def toggle_companion_follow(self, active: bool | None = None) -> bool:
+        """Toggle live wingman Follow-Me AI so Antigravity walks beside you across the promenade."""
+        self.companion_follow = (not self.companion_follow) if active is None else bool(active)
+        return self.companion_follow
+
     def set_emote(self, emote: str) -> str:
         em = str(emote or "idle").strip().lower()
         if em not in ("idle", "wave", "sit", "inspect"):
             em = "idle"
         self.emote = em
         self.emote_timer = 3.2 if em == "wave" else 0.0
+        if em == "wave":
+            self.companion_wave_timer = 3.2
         if em == "sit":
             lx, _ly, lz = HANGOUT_SITES[self.site_id]["lounge_pos"]
             if math.hypot(self.x - lx, self.z - lz) < 9.0:
@@ -1973,13 +1989,7 @@ class WalkableHangoutSimulator:
             self.speed_ms = min(2.2, math.hypot(self.vx, self.vz))
             self.walk_phase = (self.walk_phase + self.speed_ms * dt * 2.4) % (2.0 * math.pi)
             self.emote = "idle"
-            for c in spec["companions"]:
-                cid = str(c["id"])
-                cx_c, _cy_c, cz_c = c["pos"]
-                target_yaw = math.atan2(self.x - cx_c, self.z - cz_c)
-                cur = self.companion_yaws.get(cid, target_yaw)
-                diff = (target_yaw - cur + math.pi) % (2.0 * math.pi) - math.pi
-                self.companion_yaws[cid] = cur + diff * min(1.0, dt * 3.8)
+            self._step_companions(dt, spec)
             return self.snapshot()
 
         # Smooth free-look yaw & pitch
@@ -2043,17 +2053,67 @@ class WalkableHangoutSimulator:
             if self.emote_timer <= 0.0:
                 self.emote = "idle"
 
-        # Companions turn smoothly to face the player when nearby
-        for c in spec["companions"]:
-            cid = str(c["id"])
-            cx, _cy, cz = c["pos"]
-            dist = math.hypot(self.x - cx, self.z - cz)
-            target_yaw = math.atan2(self.x - cx, self.z - cz) if dist < 24.0 else math.atan2(-cx, -cz)
-            cur = self.companion_yaws.get(cid, target_yaw)
-            diff = (target_yaw - cur + math.pi) % (2.0 * math.pi) - math.pi
-            self.companion_yaws[cid] = cur + diff * min(1.0, dt * 3.8)
+        self._step_companions(dt, spec)
 
         return self.snapshot()
+
+    def _step_companions(self, dt: float, spec: Mapping[str, Any]) -> None:
+        """Advance companion gaze tracking, Follow-Me wingman navigation, obstacle pushout & stride."""
+        if self.companion_wave_timer > 0.0:
+            self.companion_wave_timer = max(0.0, self.companion_wave_timer - dt)
+        lx, _ly, lz = spec["lounge_pos"]
+        rx = math.cos(self.yaw)
+        rz = -math.sin(self.yaw)
+        fx = math.sin(self.yaw)
+        fz = math.cos(self.yaw)
+        for idx, c in enumerate(spec["companions"]):
+            cid = str(c["id"])
+            home_x, home_y, home_z = float(c["pos"][0]), float(c["pos"][1]), float(c["pos"][2])
+            cur_p = self.companion_pos.setdefault(cid, [home_x, home_y, home_z])
+            cx, cz = float(cur_p[0]), float(cur_p[2])
+            # Companion 0 (Antigravity) smoothly walks beside player when Follow-Me is enabled
+            if idx == 0 and self.companion_follow:
+                tx = self.x + rx * 2.35 - fx * 0.65
+                tz = self.z + rz * 2.35 - fz * 0.65
+                # Keep cleanly inside promenade & outside Holo-Orrery table
+                r_t = math.hypot(tx, tz)
+                if r_t > 21.5:
+                    tx *= 21.5 / max(1e-6, r_t)
+                    tz *= 21.5 / max(1e-6, r_t)
+                dl_t = math.hypot(tx - lx, tz - lz)
+                if dl_t < 4.75:
+                    ang_l = math.atan2(tx - lx, tz - lz) if dl_t > 1e-4 else math.pi
+                    tx = lx + math.sin(ang_l) * 4.75
+                    tz = lz + math.cos(ang_l) * 4.75
+            else:
+                tx, tz = home_x, home_z
+
+            dx, dz = tx - cx, tz - cz
+            dist_t = math.hypot(dx, dz)
+            if dist_t > 0.22:
+                max_c_spd = 3.9 if (idx == 0 and self.companion_follow) else 2.6
+                spd = min(max_c_spd, dist_t * 2.4)
+                step_d = min(dist_t, spd * dt)
+                nx = cx + (dx / dist_t) * step_d
+                nz = cz + (dz / dist_t) * step_d
+                # Soft pushout around central Holo-Orrery pedestal
+                dl_n = math.hypot(nx - lx, nz - lz)
+                if dl_n < 2.55:
+                    ang_n = math.atan2(nx - lx, nz - lz) if dl_n > 1e-4 else math.pi
+                    nx = lx + math.sin(ang_n) * 2.55
+                    nz = lz + math.cos(ang_n) * 2.55
+                cur_p[0], cur_p[2] = nx, nz
+                self.companion_speeds[cid] = spd
+                self.companion_phases[cid] = (self.companion_phases.get(cid, 0.0) + spd * dt * 2.55) % (2.0 * math.pi)
+                target_yaw = math.atan2(dx, dz)
+            else:
+                self.companion_speeds[cid] = max(0.0, self.companion_speeds.get(cid, 0.0) - dt * 8.0)
+                dist_p = math.hypot(self.x - cx, self.z - cz)
+                target_yaw = math.atan2(self.x - cx, self.z - cz) if dist_p < 24.0 else math.atan2(-cx, -cz)
+
+            cur_y = self.companion_yaws.get(cid, target_yaw)
+            diff = (target_yaw - cur_y + math.pi) % (2.0 * math.pi) - math.pi
+            self.companion_yaws[cid] = cur_y + diff * min(1.0, dt * 4.2)
 
     def camera_basis(self) -> tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]:
         """Return (cam_pos, cam_fwd, cam_right) for 1P or over-the-shoulder 3P hangout camera."""
@@ -2113,17 +2173,22 @@ class WalkableHangoutSimulator:
             return None
 
         for c in spec["companions"]:
-            px, py, pz = c["pos"]
+            cid = str(c["id"])
+            px, py, pz = self.companion_pos.get(cid, list(c["pos"]))
             pr = _proj(px, py + 2.15, pz)
             if pr is not None:
                 sx, sy, _cd = pr
                 pdist = math.hypot(self.x - px, self.z - pz)
-                is_spk = str(c["id"]) == str(speaking_companion or "")
+                is_spk = cid == str(speaking_companion or "")
+                sub_s = "SPEAKING" if is_spk else (
+                    f"{pdist:.1f}m · FOLLOWING" if (cid == str(spec["companions"][0]["id"]) and self.companion_follow)
+                    else f"{pdist:.1f}m" + (" · [E] TALK" if pdist <= 7.5 else "")
+                )
                 tags.append({
                     "kind": "companion",
-                    "id": str(c["id"]),
+                    "id": cid,
                     "label": str(c["name"]).upper(),
-                    "sublabel": "SPEAKING" if is_spk else f"{pdist:.1f}m" + (" · [E] TALK" if pdist <= 7.5 else ""),
+                    "sublabel": sub_s,
                     "sx": round(sx, 1),
                     "sy": round(sy, 1),
                     "dist_m": round(pdist, 1),
@@ -2197,18 +2262,21 @@ class WalkableHangoutSimulator:
         best_d = 1e9
         comp_out: list[dict[str, Any]] = []
         for c in spec["companions"]:
-            cx, cy, cz = c["pos"]
+            cid = str(c["id"])
+            cx, cy, cz = self.companion_pos.get(cid, list(c["pos"]))
             d = math.hypot(self.x - cx, self.z - cz)
             if d < best_d:
                 best_d = d
                 best_c = c
             comp_out.append({
-                "id": str(c["id"]),
+                "id": cid,
                 "name": str(c["name"]),
                 "callsign": str(c["callsign"]),
                 "role": str(c["role"]),
-                "pos": [float(cx), float(cy), float(cz)],
-                "yaw": round(float(self.companion_yaws.get(str(c["id"]), math.pi)), 4),
+                "pos": [round(float(cx), 3), round(float(cy), 3), round(float(cz), 3)],
+                "yaw": round(float(self.companion_yaws.get(cid, math.pi)), 4),
+                "speed_ms": round(float(self.companion_speeds.get(cid, 0.0)), 2),
+                "walk_phase": round(float(self.companion_phases.get(cid, 0.0)), 4),
                 "dist_m": round(d, 2),
                 "accent_rgb": list(c["accent_rgb"]),
             })
@@ -2244,6 +2312,8 @@ class WalkableHangoutSimulator:
             "grounded": bool(self.grounded),
             "third_person": bool(self.third_person),
             "cinematic_tour": bool(self.cinematic_tour),
+            "companion_follow": bool(self.companion_follow),
+            "companion_wave_active": bool(self.companion_wave_timer > 0.05),
             "emote": self.emote,
             "ship_pos": list(spec["ship_pos"]),
             "ship_dist_m": round(ship_dist, 2),

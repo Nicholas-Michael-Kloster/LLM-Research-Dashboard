@@ -5796,7 +5796,8 @@ uniform vec4  u_hng_state;      // x=cam_pitch, y=walk_phase, z=third_person(0/1
 uniform vec4  u_hng_meta;       // x=site_kind(0..2), y=speaking_idx, z=voice_lvl, w=speed_norm
 uniform vec4  u_hng_comp[3];       // xyz=companion pos, w=companion yaw
 uniform vec4  u_hng_comp_col[3];   // rgb=companion accent, w=is_speaking(0/1)
-// In-Game GEM-N World Studio Live Uniforms (VTG v5.2)
+uniform vec4  u_hng_comp_anim;     // xyz=companion walk speed [0..1], w=wave_back(0/1)
+// In-Game GEM-N World Studio Live Uniforms (VTG v5.4)
 uniform vec4  u_studio_acc1;       // xyz=primary triad RGB, w=star_brilliance
 uniform vec4  u_studio_acc2;       // xyz=secondary triad RGB, w=time_flow_mult
 uniform vec4  u_studio_atmo;       // x=sun_elev_off, y=aurora_mult, z=haze_mult, w=floor_wetness
@@ -6365,7 +6366,7 @@ vec2 mapHangoutWorld(vec3 q, float siteKind, float simTime, int propMask) {
         }
     }
 
-    // 3. THREE LIVE ANIMATED 3D COMPANIONS
+    // 3. THREE LIVE ANIMATED 3D COMPANIONS (Dynamic Stride, Follow-Me Wingman & Warm Wave-Back!)
     for (int i = 0; i < 3; i++) {
         vec3 qc = q - u_hng_comp[i].xyz;
         float bC = length(qc - vec3(0.0, 0.95, 0.0)) - 1.45;
@@ -6373,7 +6374,10 @@ vec2 mapHangoutWorld(vec3 q, float siteKind, float simTime, int propMask) {
             if (bC < 0.22) {
                 qc.xz = rot2(u_hng_comp[i].w) * qc.xz;
                 float isSpk = u_hng_comp_col[i].w;
-                vec2 av = sdAvatarHuman(qc, simTime * 1.4 + float(i), 0.0, (isSpk > 0.5) ? 1.0 : 0.0, isSpk * max(0.35, u_hng_meta.z), simTime + float(i));
+                float cSpd = (i == 0) ? u_hng_comp_anim.x : ((i == 1) ? u_hng_comp_anim.y : u_hng_comp_anim.z);
+                float cWave = (isSpk > 0.5 || (u_hng_comp_anim.w > 0.5 && cSpd < 0.22)) ? 1.0 : 0.0;
+                float cPhase = simTime * (1.4 + 4.8 * cSpd) + float(i);
+                vec2 av = sdAvatarHuman(qc, cPhase, cSpd, cWave, isSpk * max(0.35, u_hng_meta.z), simTime + float(i));
                 if (av.x < best.x) {
                     float matId = (av.y < 0.5) ? (60.0 + float(i)) : ((av.y < 1.5) ? (63.0 + float(i)) : (66.0 + float(i)));
                     best = vec2(av.x, matId);
@@ -6609,6 +6613,38 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
                 sky = mix(sky, litCol, 0.96);
             }
         }
+        // Twin-Tail Interstellar Comet high in violet twilight sky + 2 Gliding Alien-Tech Orbital Shuttles!
+        if (rd.y > 0.04) {
+            vec3 comDir = normalize(vec3(-0.36, 0.35, 0.864));
+            vec3 cRight = normalize(cross(comDir, vec3(0.0, 1.0, 0.0)));
+            vec3 cUp = cross(cRight, comDir);
+            vec2 cLocal = vec2(dot(rd - comDir, cRight), dot(rd - comDir, cUp));
+            float coma = exp(-dot(cLocal, cLocal) * 14500.0);
+            float ionAlong = dot(cLocal, normalize(vec2(-0.78, 0.62)));
+            float ionPerp  = dot(cLocal, normalize(vec2(-0.62, -0.78)));
+            float ionTail  = smoothstep(-0.005, 0.012, ionAlong) * exp(-max(0.0, ionAlong) * 7.8) * exp(-(ionPerp * ionPerp) / max(1e-5, (0.0032 + 0.042 * max(0.0, ionAlong)) * (0.0032 + 0.042 * max(0.0, ionAlong))));
+            float dustAlong = dot(cLocal, normalize(vec2(-0.60, 0.80)));
+            float dustPerp  = dot(cLocal, normalize(vec2(-0.80, -0.60)));
+            float dustTail  = smoothstep(-0.004, 0.015, dustAlong) * exp(-max(0.0, dustAlong) * 9.5) * exp(-(dustPerp * dustPerp) / max(1e-5, (0.0065 + 0.095 * max(0.0, dustAlong)) * (0.0065 + 0.095 * max(0.0, dustAlong))));
+            sky += vec3(1.95, 2.05, 2.25) * coma * 1.45 + vec3(0.28, 0.68, 1.65) * ionTail * 0.62 + vec3(1.22, 0.96, 0.88) * dustTail * 0.42;
+
+            // 2 High-Altitude Gliding Orbital Shuttles with subtle Blue / Pink ion trails
+            for (int si = 0; si < 2; si++) {
+                float dirS = (si == 0) ? 1.0 : -1.0;
+                float cycS = fract(u_time * (0.022 + 0.007 * float(si)) + float(si) * 0.53);
+                float sxS = mix(-0.78, 0.78, cycS) * dirS;
+                float syS = (si == 0) ? (0.145 + 0.032 * sin(cycS * PI)) : (0.205 + 0.025 * cos(cycS * PI));
+                vec3 shD = normalize(vec3(sxS, syS, 0.92));
+                vec3 shT = normalize(vec3(dirS * 0.96, 0.04, 0.0));
+                vec3 dSh = rd - shD;
+                float al = -dot(dSh, shT);
+                float pr = length(dSh + shT * al);
+                float headS = exp(-dot(dSh, dSh) * 48000.0);
+                float wakeS = smoothstep(0.0, 0.008, al) * exp(-max(0.0, al) * 14.0) * exp(-pr * pr * 52000.0);
+                vec3 sCol = (si == 0) ? vec3(0.32, 0.68, 1.85) : vec3(1.75, 0.38, 1.05);
+                sky += (vec3(1.9, 1.95, 2.1) * headS + sCol * wakeS * 0.88) * smoothstep(0.0, 0.08, cycS) * smoothstep(1.0, 0.92, cycS);
+            }
+        }
         return sky;
     } else if (siteKind < 1.5) {
         float horiz = pow(1.0 - max(rd.y, 0.0), 3.2);
@@ -6644,6 +6680,19 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
         float aDe = acos(clamp(dot(rd, deDir), -1.0, 1.0));
         if (aDe < 0.0085) {
             sky = mix(sky, vec3(0.86, 0.78, 0.70), smoothstep(0.0085, 0.0045, aDe));
+        }
+        // Distant Starship Orbital Descent Plume gliding down over far Jezero crater rim!
+        if (rd.y > 0.03 && rd.y < 0.38) {
+            float mCyc = fract(u_time * 0.026 + 0.25);
+            float mY = mix(0.28, 0.065, mCyc);
+            vec3 lDir = normalize(vec3(0.38 - mCyc * 0.05, mY, 0.915));
+            vec3 dL = rd - lDir;
+            float lFlare = exp(-dot(dL, dL) * 28000.0);
+            float plumeY = max(0.0, rd.y - lDir.y);
+            float plumeX = abs(rd.x - lDir.x + plumeY * 0.16);
+            float lTrail = smoothstep(0.0, 0.006, plumeY) * exp(-plumeY * 12.0) * exp(-(plumeX * plumeX) / max(1e-5, (0.003 + 0.035 * plumeY) * (0.003 + 0.035 * plumeY)));
+            float fadeM = smoothstep(0.0, 0.10, mCyc) * smoothstep(1.0, 0.88, mCyc);
+            sky += (vec3(2.4, 1.55, 0.82) * lFlare + vec3(1.15, 0.76, 0.54) * lTrail * 0.52) * fadeM;
         }
         return sky;
     } else {
@@ -6693,6 +6742,24 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
                 float aArc = smoothstep(0.0, 0.22, hAur) * exp(-hAur * 3.2) * smoothstep(0.88, 0.22, abs(aAng));
                 vec3 aurCol = mix(vec3(0.08, 0.96, 0.64), mix(vec3(0.24, 0.64, 1.45), vec3(1.18, 0.32, 0.76), smoothstep(0.35, 0.85, hAur)), smoothstep(0.12, 0.58, hAur));
                 sky += aurCol * aArc * aPleat * (0.62 + 0.25 * aWave) * 0.92;
+            }
+        }
+        // 2 Panoramic Cupola Orbital Crystal Shuttles gliding smoothly over Earth's curved limb!
+        if (rd.y > -0.02 && rd.y < 0.36) {
+            for (int oi = 0; oi < 2; oi++) {
+                float oDir = (oi == 0) ? 1.0 : -1.0;
+                float oCyc = fract(u_time * (0.028 + 0.009 * float(oi)) + float(oi) * 0.41);
+                float ox = mix(-0.82, 0.82, oCyc) * oDir;
+                float oy = (oi == 0) ? (0.075 + 0.045 * sin(oCyc * PI)) : (0.135 + 0.035 * cos(oCyc * PI));
+                vec3 oPos = normalize(vec3(ox, oy, 0.92));
+                vec3 oTan = normalize(vec3(oDir * 0.95, 0.03, 0.0));
+                vec3 dO = rd - oPos;
+                float alO = -dot(dO, oTan);
+                float prO = length(dO + oTan * alO);
+                float headO = exp(-dot(dO, dO) * 42000.0);
+                float wakeO = smoothstep(0.0, 0.008, alO) * exp(-max(0.0, alO) * 13.0) * exp(-prO * prO * 48000.0);
+                vec3 oCol = (oi == 0) ? vec3(0.32, 0.72, 1.92) : vec3(1.85, 0.36, 1.08);
+                sky += (vec3(2.0, 2.05, 2.2) * headO + oCol * wakeO * 0.92) * smoothstep(0.0, 0.08, oCyc) * smoothstep(1.0, 0.92, oCyc);
             }
         }
         return sky;
@@ -9280,6 +9347,14 @@ class GemFlightSimulatorView:
         self._tour_btn.connect("clicked", lambda *_: self.toggle_hangout_tour())
         self._ctx_hangout.pack_start(self._tour_btn, False, False, 0)
 
+        self._follow_btn = Gtk.Button(label="Follow (F7)")
+        self._follow_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._follow_btn.set_can_focus(False)
+        self._follow_btn.get_style_context().add_class("gem-flt-chip")
+        self._follow_btn.set_tooltip_text("Ask Antigravity to walk beside you across the promenade (Key: F7 / /follow)")
+        self._follow_btn.connect("clicked", lambda *_: self.toggle_hangout_follow())
+        self._ctx_hangout.pack_start(self._follow_btn, False, False, 0)
+
         # 2B. Solar & Mars Context Group (Modes 4..8)
         self._ctx_solar = _make_ctx_group()
         self._solar_dest_btns: dict[str, Any] = {}
@@ -10119,6 +10194,31 @@ class GemFlightSimulatorView:
         self._invalidate_hud(full=True)
         return on
 
+    def toggle_hangout_follow(self, active: bool | None = None) -> bool:
+        """Toggle live wingman Follow-Me AI so Antigravity walks beside you across the promenade."""
+        if self._cam_mode != HANGOUT_MODE_CODE:
+            self.set_mode("hangout_walk")
+        on = self._hangout_sim.toggle_companion_follow(active)
+        self._hangout_snap = self._hangout_sim.snapshot()
+        btn = getattr(self, "_follow_btn", None)
+        if btn is not None:
+            ctx = btn.get_style_context()
+            if on:
+                ctx.add_class("gem-flt-chip-active")
+                btn.set_label("Follow: ON")
+            else:
+                ctx.remove_class("gem-flt-chip-active")
+                btn.set_label("Follow (F7)")
+        self._audio.synth.trigger_event("copilot_comms")
+        self._comms_hub.post_system_notice(
+            "Antigravity (AG-2) walking beside you in wingman formation (F7 or /follow to toggle)."
+            if on
+            else "Antigravity returning to the Holo-Orrery Lounge."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return on
+
     # ------------------------------------------------------------------
     # In-Game GEM-N World Studio (Obsidian Optical Studio Drawer & Live API)
     # ------------------------------------------------------------------
@@ -10818,6 +10918,8 @@ class GemFlightSimulatorView:
                     self.toggle_f35_chase()
             elif act == "hangout_tour":
                 self.toggle_hangout_tour()
+            elif act == "hangout_follow":
+                self.toggle_hangout_follow()
             elif act == "studio_toggle":
                 self.toggle_gemn_studio()
             elif act == "studio_prompt":
@@ -11220,6 +11322,8 @@ class GemFlightSimulatorView:
                 self.spawn_studio_ring(str(params.get("kind") or "obsidian_spire"), count=int(params.get("count") or 4))
             elif act == "toggle_tour":
                 self.toggle_hangout_tour()
+            elif act == "toggle_follow":
+                self.toggle_hangout_follow()
             return False
 
         self._GLib.idle_add(_apply)
@@ -12044,6 +12148,9 @@ class GemFlightSimulatorView:
         if kv == Gdk.KEY_F6:
             self.toggle_hangout_tour()
             return True
+        if kv == Gdk.KEY_F7:
+            self.toggle_hangout_follow()
+            return True
         if kv == Gdk.KEY_F12:
             shift_held = bool(int(getattr(ev, "state", 0)) & int(Gdk.ModifierType.SHIFT_MASK))
             self.capture_photo_mode(hide_hud=shift_held)
@@ -12442,6 +12549,7 @@ class GemFlightSimulatorView:
                 "u_hng_meta",
                 "u_hng_comp",
                 "u_hng_comp_col",
+                "u_hng_comp_anim",
                 "u_studio_acc1",
                 "u_studio_acc2",
                 "u_studio_atmo",
@@ -12791,6 +12899,10 @@ class GemFlightSimulatorView:
             )
             GL.glUniform4fv(uh["u_hng_comp"], 3, c_pos_flat)
             GL.glUniform4fv(uh["u_hng_comp_col"], 3, c_col_flat)
+            if uh.get("u_hng_comp_anim", -1) >= 0:
+                c_spds = [min(1.0, float(comps[ci].get("speed_ms", 0.0)) / 3.8) if ci < len(comps) else 0.0 for ci in range(3)]
+                c_wave_back = 1.0 if hngs.get("companion_wave_active", False) else 0.0
+                GL.glUniform4f(uh["u_hng_comp_anim"], c_spds[0], c_spds[1], c_spds[2], c_wave_back)
             st_pkt = self._studio.build_gpu_uniform_packet()
             if uh.get("u_studio_acc1", -1) >= 0:
                 GL.glUniform4f(uh["u_studio_acc1"], *st_pkt["acc1"])
@@ -13145,6 +13257,7 @@ def launch_gem_flight_simulator(
     hud_style: str = "obsidian",
     f35_chase: bool = True,
     cinematic_tour: bool = False,
+    companion_follow: bool = False,
     studio_preset: str = "",
     enable_voice_tts: bool = True,
     width: int = 1600,
@@ -13169,7 +13282,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v5.3 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v5.4 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
@@ -13207,6 +13320,8 @@ def launch_gem_flight_simulator(
         view.apply_studio_preset(studio_preset)
     if cinematic_tour and mode == "hangout_walk":
         view.toggle_hangout_tour(True)
+    if companion_follow and mode == "hangout_walk":
+        view.toggle_hangout_follow(True)
 
     win.add(view.widget)
 

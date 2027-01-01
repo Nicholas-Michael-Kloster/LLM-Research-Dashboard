@@ -1249,6 +1249,7 @@ def test_vtg_v5_f35x_4d_spacetime_blackholes_colonize_the_starz_and_sympy_proofs
 
 def test_vtg_v52_obsidian_studio_sympy_physics_voice_ducking_phone_and_hud(tmp_path: Path) -> None:
     import json
+    import math
     import numpy as np
     import sympy as sp
     from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
@@ -1437,10 +1438,10 @@ def test_vtg_v52_obsidian_studio_sympy_physics_voice_ducking_phone_and_hud(tmp_p
     assert synth._mode_blend > 0.70
     assert int(np.max(np.abs(np.frombuffer(pcm_hng, dtype=np.int16)))) > 120
 
-    # 5. Obsidian Phone Web Controller HTML + New v5.3 Allowed Actions
-    assert {"chat", "toggle_walk", "hangout_emote", "studio_preset", "studio_build", "studio_ring", "toggle_tour"}.issubset(_ALLOWED_PHONE_ACTIONS)
-    p_html = render_phone_controller_html("testtok53")
-    for token in ("Nuclide Research", "chatInput", "data-preset", "data-build", "data-ring", "data-emote", "midnight_obsidian", "cyber_aurora", "toggle_tour"):
+    # 5. Obsidian Phone Web Controller HTML + New v5.4 Allowed Actions
+    assert {"chat", "toggle_walk", "hangout_emote", "studio_preset", "studio_build", "studio_ring", "toggle_tour", "toggle_follow"}.issubset(_ALLOWED_PHONE_ACTIONS)
+    p_html = render_phone_controller_html("testtok54")
+    for token in ("Nuclide Research", "chatInput", "data-preset", "data-build", "data-ring", "data-emote", "midnight_obsidian", "cyber_aurora", "toggle_tour", "toggle_follow"):
         assert token in p_html, f"missing {token} in Obsidian phone HTML"
     assert "\u2014" not in p_html
 
@@ -1460,8 +1461,18 @@ def test_vtg_v52_obsidian_studio_sympy_physics_voice_ducking_phone_and_hud(tmp_p
     assert parse_comms_slash_command("/photo") == {"action": "photo_mode", "clean": False}
     assert parse_comms_slash_command("/wallpaper") == {"action": "photo_mode", "clean": True}
     assert parse_comms_slash_command("/tour") == {"action": "hangout_tour"}
+    assert parse_comms_slash_command("/follow") == {"action": "hangout_follow"}
 
-    # Verify Cinematic Showcase Tour + clean auto-yield on manual WASD input
+    # Verify Cinematic Showcase Tour + Companion Follow-Me AI + Wave-Back + clean auto-yield on manual WASD input
+    assert hng.toggle_companion_follow(True) is True
+    assert hng.snapshot()["companion_follow"] is True
+    c0_before = list(hng.snapshot()["companions"][0]["pos"])
+    for _ in range(30):
+        hng.step(0.05)
+    c0_after = list(hng.snapshot()["companions"][0]["pos"])
+    assert math.hypot(c0_after[0] - c0_before[0], c0_after[2] - c0_before[2]) > 0.5
+    hng.set_emote("wave")
+    assert hng.snapshot()["companion_wave_active"] is True
     assert hng.toggle_cinematic_tour(True) is True
     assert hng.snapshot()["cinematic_tour"] is True
     cam_t0 = hng.camera_basis()[0]

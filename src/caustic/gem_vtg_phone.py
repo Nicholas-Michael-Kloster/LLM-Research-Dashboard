@@ -77,6 +77,7 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "studio_build",
         "studio_ring",
         "toggle_tour",
+        "toggle_follow",
     }
 )
 
@@ -825,7 +826,7 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
 
   <div class="actions">
     <button class="btn lav" data-emote="wave">Wave</button>
-    <button class="btn lav" data-emote="sit">Sit &amp; Chill</button>
+    <button class="btn lav" data-act="toggle_follow">Follow Me</button>
     <button class="btn mint" data-act="solar_cruise">Super-Cruise</button>
     <button class="btn" data-act="solar_toggle_cern">CERN RAD</button>
   </div>

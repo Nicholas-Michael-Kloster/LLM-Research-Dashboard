@@ -440,7 +440,7 @@ def draw_f35_hmds_hud(
         _txt(bx_r + 113.0, by_r + 20.0, "|", 9.2, TRIAD_BLUE, 0.98, bold=True)
         _txt(bx_r + 119.0, by_r + 20.0, "|", 9.2, TRIAD_WHITE, 0.98, bold=True)
         _txt(bx_r + 125.0, by_r + 20.0, "|", 9.2, TRIAD_PINK, 0.98, bold=True)
-        _txt(bx_r + cw - 12.0, by_r + 20.0, "VTG v5.3", 8.2, HMDS_D, 0.92, bold=True, align="right")
+        _txt(bx_r + cw - 12.0, by_r + 20.0, "VTG v5.4", 8.2, HMDS_D, 0.92, bold=True, align="right")
         _txt(bx_r + 12.0, by_r + 38.0, f"HDR32F {fbo_w}x{fbo_h}  ·  {fps:04.1f} FPS ({ms:04.1f}ms)", 8.3, CYAN, 0.96, bold=True)
         _txt(bx_r + 12.0, by_r + 54.0, "WASD Walk · Space Jump · Tab GEM-N Studio", 7.6, HMDS_D, 0.92)
         _txt(bx_r + 12.0, by_r + 68.0, "Enter Chat · Y Voice · F Board F-35X", 7.6, FROST, 0.94, bold=True)
@@ -1025,7 +1025,7 @@ def draw_f35_hmds_hud(
     fps = float(gpu_info.get("fps", 0.0))
     ms = float(gpu_info.get("frame_ms", 0.0))
     aud_s = "AUDIO ON" if audio_on else "MUTED"
-    _txt(br_x + 12.0, br_y + 19.0, "F-35X VOID LIGHTNING  ·  VTG v5.3", 9.4, FROST if is_obsidian else HMDS, 0.98, bold=True, sans=True)
+    _txt(br_x + 12.0, br_y + 19.0, "F-35X VOID LIGHTNING  ·  VTG v5.4", 9.4, FROST if is_obsidian else HMDS, 0.98, bold=True, sans=True)
     _txt(br_x + 12.0, br_y + 38.0, f"HDR32F  : {fbo_w}x{fbo_h}  ·  {fps:04.1f} FPS ({ms:04.1f} ms)", 9.0, CYAN, 0.98, bold=True)
     _txt(br_x + 12.0, br_y + 55.0, f"AIRFRAME: {'3D CHASE (V)' if f35_chase_view else 'CANOPY VISOR (V)'} · {aud_s}", 8.6, FROST, 0.92)
     _txt(br_x + 12.0, br_y + 72.0, f"LOAD/GLC: Gz {gz:+04.1f} · GREY {float(tb.get('greyout_level', 0.0))*100:02.0f}% · RED {float(tb.get('redout_level', 0.0))*100:02.0f}%", 8.5, g_col, 0.96, bold=True)
