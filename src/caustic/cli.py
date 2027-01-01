@@ -1295,6 +1295,30 @@ def cmd_darpa_internet(args: argparse.Namespace) -> int:
     return 0 if res.get("ok", True) else 1
 
 
+def cmd_drive_vaults(args: argparse.Namespace) -> int:
+    """Unified 4-Vault Google Drive CLI (IBM, Cisco, Fortinet, Camera/Optical FW)."""
+    from .gem_gdrive_vault import (
+        unified_drive_vaults_search,
+        unified_drive_vaults_status,
+        unified_drive_vaults_sync,
+    )
+
+    act = str(args.drive_action or "status").strip().lower()
+    vf = str(getattr(args, "vault", "all") or "all")
+    lim = int(getattr(args, "limit", 50) or 50)
+    targs = list(getattr(args, "targets", []) or [])
+    if act == "status":
+        res = unified_drive_vaults_status()
+    elif act == "search":
+        res = unified_drive_vaults_search(" ".join(targs), vault=vf, limit=lim)
+    elif act == "sync":
+        res = unified_drive_vaults_sync(max_depth=int(getattr(args, "depth", 1) or 1), vault=vf)
+    else:
+        res = {"ok": False, "error": f"Unsupported drive-vaults action: {act!r}"}
+    sys.stdout.write(json.dumps(res, indent=2) + "\n")
+    return 0 if res.get("ok", True) else 1
+
+
 def cmd_gutenberg(args: argparse.Namespace) -> int:
     """GEM Gutenberg Library CLI: search 75,000+ classics, read via Lume native voice, and run Zoe self-study."""
     from .gem_gutenberg import (
@@ -4001,6 +4025,14 @@ def build_parser() -> argparse.ArgumentParser:
     dp.add_argument("--offline", action="store_true")
     dp.add_argument("--speak", action="store_true")
     dp.add_argument("--json", action="store_true")
+
+    dvp = sub.add_parser("drive-vaults", help="Unified 4-Vault Google Drive CLI (IBM, Cisco, Fortinet, Camera/Optical FW): status, 0-token search, sync.")
+    dvp.add_argument("drive_action", choices=["status", "search", "sync"])
+    dvp.add_argument("targets", nargs="*")
+    dvp.add_argument("--vault", default="all", choices=["all", "ibm", "cisco", "fortinet", "darpa_internet"])
+    dvp.add_argument("--depth", type=int, default=1)
+    dvp.add_argument("--limit", type=int, default=50)
+    dvp.add_argument("--json", action="store_true")
 
     hfp = sub.add_parser("hf", help="Hugging Face Hub & GEM Profile Account Linking (status, link, unlink, whoami, repos, search, cache).")
     hfp.add_argument("hf_action", choices=["status", "link", "unlink", "whoami", "repos", "search", "cache"], help="Hugging Face action.")
@@ -11224,6 +11256,11 @@ def main_gem_internet(argv: Sequence[str] | None = None) -> int:
     return main(["internet", "app"] if not raw else ["internet", *raw])
 
 
+def main_gem_drive_vaults(argv: Sequence[str] | None = None) -> int:
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    return main(["drive-vaults", "status"] if not raw else ["drive-vaults", *raw])
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -11320,6 +11357,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "cisco": cmd_cisco,
         "fortinet": cmd_fortinet,
         "internet": cmd_darpa_internet,
+        "drive-vaults": cmd_drive_vaults,
         "hf": cmd_hf,
         "github": cmd_github,
         "model-safety": cmd_model_safety,

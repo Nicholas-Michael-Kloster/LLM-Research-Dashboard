@@ -3655,14 +3655,46 @@ class CausticWindow(Gtk.ApplicationWindow):
                         if cand.is_file() and os.access(cand, os.X_OK):
                             resolved_exe = str(cand)
                             break
+                    if not resolved_exe:
+                        sec_cand = home / "security-tools" / "bin" / exe_name
+                        if sec_cand.is_file() and os.access(sec_cand, os.X_OK):
+                            resolved_exe = str(sec_cand)
+                py_mod_cmd = ""
+                if not resolved_exe:
+                    py_repo_map = {
+                        "atau-proxy": (home / "research" / "atau-proxy", "atau_proxy.cli"),
+                        "avf-doctor": (home / "research" / "avf-doctor", "avf_doctor.cli"),
+                        "esim-sgp22-lint": (home / "research" / "esim-sgp22-lint", "esim_sgp22_lint.cli"),
+                        "cryptogate": (home / "research" / "nuclide-cryptogate" / "src", "nuclide_cryptogate.cli"),
+                        "nuclide-workbench": (home / "research" / "nuclide-workbench", "nuclide_workbench.cli"),
+                    }
+                    if exe_name in py_repo_map:
+                        rpath, mod_name = py_repo_map[exe_name]
+                        if rpath.is_dir():
+                            py_bin = sys.executable or "python3"
+                            extra = " ".join(shlex.quote(a) for a in launch_cmd[1:])
+                            py_mod_cmd = (
+                                f"PYTHONPATH={shlex.quote(str(rpath))} "
+                                f"{shlex.quote(py_bin)} -m {shlex.quote(mod_name)}"
+                                + (f" {extra}" if extra else "")
+                            )
+                    elif exe_name == "visorbait" and _shutil.which("go") and (home / "research" / "visorbait" / "go.mod").is_file():
+                        extra = " ".join(shlex.quote(a) for a in launch_cmd[1:])
+                        py_mod_cmd = (
+                            f"cd {shlex.quote(str(home / 'research' / 'visorbait'))} && "
+                            f"go run ./cmd/visorbait" + (f" {extra}" if extra else "")
+                        )
                 if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
                     self._set_research_status(
-                        f"Store command ready: {store_rec.get('title', aid)} ({resolved_exe or exe_name})"
+                        f"Store command ready: {store_rec.get('title', aid)} ({resolved_exe or py_mod_cmd or exe_name})"
                     )
                 elif resolved_exe:
                     cmd_str = " ".join(shlex.quote(arg) for arg in [resolved_exe, *launch_cmd[1:]])
                     self._open_os_vte_command(str(store_rec.get("title") or aid.title()), cmd_str)
                     self._set_research_status(f"Launched {store_rec.get('title', aid)} in GEM Terminal.")
+                elif py_mod_cmd:
+                    self._open_os_vte_command(str(store_rec.get("title") or aid.title()), py_mod_cmd)
+                    self._set_research_status(f"Launched {store_rec.get('title', aid)} (local source) in GEM Terminal.")
                 elif launch_url:
                     self.open_browser_window(initial_url=launch_url, isolated_process=True)
                 else:

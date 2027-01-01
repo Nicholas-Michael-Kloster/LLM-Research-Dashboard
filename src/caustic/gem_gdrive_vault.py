@@ -920,8 +920,138 @@ def build_gdrive_vault_gtk_pane(
     return {"widget": outer, "refresh": refresh_ui, "search_entry": search_entry, "status_lbl": status_lbl}
 
 
+def _load_all_vault_bridges() -> list[tuple[str, Any]]:
+    """Return all 4 configured local Google Drive vault bridges (IBM, Cisco, Fortinet, Camera/FW)."""
+    from .gem_cisco import CiscoHubEngine
+    from .gem_darpa_internet import DarpaInternetEngine
+    from .gem_fortinet import FortinetHubEngine
+    from .gem_ibm import IbmHubEngine
+
+    return [
+        ("ibm", IbmHubEngine().gdrive),
+        ("cisco", CiscoHubEngine().gdrive),
+        ("fortinet", FortinetHubEngine().gdrive),
+        ("darpa_internet", DarpaInternetEngine().camera_gdrive),
+    ]
+
+
+def unified_drive_vaults_status(vault_bridges: Sequence[tuple[str, Any]] | None = None) -> dict[str, Any]:
+    """0-token health, counts, and SHA-384 receipt summary across all 4 local Google Drive vaults."""
+    bridges = list(vault_bridges) if vault_bridges is not None else _load_all_vault_bridges()
+    vault_rows: list[dict[str, Any]] = []
+    tot_items = tot_files = tot_dirs = tot_bytes = tot_roots = synced = 0
+    for name, br in bridges:
+        idx = br.load_index()
+        n_items = int(idx.get("total_items") or 0)
+        n_bytes = int(idx.get("total_bytes") or 0)
+        n_roots = len(idx.get("roots") or ())
+        is_synced = bool(idx.get("synced"))
+        if is_synced:
+            synced += 1
+        tot_items += n_items
+        tot_files += int(idx.get("total_files") or 0)
+        tot_dirs += int(idx.get("total_dirs") or 0)
+        tot_bytes += n_bytes
+        tot_roots += n_roots
+        vault_rows.append({
+            "vault": name,
+            "synced": is_synced,
+            "roots": n_roots,
+            "total_items": n_items,
+            "total_bytes": n_bytes,
+            "total_human": format_human_bytes(n_bytes),
+            "synced_utc": str(idx.get("synced_utc") or ""),
+            "receipt_sha384": str(idx.get("receipt_sha384") or ""),
+        })
+    out = {
+        "ok": True,
+        "contract": "gem-unified-gdrive-vaults/v1.0",
+        "vaults_total": len(vault_rows),
+        "vaults_synced": synced,
+        "total_roots": tot_roots,
+        "total_items": tot_items,
+        "total_files": tot_files,
+        "total_dirs": tot_dirs,
+        "total_bytes": tot_bytes,
+        "total_human": format_human_bytes(tot_bytes),
+        "vaults": vault_rows,
+        "constitutional": constitutional_metadata(),
+    }
+    out["receipt_sha384"] = canonical_sha384({
+        "vaults": [(r["vault"], r["total_items"], r["total_bytes"], r["receipt_sha384"]) for r in vault_rows]
+    })
+    return out
+
+
+def unified_drive_vaults_search(
+    query: str = "",
+    *,
+    vault: str = "all",
+    limit: int = 50,
+    vault_bridges: Sequence[tuple[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """0-token cross-vault search spanning IBM, Cisco, Fortinet, and Camera/Optical FW Drive caches."""
+    bridges = list(vault_bridges) if vault_bridges is not None else _load_all_vault_bridges()
+    vf = str(vault or "all").strip().lower()
+    lim = max(1, min(300, int(limit or 50)))
+    matches: list[dict[str, Any]] = []
+    searched_vaults: list[str] = []
+    for name, br in bridges:
+        if vf != "all" and name != vf:
+            continue
+        searched_vaults.append(name)
+        res = br.search_index(query, limit=lim)
+        for item in (res.get("results") or res.get("items") or ()):
+            matches.append({**item, "vault": name})
+    matches.sort(key=lambda r: (str(r.get("vault", "")), str(r.get("path", "")).lower()))
+    return {
+        "ok": True,
+        "query": str(query or "").strip(),
+        "vault_filter": vf,
+        "searched_vaults": searched_vaults,
+        "total_matches": len(matches),
+        "items": matches[:lim],
+        "constitutional": constitutional_metadata(),
+    }
+
+
+def unified_drive_vaults_sync(
+    *,
+    max_depth: int = 1,
+    vault: str = "all",
+    vault_bridges: Sequence[tuple[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Sync all configured Google Drive vaults in one bounded pass."""
+    bridges = list(vault_bridges) if vault_bridges is not None else _load_all_vault_bridges()
+    vf = str(vault or "all").strip().lower()
+    results: list[dict[str, Any]] = []
+    all_ok = True
+    for name, br in bridges:
+        if vf != "all" and name != vf:
+            continue
+        r = br.sync_index(max_depth=max_depth)
+        if not r.get("ok"):
+            all_ok = False
+        results.append({
+            "vault": name,
+            "ok": bool(r.get("ok")),
+            "total_items": int(r.get("total_items") or 0),
+            "total_human": str(r.get("total_human") or "0 B"),
+            "error": str(r.get("error") or ""),
+        })
+    return {
+        "ok": all_ok,
+        "max_depth": int(max_depth),
+        "results": results,
+        "constitutional": constitutional_metadata(),
+    }
+
+
 __all__ = [
     "GDRIVE_VAULT_CONTRACT",
     "GDriveVaultBridge",
     "build_gdrive_vault_gtk_pane",
+    "unified_drive_vaults_search",
+    "unified_drive_vaults_status",
+    "unified_drive_vaults_sync",
 ]

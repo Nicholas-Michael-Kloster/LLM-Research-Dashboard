@@ -94,6 +94,24 @@ def test_mcp_optics_eval_and_direct_tool_calls(tmp_path: Path) -> None:
     pdata = json.loads(r_pair["content"][0]["text"])
     assert pdata["ok"] is True and pdata["gamma_id_independent"] is True
 
+    # App Store MCP round-trip (verify, status, search, install, offload, restore)
+    r_sv = call_mcp_tool("gem_app_store", {"action": "verify"})
+    assert r_sv["isError"] is False
+    sv_data = json.loads(r_sv["content"][0]["text"])
+    assert sv_data["ok"] is True and sv_data["optional_count"] >= 75
+
+    sr = str(tmp_path / "mcp_store")
+    r_ss = call_mcp_tool("gem_app_store", {"action": "search", "query": "cisco", "store_root": sr})
+    assert r_ss["isError"] is False
+    assert json.loads(r_ss["content"][0]["text"])["total_matches"] >= 1
+
+    r_si = call_mcp_tool("gem_app_store", {"action": "install", "app_id": "cisco", "store_root": sr})
+    assert r_si["isError"] is False and json.loads(r_si["content"][0]["text"])["ok"] is True
+    r_so = call_mcp_tool("gem_app_store", {"action": "offload", "app_id": "cisco", "store_root": sr})
+    assert r_so["isError"] is False and json.loads(r_so["content"][0]["text"])["ok"] is True
+    r_sr = call_mcp_tool("gem_app_store", {"action": "restore", "app_id": "cisco", "store_root": sr})
+    assert r_sr["isError"] is False and json.loads(r_sr["content"][0]["text"])["ok"] is True
+
     # Unknown tool returns structured isError instead of crashing
     r_bad = call_mcp_tool("gem_does_not_exist", {})
     assert r_bad["isError"] is True
@@ -140,7 +158,7 @@ def test_mcp_stdio_framing_newline_and_content_length() -> None:
 def test_mcp_cli_and_live_subprocess_stdio(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["mcp", "list", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
-    assert len(listed) == len(list_mcp_tools()) == 32
+    assert len(listed) == len(list_mcp_tools()) == 33
 
     assert cli_main(["mcp", "print-config"]) == 0
     cfg = json.loads(capsys.readouterr().out)

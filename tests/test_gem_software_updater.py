@@ -266,13 +266,17 @@ def test_staged_wheel_sha384_verification_and_tamper_rejection(tmp_path: Path) -
 
 
 def test_cli_update_subcommands_json_roundtrip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from caustic import CAUSTIC_VERSION
     from caustic.cli import main as cli_main
+
+    parts = [int(p) for p in CAUSTIC_VERSION.split(".")[:3]]
+    next_ver = f"{parts[0]}.{parts[1] + 1}.0"
 
     u_root = tmp_path / "cli_upd"
     m_out = tmp_path / "cli_channel.json"
     rc = cli_main([
         "update", "publish",
-        "--version", "2.9.9",
+        "--version", next_ver,
         "--channel", "beta",
         "--note", "CLI published release",
         "--manifest-out", str(m_out),
@@ -282,7 +286,7 @@ def test_cli_update_subcommands_json_roundtrip(tmp_path: Path, capsys: pytest.Ca
     assert rc == 0
     pub_data = json.loads(capsys.readouterr().out)
     assert pub_data["ok"] is True
-    assert pub_data["version"] == "2.9.9"
+    assert pub_data["version"] == next_ver
 
     rc2 = cli_main(["update", "check", "--manifest", str(m_out), "--updater-root", str(u_root), "--json"])
     assert rc2 == 0

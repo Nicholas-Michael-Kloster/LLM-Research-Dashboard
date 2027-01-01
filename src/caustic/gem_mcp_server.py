@@ -859,6 +859,119 @@ def _tool_gem_darpa_internet(args: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": False, "error": f"Unknown gem_darpa_internet action: {act!r}"}
 
 
+def _tool_gem_app_store(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_app_store_registry import BUNDLED_CATALOG_PATH, GemAppStoreRegistry, verify_catalog_document
+    from .gem_app_store_view import classify_store_category
+    from .gem_os_shell import GEM_APP_CATALOG
+
+    act = str(args.get("action") or "status").strip().lower()
+    sr_raw = str(args.get("store_root") or "").strip()
+    reg = GemAppStoreRegistry(store_root=Path(sr_raw).expanduser()) if sr_raw else GemAppStoreRegistry()
+    raw_cat = json.loads(BUNDLED_CATALOG_PATH.read_text(encoding="utf-8"))
+
+    def _unified_rows() -> list[dict[str, Any]]:
+        offloaded = reg.get_offloaded_ids()
+        installed_store = reg.get_installed_store_apps()
+        store_cat = reg.load_store_catalog()
+        out_rows: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for spec in GEM_APP_CATALOG:
+            if spec.category != "app":
+                continue
+            seen.add(spec.id)
+            out_rows.append({
+                "app_id": spec.id,
+                "title": spec.label,
+                "category": classify_store_category(spec.id),
+                "description": spec.description,
+                "keywords": list(spec.keywords),
+                "state": "offloaded" if spec.id in offloaded else "installed",
+                "is_store_pkg": False,
+                "default_on_canvas": True,
+            })
+        for aid, ent in sorted(store_cat.items()):
+            if aid in seen:
+                continue
+            st = "offloaded" if aid in offloaded else ("installed" if aid in installed_store else "available")
+            out_rows.append({
+                "app_id": ent.app_id,
+                "title": ent.title,
+                "category": ent.category,
+                "version": ent.version,
+                "entry_kind": ent.entry_kind,
+                "description": ent.description,
+                "keywords": list(ent.keywords),
+                "state": st,
+                "is_store_pkg": True,
+                "default_on_canvas": False,
+            })
+        return out_rows
+
+    if act == "verify":
+        ver = verify_catalog_document(raw_cat)
+        return {
+            "ok": bool(ver.get("ok")),
+            "epoch": ver.get("epoch"),
+            "catalog_sha384": ver.get("catalog_sha384", ""),
+            "optional_count": len(ver.get("entries") or ()),
+            "errors": ver.get("errors") or [],
+            "constitutional": constitutional_metadata(),
+        }
+    if act == "status":
+        rows = _unified_rows()
+        counts: dict[str, int] = {}
+        for r in rows:
+            st = str(r.get("state") or "available")
+            counts[st] = counts.get(st, 0) + 1
+        return {
+            "ok": True,
+            "epoch": int(raw_cat.get("epoch", 0)),
+            "catalog_sha384": str(raw_cat.get("catalog_sha384", "")),
+            "total_apps": len(rows),
+            "by_state": counts,
+            "constitutional": constitutional_metadata(),
+        }
+    if act in ("list", "search"):
+        q = str(args.get("query") or "").strip().lower()
+        cat = str(args.get("category") or "").strip().lower()
+        st_f = str(args.get("state") or "").strip().lower()
+        lim = max(1, min(200, int(args.get("limit") or 50)))
+        rows = _unified_rows()
+        hits = []
+        for r in rows:
+            if st_f and str(r.get("state") or "").lower() != st_f:
+                continue
+            if cat and str(r.get("category") or "").lower() != cat:
+                continue
+            if q:
+                blob = f"{r.get('app_id','')} {r.get('title','')} {r.get('description','')} {' '.join(r.get('keywords') or ())}".lower()
+                if q not in blob:
+                    continue
+            hits.append(r)
+        return {
+            "ok": True,
+            "total_matches": len(hits),
+            "apps": hits[:lim],
+            "constitutional": constitutional_metadata(),
+        }
+    aid = str(args.get("app_id") or "").strip().lower()
+    if not aid:
+        return {"ok": False, "error": f"app_id required for action={act!r}", "constitutional": constitutional_metadata()}
+    if act == "install":
+        res = reg.install_store_app(aid)
+        res["constitutional"] = constitutional_metadata()
+        return res
+    if act == "offload":
+        res = reg.offload_app(aid)
+        res["constitutional"] = constitutional_metadata()
+        return res
+    if act == "restore":
+        res = reg.restore_app(aid)
+        res["constitutional"] = constitutional_metadata()
+        return res
+    return {"ok": False, "error": f"Unknown gem_app_store action: {act!r}", "constitutional": constitutional_metadata()}
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -1466,6 +1579,28 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_darpa_internet,
+    },
+    {
+        "name": "gem_app_store",
+        "description": "Manage and query GEM App Center (all 171 apps: core built-ins + SHA-384 sealed optional Store Catalog): status, list, search, verify, install (0 Canvas clutter), offload, and restore.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "list", "search", "verify", "install", "offload", "restore"],
+                    "default": "status",
+                },
+                "app_id": {"type": "string", "default": ""},
+                "query": {"type": "string", "default": ""},
+                "category": {"type": "string", "default": ""},
+                "state": {"type": "string", "default": ""},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
+                "store_root": {"type": "string", "default": ""},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_app_store,
     },
 ]
 

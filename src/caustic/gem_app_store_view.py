@@ -149,6 +149,19 @@ APP_STORE_CSS = """
 
 OFFLOADED_STORE_PATH = Path.home() / ".local" / "share" / "caustic" / "offloaded_apps.json"
 
+NATIVE_STORE_PANEL_IDS: frozenset[str] = frozenset({
+    "x_academy_xpert",
+    "all_religious_texts",
+    "cisco",
+    "fortinet",
+    "darpa_internet",
+    "ibm",
+    "gutenberg_library",
+    "cern_hci",
+    "storage",
+    "rome_os",
+})
+
 STOREFRONT_BRIDGES: tuple[tuple[str, str, str], ...] = (
     ("apple_app_store", "Apple App Store", "https://apps.apple.com/"),
     ("graphene_app_store", "GrapheneOS Apps", "https://apps.grapheneos.org/"),
@@ -372,6 +385,7 @@ class GemAppStoreView:
         )
 
         self._active_section = "explore"
+        self._catalog_cat_filter = "All"
         self._nav_btns: dict[str, Any] = {}
         self._nav_labels: dict[str, Any] = {}
         self._open_popovers: list[Any] = []
@@ -851,6 +865,27 @@ class GemAppStoreView:
             hero.pack_start(hs, False, False, 0)
             self.content_box.pack_start(hero, False, False, 0)
 
+            # Inline category filter pills inside Store Catalog
+            cat_counts: dict[str, int] = {}
+            for av in available_items:
+                cat_counts[av.category] = cat_counts.get(av.category, 0) + 1
+            pill_flow = Gtk.FlowBox()
+            pill_flow.set_selection_mode(Gtk.SelectionMode.NONE)
+            pill_flow.set_column_spacing(6)
+            pill_flow.set_row_spacing(6)
+            pill_flow.set_max_children_per_line(8)
+            for cname, cnt in [("All", len(available_items))] + [
+                (c, cat_counts.get(c, 0)) for c in STORE_CATEGORIES if cat_counts.get(c, 0) > 0
+            ]:
+                pb = Gtk.Button(label=f"{cname} ({cnt})")
+                pb.set_can_focus(False)
+                pb.get_style_context().add_class("gem-store-nav")
+                if self._catalog_cat_filter == cname:
+                    pb.get_style_context().add_class("gem-store-nav-active")
+                pb.connect("clicked", lambda _b, c=cname: (setattr(self, "_catalog_cat_filter", c), self.refresh()))
+                pill_flow.add(pb)
+            self.content_box.pack_start(pill_flow, False, False, 2)
+
         # Filter cards for current section or search query
         if q:
             items = [
@@ -869,7 +904,12 @@ class GemAppStoreView:
             other_avail = [it for it in available_items if it.id not in seen_avail]
             items = featured_avail + other_avail[: max(0, 9 - len(featured_avail))] + [it for it in featured if it.state != "available"]
         elif self._active_section == "catalog":
-            items = sorted(available_items, key=lambda it: it.label.lower())
+            filtered_avail = (
+                available_items
+                if self._catalog_cat_filter == "All"
+                else [it for it in available_items if it.category == self._catalog_cat_filter]
+            )
+            items = sorted(filtered_avail, key=lambda it: it.label.lower())
         elif self._active_section == "manage":
             items = sorted(installed_items, key=lambda it: it.label.lower())
         elif self._active_section == "offloaded":
@@ -925,7 +965,16 @@ class GemAppStoreView:
                 tl = Gtk.Label(label=item.label, xalign=0)
                 tl.set_ellipsize(Pango.EllipsizeMode.END)
                 tl.get_style_context().add_class("gem-os-app-label")
-                meta = f"{item.category} · {item.version}" if item.is_store_pkg else item.category
+                if item.is_store_pkg:
+                    ek = str(getattr(item.entry, "entry_kind", "web") or "web").lower()
+                    rt_tag = (
+                        "Native GTK3"
+                        if item.id in NATIVE_STORE_PANEL_IDS
+                        else ("Terminal CLI" if ek == "command" else ("Bundle" if ek == "bundle" else "Isolated Web"))
+                    )
+                    meta = f"{item.category} · {rt_tag} · {item.version}"
+                else:
+                    meta = item.category
                 cat_lbl = Gtk.Label(label=meta, xalign=0)
                 cat_lbl.get_style_context().add_class("gem-os-settings-sub")
                 tcol.pack_start(tl, False, False, 0)

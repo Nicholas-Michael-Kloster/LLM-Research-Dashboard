@@ -3,17 +3,18 @@
   "publisher": "Nuclide Research",
   "repository": "Nicholas-Michael-Kloster/LLM-Research-Dashboard",
   "channel": "stable",
-  "epoch": 3,
-  "version": "2.9.4",
+  "epoch": 4,
+  "version": "2.10.0",
   "git_sha": "0984afc28d041ca8bd0841e04a60470d8a714829",
-  "released_at": "2026-12-31T19:28:09Z",
+  "released_at": "2027-01-01T19:20:00Z",
   "min_python": "3.10",
   "security_advisory": false,
   "release_notes": [
     "Upgraded bundled Zoe L0->L4 starter pack to 44 verified SHA-384 CP/M .CPW crystals (Cycles 12+15, 0 PII, 0.0 L0 base drift)",
     "Cycle 15 unseen 5-vendor blind OpenAI gauntlet: 29/50 -> 46/50 (92.0%, GSM8K 24/25 = 96.0%, McNemar 17:0 p=1.53e-5; cumulative 100-item 91/100 = 91.0%, 30:0 p=1.86e-9, 0 oracle leaks)",
     "All 4 Operational Metacognition Levers complete: Log-Space Top-K A_tilde_log + Dual-Regime Phi_4 LoRA, Lever-4 CSK4 keystone-FP16+INT4 .CPW rescuing 0.25 D_JS cliff (0.2633 -> 0.0024 bits), and Theorem B30 F17 AST shortcut gate",
-    "Cycle 23 32-Byte Half-L1-Cache-Line / Quarter-CP/M-Sector C99 Mach Swarm v5 (SSE4.2 hardware CRC-32C): 600,000,000 simultaneous live sessions / 4.8B cells / 14.4B steps at 51.39M steps/s (309,501x > Py, 750M OOM-guarded, 32/32 SymPy B1-B32 PROVED)"
+    "Cycle 23 32-Byte Half-L1-Cache-Line / Quarter-CP/M-Sector C99 Mach Swarm v5 (SSE4.2 hardware CRC-32C): 600,000,000 simultaneous live sessions / 4.8B cells / 14.4B steps at 51.39M steps/s (309,501x > Py, 750M OOM-guarded, 32/32 SymPy B1-B32 PROVED)",
+    "171-app unified GEM App Center (96 core built-ins + 75 SHA-384 sealed Store Catalog apps at epoch 8), 33 GEM MCP tools incl. gem_app_store, bespoke Store icons, and 4-vault unified Google Drive CLI"
   ],
   "store_catalog_epoch": 8,
   "store_catalog_sha384": "cbf2015d37936cdec0d94f5fc794aab7140aea0cf3b18a45e88a1de5b91892a4581e857fb8185b57e6a601aa730835c4",
@@ -28,5 +29,5 @@
     "l5_agi_qualified": false,
     "tokens_used": 0
   },
-  "manifest_sha384": "679929d53fc53d541db713d43df2674793c016bd954a74402d558f7a6a553ff98b73fb2e2f3ec8af564ad21275a5a10c"
+  "manifest_sha384": "1737357d544067cea0d18ddecf2bf04dad36d3d3217ca8254c86b949b02547ec4281b74c2b53886dee1b6f26001f2b1d"
 }

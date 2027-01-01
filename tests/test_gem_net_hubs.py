@@ -140,6 +140,36 @@ def test_icons_desktop_shell_cli_and_mcp(tmp_path: Path, capsys: pytest.CaptureF
         rest_res = reg.restore_app(aid)
         assert rest_res["ok"] is True and reg.app_state(aid) == "installed"
 
+    # Zero generic fallback icons across all 75 Store Catalog apps + 4-vault unifier CLI
+    icon_src = (ROOT / "src" / "caustic" / "gem_icon_packs.py").read_text(encoding="utf-8")
+    for entry in ver["entries"]:
+        aid = entry.app_id
+        assert (aid in BUILTIN_APP_ICON_FILES) or (f'"{aid}"' in icon_src) or (f"'{aid}'" in icon_src), f"Missing bespoke icon for {aid}"
+
+    from caustic.gem_gdrive_vault import (
+        GDriveVaultBridge,
+        unified_drive_vaults_search,
+        unified_drive_vaults_status,
+    )
+    import re as _re
+
+    (tmp_path / "v1").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "v2").mkdir(parents=True, exist_ok=True)
+    b1 = GDriveVaultBridge(slug="v1", contract="t/1", path_regex=_re.compile("."), classifier=lambda _: "c", categories=(("all", "All"),), data_dir=tmp_path / "v1")
+    b2 = GDriveVaultBridge(slug="v2", contract="t/1", path_regex=_re.compile("."), classifier=lambda _: "c", categories=(("all", "All"),), data_dir=tmp_path / "v2")
+    (tmp_path / "v1" / "gdrive_v1_index.json").write_text(json.dumps({
+        "synced": True, "roots": [{"path": "R1"}], "total_items": 1, "total_files": 1, "total_dirs": 0, "total_bytes": 100,
+        "items": [{"path": "R1/cisco_asa.bin", "name": "cisco_asa.bin", "is_dir": False, "size_bytes": 100, "size_human": "100 B", "category": "c"}],
+    }), encoding="utf-8")
+    (tmp_path / "v2" / "gdrive_v2_index.json").write_text(json.dumps({
+        "synced": True, "roots": [{"path": "R2"}], "total_items": 1, "total_files": 1, "total_dirs": 0, "total_bytes": 200,
+        "items": [{"path": "R2/forti_cfg.conf", "name": "forti_cfg.conf", "is_dir": False, "size_bytes": 200, "size_human": "200 B", "category": "c"}],
+    }), encoding="utf-8")
+    ust = unified_drive_vaults_status([("ibm", b1), ("fortinet", b2)])
+    assert ust["ok"] is True and ust["total_items"] == 2 and ust["total_bytes"] == 300
+    usr = unified_drive_vaults_search("forti", vault_bridges=[("ibm", b1), ("fortinet", b2)])
+    assert usr["ok"] is True and usr["total_matches"] == 1 and usr["items"][0]["vault"] == "fortinet"
+
     for svg_fn, png_fn, nm in (
         (render_gem_cisco_icon_svg, render_gem_cisco_icon_png, "cisco"),
         (render_gem_fortinet_icon_svg, render_gem_fortinet_icon_png, "fortinet"),
