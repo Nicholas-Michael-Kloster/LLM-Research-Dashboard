@@ -170,6 +170,41 @@ int dri_flight_haar3_decode_plane(const int8_t *in_i8,
                                   uint8_t q_step_l1,
                                   uint8_t *rgba_out);
 
+/*
+ * VTG v13.0 Native C99 Michele Mouton Edge-of-Envelope Silicon Primitive:
+ *   - Single-point friction/energy-circle radial + trail-brake projection (M49)
+ *   - Conditional integration anti-windup clamping (M50)
+ *   - Closed-loop Group-B canyon lookahead autopilot step (M54)
+ */
+typedef struct {
+    double ax_out;
+    double ay_out;
+    double utilization;
+    double margin_frac;
+    double integrator_val;
+    uint32_t saturated;
+    uint32_t integrator_clamped;
+    uint32_t gate_state;
+} dri_mouton_envelope_t;
+
+void dri_mouton_project_circle(double ax_raw,
+                               double ay_raw,
+                               double radius_x,
+                               double radius_y,
+                               double lateral_priority,
+                               double *integrator_io,
+                               double error_in,
+                               double dt,
+                               double k_i,
+                               double int_limit,
+                               dri_mouton_envelope_t *out);
+
+void dri_mouton_step_canyon_autopilot(dri_flight_state_t *st,
+                                      double mu_eff,
+                                      double max_g,
+                                      double dt,
+                                      dri_mouton_envelope_t *out);
+
 #ifdef __cplusplus
 }
 #endif

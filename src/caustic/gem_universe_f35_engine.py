@@ -1626,6 +1626,7 @@ class CoPilotDirector:
         uni_info: Mapping[str, Any] | None = None,
         solar_info: Mapping[str, Any] | None = None,
         spacetime_info: Mapping[str, Any] | None = None,
+        canyon_info: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         if not self.enabled or self.active_id not in self._roster:
             return {
@@ -1679,6 +1680,12 @@ class CoPilotDirector:
             near_n = str(hangout_info.get("nearest_companion_name") or "Antigravity")
             near_d = float(hangout_info.get("nearest_companion_dist_m") or 4.5)
             msg = f"On-foot at {sname}. {near_n} is {near_d:.1f}m away - press ENTER to chat, Y to talk on mic, or E to interact."
+        elif cam_mode == 14 and canyon_info:
+            pn = dict(canyon_info.get("pace_note") or {})
+            st_name = str(canyon_info.get("stage_name") or "Group-B Canyon")
+            call = str(pn.get("callout") or "STRAIGHT COMMIT")
+            nxt = str(pn.get("next_callout") or "")
+            msg = f"{st_name}: {call}" + (f" -> {nxt}" if nxt else "")
         elif cam_mode == 8 and solar_info:
             tname = str(solar_info.get("target_name") or "Saturn")
             msg = f"64-bit JPL track locked on {tname}. Conic flight path clean - matching your wing vector."
@@ -1691,6 +1698,7 @@ class CoPilotDirector:
             "callsign": str(spec["callsign"]),
             "role": str(spec["role"]),
             "accent_rgb": list(spec["accent_rgb"]),
+            "mouton_control_doctrine": "edge_of_envelope_v14",
             "callout": msg,
         }
 

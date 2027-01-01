@@ -59,6 +59,14 @@ NASA/JPL DSN & CR3BP Lagrange astrodynamics, Clohessy-Wiltshire-Hill 6-DOF orbit
   M46. CRDT Last-Write-Wins (LWW) World-Build Semilattice Commutativity, Associativity & Idempotence
   M47. Autonomous Lissajous-Orbital AI Flight Smoothness & Exact Closed-Form Centripetal G-Load Bound
   M48. Fail-Closed Token-Bucket Multiplayer Rate-Limiter Exact Flow Upper Bound (N(t) <= B + r*t)
+  M55. Single-Point Combined-Slip Friction/Energy-Circle Projection Boundary & KKT Normality
+  M56. Conditional Integration Anti-Windup Boundedness & Bumpless Mode-Transfer Zero-Shock
+  M57. Cascade Fast Inner Rate Damper MIL-F-8785C Damping Boost & Transport Delay Phase Erosion
+  M58. Anytime-Valid Ville-Doob Exchangeability Power Martingale Unit Expectation Identity
+  M59. Asymmetric Schmitt Hysteresis Deadband Non-Chattering Margin (Delta_hyst > 0)
+  M60. Fabrizia Pons Apex Speed Limit with Crest Unloading Monotonicity & Trail-Brake Closure
+  M61. Continuous Boundary-Layer Consensus Smoothness, Boundedness & Positive Dissipation
+  M62. Bounded Retry-Storm Amplification & Closed-Form Geometric Backoff Convergence
 
 Pure Python + NumPy at runtime (SymPy imported lazily ONLY inside verify_sympy_* functions).
 
@@ -82,6 +90,7 @@ VTG9_MATH_CONTRACT: str = "gem-vtg9-frontier-aerospace-relativistic-math/v9.0"
 VTG10_MATH_CONTRACT: str = "gem-vtg10-nasa-jpl-antigravity-exact-math/v10.0"
 VTG11_MATH_CONTRACT: str = "gem-vtg11-rendezvous-formation-oberth-math/v11.0"
 VTG12_MATH_CONTRACT: str = "gem-vtg12-multiplayer-crdt-copresence-math/v12.0"
+VTG14_MOUTON_MATH_CONTRACT: str = "gem-vtg14-mouton-control-confidence-math/v14.0"
 
 C_LIGHT_M_S: float = 299_792_458.0
 C_LIGHT_KM_S: float = 299_792.458
@@ -1980,12 +1989,18 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
         "proved": bool(m48_nonneg and sp.simplify(m48_slack - (b_rem + L_ovf)) == 0),
     }
 
+    # M55-M62: Unified Michele Mouton Control & Confidence Theorems (delegated modularly)
+    from .gem_mouton_pilot_kernel import verify_sympy_mouton_proofs
+
+    proofs.update(verify_sympy_mouton_proofs()["proofs"])
+
     proved_count = sum(1 for v in proofs.values() if v["proved"])
     rep: dict[str, Any] = {
         "contract": VTG9_MATH_CONTRACT,
         "v10_contract": VTG10_MATH_CONTRACT,
         "v11_contract": VTG11_MATH_CONTRACT,
         "v12_contract": VTG12_MATH_CONTRACT,
+        "v14_contract": VTG14_MOUTON_MATH_CONTRACT,
         "proved_count": proved_count,
         "total_count": len(proofs),
         "all_proved": bool(proved_count == len(proofs)),

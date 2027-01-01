@@ -63,6 +63,7 @@ def draw_f35_hmds_hud(
     porkchop_info: Mapping[str, Any] | None = None,
     mp_info: Mapping[str, Any] | None = None,
     mp_tags: list[Mapping[str, Any]] | None = None,
+    canyon_info: Mapping[str, Any] | None = None,
     minimal_hud: bool = False,
     phone_info: Mapping[str, Any] | None = None,
     phone_qr_matrix: list[list[bool]] | None = None,
@@ -1909,6 +1910,102 @@ def draw_f35_hmds_hud(
             FROST,
             0.90,
         )
+
+    # VTG v14.0 Michele Mouton Edge-of-Envelope Traction/Energy Circle + Fabrizia Pons Pace-Note HUD Card
+    _fbw_law_now = str(((tac.get("fbw") or {}).get("law_mode")) or "") if tac else ""
+    _mouton_fbw = dict(((tac.get("fbw") or {}).get("mouton")) or {}) if tac else {}
+    _cyn = dict(canyon_info or {})
+    if (_cyn and cam_mode == 14) or (_fbw_law_now == "mouton_edge" and _mouton_fbw):
+        if _cyn and cam_mode == 14:
+            _m_circ = dict(_cyn.get("circle") or {})
+            _m_gate = dict(_cyn.get("commit_gate") or {})
+            _m_pn = dict(_cyn.get("pace_note") or {})
+            _m_hdr = f"MOUTON GROUP-B · {str(_cyn.get('stage_name', 'COL DE TURINI')).upper()[:26]}"
+            _m_sub = (
+                f"{float(_cyn.get('speed_kmh', 0.0)):.0f}km/h · {str(_cyn.get('surface_label', 'TARMAC'))} "
+                f"(mu={float(_cyn.get('mu_live', 0.9)):.2f}) · {float(_cyn.get('progress_pct', 0.0)):.0f}%"
+            )
+            _m_call = str(_m_pn.get("callout") or "STRAIGHT COMMIT")[:48]
+            _m_nxt = f"NEXT: {str(_m_pn.get('next_callout') or 'CLEAR')} · APEX {float((_m_pn.get('apex') or {}).get('v_apex_kmh', 0.0)):.0f}km/h"
+            _m_mode = str(_m_gate.get("mode") or "COMMIT")
+            _m_phi = float(_m_gate.get("phi4", 0.92))
+            _m_at = int(_m_gate.get("a_tau", 1))
+            _m_mk = float((_m_gate.get("martingale") or {}).get("martingale_value", 1.0))
+            _m_pio = False
+            _m_clamp = bool(_m_circ.get("saturated", False))
+        else:
+            _m_circ = dict(_mouton_fbw.get("circle") or {})
+            _m_hdr = f"MOUTON-EDGE FBW · zeta={float(_mouton_fbw.get('damping_ratio_zeta', 0.72)):.2f}"
+            _m_sub = (
+                f"TRL-BRK {float(_mouton_fbw.get('trail_brake_balance', 0.0)):.2f} · "
+                f"PIO {float(_mouton_fbw.get('pio_score', 0.0)):.2f} · "
+                f"AoA {float(_mouton_fbw.get('alpha_deg', 2.0)):.1f}\u00b0"
+            )
+            _m_call = "SINGLE-POINT ENVELOPE LOCK · ZERO-PIO DAMPED"
+            _m_nxt = "ANTI-WINDUP CLAMPED" if _mouton_fbw.get("integrator_clamped") else "BUMPLESS NORMAL LAW"
+            _m_mode = "COMMIT" if not _mouton_fbw.get("pio_damper_active") else "MODULATE"
+            _m_phi = float(state.get("phi4", 0.92))
+            _m_at = int(state.get("a_tau", 1))
+            _m_mk = 1.0
+            _m_pio = bool(_mouton_fbw.get("pio_damper_active", False))
+            _m_clamp = bool(_mouton_fbw.get("integrator_clamped", False))
+
+        _mw = 424.0
+        _mh = 108.0
+        _mx = cx - _mw * 0.5
+        _my = 90.0 if cam_mode == 14 else (h - 168.0)
+        _m_col = ROSE if _m_mode == "ABSTAIN" else (AMBER if _m_mode == "MODULATE" else SAGE)
+        _draw_obsidian_panel(_mx, _my, _mw, _mh, r=11.0, alpha=0.88, triad_top=True, accent_border=_m_col, border_alpha=0.76)
+
+        # Live 2D Friction / Energy Circle Polar Gauge (Left inside card)
+        _gcx = _mx + 48.0
+        _gcy = _my + 56.0
+        _gr = 34.0
+        cr.save()
+        cr.new_sub_path()
+        cr.arc(_gcx, _gcy, _gr, 0.0, 2.0 * math.pi)
+        cr.set_source_rgba(0.14, 0.19, 0.30, 0.85)
+        cr.fill_preserve()
+        _util = max(0.0, min(1.0, float(_m_circ.get("utilization", 0.0))))
+        _ring_c = ROSE if _util >= 0.94 else (AMBER if _util >= 0.78 else CYAN)
+        cr.set_source_rgba(_ring_c[0], _ring_c[1], _ring_c[2], 0.92)
+        cr.set_line_width(1.6)
+        cr.stroke()
+        cr.new_sub_path()
+        cr.arc(_gcx, _gcy, _gr * 0.68, 0.0, 2.0 * math.pi)
+        cr.set_source_rgba(HMDS_D[0], HMDS_D[1], HMDS_D[2], 0.40)
+        cr.set_line_width(0.8)
+        cr.stroke()
+        cr.move_to(_gcx - _gr, _gcy)
+        cr.line_to(_gcx + _gr, _gcy)
+        cr.move_to(_gcx, _gcy - _gr)
+        cr.line_to(_gcx, _gcy + _gr)
+        cr.stroke()
+        _rx_g = max(1e-4, float(_m_circ.get("radius_x", 1.0)))
+        _ry_g = max(1e-4, float(_m_circ.get("radius_y", 1.0)))
+        _nx = max(-1.0, min(1.0, float(_m_circ.get("ay", 0.0)) / _ry_g))
+        _ny = max(-1.0, min(1.0, -float(_m_circ.get("ax", 0.0)) / _rx_g))
+        _vx = _gcx + _nx * (_gr - 3.0)
+        _vy = _gcy + _ny * (_gr - 3.0)
+        cr.move_to(_gcx, _gcy)
+        cr.line_to(_vx, _vy)
+        cr.set_source_rgba(ROSE[0], ROSE[1], ROSE[2], 0.95)
+        cr.set_line_width(2.0)
+        cr.stroke()
+        cr.new_sub_path()
+        cr.arc(_vx, _vy, 4.0, 0.0, 2.0 * math.pi)
+        cr.set_source_rgba(FROST[0], FROST[1], FROST[2], 1.0)
+        cr.fill()
+        cr.restore()
+        _txt(_gcx, _my + 101.0, f"{_util * 100.0:.0f}% ENV", 7.0, _ring_c, 0.96, bold=True, align="center")
+
+        _tx = _mx + 96.0
+        _txt(_tx, _my + 19.0, _m_hdr[:48], 8.1, CYAN, 0.98, bold=True, sans=True)
+        _txt(_tx, _my + 36.0, _m_call[:48], 8.3, FROST, 0.99, bold=True)
+        _txt(_tx, _my + 52.0, _m_nxt[:50], 7.3, AMBER, 0.94)
+        _txt(_tx, _my + 68.0, _m_sub[:50], 7.1, HMDS, 0.90)
+        _g_line = f"GATE [{_m_mode}] · A_t={_m_at} P4={_m_phi:.2f} M={_m_mk:.1f}" + (" · PIO-DAMP" if _m_pio else (" · CLAMP" if _m_clamp else ""))
+        _txt(_tx, _my + 86.0, _g_line[:52], 7.3, _m_col, 0.98, bold=True)
 
     # Bottom Center Quick-Key Strip (Crisp Smoked-Obsidian Pill for 100% Contrast Over Any Sky/Dust!)
     qk_txt = (

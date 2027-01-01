@@ -31,6 +31,7 @@ from typing import Any, Callable, Mapping
 
 from .events import CausticSession
 from .gem_browser import scan_dom_for_prompt_taint
+from .gem_mouton_pilot_kernel import MoutonBrowserPilotController
 
 DEFAULT_PILOT_URL = "http://127.0.0.1:8781"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -83,6 +84,7 @@ class ZoeBrowserPilotBridge:
         self._explicit_token = token
         self._token_path = token_path
         self.timeout_s = float(timeout_s)
+        self.mouton = MoutonBrowserPilotController(tau=0.08, max_retries=2)
 
     def _token(self) -> str | None:
         if self._explicit_token is not None:
@@ -173,6 +175,89 @@ class ZoeBrowserPilotBridge:
 
     def poll_gem_events(self, *, after_seq: int = 0, timeout: float = 1.5) -> dict[str, Any]:
         return self.request(f"/api/pilot/gem-events?after={int(after_seq)}", method="GET", timeout=timeout)
+
+    def mouton_telemetry(self, *, timeout: float = 2.0) -> dict[str, Any]:
+        """Fetch live Michele Mouton confidence/martingale/SLO telemetry from Zoe Browser Pilot."""
+        remote = self.request("/api/pilot/mouton-telemetry", method="GET", timeout=timeout)
+        return {
+            "ok": bool(remote.get("ok")),
+            "remote": remote if remote.get("ok") else None,
+            "local_guard": self.mouton.snapshot(),
+        }
+
+    def pace_note(
+        self,
+        action: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        snapshot: Mapping[str, Any] | None = None,
+        probs: list[float] | None = None,
+        locator_tier: str = "aria_exact",
+    ) -> dict[str, Any]:
+        """Evaluate pre-flight Michele Mouton pace-note gate locally (0-latency) before DOM actuation."""
+        snap = dict(snapshot or {})
+        safety = snap.get("safety") if isinstance(snap.get("safety"), Mapping) else {}
+        vis = str(snap.get("text_preview") or snap.get("visible_text") or "")
+        hid = str(snap.get("hidden_text") or "")
+        url = str(snap.get("url") or (params or {}).get("url") or "")
+        taint = scan_dom_for_prompt_taint(vis, hid, url=url) if (vis or hid) else {"risk": "CLEAN"}
+        dom_hash = hashlib.sha384(f"{url}|{len(vis)}|{len(hid)}|{snap.get('title', '')}".encode("utf-8")).hexdigest()[:16] if snap else ""
+        return self.mouton.evaluate_pace_note(
+            action=action,
+            probs=probs if probs is not None else [1.0],
+            locator_tier=locator_tier,
+            captcha_detected=bool(safety.get("captcha_detected") or snap.get("captcha_detected")),
+            auth_field_detected=bool(safety.get("password_field_detected") or snap.get("password_field_detected")),
+            taint_risk=str(taint.get("risk") or "CLEAN"),
+            dom_hash=dom_hash,
+            actionability_ok=bool(snap.get("actionability_ok", True)),
+        )
+
+    def execute_with_mouton_guard(
+        self,
+        action: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        snapshot: Mapping[str, Any] | None = None,
+        probs: list[float] | None = None,
+        locator_tier: str = "aria_exact",
+        timeout: float = 18.0,
+    ) -> dict[str, Any]:
+        """Execute a Zoe Browser Pilot command under Mouton pace-note, martingale, and bounded retry (<=2) guard."""
+        note = self.pace_note(action, params, snapshot=snapshot, probs=probs, locator_tier=locator_tier)
+        if not note["allowed"]:
+            self.mouton.slo_guard.record(ok=False, action=action, latency_ms=0.0, locator_tier=locator_tier)
+            return {
+                "ok": False,
+                "verdict": note["verdict"],
+                "pace_callout": note["pace_callout"],
+                "mouton_gate": note["gate"],
+                "slo": note["slo"],
+                "error": f"Mouton pre-flight gate held action ({note['verdict']}): {note['pace_callout']}",
+            }
+
+        schedule = note["retry_schedule_s"]
+        last_res: dict[str, Any] = {"ok": False, "error": "No attempt executed"}
+        attempts = 0
+        for attempt_idx in range(1 + len(schedule)):
+            attempts += 1
+            t0 = time.monotonic()
+            res = self.command(action, params, timeout=timeout)
+            lat_ms = (time.monotonic() - t0) * 1000.0
+            ok = bool(res.get("ok"))
+            self.mouton.slo_guard.record(ok=ok, action=action, latency_ms=lat_ms, locator_tier=locator_tier)
+            last_res = dict(res)
+            last_res["attempts"] = attempts
+            last_res["pace_callout"] = note["pace_callout"]
+            last_res["mouton_slo"] = self.mouton.slo_guard.status()
+            if ok:
+                return last_res
+            # Fail closed immediately on constitutional/human-required abstentions (zero retry!)
+            if str(res.get("verdict") or "").startswith(("ABSTAIN_", "REJECT_")):
+                return last_res
+            if attempt_idx < len(schedule):
+                time.sleep(min(1.5, float(schedule[attempt_idx])))
+        return last_res
 
     def capture_tab_to_session(
         self,

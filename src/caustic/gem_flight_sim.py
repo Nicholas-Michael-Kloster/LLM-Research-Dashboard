@@ -90,6 +90,7 @@ from .gem_rendezvous_formation_engine import (
 )
 from .gem_vtg_station_meshes import build_v11_mesh, is_v11_station_or_carrier_mesh
 from .gem_multiplayer_engine import MultiplayerJoinClient, SharedCosmosMultiplayerHub
+from .gem_mouton_pilot_kernel import CANYON_STAGE_ORDER, MoutonCanyonStageEngine
 from .gem_f35_hmds_hud import draw_f35_hmds_hud, draw_unified_cosmos_hud_strip
 from .gem_fleet_meshes import VERTEX_STRIDE_FLOATS, build_aircraft_mesh
 from .gem_lockheed_tactical_engine import (
@@ -162,6 +163,7 @@ FLIGHT_MODES: tuple[tuple[str, str, int], ...] = (
     ("planetary_landing", "STOVL Land", 10),
     ("universe_explore", "4D Universe", 11),
     ("cockpit", "Flight Deck", 0),
+    ("canyon_rally", "Group-B Canyon", 14),
     ("orbit", "Orbital Earth", 1),
     ("dive", "Cloud Dive", 2),
     ("autopilot", "Autopilot", 3),
@@ -178,6 +180,7 @@ LANDING_MODE_CODE: int = 10
 UNIVERSE_MODE_CODE: int = 11
 STATION_MODE_CODE: int = 12
 HANGOUT_MODE_CODE: int = 13
+CANYON_RALLY_MODE_CODE: int = 14
 VTG5_MODE_CODES: frozenset[int] = frozenset({9, 10, 11, 12, 13})
 
 TIME_PRESETS: tuple[tuple[str, str, int], ...] = (
@@ -292,6 +295,19 @@ class DriFlightInput(ctypes.Structure):
         ("cpu_pct", ctypes.c_double),
         ("phi4_live", ctypes.c_double),
         ("a_tau_live", ctypes.c_uint32),
+    ]
+
+
+class DriMoutonEnvelope(ctypes.Structure):
+    _fields_ = [
+        ("ax_out", ctypes.c_double),
+        ("ay_out", ctypes.c_double),
+        ("utilization", ctypes.c_double),
+        ("margin_frac", ctypes.c_double),
+        ("integrator_val", ctypes.c_double),
+        ("saturated", ctypes.c_uint32),
+        ("integrator_clamped", ctypes.c_uint32),
+        ("gate_state", ctypes.c_uint32),
     ]
 
 
@@ -446,6 +462,30 @@ def load_flight_silicon_lib(*, force_rebuild: bool = False) -> ctypes.CDLL | Non
                 ctypes.c_void_p,
             ]
             lib.dri_flight_haar3_decode_plane.restype = ctypes.c_int
+            if hasattr(lib, "dri_mouton_project_circle"):
+                lib.dri_mouton_project_circle.argtypes = [
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.POINTER(DriMoutonEnvelope),
+                ]
+                lib.dri_mouton_project_circle.restype = None
+            if hasattr(lib, "dri_mouton_step_canyon_autopilot"):
+                lib.dri_mouton_step_canyon_autopilot.argtypes = [
+                    ctypes.POINTER(DriFlightState),
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.POINTER(DriMoutonEnvelope),
+                ]
+                lib.dri_mouton_step_canyon_autopilot.restype = None
             _SILICON_LIB = lib
             return lib
         except OSError:
@@ -2963,6 +3003,7 @@ class GemFlightSimulatorView:
         initial_f35_chase: bool = True,
         initial_dogfight: bool = False,
         initial_minimal_hud: bool = False,
+        initial_canyon_stage: str = "col_de_turini",
         enable_comms_services: bool = True,
         enable_voice_tts: bool = True,
         autoload_studio: bool = False,
@@ -3074,6 +3115,8 @@ class GemFlightSimulatorView:
         )
         self._mp_snap: dict[str, Any] = self._mp_hub.snapshot()
         self._mp_join_client: MultiplayerJoinClient | None = None
+        self._canyon_stage = MoutonCanyonStageEngine(stage_id=initial_canyon_stage, autopilot=True)
+        self._canyon_snap: dict[str, Any] = self._canyon_stage.snapshot()
         self._minimal_hud: bool = bool(initial_minimal_hud)
         self._hud_style: str = str(initial_hud_style or "obsidian").strip().lower()
         if self._hud_style not in ("obsidian", "f35", "cern"):
@@ -4336,6 +4379,7 @@ class GemFlightSimulatorView:
             uni_info=self._uni_snap if self._cam_mode == UNIVERSE_MODE_CODE else None,
             solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
             spacetime_info=self._spacetime_snap,
+            canyon_info=self._canyon_snap if self._cam_mode == CANYON_RALLY_MODE_CODE else None,
         )
         return self._copilot_snap
 
@@ -5482,6 +5526,29 @@ class GemFlightSimulatorView:
                 msg_s = str(cmd.get("text") or "").strip()
                 if msg_s:
                     self._mp_hub.post_chat({"sender": "Nick", "callsign": "HOST-1", "kind": "human", "text": msg_s})
+            elif act == "canyon_stage":
+                st_arg = str(cmd.get("stage") or "").strip()
+                if st_arg:
+                    self._canyon_snap = self._canyon_stage.select_stage(st_arg)
+                elif self._cam_mode == CANYON_RALLY_MODE_CODE:
+                    self._canyon_snap = self._canyon_stage.cycle_stage()
+                self.set_mode("canyon_rally")
+                self._tactical.fbw.set_law("mouton_edge")
+                self._comms_hub.post_system_notice(
+                    f"Mouton Group-B Canyon Stage active: {self._canyon_snap['stage_name']} · {self._canyon_snap['pace_note']['callout']}"
+                )
+            elif act == "canyon_autopilot":
+                val = str(cmd.get("value") or "").strip().lower()
+                if val in ("on", "1", "true"):
+                    self._canyon_stage.autopilot = True
+                elif val in ("off", "0", "false"):
+                    self._canyon_stage.autopilot = False
+                else:
+                    self._canyon_stage.autopilot = not self._canyon_stage.autopilot
+                self._canyon_snap = self._canyon_stage.snapshot()
+                self._comms_hub.post_system_notice(
+                    f"Mouton Canyon Autopilot {'ENGAGED' if self._canyon_stage.autopilot else 'MANUAL'} · Fabrizia Pons Pace Notes Live."
+                )
             elif act == "cycle_target":
                 self.cycle_tactical_target(1)
             elif act == "studio_toggle":
@@ -7144,6 +7211,37 @@ class GemFlightSimulatorView:
             self._c_state.phi4 = float(gnc_m.get("phi4", phi4_live))
             self._c_state.gate_state = int(gnc_m.get("gate_code", 0))
             self._c_state.tick_count += 1
+        elif self._cam_mode == CANYON_RALLY_MODE_CODE:
+            brake_in = 1.0 if (Gdk.KEY_space in self._keys_down or thr_in < -0.25) else 0.0
+            self._canyon_snap = self._canyon_stage.step(
+                dt,
+                steer_in=roll_in + yaw_in * 0.5,
+                throttle_in=max(0.0, thr_in),
+                brake_in=brake_in,
+            )
+            if self._lib is not None and hasattr(self._lib, "dri_mouton_step_canyon_autopilot"):
+                c_env = DriMoutonEnvelope()
+                self._lib.dri_mouton_step_canyon_autopilot(
+                    ctypes.byref(self._c_state),
+                    ctypes.c_double(float(self._canyon_snap.get("mu_live", 0.90))),
+                    ctypes.c_double(8.8 if self._canyon_snap.get("mode_kind") == "aerospace_canyon" else 3.2),
+                    ctypes.c_double(dt),
+                    ctypes.byref(c_env),
+                )
+            else:
+                self._c_state.sim_time += dt
+                self._c_state.pos_z += float(self._canyon_snap.get("speed_ms", 45.0)) * dt * 0.012
+                self._c_state.tick_count += 1
+            self._c_state.speed_km_s = float(self._canyon_snap.get("speed_ms", 45.0)) / 1000.0
+            self._c_state.mach = self._c_state.speed_km_s / 0.34029
+            _cg = self._canyon_snap.get("commit_gate") or {}
+            self._c_state.a_tau = int(_cg.get("a_tau", 1))
+            self._c_state.phi4 = float(_cg.get("phi4", 0.92))
+            _pn = self._canyon_snap.get("pace_note") or {}
+            if _pn.get("should_speak"):
+                self._comms_hub.post_system_notice(
+                    f"[PACE-0] {_pn.get('callout', '')} -> {_pn.get('next_callout', '')}"
+                )
         elif manual_override or self._cam_mode != 1:
             if self._lib is not None:
                 inp = DriFlightInput(
@@ -8029,7 +8127,7 @@ class GemFlightSimulatorView:
         GL.glUniform3f(u["u_cam_angles"], float(s.pitch), float(s.roll), float(s.yaw))
         GL.glUniform2f(u["u_look_offset"], float(self._look_yaw), float(self._look_pitch))
         GL.glUniform1f(u["u_orbit_zoom"], float(self._orbit_zoom))
-        GL.glUniform1i(u["u_cam_mode"], int(self._cam_mode))
+        GL.glUniform1i(u["u_cam_mode"], 0 if self._cam_mode == CANYON_RALLY_MODE_CODE else int(self._cam_mode))
         GL.glUniform1i(u["u_time_mode"], int(self._time_mode))
         GL.glUniform1i(u["u_terrain_steps"], int(qcfg["terrain_steps"]))
         GL.glUniform1i(u["u_cloud_steps"], int(qcfg["cloud_steps"]))
@@ -8895,7 +8993,7 @@ class GemFlightSimulatorView:
         w, h = int(alloc.width), int(alloc.height)
         if not self._show_hud:
             return False
-        if self._hud_style in ("obsidian", "f35") and self._cam_mode in (0, 2, 3, SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, HANGOUT_MODE_CODE):
+        if self._hud_style in ("obsidian", "f35") and self._cam_mode in (0, 2, 3, SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, HANGOUT_MODE_CODE, CANYON_RALLY_MODE_CODE):
             cms_now = self._comms_hub.snapshot()
             self._comms_snap = cms_now
             draw_f35_hmds_hud(
@@ -8943,6 +9041,7 @@ class GemFlightSimulatorView:
                 porkchop_info=self._porkchop_snap,
                 mp_info=self._mp_snap,
                 mp_tags=self._mp_hub.project_peer_hud_tags(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
+                canyon_info=self._canyon_snap if self._cam_mode == CANYON_RALLY_MODE_CODE else None,
                 minimal_hud=self._minimal_hud,
                 phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
                 phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
@@ -9037,7 +9136,7 @@ class GemFlightSimulatorView:
         cr = cairo.Context(surf)
         vtg_snap = self.vtg_snapshot()
         phi_hist, cpu_hist = self._vtg_hub.histories()
-        if self._show_hud and self._hud_style in ("obsidian", "f35") and self._cam_mode in (0, 2, 3, SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, HANGOUT_MODE_CODE):
+        if self._show_hud and self._hud_style in ("obsidian", "f35") and self._cam_mode in (0, 2, 3, SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, HANGOUT_MODE_CODE, CANYON_RALLY_MODE_CODE):
             cms_now = self._comms_hub.snapshot()
             self._comms_snap = cms_now
             draw_f35_hmds_hud(
@@ -9085,6 +9184,7 @@ class GemFlightSimulatorView:
                 porkchop_info=self._porkchop_snap,
                 mp_info=self._mp_snap,
                 mp_tags=self._mp_hub.project_peer_hud_tags(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
+                canyon_info=self._canyon_snap if self._cam_mode == CANYON_RALLY_MODE_CODE else None,
                 minimal_hud=self._minimal_hud,
                 phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
                 phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
@@ -9182,6 +9282,7 @@ def launch_gem_flight_simulator(
     f35_chase: bool = True,
     dogfight_active: bool = False,
     minimal_hud: bool = False,
+    canyon_stage: str = "col_de_turini",
     brach_target: str = "",
     brach_accel_g: float = 1.0,
     dock_target: str = "",
@@ -9247,6 +9348,7 @@ def launch_gem_flight_simulator(
         initial_f35_chase=f35_chase,
         initial_dogfight=bool(dogfight_active),
         initial_minimal_hud=bool(minimal_hud),
+        initial_canyon_stage=canyon_stage,
         enable_comms_services=not bool(screenshot_out),
         enable_voice_tts=bool(enable_voice_tts and not screenshot_out),
         auto_bench_core3=True,

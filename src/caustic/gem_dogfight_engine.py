@@ -37,6 +37,10 @@ from typing import Any, Mapping
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
 from .gem_aerospace_math import compute_boyd_em_state
+from .gem_mouton_pilot_kernel import (
+    MoutonCommitGate,
+    compute_differential_game_bfm_accel,
+)
 
 VTG92_DOGFIGHT_CONTRACT: str = "gem-vtg92-valkyrie-all-female-bfm-dogfight/v9.2"
 
@@ -230,10 +234,13 @@ def evaluate_pilot_precision_intuition(
     bandit_closure_ms: float,
     incoming_missile: bool = False,
     pilot_intuition_bias: float = 0.94,
+    commit_gate: MoutonCommitGate | None = None,
+    sim_time_s: float = 0.0,
 ) -> dict[str, Any]:
-    """Compute exact Kloster Operational Metacognition (A_tau, Phi_4) BFM Intuition Gate.
+    """Compute exact Kloster Operational Metacognition (A_tau, Phi_4) + Mouton Hysteresis BFM Gate.
 
-    Evaluates 6 tactical BFM maneuver hypotheses under fixed tau = 0.12 and computes
+    Evaluates 6 tactical BFM maneuver hypotheses under fixed tau = 0.12, runs asymmetric Schmitt
+    hysteresis commit gating (COMMIT / MODULATE / ABSTAIN) with online shift monitoring, and computes
     precision sharpening factors for LCOS cannon lead & Fox-2 off-boresight lock!
     """
     scores = {
@@ -260,6 +267,10 @@ def evaluate_pilot_precision_intuition(
     lead_dispersion_scale = max(0.55, 1.0 - 0.42 * phi4)
     hobs_cone_deg = round(14.0 + 10.0 * phi4, 1)
 
+    gate_obj = commit_gate or MoutonCommitGate(tau=tau, phi_enter=0.72, phi_exit=0.58, min_dwell_s=0.0)
+    p_nonconf = 0.14 if incoming_missile else max(0.25, min(0.96, phi4))
+    gate_snap = gate_obj.evaluate(list(probs.values()), now_s=sim_time_s, nonconformity_p=p_nonconf)
+
     cue_map = {
         "DEFENSIVE_BREAK_FLARE": "MISSILE INBOUND · BREAK 9G + POP FLARES [X]!",
         "GUNS_LEAD_SNAPSHOT": "IN GUNS WEZ · PULL LCOS PIPPER & SQUEEZE [F]!",
@@ -273,6 +284,10 @@ def evaluate_pilot_precision_intuition(
         "cue": cue_map[best_move],
         "a_tau": int(a_tau),
         "phi4": round(phi4, 4),
+        "commit_mode": str(gate_snap["mode"]),
+        "commit_reason": str(gate_snap["reason"]),
+        "authority_scale": float(gate_snap["authority_scale"]),
+        "martingale_m": float(gate_snap["martingale"]["martingale_value"]),
         "precision_index": round(precision_index, 4),
         "lead_dispersion_scale": round(lead_dispersion_scale, 4),
         "hobs_cone_deg": hobs_cone_deg,
@@ -314,8 +329,10 @@ class AirToAirDogfightEngine:
         self.missiles: list[dict[str, Any]] = []
         self.flares: list[dict[str, Any]] = []
         self._last_em: dict[str, Any] = compute_boyd_em_state(280.0, 4500.0)
+        self._commit_gate = MoutonCommitGate(tau=0.12, phi_enter=0.72, phi_exit=0.58, min_dwell_s=0.18)
         self._last_intuition: dict[str, Any] = evaluate_pilot_precision_intuition(
-            player_ps_ms=25.0, bandit_range_m=1100.0, bandit_ata_deg=14.0, bandit_closure_ms=40.0
+            player_ps_ms=25.0, bandit_range_m=1100.0, bandit_ata_deg=14.0, bandit_closure_ms=40.0,
+            commit_gate=self._commit_gate, sim_time_s=0.0,
         )
         self._spawn_wave(1)
 
@@ -634,34 +651,33 @@ class AirToAirDogfightEngine:
             rz = sp * by + cp * rz
             bx, by, bz = rx, ry, rz
 
-            # Authentic BFM Maneuvering AI (High Yo-Yo / Flat Scissors / Lead Pursuit / Break Turn)
-            style = b["style"]
-            if style == "HIGH_YO_YO":
-                des_x = math.sin(ph * 0.58) * 340.0
-                des_y = 65.0 + math.sin(ph * 0.92) * 145.0
-                des_z = 520.0 + math.cos(ph * 0.44) * 260.0
-                b["bfm_state"] = "HIGH_YO_YO" if math.cos(ph * 0.92) > 0.0 else "PITCH_BACK"
-            elif style == "FLAT_SCISSORS":
-                des_x = math.sin(ph * 1.15) * 410.0
-                des_y = 20.0 + math.cos(ph * 0.65) * 65.0
-                des_z = 420.0 + math.sin(ph * 0.52) * 190.0
-                b["bfm_state"] = "FLAT_SCISSORS"
-            else:
-                des_x = math.cos(ph * 0.68) * 380.0
-                des_y = 40.0 + math.sin(ph * 0.80) * 110.0
-                des_z = 640.0 + math.sin(ph * 0.38) * 280.0
-                b["bfm_state"] = "LEAD_PURSUIT"
-
-            # Smooth 2nd-order fighter steering toward maneuver envelope
+            # Closed-Loop Differential-Game BFM Guidance (Faruqi Ch. 1/3/4 + Single-Point G-Envelope M55)
             vx, vy, vz = b["vel"]
-            ax_b = max(-65.0, min(65.0, (des_x - bx) * 0.85 - vx * 0.95))
-            ay_b = max(-55.0, min(55.0, (des_y - by) * 0.85 - vy * 0.95))
-            az_b = max(-55.0, min(55.0, (des_z - bz) * 0.72 - vz * 0.90))
-            vx += ax_b * dt_c
-            vy += ay_b * dt_c
-            vz += az_b * dt_c
-            bx += vx * dt_c
-            by += vy * dt_c
+            threat_missile = any(
+                m["friendly"] and m["alive"] and m.get("target_id") == b["id"]
+                for m in self.missiles
+            )
+            rng_b = math.sqrt(bx * bx + by * by + bz * bz)
+            bfm_cmd = compute_differential_game_bfm_accel(
+                rel_pos=(bx, by, bz),
+                rel_vel=(vx, vy, vz),
+                bandit_speed_ms=float(b["speed_ms"]),
+                bandit_max_g=float(b["max_g"]),
+                style=str(b["style"]),
+                player_threat_close=(rng_b < 520.0 and bz > 0.0 and abs(bx) < 180.0),
+                incoming_friendly_missile=threat_missile,
+                phase=ph,
+            )
+            b["bfm_state"] = str(bfm_cmd["bfm_state"])
+            b["g_utilization"] = float(bfm_cmd["g_utilization"])
+            ax_b = float(bfm_cmd["ax"])
+            ay_b = float(bfm_cmd["ay"])
+            az_b = float(bfm_cmd["az"])
+            vx = max(-280.0, min(280.0, vx + ax_b * dt_c))
+            vy = max(-180.0, min(180.0, vy + ay_b * dt_c))
+            vz = max(-260.0, min(260.0, vz + az_b * dt_c))
+            bx = max(-1400.0, min(1400.0, bx + vx * dt_c))
+            by = max(-240.0, min(950.0, by + vy * dt_c))
             bz = max(130.0, min(2800.0, bz + vz * dt_c))
 
             b["pos"] = [bx, by, bz]
@@ -789,6 +805,8 @@ class AirToAirDogfightEngine:
             bandit_closure_ms=clos,
             incoming_missile=incoming,
             pilot_intuition_bias=float(self.current_pilot().get("intuition_bias", 0.94)),
+            commit_gate=self._commit_gate,
+            sim_time_s=self.sim_time,
         )
         return self.snapshot()
 
@@ -957,6 +975,9 @@ def build_dogfight_valkyrie_report() -> dict[str, Any]:
         "all_female_friendly": all_female_friendly,
         "all_female_aggressor": all_female_aggressor,
         "all_female_verified": bool(all_female_friendly and all_female_aggressor),
+        "mouton_doctrine_verified": bool(
+            snap0["intuition"].get("commit_mode") in ("COMMIT", "MODULATE", "ABSTAIN")
+        ),
         "initial_wave": snap0["wave"],
         "alive_bandits": snap0["alive_bandits"],
         "boyd_em": snap0["boyd_em"],

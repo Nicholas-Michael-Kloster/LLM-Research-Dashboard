@@ -35,6 +35,7 @@ from typing import Any
 import numpy as np
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
+from .gem_mouton_pilot_kernel import compute_boundary_layer_consensus_accel
 
 VTG11_OPS_CONTRACT: str = "gem-vtg11-cwh-docking-formation-porkchop/v11.0"
 
@@ -567,6 +568,8 @@ class ValkyrieFormationDirector:
         ]
         self._vel: list[np.ndarray] = [np.zeros(3, dtype=np.float64) for _ in range(3)]
         self._att: list[np.ndarray] = [np.zeros(3, dtype=np.float64) for _ in range(3)]  # yaw, pitch, roll
+        self._last_sliding_norms: list[float] = [0.0, 0.0, 0.0]
+        self._last_env_utils: list[float] = [0.0, 0.0, 0.0]
 
     def set_formation(self, name: str) -> dict[str, Any]:
         key = str(name or "").strip().lower()
@@ -614,7 +617,19 @@ class ValkyrieFormationDirector:
                 0.0,
             ], dtype=np.float64)
             err = self._pos[i] - r_des
-            acc = -self.k_p * err - self.k_v * self._vel[i]
+            # Continuous boundary-layer adaptive consensus + single-point envelope clamp (M61/M55)
+            bl = compute_boundary_layer_consensus_accel(
+                (float(err[0]), float(err[1]), float(err[2])),
+                (float(self._vel[i][0]), float(self._vel[i][1]), float(self._vel[i][2])),
+                k_p=self.k_p,
+                k_v=self.k_v,
+                k_adapt=2.4,
+                boundary_delta=0.35,
+                max_accel=38.0,
+            )
+            acc = np.array(bl["accel"], dtype=np.float64)
+            self._last_sliding_norms[i] = float(bl["sliding_norm"])
+            self._last_env_utils[i] = float(bl["envelope_utilization"])
             self._vel[i] = self._vel[i] + acc * dt_c
             self._pos[i] = self._pos[i] + self._vel[i] * dt_c
 
@@ -684,6 +699,9 @@ class ValkyrieFormationDirector:
             "formation_label": self.formation.upper(),
             "ship_count": 4 if self.formation != "off" else 1,
             "damping_ratio_zeta": round(self.k_v / (2.0 * math.sqrt(self.k_p)), 4),
+            "boundary_layer_active": True,
+            "max_sliding_norm": round(max(self._last_sliding_norms), 5),
+            "max_envelope_util": round(max(self._last_env_utils), 4),
             "max_slot_err_world": round(max(errs), 4),
             "lyapunov_energy_v": round(lyap_v, 5),
             "wingmen": [

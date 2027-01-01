@@ -453,6 +453,15 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "minimal_hud_toggle", "value": arg}
     if cmd in ("brach", "flipburn", "flip", "torch"):
         return {"action": "brach_launch", "target": arg}
+    if cmd in ("mouton", "groupb", "group_b", "quattro", "edge"):
+        return {"action": "fbw_law", "value": "mouton_edge"}
+    if cmd in ("canyon", "rally", "turini", "pikes", "stage"):
+        st_arg = arg
+        if not st_arg and cmd in ("turini", "pikes"):
+            st_arg = cmd
+        return {"action": "canyon_stage", "stage": st_arg}
+    if cmd in ("pacenotes", "pace", "pons"):
+        return {"action": "canyon_autopilot", "value": arg}
     if cmd in ("photo", "snap", "screenshot", "wallpaper"):
         return {"action": "photo_mode", "clean": (cmd == "wallpaper" or "clean" in arg or "nohud" in arg)}
     if cmd in ("help", "?"):

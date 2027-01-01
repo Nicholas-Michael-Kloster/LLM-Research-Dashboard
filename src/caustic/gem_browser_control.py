@@ -38,6 +38,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .gem_mouton_pilot_kernel import MoutonBrowserPilotController
+
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 KLOSTER_TAU = 0.08
 CONTRACT_VERSION = "gem-browser-control/v1"
@@ -369,30 +371,43 @@ def resolve_element_target(
         }
 
     q_tokens = [tok for tok in re.split(r"[^a-z0-9]+", query) if tok]
-    scored: list[tuple[float, dict[str, Any]]] = []
+    scored: list[tuple[float, str, dict[str, Any]]] = []
     for el in elements:
-        hay_fields = [
-            str(el.get("text") or "").strip().lower(),
-            str(el.get("aria_label") or "").strip().lower(),
-            str(el.get("placeholder") or "").strip().lower(),
-            str(el.get("title") or "").strip().lower(),
+        # Semantic accessibility priority tiering (Kelhini Ch. 2/15): ARIA contracts rank strictly ahead of raw text
+        semantic_fields = [
+            ("aria_exact", 1.04, str(el.get("aria_label") or "").strip().lower()),
+            ("placeholder_exact", 1.02, str(el.get("placeholder") or "").strip().lower()),
+            ("text_exact", 1.00, str(el.get("text") or "").strip().lower()),
+            ("title_exact", 0.98, str(el.get("title") or "").strip().lower()),
         ]
         best = 0.0
-        for field in hay_fields:
+        best_tier = "token_overlap"
+        for tier_name, exact_w, field in semantic_fields:
             if not field:
                 continue
             if field == query:
-                best = max(best, 1.0)
+                if exact_w > best:
+                    best = exact_w
+                    best_tier = tier_name
             elif field.startswith(query):
-                best = max(best, 0.85)
+                cand_s = 0.86 if tier_name.startswith("aria") else 0.84
+                if cand_s > best:
+                    best = cand_s
+                    best_tier = f"{tier_name.split('_')[0]}_prefix"
             elif query in field:
-                best = max(best, 0.70)
+                cand_s = 0.72 if tier_name.startswith("aria") else 0.70
+                if cand_s > best:
+                    best = cand_s
+                    best_tier = f"{tier_name.split('_')[0]}_substring"
             elif q_tokens:
                 hits = sum(1 for tok in q_tokens if tok in field)
                 if hits > 0:
-                    best = max(best, 0.55 * (hits / len(q_tokens)))
+                    cand_s = 0.55 * (hits / len(q_tokens))
+                    if cand_s > best:
+                        best = cand_s
+                        best_tier = "token_overlap"
         if best > 0.0:
-            scored.append((best, el))
+            scored.append((best, best_tier, el))
 
     if not scored:
         return {
@@ -400,21 +415,23 @@ def resolve_element_target(
             "element": None,
             "a_tau": 0,
             "phi_4": 0.0,
+            "locator_tier": "none",
+            "top1_margin": 0.0,
             "error": f"No visible interactive element matched text {text!r}.",
             "candidates": [],
         }
 
-    scored.sort(key=lambda pair: pair[0], reverse=True)
+    scored.sort(key=lambda item: item[0], reverse=True)
     top_scored = scored[:8]
     temp = 0.18
     max_s = top_scored[0][0]
-    exps = [math.exp((s - max_s) / temp) for s, _ in top_scored]
+    exps = [math.exp((s - max_s) / temp) for s, _, _ in top_scored]
     z = sum(exps) or 1.0
     probs = [e / z for e in exps]
     a_tau, phi_4 = _kloster_metrics(probs, tau=tau)
 
     candidates: list[dict[str, Any]] = []
-    for (score, el), prob in zip(top_scored[:6], probs[:6]):
+    for (score, tier_n, el), prob in zip(top_scored[:6], probs[:6]):
         candidates.append(
             {
                 "ref": el.get("ref"),
@@ -422,6 +439,7 @@ def resolve_element_target(
                 "role": el.get("role"),
                 "text": str(el.get("text") or "")[:80],
                 "aria_label": str(el.get("aria_label") or "")[:80],
+                "locator_tier": tier_n,
                 "score": round(score, 4),
                 "prob": round(prob, 4),
             }
@@ -429,8 +447,10 @@ def resolve_element_target(
 
     top1_prob = probs[0]
     top2_prob = probs[1] if len(probs) > 1 else 0.0
-    if a_tau <= 1 or (top1_prob - top2_prob) >= 0.35:
-        winner = top_scored[0][1]
+    top1_margin = round(top1_prob - top2_prob, 6)
+    winner_tier = top_scored[0][1]
+    if a_tau <= 1 or top1_margin >= 0.35:
+        winner = top_scored[0][2]
         return {
             "verdict": "COMMIT",
             "element": winner,
@@ -438,6 +458,8 @@ def resolve_element_target(
             "selector": winner.get("selector") or f'[data-gem-ref="{winner.get("ref")}"]',
             "a_tau": a_tau,
             "phi_4": phi_4,
+            "top1_margin": top1_margin,
+            "locator_tier": winner_tier,
             "candidates": candidates,
         }
 
@@ -446,6 +468,8 @@ def resolve_element_target(
         "element": None,
         "a_tau": a_tau,
         "phi_4": phi_4,
+        "top1_margin": top1_margin,
+        "locator_tier": winner_tier,
         "error": (
             f"Ambiguous text match for {text!r} (A_tau={a_tau}, Phi_4={phi_4:.3f}). "
             "Re-issue with an exact --ref from candidates."
@@ -736,6 +760,46 @@ def build_js_type(
     typed_chars: val.length,
     tag: (el.tagName || '').toLowerCase(),
     submitted: {submit_js}
+  }});
+}})();
+"""
+
+
+def build_js_actionability_probe(*, ref: str | None = None, selector: str | None = None) -> str:
+    """Build deterministic 4-point closed-loop actionability probe (visible, stable, enabled, receivable)."""
+    sel_expr = (
+        f'document.querySelector(\'[data-gem-ref="{str(ref).strip()}"]\')'
+        if ref
+        else f"document.querySelector({json.dumps(str(selector or '').strip())})"
+    )
+    return f"""
+(function() {{
+  var el = null;
+  try {{ el = {sel_expr}; }} catch (e) {{ return JSON.stringify({{ok: false, error: 'Invalid locator'}}); }}
+  if (!el) return JSON.stringify({{ok: false, found: false, actionable: false, reason: 'not_found'}});
+  var cs = window.getComputedStyle(el);
+  var r1 = el.getBoundingClientRect();
+  var visible = cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') >= 0.05 && r1.width >= 2 && r1.height >= 2;
+  var enabled = !el.disabled && el.getAttribute('aria-disabled') !== 'true' && cs.pointerEvents !== 'none';
+  var cx = r1.left + r1.width * 0.5;
+  var cy = r1.top + r1.height * 0.5;
+  var inViewport = cx >= 0 && cy >= 0 && cx <= window.innerWidth && cy <= window.innerHeight;
+  var topHit = inViewport ? document.elementFromPoint(cx, cy) : null;
+  var receivable = !inViewport ? false : (topHit === el || (topHit && (el.contains(topHit) || topHit.contains(el))));
+  var r2 = el.getBoundingClientRect();
+  var stable = Math.abs(r2.left - r1.left) < 0.5 && Math.abs(r2.top - r1.top) < 0.5 && Math.abs(r2.width - r1.width) < 0.5;
+  var actionable = Boolean(visible && stable && enabled && receivable);
+  return JSON.stringify({{
+    ok: true,
+    found: true,
+    visible: visible,
+    stable: stable,
+    enabled: enabled,
+    receivable: receivable,
+    actionable: actionable,
+    rect: {{x: Math.round(r1.left), y: Math.round(r1.top), w: Math.round(r1.width), h: Math.round(r1.height)}},
+    url: window.location.href || '',
+    title: document.title || ''
   }});
 }})();
 """
@@ -1194,6 +1258,7 @@ class GemBrowserControlClient:
         self._token_path = token_path or default_control_token_path()
         self._live_path = live_descriptor_path or default_live_browser_path()
         self.timeout_s = float(timeout_s)
+        self.mouton = MoutonBrowserPilotController(tau=KLOSTER_TAU, max_retries=2)
 
     def discover_descriptor(self) -> dict[str, Any] | None:
         if self._explicit_url:
@@ -1586,6 +1651,92 @@ class GemBrowserControlClient:
 
     def screenshot(self, *, tab_id: int | None = None) -> dict[str, Any]:
         return self.action("screenshot", {"tab_id": tab_id} if tab_id is not None else {}, timeout=20.0)
+
+    def mouton_status(self) -> dict[str, Any]:
+        """Return live Michele Mouton confidence/martingale/SLO status for this browser client."""
+        return self.mouton.snapshot()
+
+    def pace_note_preflight(
+        self,
+        action: str,
+        *,
+        snapshot: Mapping[str, Any] | None = None,
+        resolved_target: Mapping[str, Any] | None = None,
+        actionability_ok: bool = True,
+    ) -> dict[str, Any]:
+        """Evaluate pre-flight Michele Mouton pace-note gate before DOM actuation."""
+        snap = dict(snapshot or {})
+        safety = snap.get("safety") if isinstance(snap.get("safety"), Mapping) else {}
+        taint = snap.get("taint") if isinstance(snap.get("taint"), Mapping) else {}
+        url = str(snap.get("url") or "")
+        vis = str(snap.get("visible_text") or "")
+        dom_hash = hashlib.sha384(f"{url}|{snap.get('title', '')}|{len(vis)}".encode("utf-8")).hexdigest()[:16] if snap else ""
+        res_t = dict(resolved_target or {})
+        cands = res_t.get("candidates") or []
+        probs = [float(c.get("prob", 0.0)) for c in cands if isinstance(c, Mapping) and c.get("prob") is not None]
+        if not probs:
+            probs = [1.0] if res_t.get("verdict") == "COMMIT" else ([0.5, 0.5] if res_t.get("verdict") == "ABSTAIN_AMBIGUOUS" else [])
+        tier = str(res_t.get("locator_tier") or ("ref" if res_t.get("ref") else "selector"))
+        return self.mouton.evaluate_pace_note(
+            action=action,
+            probs=probs,
+            locator_tier=tier,
+            captcha_detected=bool(safety.get("has_captcha") or snap.get("captcha_detected")),
+            auth_field_detected=bool(safety.get("has_password") or safety.get("has_otp")),
+            taint_risk=str(taint.get("risk") or "CLEAN"),
+            dom_hash=dom_hash,
+            actionability_ok=bool(actionability_ok),
+        )
+
+    def mouton_click(
+        self,
+        *,
+        ref: str | None = None,
+        selector: str | None = None,
+        text: str | None = None,
+        tab_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Closed-loop Mouton click: snapshot -> semantic Kloster lock -> pace-note -> bounded retry (<=2)."""
+        snap = self.snapshot(tab_id=tab_id)
+        if not snap.get("ok"):
+            self.mouton.slo_guard.record(ok=False, action="click", latency_ms=0.0, locator_tier="none")
+            return snap
+        resolved = resolve_element_target(
+            list(snap.get("elements") or []),
+            ref=ref,
+            selector=selector,
+            text=text,
+        )
+        note = self.pace_note_preflight("click", snapshot=snap, resolved_target=resolved, actionability_ok=True)
+        if not note["allowed"]:
+            self.mouton.slo_guard.record(ok=False, action="click", latency_ms=0.0, locator_tier=str(resolved.get("locator_tier") or "none"))
+            return {
+                "ok": False,
+                "verdict": note["verdict"],
+                "pace_callout": note["pace_callout"],
+                "resolved": resolved,
+                "mouton_gate": note["gate"],
+                "slo": note["slo"],
+                "error": f"Mouton click gate abstained ({note['verdict']}): {note['pace_callout']}",
+            }
+        schedule = note["retry_schedule_s"]
+        last_res: dict[str, Any] = {"ok": False, "error": "No click attempted"}
+        for idx in range(1 + len(schedule)):
+            t0 = time.monotonic()
+            res = self.click(ref=resolved.get("ref"), selector=resolved.get("selector"), tab_id=tab_id)
+            lat_ms = (time.monotonic() - t0) * 1000.0
+            ok = bool(res.get("ok"))
+            self.mouton.slo_guard.record(ok=ok, action="click", latency_ms=lat_ms, locator_tier=str(resolved.get("locator_tier") or "ref"))
+            last_res = dict(res)
+            last_res["attempts"] = idx + 1
+            last_res["pace_callout"] = note["pace_callout"]
+            last_res["locator_tier"] = resolved.get("locator_tier")
+            last_res["mouton_slo"] = self.mouton.slo_guard.status()
+            if ok or res.get("http_status") == 423 or str(res.get("verdict") or "").startswith(("ABSTAIN_", "PAUSED_")):
+                return last_res
+            if idx < len(schedule):
+                time.sleep(min(1.0, float(schedule[idx])))
+        return last_res
 
     def eval_js(self, script: str, *, tab_id: int | None = None) -> dict[str, Any]:
         p: dict[str, Any] = {"script": script}

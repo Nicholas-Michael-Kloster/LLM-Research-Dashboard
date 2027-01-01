@@ -52,6 +52,7 @@ from .gem_aerospace_compendium import (
     EXTENDED_FBW_LAW_ORDER,
     ExtendedAerospaceControlEngine,
 )
+from .gem_mouton_pilot_kernel import MoutonCascadeStabilizer
 
 VTG7_LOCKHEED_CONTRACT: str = "gem-vtg7-lockheed-public-aerospace-tactical/v7.0"
 _ARCHIVE_PATH: Path = Path(__file__).resolve().parent / "data" / "lockheed_aerospace_public.json"
@@ -75,6 +76,7 @@ FBW_LAW_ORDER: tuple[str, ...] = (
     "high_alpha",
     "raw_6dof",
     "ag_intuition",
+    "mouton_edge",
     *BOEING_FBW_LAW_ORDER,
     *EXTENDED_FBW_LAW_ORDER,
 )
@@ -83,6 +85,7 @@ FBW_LAW_LABELS: dict[str, str] = {
     "high_alpha": "HIGH-ALPHA (42 deg)",
     "raw_6dof": "RAW 6-DOF",
     "ag_intuition": "AG-INTUITION (FLUIDIC-TVC)",
+    "mouton_edge": "MOUTON-EDGE (GROUP-B ENVELOPE)",
     **BOEING_FBW_LAW_LABELS,
     **EXTENDED_FBW_LAW_LABELS,
 }
@@ -389,6 +392,7 @@ class LockheedFlyByWireController:
         self._sr = arc["nasa_dryden_sr71_blackbird"]
         self.boeing = BoeingFlightControlLawEngine("boeing_cstar_u")
         self.extended = ExtendedAerospaceControlEngine("skunkworks_f117_quad_fbw")
+        self.mouton = MoutonCascadeStabilizer()
         self.law_mode: str = law_mode if law_mode in FBW_LAW_ORDER else "cas_9g"
         if self.law_mode in BOEING_FBW_LAW_ORDER:
             self.boeing.set_law(self.law_mode)
@@ -442,6 +446,12 @@ class LockheedFlyByWireController:
             "intuition": "ag_intuition",
             "ag_tvc": "ag_intuition",
             "fluidic": "ag_intuition",
+            "mouton": "mouton_edge",
+            "mouton_edge": "mouton_edge",
+            "group_b": "mouton_edge",
+            "groupb": "mouton_edge",
+            "quattro": "mouton_edge",
+            "rally": "mouton_edge",
             "skunkworks": "skunkworks_f117_quad_fbw",
             "f117": "skunkworks_f117_quad_fbw",
             "quad_fbw": "skunkworks_f117_quad_fbw",
@@ -463,6 +473,8 @@ class LockheedFlyByWireController:
         }
         key = alias.get(raw, raw)
         if key in FBW_LAW_ORDER:
+            if key == "mouton_edge" and self.law_mode != "mouton_edge":
+                self.mouton.reset_bumpless(self._p_filt, self._r_filt, self._y_filt)
             self.law_mode = key
             if key in BOEING_FBW_LAW_ORDER:
                 self.boeing.set_law(key)
@@ -569,6 +581,31 @@ class LockheedFlyByWireController:
             self.ari_yaw_cmd = round(self.boeing.tac_rudder_deg / 27.0, 3)
             self.inertia_cancel_rad_s2 = 0.0
             return (p_b, r_b, y_b)
+
+        # Delegate live Michele Mouton Group-B Edge-of-Envelope Cascade Control Law (M55-M57)!
+        if self.law_mode == "mouton_edge":
+            p_m, r_m, y_m, m_snap = self.mouton.step(
+                dt_c,
+                pitch_in=pitch_in,
+                roll_in=roll_in,
+                yaw_in=yaw_in,
+                mach=mach,
+                alt_km=alt_km,
+                gz_live=gz_live,
+                max_g_airframe=max_g_airframe,
+                roll_rad=roll_rad,
+                gust_intensity=gust_intensity,
+            )
+            self._p_filt, self._r_filt, self._y_filt = p_m, r_m, y_m
+            self.alpha_deg = float(m_snap["alpha_deg"])
+            self.beta_deg = float(m_snap["beta_deg"])
+            self.aoa_limiter_active = bool(m_snap["aoa_limiter_active"])
+            self.g_limiter_active = bool(m_snap["g_limiter_active"])
+            self.roll_rate_deg_s = round(r_m * 295.0, 1)
+            self.pitch_rate_deg_s = round(p_m * 56.0, 1)
+            self.ari_yaw_cmd = round(r_m * 0.24, 3)
+            self.inertia_cancel_rad_s2 = 0.0
+            return (p_m, r_m, y_m)
 
         # Antigravity Direct-Intuition Fluidic-TVC Control Law (zero-overshoot, 65-deg post-stall, 0-beta ARI)
         if self.law_mode == "ag_intuition":
@@ -683,6 +720,7 @@ class LockheedFlyByWireController:
             "unstart_margin_deg": self.oblique_shock["unstart_margin_deg"],
             "boeing": bs,
             "extended": es,
+            "mouton": self.mouton.snapshot(),
         }
 
 

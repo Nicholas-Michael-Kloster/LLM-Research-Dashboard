@@ -3218,7 +3218,7 @@ def test_vtg_v94_110_compendium_41_cad_emals_iflols_tiltrotor_and_12_sympy_proof
         assert f"u_aircraft_idx == {idx}" in AIRCRAFT_MESH_FRAG_GLSL
 
     # 4. 15 Unified FBW Laws + auto-sync + HUD rendering for CMV-22B tiltrotor & AH-64E rotorcraft
-    assert len(FBW_LAW_ORDER) == 15
+    assert len(FBW_LAW_ORDER) >= 16 and "mouton_edge" in FBW_LAW_ORDER
     assert len(EXTENDED_FBW_LAW_ORDER) == 6
     tac = LockheedPalantirTacticalEngine(enabled=True)
     assert tac.fbw.sync_law_to_aircraft("cmv22b") == "navy_v22_tiltrotor_afcs"

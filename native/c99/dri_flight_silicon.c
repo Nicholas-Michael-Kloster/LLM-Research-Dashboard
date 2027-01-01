@@ -1306,3 +1306,152 @@ int dri_flight_haar3_decode_plane(const int8_t *in_i8,
     }
     return 0;
 }
+
+/* ============================================================================
+ * VTG v13.0 Native C99 Michele Mouton Edge-of-Envelope Silicon Primitives
+ * ============================================================================ */
+void dri_mouton_project_circle(double ax_raw,
+                               double ay_raw,
+                               double radius_x,
+                               double radius_y,
+                               double lateral_priority,
+                               double *integrator_io,
+                               double error_in,
+                               double dt,
+                               double k_i,
+                               double int_limit,
+                               dri_mouton_envelope_t *out) {
+    if (!out) {
+        return;
+    }
+    double rx = (radius_x > 1e-6) ? radius_x : 1e-6;
+    double ry = (radius_y > 1e-6) ? radius_y : rx;
+    double ux = ax_raw / rx;
+    double uy = ay_raw / ry;
+    double norm_raw = hypot(ux, uy);
+    uint32_t saturated = 0u;
+    double ax_o = ax_raw;
+    double ay_o = ay_raw;
+    double util = norm_raw;
+
+    if (norm_raw > 1.0) {
+        saturated = 1u;
+        double rad_ux = ux / norm_raw;
+        double rad_uy = uy / norm_raw;
+        double lat_bias = clampd(lateral_priority, 0.0, 0.85);
+        double proj_ux = rad_ux;
+        double proj_uy = rad_uy;
+        if (lat_bias > 0.0 && fabs(uy) > 1e-9) {
+            double uy_pref = clampd(uy, -0.96, 0.96);
+            double rem = 1.0 - uy_pref * uy_pref;
+            double ux_mag = (rem > 0.0) ? sqrt(rem) : 0.0;
+            double ux_pref = (ux >= 0.0) ? ux_mag : -ux_mag;
+            double mix_ux = (1.0 - lat_bias) * rad_ux + lat_bias * ux_pref;
+            double mix_uy = (1.0 - lat_bias) * rad_uy + lat_bias * uy_pref;
+            double mix_n = hypot(mix_ux, mix_uy);
+            if (mix_n > 1e-9) {
+                proj_ux = mix_ux / mix_n;
+                proj_uy = mix_uy / mix_n;
+            }
+        }
+        ax_o = proj_ux * rx;
+        ay_o = proj_uy * ry;
+        util = hypot(ax_o / rx, ay_o / ry);
+        if (util > 1.0) {
+            util = 1.0;
+        }
+    }
+
+    /* Conditional integration anti-windup (Theorem M50) */
+    double ival = (integrator_io != NULL) ? *integrator_io : 0.0;
+    double ilim = (int_limit > 1e-4) ? int_limit : 0.5;
+    double dt_c = clampd(dt, 0.0, 0.2);
+    uint32_t iclamped = 0u;
+    int pushing = (saturated != 0u) && ((error_in * ax_o > 0.0) || (ax_o == 0.0));
+    if (pushing) {
+        iclamped = 1u;
+    } else {
+        double cand = ival + k_i * error_in * dt_c;
+        if (fabs(cand) > ilim) {
+            ival = (cand >= 0.0) ? ilim : -ilim;
+            iclamped = 1u;
+        } else {
+            ival = cand;
+        }
+    }
+    if (integrator_io != NULL) {
+        *integrator_io = ival;
+    }
+
+    out->ax_out = ax_o;
+    out->ay_out = ay_o;
+    out->utilization = util;
+    out->margin_frac = (util < 1.0) ? (1.0 - util) : 0.0;
+    out->integrator_val = ival;
+    out->saturated = saturated;
+    out->integrator_clamped = iclamped;
+    out->gate_state = (util >= 0.96) ? DRI_FLIGHT_GATE_C2_TERRAIN
+                    : ((util >= 0.80) ? DRI_FLIGHT_GATE_C1_ADVISORY : DRI_FLIGHT_GATE_C0_NOMINAL);
+}
+
+void dri_mouton_step_canyon_autopilot(dri_flight_state_t *st,
+                                      double mu_eff,
+                                      double max_g,
+                                      double dt,
+                                      dri_mouton_envelope_t *out) {
+    if (!st) {
+        return;
+    }
+    double dt_c = clampd(dt, 0.002, 0.08);
+    double mu = clampd(mu_eff, 0.30, 1.25);
+    double ng = clampd(max_g, 1.8, 12.0);
+    double look_z = st->pos_z + 12.0;
+    double target_x = sin(look_z * 0.045) * 9.5 + cos(look_z * 0.019) * 5.2;
+    double dx = target_x - st->pos_x;
+    /* Analytic curvature estimate of canyon centerline */
+    double d2x = -sin(look_z * 0.045) * 9.5 * (0.045 * 0.045)
+                 - cos(look_z * 0.019) * 5.2 * (0.019 * 0.019);
+    double curv = fabs(d2x);
+    double r_km = (curv > 1e-4) ? (1.0 / curv) : 10000.0;
+    double lat_cap = 0.00980665 * sqrt(fmax(0.25, ng * ng - 1.0)) * mu; /* km/s^2 */
+    double v_apex = clampd(sqrt(fmax(0.02, lat_cap * r_km)) * 0.94, 0.22, 0.86);
+
+    double ax_req = (v_apex - st->speed_km_s) * 2.2;
+    double desired_yaw = clampd(atan2(dx, 10.5), -0.85, 0.85);
+    double yaw_err = desired_yaw - st->yaw;
+    double ay_req = yaw_err * 0.14;
+
+    double dummy_i = 0.0;
+    dri_mouton_envelope_t local_env;
+    dri_mouton_project_circle(
+        ax_req, ay_req,
+        lat_cap * 0.85, lat_cap,
+        0.35, &dummy_i, v_apex - st->speed_km_s, dt_c, 0.15, 0.35,
+        &local_env
+    );
+
+    dri_flight_input_t inp;
+    memset(&inp, 0, sizeof(inp));
+    inp.yaw_in = clampd(local_env.ay_out / fmax(0.01, lat_cap), -1.0, 1.0);
+    inp.roll_in = clampd(-inp.yaw_in * 1.15 - st->roll * 0.85, -1.0, 1.0);
+
+    double ahead_h = dri_flight_terrain_height(
+        st->pos_x + sin(st->yaw) * 5.0,
+        st->pos_z + cos(st->yaw) * 5.0
+    );
+    if (ahead_h < 0.0) {
+        ahead_h = 0.0;
+    }
+    double target_alt = ahead_h + 0.72;
+    inp.pitch_in = clampd((target_alt - st->pos_y) * 0.52 - st->pitch * 0.65, -0.75, 0.85);
+    inp.throttle_in = clampd(local_env.ax_out * 6.5, -1.0, 1.0);
+    inp.autopilot = 0u;
+    inp.level_wings = 0u;
+    inp.phi4_live = (local_env.saturated != 0u) ? 0.78 : 0.94;
+    inp.a_tau_live = 1u;
+    dri_flight_step_6dof(st, &inp, dt_c);
+
+    if (out) {
+        *out = local_env;
+    }
+}
