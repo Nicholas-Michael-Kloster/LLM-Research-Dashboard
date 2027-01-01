@@ -1658,3 +1658,111 @@ def draw_optical_map_tile(
     cr.restore()
     cr.restore()
 
+
+# ---------------------------------------------------------------------------
+# Statistical Precision Optical Overlays (Wilke Ch. 14 & 16 Standard)
+# ---------------------------------------------------------------------------
+
+
+def draw_optical_ci_whisker(
+    cr: cairo.Context,
+    anchor: float,
+    lo_px: float,
+    hi_px: float,
+    *,
+    vertical: bool = True,
+    cap_half: float = 5.0,
+    tone: str = "neutral",
+) -> None:
+    """Draw a high-contrast Obsidian Optical I-beam 95% CI whisker (dark halo + luminous silver ink)."""
+    if abs(hi_px - lo_px) < 1.5:
+        return
+    t = resolve_tone(tone)
+    ink = (0.953, 0.969, 0.988) if tone == "neutral" else t["cap"]
+    cr.save()
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    for lw, rgba in ((3.4, (OBS_BG[0], OBS_BG[1], OBS_BG[2], 0.78)), (1.45, (ink[0], ink[1], ink[2], 0.92))):
+        cr.set_source_rgba(*rgba)
+        cr.set_line_width(lw)
+        cr.new_path()
+        if vertical:
+            cr.move_to(anchor, lo_px)
+            cr.line_to(anchor, hi_px)
+            cr.move_to(anchor - cap_half, lo_px)
+            cr.line_to(anchor + cap_half, lo_px)
+            cr.move_to(anchor - cap_half, hi_px)
+            cr.line_to(anchor + cap_half, hi_px)
+        else:
+            cr.move_to(lo_px, anchor)
+            cr.line_to(hi_px, anchor)
+            cr.move_to(lo_px, anchor - cap_half)
+            cr.line_to(lo_px, anchor + cap_half)
+            cr.move_to(hi_px, anchor - cap_half)
+            cr.line_to(hi_px, anchor + cap_half)
+        cr.stroke()
+    cr.restore()
+
+
+def draw_optical_confidence_band(
+    cr: cairo.Context,
+    upper_pts: Sequence[tuple[float, float]],
+    lower_pts: Sequence[tuple[float, float]],
+    tone_or_idx: str | int = "blue",
+    *,
+    fill_alpha: float = 0.14,
+) -> None:
+    """Draw a smooth translucent 95% OLS confidence ribbon with whisper-thin optical boundary lines."""
+    if len(upper_pts) < 2 or len(lower_pts) < 2:
+        return
+    t = resolve_tone(tone_or_idx)
+    cr.save()
+    cr.new_path()
+    cr.move_to(upper_pts[0][0], upper_pts[0][1])
+    for xk, yk in upper_pts[1:]:
+        cr.line_to(xk, yk)
+    for xk, yk in reversed(lower_pts):
+        cr.line_to(xk, yk)
+    cr.close_path()
+    cr.set_source_rgba(*t["bright"], fill_alpha)
+    cr.fill()
+
+    cr.set_source_rgba(*t["bright"], 0.34)
+    cr.set_line_width(0.95)
+    cr.set_dash([3.5, 3.0])
+    for edge in (upper_pts, lower_pts):
+        cr.new_path()
+        cr.move_to(edge[0][0], edge[0][1])
+        for xk, yk in edge[1:]:
+            cr.line_to(xk, yk)
+        cr.stroke()
+    cr.restore()
+
+
+def draw_optical_robust_line(
+    cr: cairo.Context,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    *,
+    tone: str = "ok",
+) -> None:
+    """Draw a crisp dashed Theil-Sen robust regression trendline with subtle luminous halo."""
+    t = resolve_tone(tone)
+    cr.save()
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_source_rgba(*t["bright"], 0.18)
+    cr.set_line_width(4.8)
+    cr.move_to(x0, y0)
+    cr.line_to(x1, y1)
+    cr.stroke()
+
+    cr.set_source_rgba(*t["bright"], 0.92)
+    cr.set_line_width(1.9)
+    cr.set_dash([6.0, 4.0])
+    cr.move_to(x0, y0)
+    cr.line_to(x1, y1)
+    cr.stroke()
+    cr.restore()
+
+

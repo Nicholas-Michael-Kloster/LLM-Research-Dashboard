@@ -35,6 +35,7 @@ from caustic.gem_uniform_graphs import (
     UNIFORM_DASHBOARD_SPECS,
     UNIFORM_GRAPH_CATALOG,
     UNIFORM_GRAPH_CONTRACT,
+    UNIFORM_MATH_SPECS,
     collect_all_tomography_plates,
     collect_discordance_matrix_graph,
     collect_logic_trace_graph,
@@ -305,7 +306,8 @@ def test_dashboard_uniform_collectors_and_bundle_export_and_optics_canvases(tmp_
     ring.record(tick=2, propose=True, allow=False, taint=True, rod_busy=True, dt_us=31.0, auto_freeze_on_fault=False)
 
     assert len(UNIFORM_DASHBOARD_SPECS) == 5
-    assert len(UNIFORM_GRAPH_CATALOG) == 14
+    assert len(UNIFORM_MATH_SPECS) == 3
+    assert len(UNIFORM_GRAPH_CATALOG) == 17
 
     dash_datasets = [
         collect_optics_simplex_graph(evs, session_id="dash-test"),
@@ -331,7 +333,7 @@ def test_dashboard_uniform_collectors_and_bundle_export_and_optics_canvases(tmp_
         scale=1,
     )
     assert manifest["contract"] == UNIFORM_GRAPH_CONTRACT
-    assert manifest["count"] == 18
+    assert manifest["count"] == 21
     assert len(manifest["manifest_sha384"]) == 96
     assert (tmp_path / "uniform_bundle" / "MANIFEST.json").exists()
     for ent in manifest["entries"]:

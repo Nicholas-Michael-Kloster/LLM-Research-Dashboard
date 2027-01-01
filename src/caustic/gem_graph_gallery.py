@@ -34,6 +34,12 @@ from typing import Any, Callable, Mapping, Sequence
 
 import cairo
 
+from .gem_graph_math import (
+    ols_with_confidence_band as _ols_with_confidence_band,
+    spearman_rank_correlation as _spearman_rank_correlation,
+    theil_sen_regression as _theil_sen_regression,
+    wilson_score_ci as _wilson_score_ci,
+)
 from .gem_graph_optical_studio import (
     FONT_MONO as _OPT_FONT_MONO,
     FONT_SANS as _OPT_FONT_SANS,
@@ -48,12 +54,15 @@ from .gem_graph_optical_studio import (
     draw_obsidian_studio_frame as _draw_obsidian_studio_frame,
     draw_optical_3d_prism as _draw_optical_3d_prism,
     draw_optical_area_band as _draw_optical_area_band,
+    draw_optical_ci_whisker as _draw_optical_ci_whisker,
+    draw_optical_confidence_band as _draw_optical_confidence_band,
     draw_optical_glyph_unit as _draw_optical_glyph_unit,
     draw_optical_hbar as _draw_optical_hbar,
     draw_optical_line_series as _draw_optical_line_series,
     draw_optical_map_tile as _draw_optical_map_tile,
     draw_optical_node as _draw_optical_node,
     draw_optical_pie_wedge as _draw_optical_pie_wedge,
+    draw_optical_robust_line as _draw_optical_robust_line,
     draw_optical_spectrum_bar as _draw_optical_spectrum_bar,
     draw_optical_stick_impulse as _draw_optical_stick_impulse,
     draw_optical_vbar as _draw_optical_vbar,
@@ -70,6 +79,10 @@ from .gem_uniform_graphs import (
     TOMOGRAPHY_SWEEP_SPECS,
     UNIFORM_DASHBOARD_SPECS,
     UNIFORM_GRAPH_CONTRACT,
+    UNIFORM_MATH_SPECS,
+    collect_math_kloster_martingale_plate,
+    collect_math_mcnemar_plate,
+    collect_math_reliability_plate,
     collect_optics_simplex_graph,
     collect_optics_trajectory_graph,
     collect_sunburst_outcomes_graph,
@@ -2423,7 +2436,27 @@ def _extract_graph_dataset_raw(
             err_cnts = [float(max(0, int(a.get("graded") or 0) - int(a.get("correct") or 0) - int(a.get("abstained") or 0))) for a in selected]
             abst_cnts = [float(int(a.get("abstained") or 0)) for a in selected]
 
-            series = [{"name": "Accuracy %", "values": acc_vals, "unit": "%", "role": "bar"}]
+            # Exact Wilson 95% score confidence intervals on every graded model accuracy bar
+            acc_ci_lo: list[float | None] = []
+            acc_ci_hi: list[float | None] = []
+            for a in selected:
+                g_n = int(a.get("graded") or 0)
+                if g_n >= 2 and a.get("accuracy_pct") is not None:
+                    wci = _wilson_score_ci(int(a.get("correct") or 0), g_n)
+                    acc_ci_lo.append(wci["lo_pct"])
+                    acc_ci_hi.append(wci["hi_pct"])
+                else:
+                    acc_ci_lo.append(None)
+                    acc_ci_hi.append(None)
+
+            series = [{
+                "name": "Accuracy %",
+                "values": acc_vals,
+                "ci_low": acc_ci_lo,
+                "ci_high": acc_ci_hi,
+                "unit": "%",
+                "role": "bar",
+            }]
             if any(isinstance(a.get("mean_phi4"), (int, float)) for a in selected):
                 series.append({"name": "Phi_4 Sharpness %", "values": phi_vals, "unit": "%", "role": "line"})
             series.append({"name": "Non-Abstain %", "values": non_abst, "unit": "%", "role": "aux"})
@@ -2621,6 +2654,8 @@ def _extract_graph_dataset_raw(
         cats = []
         fulls = []
         obs_acc = []
+        obs_ci_lo: list[float] = []
+        obs_ci_hi: list[float] = []
         exp_phi = []
         bin_cnts = []
         ok_cnts = []
@@ -2636,9 +2671,12 @@ def _extract_graph_dataset_raw(
             err_n = len(sub) - ok_n
             acc_v = round(100.0 * ok_n / len(sub), 1)
             phi_v = round(100.0 * sum(float(_ev_phi4(e) or 0.0) for e in sub) / len(sub), 1)
+            wci = _wilson_score_ci(ok_n, len(sub))
             cats.append(lbl)
             fulls.append(f"Phi_4 {lbl}% (n={len(sub)}, OK={ok_n})")
             obs_acc.append(acc_v)
+            obs_ci_lo.append(wci["lo_pct"])
+            obs_ci_hi.append(wci["hi_pct"])
             exp_phi.append(phi_v)
             bin_cnts.append(float(len(sub)))
             ok_cnts.append(float(ok_n))
@@ -2695,7 +2733,7 @@ def _extract_graph_dataset_raw(
                 "categories": cats,
                 "full_labels": fulls,
                 "series": [
-                    {"name": "Observed Accuracy %", "values": obs_acc, "unit": "%", "role": "bar"},
+                    {"name": "Observed Accuracy %", "values": obs_acc, "ci_low": obs_ci_lo, "ci_high": obs_ci_hi, "unit": "%", "role": "bar"},
                     {"name": "Mean Phi_4 %", "values": exp_phi, "unit": "%", "role": "line"},
                 ],
                 "stacked_series": [
@@ -4207,9 +4245,16 @@ def _render_line(
         unit = "%" if is_pct else ""
 
     is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    kpi_rail = list(dataset.get("kpi_rail") or [])
+    has_rail = bool(kpi_rail) and is_obs and pw >= 540.0
+    rail_w = min(225.0, pw * 0.27) if has_rail else 0.0
+    rail_gap = 18.0 if has_rail else 0.0
+    plot_pw = max(120.0, pw - rail_w - rail_gap)
     top_head = 16.0 if is_obs else 0.0
     py0 = py0 + top_head
     ph = max(40.0, ph - top_head)
+    full_pw = pw
+    pw = plot_pw
 
     _draw_axes_and_grid(
         cr, px0, py0, pw, ph, y_min, y_max, unit, pal,
@@ -4234,9 +4279,11 @@ def _render_line(
         slot_w = pw / max(1, n)
 
     # Dashed OLS trendline for Series 0 plotting strictly against (y_min, y_max)!
+    # Suppressed when an explicit stopping/threshold horizon (e.g. Hoeffding-Ville) is plotted
+    has_th = isinstance(dataset.get("threshold_horizon"), Mapping) and dataset["threshold_horizon"].get("value") is not None
     present_s0 = [(i, v) for i, v in enumerate(plot_series[0][1]) if v is not None and i < len(xs_opt) and xs_opt[i] is not None]
     ols_badge_info: tuple[str, bool] | None = None
-    if len(present_s0) >= 3 and y_scale == "linear":
+    if len(present_s0) >= 3 and y_scale == "linear" and not has_th:
         ols = OnlineLinearRegression(window=None)
         for i, v in present_s0:
             x_reg = float(x_curve["values"][i]) if (x_curve is not None and x_curve["values"][i] is not None) else float(i)
@@ -4327,6 +4374,26 @@ def _render_line(
             else:
                 _draw_marker(cr, xk, yk, 4.2 if s_idx == 0 else 3.6, s_idx, col, pal["plate"])
             if s_idx == 0 and value_mode != "hide" and (n <= 12 or i % 2 == 0):
+                if dataset.get("sparse_value_labels"):
+                    # Show labels only on first, last, and local/global peaks for clean dense e-process curves
+                    is_key_pt = (i == n - 1) or (val_i >= max((float(x) for x in vals_opt if x is not None), default=0.0) - 1e-6 and val_i > 0.05)
+                    if not is_key_pt:
+                        hit_regions.append(
+                            {
+                                "kind": "point",
+                                "cx": xk,
+                                "cy": yk,
+                                "r": 11.0,
+                                "value": val_i,
+                                "y_min": y_min,
+                                "y_max": y_max,
+                                "plot_y0": py0,
+                                "plot_h": ph,
+                                "title": f"{fulls[i]} | {sname}",
+                                "detail": f"{val_i:.2f}{sunit if not acc_mode else ''}" + (" (cumulative)" if acc_mode else ""),
+                            }
+                        )
+                        continue
                 vt = _fmt_val(val_i, sunit if not acc_mode else "", value_mode, total=s_tot)
                 lbl_y = max(py0 - 7.0, min(py0 + ph - 6.0, yk - 9.5 if val_i >= 0.0 else yk + 13.0)) if is_obs else max(py0 + 11.0, min(py0 + ph - 6.0, yk - 8.0 if val_i >= 0.0 else yk + 13.0))
                 _text(cr, vt, xk, lbl_y, size=8.8 * font_scale, bold=is_obs, color=pal["ink"], align="center", mono=True)
@@ -4345,6 +4412,31 @@ def _render_line(
                     "detail": f"{val_i:.1f}{sunit if not acc_mode else ''}" + (" (cumulative)" if acc_mode else ""),
                 }
             )
+
+    # Optional horizontal Threshold / Ville Stopping Horizon on Line Graphs
+    th = dataset.get("threshold_horizon")
+    if isinstance(th, Mapping) and th.get("value") is not None and y_scale == "linear":
+        tv = float(th["value"])
+        if y_min < tv < y_max:
+            ty = _project_y_px(tv, py0, ph, y_min, y_max, y_scale="linear")
+            if ty is not None:
+                tone_h = str(th.get("tone") or "pink")
+                th_col = _resolve_optical_tone(tone_h)["bright"]
+                cr.save()
+                cr.set_source_rgba(*th_col, 0.92)
+                cr.set_line_width(1.8)
+                cr.set_dash([6.0, 4.0])
+                cr.move_to(px0, ty)
+                cr.line_to(px0 + pw, ty)
+                cr.stroke()
+                cr.restore()
+                th_lbl = str(th.get("label") or f"Threshold = {tv:.2f}")
+                pill_cx = px0 + min(pw * 0.34, 155.0)
+                pill_cy = max(py0 + 16.0, ty - 20.0)
+                _draw_glass_callout_pill(cr, pill_cx, pill_cy, th_lbl, "", tone_h, font_scale=font_scale * 0.86)
+
+    if has_rail:
+        _draw_kpi_rail(cr, px0 + plot_pw + rail_gap, py0, rail_w, ph, kpi_rail, font_scale=font_scale)
 
     if ols_badge_info is not None:
         ols_txt, ols_on_left = ols_badge_info
@@ -4774,21 +4866,53 @@ def _render_scatter(
             reserved_boxes.append((x85 - 66.0, phi_y - 10.0, x85 + 68.0, phi_y + 8.0))
         cr.restore()
 
-    # Online OLS regression line
+    # Online OLS regression line + 95% Confidence Band + outlier-resistant Theil-Sen fit
     ols = dataset.get("scatter_ols") or {}
     if float(ols.get("n") or 0.0) >= 2.0 and x_scale == "linear" and y_scale == "linear":
         slope = float(ols.get("slope") or 0.0)
         intercept = float(ols.get("intercept") or 0.0)
         r2 = float(ols.get("r_squared") or 0.0)
         xs_vals = [float(p["x"]) for p in pts]
+        ys_vals = [float(p["y"]) for p in pts]
         lo_x, hi_x = min(xs_vals), max(xs_vals)
         if hi_x - lo_x > 1e-4:
+            # Compute exact OLS 95% CI ribbon + Theil-Sen median-slope robust line + Spearman rho
+            ols_band_res = _ols_with_confidence_band(xs_vals, ys_vals) if len(pts) >= 3 else None
+            ts_res = _theil_sen_regression(xs_vals, ys_vals) if len(pts) >= 3 else None
+            rho_val = _spearman_rank_correlation(xs_vals, ys_vals) if len(pts) >= 3 else None
+
             sx0, sy0 = _mx(lo_x), _my(intercept + slope * lo_x)
             sx1, sy1 = _mx(hi_x), _my(intercept + slope * hi_x)
             if sx0 is not None and sy0 is not None and sx1 is not None and sy1 is not None:
                 cr.save()
                 cr.rectangle(px0, py0, pw, ph)
                 cr.clip()
+                # 1) Translucent 95% OLS confidence band (Wilke Ch. 16; damped gently when outliers inflate SE)
+                if is_obs and ols_band_res and ols_band_res.get("band"):
+                    y_span_sc = max(1e-6, y_max - y_min)
+                    mean_hw = sum((bp["ci_hi"] - bp["ci_lo"]) * 0.5 for bp in ols_band_res["band"]) / max(1, len(ols_band_res["band"]))
+                    # If outlier variance inflates 95% band beyond 32% of plot height, draw crisp +/- 1 SE band so points remain sharp
+                    band_scale = (1.0 / max(1.0, ols_band_res.get("t_multiplier", 1.96))) if (mean_hw > 0.32 * y_span_sc) else 1.0
+                    up_px: list[tuple[float, float]] = []
+                    lo_px: list[tuple[float, float]] = []
+                    for bp in ols_band_res["band"]:
+                        bx = _mx(bp["x"])
+                        hw = 0.5 * (bp["ci_hi"] - bp["ci_lo"]) * band_scale
+                        by_hi = _my(bp["y_hat"] + hw)
+                        by_lo = _my(bp["y_hat"] - hw)
+                        if bx is not None and by_hi is not None and by_lo is not None:
+                            up_px.append((bx, by_hi))
+                            lo_px.append((bx, by_lo))
+                    if len(up_px) >= 2:
+                        _draw_optical_confidence_band(cr, up_px, lo_px, "blue", fill_alpha=0.11 if band_scale == 1.0 else 0.08)
+                # 2) Outlier-resistant Theil-Sen robust dashed line when slope diverges meaningfully
+                show_ts = bool(is_obs and ts_res and abs(ts_res["slope"] - slope) >= 0.08)
+                if show_ts and ts_res is not None:
+                    tx0, ty0 = _mx(lo_x), _my(ts_res["intercept"] + ts_res["slope"] * lo_x)
+                    tx1, ty1 = _mx(hi_x), _my(ts_res["intercept"] + ts_res["slope"] * hi_x)
+                    if tx0 is not None and ty0 is not None and tx1 is not None and ty1 is not None:
+                        _draw_optical_robust_line(cr, tx0, ty0, tx1, ty1, tone="ok")
+                # 3) Primary OLS line
                 if is_obs:
                     cr.set_source_rgba(*pal["series"][0], 0.22)
                     cr.set_line_width(5.5)
@@ -4803,7 +4927,18 @@ def _render_scatter(
                 cr.restore()
                 ols_txt = f"OLS: y={slope:.2f}x{intercept:+.1f}  R^2={r2:.2f}"
                 if is_obs:
-                    ox, oy, ow, oh = _draw_glass_callout_pill(cr, px0 + 120.0, py0 + 18.0, ols_txt, "", "blue", font_scale=font_scale * 0.84)
+                    detail_txt = ""
+                    if ts_res is not None and rho_val is not None:
+                        detail_txt = f"Theil-Sen m={ts_res['slope']:.2f} · Spearman rho={rho_val:+.2f} · 95% CI band"
+                    ox, oy, ow, oh = _draw_glass_callout_pill(
+                        cr,
+                        px0 + (148.0 if detail_txt else 120.0),
+                        py0 + (24.0 if detail_txt else 18.0),
+                        ols_txt,
+                        detail_txt,
+                        "blue",
+                        font_scale=font_scale * 0.84,
+                    )
                     reserved_boxes.append((ox - 4.0, oy - 4.0, ox + ow + 4.0, oy + oh + 4.0))
                 else:
                     _text(
@@ -4901,6 +5036,12 @@ def _render_scatter(
                 cr.move_to(it["px"], it["py"])
                 cr.line_to(it["lx"] + (2.0 if it["align"] == "right" else -2.0), it["ly"])
                 cr.stroke()
+            if is_obs:
+                # Subtle frosted obsidian pill backing so regression lines never cut through point names
+                bx_l = (it["lx"] - tw + 2.0) if it["align"] == "right" else (it["lx"] - 3.0)
+                _optical_rrect(cr, bx_l, it["ly"] - 6.8 * font_scale, tw + 2.0, 13.6 * font_scale, 4.0)
+                cr.set_source_rgba(_OBS_STAGE[0], _OBS_STAGE[1], _OBS_STAGE[2], 0.82)
+                cr.fill()
             _text(cr, it["txt"], it["lx"], it["ly"], size=8.8 * font_scale, bold=it["bold"], color=it["col"], align=it["align"], valign="middle")
 
 
@@ -5057,12 +5198,36 @@ def _render_vbar(
                     cr.set_source_rgba(*pal["ink"], 0.68 if pal["is_litho"] else 0.25)
                     cr.set_line_width(0.9)
                     cr.stroke()
+                # Exact Wilson 95% CI whisker on bar (Wilke Ch. 16 uncertainty encoding)
+                ci_lo_seq = s.get("ci_low")
+                ci_hi_seq = s.get("ci_high")
+                ci_detail = ""
+                y_ci_top = by
+                if (
+                    is_obs
+                    and not enhanced_3d
+                    and isinstance(ci_lo_seq, Sequence)
+                    and isinstance(ci_hi_seq, Sequence)
+                    and i < len(ci_lo_seq)
+                    and i < len(ci_hi_seq)
+                    and ci_lo_seq[i] is not None
+                    and ci_hi_seq[i] is not None
+                ):
+                    c_lo = float(ci_lo_seq[i])
+                    c_hi = float(ci_hi_seq[i])
+                    if c_hi > c_lo + 0.2:
+                        y_clo = _y_of(c_lo)
+                        y_chi = _y_of(c_hi)
+                        y_ci_top = min(by, y_chi)
+                        _draw_optical_ci_whisker(cr, bx + bw * 0.5, y_clo, y_chi, vertical=True, cap_half=min(6.0, bw * 0.24))
+                        ci_detail = f" [95% CI {c_lo:.1f}-{c_hi:.1f}{s.get('unit', '')}]"
+
                 if value_mode != "hide" and (k == 1 or si == 0 or slot_w >= 54.0):
                     vt = _fmt_val(v, str(s.get("unit") or ""), value_mode, total=max(1.0, abs(y_max)))
-                    if is_obs and v >= 0.0 and bh >= 28.0 and bw >= 34.0:
+                    if is_obs and v >= 0.0 and bh >= 28.0 and bw >= 34.0 and not ci_detail:
                         _text(cr, vt, bx + bw * 0.5, by + 16.0, size=9.4 * font_scale, bold=True, color=(0.99, 0.995, 1.0), align="center", mono=True)
                     else:
-                        lbl_y = max(py0 + 10.0, by - dy3 - 5.0) if v >= 0.0 else min(eff_y0 + eff_h - 3.0, by + bh + 11.0)
+                        lbl_y = max(py0 + 10.0, y_ci_top - dy3 - 6.0) if v >= 0.0 else min(eff_y0 + eff_h - 3.0, by + bh + 11.0)
                         _text(cr, vt, bx + bw * 0.5, lbl_y, size=8.8 * font_scale, bold=is_obs, color=pal["ink"], align="center", mono=True)
                 hit_regions.append(
                     {
@@ -5073,7 +5238,7 @@ def _render_vbar(
                         "y_min": y_min,
                         "y_max": y_max,
                         "title": f"{fulls[i]} | {s['name']}",
-                        "detail": f"{v:.1f}{s.get('unit', '')}",
+                        "detail": f"{v:.1f}{s.get('unit', '')}{ci_detail}",
                     }
                 )
 
@@ -5324,6 +5489,30 @@ def _render_hbar(
                     cr.set_source_rgba(*pal["ink"], 0.65 if pal["is_litho"] else 0.25)
                     cr.set_line_width(0.85)
                     cr.stroke()
+                # Exact horizontal Wilson 95% CI whisker when present
+                ci_lo_seq = s.get("ci_low")
+                ci_hi_seq = s.get("ci_high")
+                ci_detail = ""
+                x_ci_right = bar_x + bar_w
+                if (
+                    is_obs
+                    and not enhanced_3d
+                    and isinstance(ci_lo_seq, Sequence)
+                    and isinstance(ci_hi_seq, Sequence)
+                    and i < len(ci_lo_seq)
+                    and i < len(ci_hi_seq)
+                    and ci_lo_seq[i] is not None
+                    and ci_hi_seq[i] is not None
+                ):
+                    c_lo = float(ci_lo_seq[i])
+                    c_hi = float(ci_hi_seq[i])
+                    if c_hi > c_lo + 0.2:
+                        x_clo = _x_of(c_lo)
+                        x_chi = _x_of(c_hi)
+                        x_ci_right = max(x_ci_right, x_chi)
+                        _draw_optical_ci_whisker(cr, by + bh * 0.5, x_clo, x_chi, vertical=False, cap_half=min(5.0, bh * 0.34))
+                        ci_detail = f" [95% CI {c_lo:.1f}-{c_hi:.1f}{s.get('unit', '')}]"
+
                 if value_mode != "hide" and (k == 1 or si == 0 or row_h >= 34.0):
                     v_fmt = s.get("value_fmt")
                     if v_fmt and value_mode == "actual":
@@ -5332,7 +5521,7 @@ def _render_hbar(
                         vt = _fmt_val(v, str(s.get("unit") or ""), value_mode, total=max(1.0, abs(x_max)))
                     val_col = _resolve_optical_tone(b_tone)["text"] if (is_obs and isinstance(b_tones, Sequence)) else pal["ink"]
                     if v >= 0.0:
-                        val_x = (bx0 + bw_avail + 10.0) if (is_obs and k == 1 and x_min >= 0.0) else (bar_x + bar_w + 7.0)
+                        val_x = (bx0 + bw_avail + 10.0) if (is_obs and k == 1 and x_min >= 0.0) else (x_ci_right + 7.0)
                         _text(cr, vt, val_x, by + bh * 0.5, size=9.6 * font_scale, bold=is_obs, color=val_col, valign="middle", mono=True)
                     else:
                         _text(cr, vt, max(bx0 + 2.0, bar_x - 4.0), by + bh * 0.5, size=8.6 * font_scale, color=pal["ink"], align="right", valign="middle", mono=True)
@@ -5345,16 +5534,17 @@ def _render_hbar(
                         "x_min": x_min,
                         "x_max": x_max,
                         "title": f"{fulls[i]} | {s['name']}",
-                        "detail": f"{v:.3f}{s.get('unit', '')}" if s.get("value_fmt") else f"{v:.1f}{s.get('unit', '')}",
+                        "detail": (f"{v:.3f}{s.get('unit', '')}" if s.get("value_fmt") else f"{v:.1f}{s.get('unit', '')}") + ci_detail,
                     }
                 )
 
-    # Optional frosted-glass cliff callout badge (e.g. Counterexample F14 Q4_0 cliff)
+    # Optional frosted-glass cliff callout badge (e.g. Counterexample F14 Q4_0 cliff or McNemar lead pair)
     cpill = dataset.get("callout_pill")
     if isinstance(cpill, Mapping) and is_obs and row_centers:
         r_idx = min(len(row_centers) - 1, max(0, int(cpill.get("row_idx", len(row_centers) - 1))))
         cp_tone = str(cpill.get("tone") or "pink")
-        cp_cx = bx0 + bw_avail * 0.56
+        x_frac = float(cpill.get("x_frac", 0.56))
+        cp_cx = bx0 + bw_avail * max(0.20, min(0.84, x_frac))
         cp_cy = row_centers[r_idx]
         _draw_glass_callout_pill(
             cr,
@@ -5429,11 +5619,17 @@ def _render_line_bar(
 
     enhanced_3d = bool(opts.get("enhanced_3d", False))
     is_obs_lb = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    kpi_rail = list(dataset.get("kpi_rail") or [])
+    has_rail = bool(kpi_rail) and is_obs_lb and pw >= 560.0
+    rail_w = min(225.0, pw * 0.27) if has_rail else 0.0
+    rail_gap = 18.0 if has_rail else 0.0
+    plot_pw = max(140.0, pw - rail_w - rail_gap)
+
     dx3 = 6.0 if enhanced_3d else 0.0
     dy3 = 5.0 if enhanced_3d else 0.0
     lb_headroom = 14.0 if is_obs_lb else 0.0
     same_scale = all(str(bs.get("unit") or "") == line_unit for bs in bar_series_list)
-    eff_w = pw - dx3 - (34.0 if not same_scale else 0.0)
+    eff_w = plot_pw - dx3 - (34.0 if not same_scale else 0.0)
     eff_y0 = py0 + dy3 + lb_headroom
     eff_h = max(40.0, ph - dy3 - lb_headroom)
 
@@ -5553,16 +5749,50 @@ def _render_line_bar(
                 cr.stroke()
                 cr.restore()
 
+            # Exact Wilson 95% CI whisker on primary bar series (Wilke Ch. 16)
+            ci_lo_seq = bs.get("ci_low")
+            ci_hi_seq = bs.get("ci_high")
+            ci_detail = ""
+            y_ci_top = by
+            y_ci_bot = by
+            if (
+                is_obs
+                and not enhanced_3d
+                and b_idx == 0
+                and isinstance(ci_lo_seq, Sequence)
+                and isinstance(ci_hi_seq, Sequence)
+                and i < len(ci_lo_seq)
+                and i < len(ci_hi_seq)
+                and ci_lo_seq[i] is not None
+                and ci_hi_seq[i] is not None
+            ):
+                c_lo = float(ci_lo_seq[i])
+                c_hi = float(ci_hi_seq[i])
+                if c_hi > c_lo + 0.2:
+                    y_clo = _yl(c_lo)
+                    y_chi = _yl(c_hi)
+                    y_ci_top = min(by, y_chi)
+                    y_ci_bot = max(by, y_clo)
+                    _draw_optical_ci_whisker(cr, bx + bw * 0.5, y_clo, y_chi, vertical=True, cap_half=min(5.5, bw * 0.22))
+                    ci_detail = f" [95% CI {c_lo:.1f}-{c_hi:.1f}{bs.get('unit', '')}]"
+
             if value_mode != "hide" and (k_bars == 1 or b_idx == 0):
                 b_tot = max(1.0, sum(abs(x) for x in bvals if x is not None))
                 vt = _fmt_val(v, str(bs.get("unit") or ""), value_mode, total=b_tot)
                 if v >= 0.0 and bh >= 24.0 and not pal["is_litho"] and k_bars == 1:
-                    # Drop bar label cleanly below line marker if line sits inside upper bar head
+                    # Place bar label cleanly inside lower bar body when CI whisker spans bar top
                     ly_near = (_yr(lv) if (lv is not None and same_scale) else -1e9)
-                    in_bar_y = max(by + 16.0, ly_near + 17.5) if (by - 4.0 <= ly_near <= by + 28.0 and bh >= 48.0) else (by + 16.0)
+                    if ci_detail and (y_zero_l - y_ci_bot) >= 20.0:
+                        in_bar_y = min(y_zero_l - 8.0, y_ci_bot + 14.5)
+                    elif ci_detail and bh >= 26.0:
+                        in_bar_y = y_zero_l - 8.0
+                    elif by - 4.0 <= ly_near <= by + 28.0 and bh >= 48.0:
+                        in_bar_y = max(by + 16.0, ly_near + 17.5)
+                    else:
+                        in_bar_y = by + 16.0
                     _text(cr, vt, bx + bw * 0.5, in_bar_y, size=9.2 * font_scale, bold=True, color=(0.985, 0.992, 1.0), align="center", mono=True)
                 else:
-                    lbl_y = max(py0 + 10.0, by - dy3 - 4.0) if v >= 0.0 else min(eff_y0 + eff_h - 3.0, by + bh + 11.0)
+                    lbl_y = max(py0 + 10.0, y_ci_top - dy3 - 5.0) if v >= 0.0 else min(eff_y0 + eff_h - 3.0, by + bh + 11.0)
                     _text(cr, vt, bx + bw * 0.5, lbl_y, size=8.4 * font_scale, color=pal["ink"], align="center", mono=True)
 
             lv_detail = f"{lv:.1f}{line_unit}" if lv is not None else "missing"
@@ -5576,7 +5806,7 @@ def _render_line_bar(
                     "value": v,
                     "y_zero": y_zero_l,
                     "title": f"{fulls[i]}",
-                    "detail": f"{bs['name']}: {v:.1f}{bs.get('unit', '')} | {line_name}: {lv_detail}"
+                    "detail": f"{bs['name']}: {v:.1f}{bs.get('unit', '')}{ci_detail} | {line_name}: {lv_detail}"
                     + (f" | Gap: {lv - v:+.1f}%" if (lv is not None and same_scale and bar_unit == "%") else ""),
                 }
             )
@@ -5625,7 +5855,27 @@ def _render_line_bar(
         b0_v = bar_vals_list[0][i] if bar_vals_list else None
         if value_mode != "hide" and same_scale and (is_obs or (b0_v is not None and (lv - b0_v) >= 10.0)):
             b0_top = _yl(b0_v) if (b0_v is not None and b0_v >= 0.0) else yk
-            lbl_y = (min(yk, b0_top) - 9.0) if (is_obs and b0_v is not None and abs(lv - b0_v) <= 14.0) else max(eff_y0 - 6.0, yk - 10.5)
+            # Avoid colliding with Wilson 95% CI upper whisker cap on bar series 0!
+            ci_hi_seq0 = bar_series_list[0].get("ci_high") if bar_series_list else None
+            ci_lo_seq0 = bar_series_list[0].get("ci_low") if bar_series_list else None
+            whisker_top = b0_top
+            has_whisker_near = False
+            if (
+                is_obs
+                and isinstance(ci_hi_seq0, Sequence)
+                and i < len(ci_hi_seq0)
+                and ci_hi_seq0[i] is not None
+            ):
+                y_chi0 = _yl(float(ci_hi_seq0[i]))
+                y_clo0 = _yl(float(ci_lo_seq0[i])) if (isinstance(ci_lo_seq0, Sequence) and i < len(ci_lo_seq0) and ci_lo_seq0[i] is not None) else b0_top
+                whisker_top = min(b0_top, y_chi0)
+                has_whisker_near = (y_chi0 - 14.0 <= yk <= y_clo0 + 4.0)
+            if has_whisker_near:
+                lbl_y = max(eff_y0 - 6.5, min(yk, whisker_top) - 9.0)
+            elif is_obs and b0_v is not None and abs(lv - b0_v) <= 14.0:
+                lbl_y = min(yk, b0_top) - 9.0
+            else:
+                lbl_y = max(eff_y0 - 6.0, yk - 10.5)
             _text(cr, f"{lv:.1f}{line_unit}" if is_obs else f"{lv:.0f}{line_unit}", xk, lbl_y, size=8.8 * font_scale, bold=True, color=lcol, align="center", mono=True)
         hit_regions.append(
             {
@@ -5642,12 +5892,15 @@ def _render_line_bar(
             }
         )
 
-    if is_obs and worst_gap_info is not None and pw >= 480.0:
+    if is_obs and worst_gap_info is not None and eff_w >= 480.0 and not has_rail:
         gx_c, g_ly, g_by, g_delta = worst_gap_info
         pill_x = gx_c - (bw * 0.5 + 78.0) if gx_c > px0 + eff_w * 0.48 else (gx_c + bw * 0.5 + 78.0)
         pill_x = max(px0 + 78.0, min(px0 + eff_w - 78.0, pill_x))
         pill_y = (g_ly + g_by) * 0.5
         _draw_glass_callout_pill(cr, pill_x, pill_y, f"+{g_delta:.1f} pp GAP", "Overconfident sharpness", "pink", font_scale=font_scale * 0.90)
+
+    if has_rail:
+        _draw_kpi_rail(cr, px0 + plot_pw + rail_gap, eff_y0, rail_w, eff_h, kpi_rail, font_scale=font_scale)
 
     _draw_x_category_labels(cr, cats, x_centers, eff_y0 + eff_h, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
 
@@ -7783,6 +8036,26 @@ class GemGraphGalleryView:
             b.connect(
                 "clicked",
                 lambda _b, fn=dash_builders[dspec.id], gt=dspec.graph_type, p=pop: (
+                    p.popdown(),
+                    self.load_uniform_dataset(fn(), graph_type=gt),
+                ),
+            )
+            box.pack_start(b, False, False, 0)
+
+        math_builders = {
+            "math_reliability": lambda: collect_math_reliability_plate(self._events, session_id=self._session_id or "live"),
+            "math_mcnemar": lambda: collect_math_mcnemar_plate(self._events, session_id=self._session_id or "live"),
+            "math_kloster_martingale": lambda: collect_math_kloster_martingale_plate(self._events, session_id=self._session_id or "live"),
+        }
+        for mspec in UNIFORM_MATH_SPECS:
+            if mspec.id not in math_builders:
+                continue
+            b = Gtk.Button(label=f"[Math · {mspec.category}] {mspec.title}")
+            b.set_can_focus(False)
+            b.get_style_context().add_class("gem-gg-btn")
+            b.connect(
+                "clicked",
+                lambda _b, fn=math_builders[mspec.id], gt=mspec.graph_type, p=pop: (
                     p.popdown(),
                     self.load_uniform_dataset(fn(), graph_type=gt),
                 ),

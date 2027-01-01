@@ -268,3 +268,67 @@ def export_session_analytics_csv(events_path: Path, out_csv: Path) -> dict[str, 
         "a_tau_trend": a_tau_ols.fit(),
         "phi4_trend": phi4_ols.fit(),
     }
+
+
+class OnlineTheilSenRegression:
+    """Bounded-window outlier-resistant Theil-Sen median-slope streaming regressor."""
+
+    def __init__(self, window: int = 64) -> None:
+        self.window = max(3, int(window))
+        self._buf: deque[tuple[float, float]] = deque(maxlen=self.window)
+
+    def update(self, x: float, y: float) -> dict[str, float]:
+        self._buf.append((float(x), float(y)))
+        return self.fit()
+
+    def fit(self) -> dict[str, float]:
+        from .gem_graph_math import spearman_rank_correlation, theil_sen_regression
+
+        xs = [p[0] for p in self._buf]
+        ys = [p[1] for p in self._buf]
+        res = theil_sen_regression(xs, ys)
+        res["spearman_rho"] = spearman_rank_correlation(xs, ys)
+        return res
+
+
+class HoeffdingMartingaleMonitor:
+    """Streaming anytime-valid Hoeffding-Ville test supermartingale drift monitor."""
+
+    def __init__(
+        self,
+        *,
+        mu0: float,
+        lower: float = 0.0,
+        upper: float = 6.0,
+        alpha: float = 0.05,
+        lam: float | None = None,
+    ) -> None:
+        self.mu0 = float(mu0)
+        self.lower = float(lower)
+        self.upper = max(self.lower + 1e-6, float(upper))
+        self.alpha = max(1e-6, min(0.5, float(alpha)))
+        self.lam = lam
+        self._series: list[float] = []
+
+    def update(self, value: float) -> dict[str, Any]:
+        from .gem_graph_math import hoeffding_ville_drift_martingale
+
+        self._series.append(float(value))
+        res = hoeffding_ville_drift_martingale(
+            self._series,
+            mu0=self.mu0,
+            lower=self.lower,
+            upper=self.upper,
+            alpha=self.alpha,
+            lam=self.lam,
+        )
+        return {
+            "n": res["n"],
+            "e_value": res["final_e"],
+            "max_e": res["max_e"],
+            "threshold": res["threshold"],
+            "anytime_p": res["anytime_p_values"][-1] if res["anytime_p_values"] else 1.0,
+            "drift_detected": res["drift_detected"],
+            "first_crossing_idx": res["first_crossing_idx"],
+        }
+

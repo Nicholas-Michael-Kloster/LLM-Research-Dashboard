@@ -183,8 +183,34 @@ UNIFORM_DASHBOARD_SPECS: tuple[UniformPlateSpec, ...] = (
 
 UNIFORM_DASHBOARD_BY_ID: dict[str, UniformPlateSpec] = {d.id: d for d in UNIFORM_DASHBOARD_SPECS}
 
+UNIFORM_MATH_SPECS: tuple[UniformPlateSpec, ...] = (
+    UniformPlateSpec(
+        id="math_reliability",
+        category="Calibration Math",
+        title="Reliability Diagram & Murphy 3-Way Brier Decomposition",
+        description="Binned empirical accuracy with exact Wilson 95% CI whiskers vs. Phi_4 confidence, ECE, MCE, and Murphy Rel - Res + Unc.",
+        graph_type="line_bar",
+    ),
+    UniformPlateSpec(
+        id="math_mcnemar",
+        category="Significance Math",
+        title="Pairwise Exact McNemar & Holm-Bonferroni Significance",
+        description="Two-sided exact binomial McNemar -log10(p_holm) across model pairs against the alpha = 0.05 FWER significance gate.",
+        graph_type="hbar",
+    ),
+    UniformPlateSpec(
+        id="math_kloster_martingale",
+        category="Sequential Math",
+        title="Kloster K_phi Quadrature & Hoeffding-Ville Drift e-Process",
+        description="Anytime-valid two-sided Hoeffding-Ville test supermartingale against Ville's 1/alpha = 20 stopping boundary plus K_band KKT.",
+        graph_type="line",
+    ),
+)
+
+UNIFORM_MATH_BY_ID: dict[str, UniformPlateSpec] = {m.id: m for m in UNIFORM_MATH_SPECS}
+
 UNIFORM_GRAPH_CATALOG: tuple[UniformPlateSpec, ...] = (
-    TOMOGRAPHY_PLATE_SPECS + TOMOGRAPHY_SWEEP_SPECS + UNIFORM_DASHBOARD_SPECS
+    TOMOGRAPHY_PLATE_SPECS + TOMOGRAPHY_SWEEP_SPECS + UNIFORM_DASHBOARD_SPECS + UNIFORM_MATH_SPECS
 )
 UNIFORM_GRAPH_CATALOG_BY_ID: dict[str, UniformPlateSpec] = {item.id: item for item in UNIFORM_GRAPH_CATALOG}
 
@@ -1460,6 +1486,372 @@ def collect_logic_trace_graph(
     )
 
 
+def collect_math_reliability_plate(
+    events: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    session_id: str = "live",
+    n_bins: int = 8,
+) -> dict[str, Any]:
+    """Collect a Reliability Diagram & exact Murphy 3-way Brier decomposition plate."""
+    from .gem_graph_math import murphy_brier_decomposition
+
+    confs: list[float] = []
+    outs: list[bool] = []
+    for ev in (events or ()):
+        if not isinstance(ev, Mapping) or not isinstance(ev.get("correct"), bool):
+            continue
+        p4 = ev.get("phi4") if ev.get("phi4") is not None else ev.get("phi_4")
+        if p4 is None:
+            p4 = ev.get("confidence")
+        if isinstance(p4, (int, float)) and math.isfinite(float(p4)):
+            v = float(p4)
+            if v > 1.0:
+                v = v / 100.0
+            confs.append(max(0.0, min(1.0, v)))
+            outs.append(bool(ev["correct"]))
+
+    is_live = len(confs) >= 4
+    if not is_live:
+        # Grounded deterministic calibration reference profile when live session has < 4 graded Phi_4 traces
+        confs = [
+            0.22, 0.28, 0.35, 0.42, 0.46, 0.54, 0.58, 0.63,
+            0.68, 0.72, 0.76, 0.78, 0.83, 0.86, 0.89, 0.91,
+            0.93, 0.95, 0.96, 0.97, 0.98, 0.99, 0.94, 0.88,
+        ]
+        outs = [
+            False, False, False, True, False, True, False, True,
+            True, True, True, False, True, True, False, True,
+            True, False, True, True, True, False, True, True,
+        ]
+
+    mb = murphy_brier_decomposition(confs, outs, n_bins=n_bins)
+    bins = mb["bins"]
+    cats = [b["label"] for b in bins]
+    fulls = [f"Conf {b['label']} (n={b['n']}, OK={b['k_correct']})" for b in bins]
+    acc_pct = [round(b["obs_acc"] * 100.0, 1) for b in bins]
+    conf_pct = [round(b["mean_conf"] * 100.0, 1) for b in bins]
+    ci_lo_pct = [round(b["ci_lo"] * 100.0, 1) for b in bins]
+    ci_hi_pct = [round(b["ci_hi"] * 100.0, 1) for b in bins]
+
+    ece_pct = mb["ece"] * 100.0
+    oci_pct = mb["overconfidence_index"] * 100.0
+    bs_bin = mb["brier_binned"]
+    rel = mb["reliability"]
+    res = mb["resolution"]
+    unc = mb["uncertainty"]
+
+    ds = {
+        "dataset_id": "math_reliability",
+        "session_id": str(session_id or "live"),
+        "has_data": bool(bins),
+        "has_phi4": True,
+        "total_events": len(confs),
+        "total_models": 0,
+        "title": f"Reliability Diagram · ECE = {ece_pct:.1f}% · Brier = {bs_bin:.3f}",
+        "subtitle": (
+            f"Exact Murphy 3-way decomposition: Brier ({bs_bin:.3f}) = Rel ({rel:.3f}) - Res ({res:.3f}) + Unc ({unc:.3f}); "
+            f"residual = {mb['murphy_binned_residual']:.1e}."
+        ),
+        "headline_accent": f"ECE = {ece_pct:.1f}%",
+        "unit": "%",
+        "y_max": 100.0,
+        "exact_max": 100.0,
+        "categories": cats,
+        "full_labels": fulls,
+        "series": [
+            {
+                "name": "Observed Accuracy % (95% Wilson CI)",
+                "values": acc_pct,
+                "ci_low": ci_lo_pct,
+                "ci_high": ci_hi_pct,
+                "unit": "%",
+                "role": "bar",
+            },
+            {
+                "name": "Mean Predicted Phi_4 %",
+                "values": conf_pct,
+                "unit": "%",
+                "role": "line",
+            },
+        ],
+        "kpi_rail": [
+            {"kicker": "EXPECTED CAL. ERROR", "value": f"ECE {ece_pct:.1f}%", "note": f"MCE {mb['mce'] * 100.0:.1f}% · OCI {oci_pct:.1f}%", "tone": "pink" if ece_pct >= 12.0 else "ok"},
+            {"kicker": "MURPHY RELIABILITY", "value": f"{rel:.4f}", "note": f"Brier_bin = {bs_bin:.4f}", "tone": "blue"},
+            {"kicker": "RESOLUTION / UNCERT.", "value": f"{res:.3f} / {unc:.3f}", "note": f"Exact res {mb['murphy_binned_residual']:.1e}", "tone": "ok"},
+        ],
+        "math_summary": {
+            "ece": mb["ece"],
+            "mce": mb["mce"],
+            "overconfidence_index": mb["overconfidence_index"],
+            "brier_raw": mb["brier_raw"],
+            "brier_binned": bs_bin,
+            "reliability": rel,
+            "resolution": res,
+            "uncertainty": unc,
+            "murphy_binned_residual": mb["murphy_binned_residual"],
+        },
+    }
+    return seal_uniform_graph_dataset(
+        ds,
+        plate_id="math_reliability",
+        recommended_graph_type="line_bar",
+        source_provenance=(
+            f"GEM Session {session_id} · {'Live' if is_live else 'Reference'} Murphy 3-Way Brier & Wilson 95% CI "
+            f"(N={len(confs)}, {len(bins)} bins)"
+        ),
+        badges=[
+            ("LIVE CALIBRATION" if is_live else "REFERENCE CALIBRATION", "blue"),
+            (f"ECE = {ece_pct:.1f}%", "pink" if ece_pct >= 12.0 else "ok"),
+            ("WILSON 95% CI", "ok"),
+        ],
+    )
+
+
+def collect_math_mcnemar_plate(
+    events: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    session_id: str = "live",
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """Collect a Pairwise Exact McNemar & Holm-Bonferroni FWER Significance plate."""
+    from .gem_graph_math import pairwise_mcnemar_matrix
+
+    model_outcomes: dict[str, dict[str, bool]] = {}
+    for ev in (events or ()):
+        if not isinstance(ev, Mapping) or not isinstance(ev.get("correct"), bool):
+            continue
+        m = str(ev.get("model") or ev.get("arm") or "").strip()
+        iid = str(ev.get("item_id") or "").strip()
+        if m and iid:
+            short_m = m.split("/")[-1][:18]
+            model_outcomes.setdefault(short_m, {})[iid] = bool(ev["correct"])
+
+    mat = pairwise_mcnemar_matrix(model_outcomes, alpha=alpha)
+    usable_pairs = [p for p in mat["pairs"] if p["n_shared"] >= 2]
+    is_live = len(usable_pairs) >= 1
+
+    if not is_live:
+        # Honest deterministic reference cross-family evaluation table (N=40 paired cases)
+        ref_outcomes: dict[str, dict[str, bool]] = {
+            "gemma4:e4b": {f"C{i:02d}": (i < 36) for i in range(40)},
+            "qwen3.5:4b": {f"C{i:02d}": (i < 31) for i in range(40)},
+            "ministral-3:8b": {f"C{i:02d}": (i < 27 or i in (36, 37)) for i in range(40)},
+            "q4_0-trap": {f"C{i:02d}": (i < 18) for i in range(40)},
+        }
+        mat = pairwise_mcnemar_matrix(ref_outcomes, alpha=alpha)
+        usable_pairs = mat["pairs"]
+
+    top_pairs = usable_pairs[:6]
+    gate_val = round(-math.log10(max(1e-12, float(alpha))), 3)  # 1.301 at alpha=0.05
+
+    def _short_m(name: str) -> str:
+        s = str(name or "").split("/")[-1]
+        return s if len(s) <= 13 else (s[:12] + ".")
+
+    cats = [f"{_short_m(p['model_a'])} vs {_short_m(p['model_b'])}" for p in top_pairs]
+    subs = [
+        f"b={p['b_a_only']} vs c={p['c_b_only']} (n={p['n_shared']}) · p_holm={p['p_holm']:.4f}"
+        for p in top_pairs
+    ]
+    scores = [round(min(6.0, -math.log10(max(1e-6, p["p_holm"]))), 3) for p in top_pairs]
+    tones = ["pink" if p["significant"] else ("blue" if p["p_raw"] < alpha else "slate") for p in top_pairs]
+    n_sig = sum(1 for p in top_pairs if p["significant"])
+    max_sc = max(scores + [gate_val + 0.6], default=2.5)
+
+    ds = {
+        "dataset_id": "math_mcnemar",
+        "session_id": str(session_id or "live"),
+        "has_data": bool(top_pairs),
+        "total_events": sum(p["n_shared"] for p in top_pairs),
+        "total_models": len(mat["models"]),
+        "title": f"McNemar Exact & Holm-Bonferroni: {n_sig}/{len(top_pairs)} significant pairs",
+        "subtitle": f"Exact two-sided binomial discordance strength -log10(p_holm) vs. FWER alpha = {alpha:.2f} gate ({gate_val:.2f}).",
+        "headline_accent": f"{n_sig}/{len(top_pairs)} significant",
+        "unit": "",
+        "exact_max": round(max(2.0, math.ceil(max_sc * 2.0) / 2.0), 1),
+        "categories": cats,
+        "full_labels": [f"{c} ({s})" for c, s in zip(cats, subs)],
+        "row_sublabels": subs,
+        "series": [
+            {
+                "name": "-log10(p_holm) FWER Significance",
+                "values": scores,
+                "unit": "",
+                "role": "bar",
+                "value_fmt": ".2f",
+                "bar_tones": tones,
+            }
+        ],
+        "reference_gate": {
+            "value": gate_val,
+            "label": f"alpha={alpha:.2f} ({gate_val:.2f})",
+            "tone": "pink",
+        },
+        "math_summary": {
+            "alpha": alpha,
+            "n_models": len(mat["models"]),
+            "n_pairs": mat["n_pairs"],
+            "n_significant": mat["n_significant"],
+            "pairs": top_pairs,
+        },
+    }
+    if n_sig > 0 and top_pairs:
+        lead = top_pairs[0]
+        ds["callout_pill"] = {
+            "title": f"LEAD: p_holm = {lead['p_holm']:.4f}",
+            "detail": f"{_short_m(lead['model_a'])} vs {_short_m(lead['model_b'])} ({lead['b_a_only']}:{lead['c_b_only']}) · FWER sig",
+            "row_idx": len(top_pairs) - 1,
+            "x_frac": 0.68,
+            "tone": "pink",
+        }
+    return seal_uniform_graph_dataset(
+        ds,
+        plate_id="math_mcnemar",
+        recommended_graph_type="hbar",
+        source_provenance=(
+            f"GEM Session {session_id} · {'Live' if is_live else 'Reference'} Pairwise Exact McNemar + "
+            f"Holm-Bonferroni ({len(top_pairs)} pairs, alpha={alpha:.2f})"
+        ),
+        badges=[
+            ("LIVE PAIRED TESTS" if is_live else "REFERENCE PAIRED", "blue"),
+            (f"{n_sig}/{len(top_pairs)} SIG (FWER)", "pink" if n_sig > 0 else "ok"),
+            ("EXACT BINOMIAL", "ok"),
+        ],
+    )
+
+
+def collect_math_kloster_martingale_plate(
+    events: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    session_id: str = "live",
+    alpha: float = 0.05,
+    tau: float = 0.12,
+) -> dict[str, Any]:
+    """Collect a Kloster K_phi Quadrature + Anytime-Valid Hoeffding-Ville Drift e-Process plate."""
+    from .gem_graph_math import (
+        capped_tsallis_kkt_projection,
+        hoeffding_ville_drift_martingale,
+        lebesgue_stieltjes_k_phi_suite,
+    )
+
+    traj: list[float] = []
+    latest_simplex: list[float] | None = None
+    for ev in (events or ()):
+        if not isinstance(ev, Mapping):
+            continue
+        at = ev.get("a_tau")
+        if isinstance(at, (int, float)) and math.isfinite(float(at)):
+            traj.append(float(at))
+        simp = ev.get("simplex")
+        if isinstance(simp, Mapping) and len(simp) >= 2:
+            vals = [_safe_float(v, 0.0) for v in simp.values() if _safe_float(v, 0.0) > 0.0]
+            if vals:
+                latest_simplex = sorted(vals, reverse=True)
+
+    is_live = len(traj) >= 6
+    if not is_live:
+        # Honest deterministic reference regime-shift trajectory demonstrating Ville crossing
+        traj = [1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 3.0, 4.0, 4.0, 4.0, 4.0, 4.0]
+    if latest_simplex is None:
+        latest_simplex = [0.54, 0.24, 0.13, 0.06, 0.03]
+
+    k_suite = lebesgue_stieltjes_k_phi_suite(latest_simplex, bandpass_lo=0.05, bandpass_hi=0.35)
+    kkt = capped_tsallis_kkt_projection(
+        [math.log(max(1e-6, p)) for p in latest_simplex] + [-6.0, -7.0],
+        alpha=1.75,
+        lam=0.35,
+        tau_max=0.35,
+        tau_min=0.02,
+    )
+    # Downsample/bin full session trajectory cleanly to <= 24 chronological buckets so mid-session drift is never clipped
+    if len(traj) > 24:
+        n_b = 24
+        step_f = len(traj) / float(n_b)
+        binned_traj: list[float] = []
+        for bi in range(n_b):
+            i0 = int(round(bi * step_f))
+            i1 = max(i0 + 1, int(round((bi + 1) * step_f)))
+            seg = traj[i0:i1]
+            binned_traj.append(sum(seg) / max(1, len(seg)))
+        eval_traj = binned_traj
+    else:
+        eval_traj = list(traj)
+
+    mu0_val = 1.0 if not is_live else None
+    hv = hoeffding_ville_drift_martingale(eval_traj, mu0=mu0_val, lower=0.0, upper=6.0, alpha=alpha)
+
+    log10_e = [round(math.log10(max(1e-3, ev_v)), 3) for ev_v in hv["e_values"]]
+    # Floor at 0.0 for clean visual legibility of evidence accumulation log10(max(1, M_t))
+    log10_run = [round(math.log10(max(1.0, rm)), 3) for rm in hv["running_max_e"]]
+    ville_log10 = round(math.log10(hv["threshold"]), 3)  # 1.301 at alpha=0.05
+    cats = [f"B{i + 1}" if len(traj) > 24 else f"T{i + 1}" for i in range(len(log10_e))]
+    max_y = max(log10_run + [ville_log10 + 0.55], default=2.0)
+
+    drift_txt = (
+        f"DRIFT AT {cats[hv['first_crossing_idx']]}"
+        if hv["drift_detected"] and hv["first_crossing_idx"] is not None
+        else "IN-CONTROL (H0)"
+    )
+
+    ds = {
+        "dataset_id": "math_kloster_martingale",
+        "session_id": str(session_id or "live"),
+        "has_data": bool(log10_e),
+        "has_phi4": True,
+        "sparse_value_labels": True,
+        "total_events": len(traj),
+        "total_models": 0,
+        "title": f"Hoeffding-Ville Drift e-Process · {drift_txt} (max e = {hv['max_e']:.1f})",
+        "subtitle": (
+            f"Anytime-valid supermartingale log10(M_t) vs. Ville 1/alpha = {hv['threshold']:.0f} ({ville_log10:.2f}); "
+            f"K_phi Fubini err = {k_suite['max_fubini_error']:.1e}."
+        ),
+        "headline_accent": drift_txt,
+        "unit": "",
+        "exact_max": round(max(1.8, math.ceil(max_y * 2.0) / 2.0), 1),
+        "categories": cats,
+        "full_labels": [f"{cats[i]} (mean A_tau={eval_traj[i]:.2f})" for i in range(len(cats))],
+        "series": [
+            {"name": "Running Max log10(e_t)", "values": log10_run, "unit": "", "role": "line"},
+            {"name": "Instant log10(M_t)", "values": log10_e, "unit": "", "role": "line"},
+        ],
+        "threshold_horizon": {
+            "value": ville_log10,
+            "label": f"Ville 1/alpha = {hv['threshold']:.0f} (log10={ville_log10:.2f})",
+            "tone": "pink",
+        },
+        "kpi_rail": [
+            {"kicker": "ANYTIME MAX E-VALUE", "value": f"e = {hv['max_e']:.1f}", "note": f"p_any <= {hv['anytime_p_values'][-1]:.4f}", "tone": "pink" if hv["drift_detected"] else "ok"},
+            {"kicker": "KLOSTER K_PHI FUBINI", "value": f"Phi_4 = {k_suite['phi4']:.3f}", "note": f"K_band {k_suite['k_band']:.3f} · err {k_suite['max_fubini_error']:.0e}", "tone": "blue"},
+            {"kicker": "CAPPED-TSALLIS KKT", "value": f"Tail {kkt['tail_leak_pct']:.1f}%", "note": f"KKT res {kkt['kkt_residual']:.1e} · supp {kkt['support_size']}", "tone": "ok"},
+        ],
+        "math_summary": {
+            "max_e": hv["max_e"],
+            "threshold": hv["threshold"],
+            "drift_detected": hv["drift_detected"],
+            "first_crossing_idx": hv["first_crossing_idx"],
+            "fubini_max_error": k_suite["max_fubini_error"],
+            "k_band": k_suite["k_band"],
+            "kkt_residual": kkt["kkt_residual"],
+            "kkt_tail_leak_pct": kkt["tail_leak_pct"],
+        },
+    }
+    return seal_uniform_graph_dataset(
+        ds,
+        plate_id="math_kloster_martingale",
+        recommended_graph_type="line",
+        source_provenance=(
+            f"GEM Session {session_id} · {'Live' if is_live else 'Reference'} Hoeffding-Ville e-Process "
+            f"(mu0={hv['mu0']:.2f}, alpha={alpha:.2f}, tau={tau:.2f})"
+        ),
+        badges=[
+            ("LIVE E-PROCESS" if is_live else "REFERENCE E-PROCESS", "blue"),
+            (drift_txt, "pink" if hv["drift_detected"] else "ok"),
+            ("VILLE ANYTIME-VALID", "ok"),
+        ],
+    )
+
+
 def export_uniform_graphs_bundle(
     out_dir: str | Path,
     events: Sequence[Mapping[str, Any]],
@@ -1528,6 +1920,10 @@ def export_uniform_graphs_bundle(
         _emit("diag_sunburst_outcomes", collect_sunburst_outcomes_graph(events, session_id=session_id), "pie", 1120, 630)
     if logic_ring is not None:
         _emit("diag_logic_trace", collect_logic_trace_graph(logic_ring, session_id=session_id), "hbar", 1120, 630)
+
+    _emit("math_reliability", collect_math_reliability_plate(events, session_id=session_id), "line_bar", 1120, 630)
+    _emit("math_mcnemar", collect_math_mcnemar_plate(events, session_id=session_id), "hbar", 1120, 630)
+    _emit("math_kloster_martingale", collect_math_kloster_martingale_plate(events, session_id=session_id), "line", 1120, 630)
 
     manifest = {
         "contract": UNIFORM_GRAPH_CONTRACT,

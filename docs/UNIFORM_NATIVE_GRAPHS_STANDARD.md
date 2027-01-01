@@ -32,7 +32,7 @@ Live Telemetry / Tomography Snapshot / CSV-WKS-DIF Import
   (Interactive)   (/api/plate/*.png)    (PDF / PNG / .GEM)
 ```
 
-## 2. Unified Registry Across All GEM Surfaces (19 Chart Types · 18 Uniform Views)
+## 2. Unified Registry Across All GEM Surfaces (19 Chart Types · 21 Uniform Views)
 
 All **19 Native Graphs PyCairo renderers** (`10` classic + `5` extended scientific + `4` structured scientific plates) share the exact Obsidian Optical Studio primitives in `src/caustic/gem_graph_optical_studio.py`:
 
@@ -43,8 +43,17 @@ All **19 Native Graphs PyCairo renderers** (`10` classic + `5` extended scientif
   - 4 live telemetry lenses (`extract_graph_dataset`) + CSV / WKS / DIF / PRN / SDF importers
   - 6 Model Tomography diagnostic plates (`collect_tomography_plate`) + 3 calibration sweeps (`collect_tomography_sweep_graph`)
   - 5 Dashboard Diagnostics collectors (`collect_optics_simplex_graph`, `collect_optics_trajectory_graph`, `collect_discordance_matrix_graph`, `collect_sunburst_outcomes_graph`, `collect_logic_trace_graph`)
+  - 3 Canonical Mathematical Diagnostic Plates (`collect_math_reliability_plate`, `collect_math_mcnemar_plate`, `collect_math_kloster_martingale_plate`) backed by the zero-dependency formal math core (`src/caustic/gem_graph_math.py`, contract `nuclide-native-graphs-math/v1.0`)
   - Live Dashboard PyCairo canvases (`src/caustic/optics_canvas.py`: `render_optics`, `render_halbwachs`, `render_flip_radar`) aligned to the exact Obsidian Optical Studio grammar
-  - 1-click SHA-384 bundle exporter (`export_uniform_graphs_bundle`) generating 2x Retina PNGs + verified `MANIFEST.json`.
+  - 1-click SHA-384 bundle exporter (`export_uniform_graphs_bundle`) generating 21 2x Retina PNGs + verified `MANIFEST.json`.
+
+## 2B. Formal Mathematical Core & SymPy Machine-Checked Theorems (`UGM-1 .. UGM-12`)
+
+`src/caustic/gem_graph_math.py` supplies pure-stdlib mathematical precision wired directly into every Native Graphs collector and renderer (`proofs/verify_uniform_graph_math_theorems.py`, 12/12 SymPy theorems PROVED with exact 0 symbolic residual):
+
+1. **Exact Kloster Superlevel Calculus & Lebesgue-Stieltjes Quadrature (`UGM-1 .. UGM-4`, `UGM-7`):** exact sorted-knot Fubini quadrature `K_phi(p)` across all 5 canonical Zoe profiles (`< 1e-14` parity with `zoe-metacognition`), quartic sharpness `Phi_4(p) = M_4^(1/4)` (`N^(-3/4)` uniform floor), smooth surrogate `A_tilde_{tau,T}(p)` Lipschitz bound `N/(4T)`, box-constrained Capped-Tsallis KKT projection `p*(x)` (`0.0%` tail leak, `< 1e-12` KKT residual), and Theorem 15 multi-agent Kloster-Jensen Brier disagreement `D_K`.
+2. **Calibration, Uncertainty & Paired Significance (`UGM-5`, `UGM-6`, `UGM-8`, `UGM-9`):** automatic exact Wilson 95% binomial score CI whiskers rendered on `vbar`/`hbar`/`line_bar` accuracy bars (Wilke Ch. 16 uncertainty encoding), deterministic BCa bootstrap CIs, exact Murphy (1973) 3-way Brier decomposition (`Brier_binned = Reliability - Resolution + Uncertainty`), and exact two-sided McNemar binomial tests with Holm-Bonferroni FWER adjustment.
+3. **Robust Trend Estimation & Anytime-Valid Drift Martingales (`UGM-10 .. UGM-12`):** exact OLS variance identity (`SST = SSR + SSE`) with translucent 95% confidence band ribbons on `scatter`, outlier-immune Theil-Sen median-slope regression (29.3% breakdown point) + Spearman rank correlation `rho`, and a two-sided multi-scale Hoeffding-Ville test supermartingale `e`-process (`P(exists t: M_t >= 1/alpha) <= alpha`) in both `gem_graph_math.py` and `telemetry_stats.py` (`OnlineTheilSenRegression`, `HoeffdingMartingaleMonitor`).
 
 ## 3. Visual Standard (Nuclide Research Obsidian Optical Studio)
 
@@ -61,5 +70,6 @@ All default dark-mode charts and plates rendered by Native Graphs enforce 1:1 pa
 Run the uniformity enforcement gate before every release:
 
 ```bash
-python3 -m pytest tests/test_uniform_native_graphs.py tests/test_gem_graph_gallery.py tests/test_gem_tomography_observatory.py tests/test_28_caustic_gtk_ui.py tests/test_radar_autopsy_shootout.py -q
+python3 proofs/verify_uniform_graph_math_theorems.py
+python3 -m pytest tests/test_uniform_graphs_math_proofs.py tests/test_uniform_native_graphs.py tests/test_gem_graph_gallery.py tests/test_gem_tomography_observatory.py tests/test_28_caustic_gtk_ui.py tests/test_radar_autopsy_shootout.py -q
 ```
