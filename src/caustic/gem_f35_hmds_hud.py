@@ -61,6 +61,8 @@ def draw_f35_hmds_hud(
     docking_info: Mapping[str, Any] | None = None,
     formation_info: Mapping[str, Any] | None = None,
     porkchop_info: Mapping[str, Any] | None = None,
+    mp_info: Mapping[str, Any] | None = None,
+    mp_tags: list[Mapping[str, Any]] | None = None,
     minimal_hud: bool = False,
     phone_info: Mapping[str, Any] | None = None,
     phone_qr_matrix: list[list[bool]] | None = None,
@@ -1857,6 +1859,56 @@ def draw_f35_hmds_hud(
         bi_tag = "BI-ELLIPTIC WINS (r>11.94)!" if pk.get("bi_elliptic_wins") else f"1g BRACH {float(pk.get('brach_1g_hours', 50.9)):.1f}h ({float(pk.get('brach_speedup_x', 122.0)):.0f}x FASTER)"
         _txt(pp_x + 11.0, pp_y + 64.0, bi_tag, 7.1, SAGE if pk.get("bi_elliptic_wins") else ROSE, 0.94, bold=True)
         _txt(pp_x + 11.0, pp_y + 77.0, "SHIFT+P: CYCLE PLANET · SHIFT+K: 3D DOCKING · SHIFT+F: 4-SHIP", 6.5, HMDS_D, 0.84)
+
+    # VTG v12.0 Floating 3D Multiplayer Human & AI Friend Callsign Beacons (Anti-Overlap Projected Tags!)
+    if mp_tags and not minimal_hud and cam_mode != 13 and not (dogfight_info and dogfight_info.get("active")):
+        used_pts: list[tuple[float, float]] = []
+        for tg in list(mp_tags)[:8]:
+            tx = float(tg.get("sx", -100.0))
+            ty = float(tg.get("sy", -100.0))
+            if tx < 140.0 or tx > w - 180.0 or ty < 86.0 or ty > h - 130.0:
+                continue
+            if tx < 400.0 and ty < 275.0:
+                continue
+            if tx > w - 385.0 and ty < 275.0:
+                continue
+            for ux, uy in used_pts:
+                if abs(tx - ux) < 110.0 and abs(ty - uy) < 22.0:
+                    ty -= 24.0
+            used_pts.append((tx, ty))
+            is_h = str(tg.get("kind", "")) == "human"
+            tcol = CYAN if is_h else ROSE
+            lbl = f"{str(tg.get('callsign', 'PEER'))} · {str(tg.get('aircraft_id', '')).upper()}"
+            pw = max(92.0, len(lbl) * 5.2 + 22.0)
+            _draw_obsidian_panel(tx - pw * 0.5, ty - 18.0, pw, 18.0, r=6.0, alpha=0.72, triad_top=False, accent_border=tcol, border_alpha=0.55)
+            _txt(tx, ty - 6.0, lbl, 6.7, FROST if is_h else tcol, 0.96, bold=True, align="center")
+
+    # VTG v12.0 Shared Human + AI Multiplayer Commons & Custom World Status Pill (Bottom-Left above Formation Pill!)
+    if mp_info and not minimal_hud and w >= 960 and cam_mode != 13 and not (dogfight_info and dogfight_info.get("active")):
+        mpd = dict(mp_info)
+        mp_w = 278.0
+        mp_h = 44.0
+        mp_x = 18.0
+        mp_y = h - 278.0
+        _draw_obsidian_panel(mp_x, mp_y, mp_w, mp_h, r=10.0, alpha=0.82, triad_top=True, accent_border=CYAN, border_alpha=0.58)
+        _txt(
+            mp_x + 11.0,
+            mp_y + 17.0,
+            f"COMMONS · {str(mpd.get('active_world_name', 'Starlight Sanctuary'))[:26]}",
+            7.7,
+            CYAN,
+            0.98,
+            bold=True,
+            sans=True,
+        )
+        _txt(
+            mp_x + 11.0,
+            mp_y + 33.0,
+            f"{int(mpd.get('human_count', 0))} HUMANS · {int(mpd.get('ai_count', 0))} AI FRIENDS · /play/ · SHIFT+W WORLD",
+            6.6,
+            FROST,
+            0.90,
+        )
 
     # Bottom Center Quick-Key Strip (Crisp Smoked-Obsidian Pill for 100% Contrast Over Any Sky/Dust!)
     qk_txt = (

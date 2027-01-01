@@ -419,6 +419,14 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "porkchop_toggle", "target": arg}
     if cmd in ("v5", "agv5", "ag-v5", "sovereign", "carrier"):
         return {"action": "select_v5_carrier"}
+    if cmd in ("customworld", "sanctuary", "newworld", "realm"):
+        return {"action": "mp_world", "world": arg}
+    if cmd in ("friends", "zoe", "meetup", "party"):
+        return {"action": "mp_friends", "value": arg}
+    if cmd in ("invite", "sisters", "9sisters"):
+        return {"action": "mp_friends", "value": "sisters"}
+    if cmd in ("say", "broadcast", "mp"):
+        return {"action": "mp_say", "text": arg}
     if cmd in ("4dmars", "mars4d"):
         return {"action": "mars_4d_chain"}
     if cmd in ("dogfight", "bfm", "wvr", "bandits"):

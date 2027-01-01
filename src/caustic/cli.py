@@ -5058,8 +5058,15 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument("--porkchop-target", default="", help="Open VTG v11.0 Interplanetary Porkchop & Oberth Mission Ops Card for a planet (mars|venus|jupiter|saturn|uranus|neptune).")
     st_flt.add_argument("--flagship-v5", action="store_true", help="Fly the VTG v11.0 AG-V5 Valkyrie Sovereign 38.4m BWB Hypersonic Orbital Carrier.")
     st_flt.add_argument("--rendezvous-report", action="store_true", help="Compute & seal VTG v11.0 CWH Docking, 4-Ship Formation, Porkchop/Oberth & 3D Station Mesh manifest and exit.")
+    st_flt.add_argument("--custom-world", default="starlight_sanctuary", help="Load a VTG v12.0 custom world (starlight_sanctuary|cloud_citadel_zephyr|obsidian_glass_garden|horizon_lantern_ring|<custom>).")
+    st_flt.add_argument("--no-friends", action="store_true", help="Start without Zoe's autonomous AI friends flying in the shared cosmos.")
+    st_flt.add_argument("--invite-sisters", action="store_true", help="Invite all 9 canonical Zoe Sisters + Zoe's AI friends into the shared skies on startup.")
+    st_flt.add_argument("--join", default="", help="Join a remote LAN VTG v12.0 Shared Cosmos host URL (e.g. http://192.168.1.10:8795).")
+    st_flt.add_argument("--join-token", default="", help="Session token for --join remote Shared Cosmos room.")
+    st_flt.add_argument("--callsign", default="PILOT-1", help="Pilot callsign when joining a Shared Cosmos room.")
+    st_flt.add_argument("--mp-report", action="store_true", help="Compute & seal VTG v12.0 Shared Human+AI Multiplayer & Custom Worlds verification packet and exit.")
     st_flt.add_argument("--minimal-hud", action="store_true", help="Start with Decluttered Tactical Minimal HUD (Ctrl+H to toggle full HUD).")
-    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 44 machine-checked SymPy formal aerospace/NASA/CWH/formation/Oberth proofs (M1-M44) and exit.")
+    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 48 machine-checked SymPy formal proofs (M1-M48) and exit.")
     st_flt.add_argument("--vr-hud", action="store_true", help="Enable Phone 3D VR Headset MiG-41 HUD sync server & display QR code on startup.")
     st_flt.add_argument("--dogfight", action="store_true", help="Start directly inside the VTG v9.2 All-Female Valkyrie Wing 3D Air-to-Air Dogfighting arena.")
     st_flt.add_argument("--dogfight-report", action="store_true", help="Compute & seal VTG v9.2 All-Female Valkyrie Wing + BFM Dogfight verification packet and exit.")
@@ -10374,6 +10381,12 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         print(json.dumps(rep_v11, indent=2, ensure_ascii=True))
         return 0
 
+    if getattr(args, "mp_report", False):
+        from .gem_multiplayer_engine import build_multiplayer_verification_report
+        rep_v12 = build_multiplayer_verification_report()
+        print(json.dumps(rep_v12, indent=2, ensure_ascii=True))
+        return 0
+
     if getattr(args, "dogfight_report", False):
         from .gem_dogfight_engine import build_dogfight_valkyrie_report
         rep92 = build_dogfight_valkyrie_report()
@@ -10424,6 +10437,12 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         formation=str(getattr(args, "formation", "fingertip") or "fingertip"),
         porkchop_target=str(getattr(args, "porkchop_target", "") or ""),
         flagship_v5=bool(getattr(args, "flagship_v5", False)),
+        custom_world=str(getattr(args, "custom_world", "starlight_sanctuary") or "starlight_sanctuary"),
+        ai_friends=not bool(getattr(args, "no_friends", False)),
+        invite_sisters=bool(getattr(args, "invite_sisters", False)),
+        join_url=str(getattr(args, "join", "") or ""),
+        join_token=str(getattr(args, "join_token", "") or ""),
+        join_callsign=str(getattr(args, "callsign", "PILOT-1") or "PILOT-1"),
         cinematic_tour=bool(getattr(args, "tour", False)),
         companion_follow=bool(getattr(args, "follow", False)),
         companion_gather=bool(getattr(args, "gather", False)),

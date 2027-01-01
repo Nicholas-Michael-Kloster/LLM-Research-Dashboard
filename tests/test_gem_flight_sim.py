@@ -3432,6 +3432,141 @@ def test_vtg11_comms_phone_hud_and_shader_idx90_95_wiring() -> None:
         assert "\u2014" not in (root / fn).read_text(encoding="utf-8")
 
 
+def test_vtg12_48_sympy_proofs_multiplayer_crdt_lissajous_ratelimit() -> None:
+    """Verify all 48/48 machine-checked SymPy proofs (M1-M48, 0 residual, SHA-384 sealed)."""
+    from caustic.gem_aerospace_math import VTG12_MATH_CONTRACT, verify_sympy_frontier_math_proofs
+
+    rep = verify_sympy_frontier_math_proofs()
+    assert rep["v12_contract"] == VTG12_MATH_CONTRACT
+    assert rep["proved_count"] >= 48
+    assert rep["total_count"] == rep["proved_count"]
+    assert rep["all_proved"] is True
+    assert len(rep["sha384"]) == 96
+    for key in (
+        "M45_multiplayer_hermite_c1_dead_reckoning",
+        "M46_crdt_lww_world_convergence_semilattice",
+        "M47_autonomous_lissajous_aerobatic_curvature_bound",
+        "M48_token_bucket_rate_limiter_safety_bound",
+    ):
+        assert rep["proofs"][key]["proved"] is True
+
+
+def test_vtg12_fail_closed_multiplayer_http_crdt_worlds_and_ai_friends(tmp_path) -> None:
+    """Verify fail-closed /api/mp/* HTTP routes, /play/<tok> client, CRDT builds, rate limit & AI friends."""
+    import json
+    import urllib.error
+    import urllib.request
+    from caustic.gem_multiplayer_engine import (
+        SharedCosmosMultiplayerHub,
+        TokenBucketLimiter,
+        hermite_interpolate_1d,
+    )
+    from caustic.gem_vtg_phone import VtgPhoneControllerServer
+
+    # 1. Hermite C1 exact endpoint parity (M45) & TokenBucket bound (M48)
+    assert abs(hermite_interpolate_1d(1.0, 2.0, 5.0, -1.0, 0.0, 0.5) - 1.0) < 1e-12
+    assert abs(hermite_interpolate_1d(1.0, 2.0, 5.0, -1.0, 1.0, 0.5) - 5.0) < 1e-12
+    tb = TokenBucketLimiter(burst=3.0, refill_per_s=1.0)
+    assert tb.allow("p", 1.0, now=0.0) and tb.allow("p", 1.0, now=0.0) and tb.allow("p", 1.0, now=0.0)
+    assert tb.allow("p", 1.0, now=0.0) is False
+
+    # 2. Live HTTP fail-closed LAN server with multiplayer hub
+    hub = SharedCosmosMultiplayerHub(worlds_dir=tmp_path / "worlds", enable_ai_friends=True)
+    srv = VtgPhoneControllerServer(bind_host="127.0.0.1", preferred_port=0, multiplayer_hub=hub)
+    st = srv.start()
+    assert st["ok"] is True and "/play/" in st["play_url"]
+    base = f"http://127.0.0.1:{srv.port}"
+    tok = srv.token
+    try:
+        # Unauthenticated must fail closed with HTTP 403
+        req_bad = urllib.request.Request(f"{base}/api/mp/snapshot?token=WRONG")
+        try:
+            urllib.request.urlopen(req_bad, timeout=2.0)
+            assert False, "Expected HTTP 403"
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 403
+
+        # /play/<token> serves Obsidian Browser Multiplayer Cockpit
+        with urllib.request.urlopen(f"{base}/play/{tok}", timeout=2.0) as r_html:
+            h_txt = r_html.read().decode("utf-8")
+            assert r_html.status == 200 and "GEM-N VTG Shared Human + AI Cosmos" in h_txt
+
+        # Join human peer, push 6-DOF pose, place CRDT build, create custom world, post chat
+        def _post(ep: str, body: dict) -> dict:
+            rq = urllib.request.Request(
+                f"{base}{ep}?token={tok}",
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(rq, timeout=2.0) as rp:
+                return json.loads(rp.read().decode("utf-8"))
+
+        j = _post("/api/mp/join", {"name": "Alice", "callsign": "ALICE-1", "kind": "human", "aircraft_id": "ag_valkyrie_v5"})
+        assert j["ok"] is True and j["peer_id"]
+        assert _post("/api/mp/state", {"peer_id": j["peer_id"], "x": 4.0, "y": 1.5, "z": -8.0})["ok"] is True
+        assert _post("/api/mp/build", {"kind": "bio_dome", "x": 7.0, "z": 9.0, "builder": "ALICE-1"})["ok"] is True
+        w_res = _post("/api/mp/world", {"world_id": "aurora_test_world", "name": "Aurora Test World", "creator": "Alice & Zoe"})
+        assert w_res["ok"] is True and (tmp_path / "worlds" / "aurora_test_world.json").exists()
+        assert _post("/api/mp/chat", {"peer_id": j["peer_id"], "text": "Happy New Year!", "kind": "ai_agent"})["ok"] is True
+
+        with urllib.request.urlopen(f"{base}/api/mp/snapshot?token={tok}", timeout=2.0) as rs:
+            snap = json.loads(rs.read().decode("utf-8"))["snapshot"]
+        assert snap["human_count"] == 1 and snap["ai_count"] == 5
+        assert snap["active_world_id"] == "aurora_test_world"
+        assert len(snap["sha384"]) == 96
+    finally:
+        srv.stop()
+
+
+def test_vtg12_comms_hud_cli_and_sisters_swarm_wiring() -> None:
+    """Verify VTG v12.0 slash commands, 9-Sister invite, HUD tags/commons pill, CLI flags & zero em dashes."""
+    from pathlib import Path
+    import cairo
+    from caustic.cli import build_parser
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_multiplayer_engine import SharedCosmosMultiplayerHub, build_multiplayer_verification_report
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+
+    assert parse_comms_slash_command("/sanctuary zephyr") == {"action": "mp_world", "world": "zephyr"}
+    assert parse_comms_slash_command("/newworld starlight") == {"action": "mp_world", "world": "starlight"}
+    assert parse_comms_slash_command("/friends on") == {"action": "mp_friends", "value": "on"}
+    assert parse_comms_slash_command("/invite") == {"action": "mp_friends", "value": "sisters"}
+    assert parse_comms_slash_command("/say hello zoe") == {"action": "mp_say", "text": "hello zoe"}
+
+    hub = SharedCosmosMultiplayerHub(enable_ai_friends=True)
+    sn_sis = hub.spawn_ai_friends(include_sisters=True)
+    assert sn_sis["ai_count"] == 13
+    for _ in range(10):
+        sn_sis = hub.step(0.05)
+    tags = hub.project_peer_hud_tags(1600, 900)
+    assert len(tags) >= 3
+
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+    cr = cairo.Context(surf)
+    draw_f35_hmds_hud(
+        cr, 1600, 900, cam_mode=0,
+        state={"pitch": 0.0, "roll": 0.0, "yaw": 0.0, "mach": 1.8, "pos_y": 2.0},
+        gpu_info={"draw_w": 1600, "draw_h": 900, "fps": 60.0, "frame_ms": 16.6},
+        mp_info=sn_sis,
+        mp_tags=tags,
+        hud_theme="obsidian",
+    )
+    assert any(b != 0 for b in bytes(surf.get_data()))
+
+    ns = build_parser().parse_args([
+        "flight-sim", "--custom-world", "starlight_sanctuary", "--invite-sisters",
+        "--join", "http://127.0.0.1:8795", "--join-token", "abc", "--callsign", "NICK-1", "--mp-report",
+    ])
+    assert ns.custom_world == "starlight_sanctuary" and ns.invite_sisters is True and ns.mp_report is True
+
+    rep = build_multiplayer_verification_report()
+    assert rep["ai_count"] == 5 and rep["advisory_only"] is True
+    root = Path(__file__).resolve().parents[1] / "src" / "caustic"
+    assert "\u2014" not in (root / "gem_multiplayer_engine.py").read_text(encoding="utf-8")
+
+
+
 
 
 

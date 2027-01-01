@@ -112,6 +112,9 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "cycle_formation",
         "porkchop_toggle",
         "select_v5_carrier",
+        "toggle_friends",
+        "invite_sisters",
+        "cycle_world",
     }
 )
 
@@ -914,6 +917,8 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     <button class="btn rose" data-act="cycle_formation">4-Ship Wing</button>
     <button class="btn lav" data-act="porkchop_toggle">Porkchop</button>
     <button class="btn rose" data-act="select_v5_carrier">AG-V5</button>
+    <button class="btn rose" data-act="toggle_friends">AI Friends</button>
+    <button class="btn cyan" data-act="cycle_world">Zoe World</button>
     <button class="btn" data-act="toggle_minimal_hud">Min HUD</button>
   </div>
 
@@ -2016,22 +2021,26 @@ class VtgPhoneControllerServer:
         on_action: Callable[[str, dict[str, Any]], None] | None = None,
         on_client_change: Callable[[int], None] | None = None,
         get_telemetry: Callable[[], Mapping[str, Any]] | None = None,
+        multiplayer_hub: Any = None,
     ) -> None:
         self._bind_host = str(bind_host)
         self._preferred_port = int(preferred_port)
         self._on_action = on_action
         self._on_client_change = on_client_change
         self._get_telemetry = get_telemetry
+        self._mp_hub = multiplayer_hub
 
         self._token: str = secrets.token_urlsafe(12)
         self._lan_ip: str = detect_lan_ipv4()
         self._port: int = 0
         self._url: str = ""
         self._vr_url: str = ""
+        self._play_url: str = ""
         self._qr_matrix: list[list[bool]] = []
         self._html_bytes: bytes = b""
         self._vr_html_bytes: bytes = b""
         self._hud_html_bytes: bytes = b""
+        self._play_html_bytes: bytes = b""
 
         self._lock = threading.Lock()
         self._sock: socket.socket | None = None
@@ -2121,6 +2130,7 @@ class VtgPhoneControllerServer:
             "port": self._port,
             "url": self._url,
             "vr_url": self._vr_url,
+            "play_url": self._play_url,
             "short_host": f"{self._lan_ip}:{self._port}" if self._port else "",
             "connected_phones": cnt,
             "input_active": active,
@@ -2334,10 +2344,13 @@ class VtgPhoneControllerServer:
         self._lan_ip = detect_lan_ipv4()
         self._url = f"http://{self._lan_ip}:{self._port}/c/{self._token}"
         self._vr_url = f"http://{self._lan_ip}:{self._port}/vr/{self._token}"
+        self._play_url = f"http://{self._lan_ip}:{self._port}/play/{self._token}"
         self._qr_matrix = build_qr_matrix(self._url)
         self._html_bytes = render_phone_controller_html(self._token, initial_view="pad").encode("utf-8")
         self._vr_html_bytes = render_phone_controller_html(self._token, initial_view="vr_sbs").encode("utf-8")
         self._hud_html_bytes = render_phone_controller_html(self._token, initial_view="mig_hud").encode("utf-8")
+        from .gem_multiplayer_engine import render_multiplayer_browser_html
+        self._play_html_bytes = render_multiplayer_browser_html(self._token).encode("utf-8")
         self._running = True
 
         self._accept_thread = threading.Thread(target=self._accept_loop, daemon=True, name="gem-vtg-phone-srv")
@@ -2477,15 +2490,17 @@ class VtgPhoneControllerServer:
             qs = parse_qs(parsed.query)
             q_tok = (qs.get("token") or [""])[0]
 
-            # 1. Serve mobile controller UI (/c/<token>), Direct 3D VR Headset (/vr/<token>), or Mono MiG HUD (/hud/<token>)
-            if method == "GET" and (path.startswith("/c/") or path.startswith("/vr/") or path.startswith("/hud/")):
+            # 1. Serve mobile controller UI (/c/<token>), Direct 3D VR (/vr/<token>), Mono MiG HUD (/hud/<token>), or Shared Multiplayer Browser Cockpit (/play/<token>)
+            if method == "GET" and (path.startswith("/c/") or path.startswith("/vr/") or path.startswith("/hud/") or path.startswith("/play/")):
                 prefix, _, rest_tok = path[1:].partition("/")
                 url_tok = rest_tok.strip("/")
                 if not self._token_ok(url_tok):
                     self._send_http(conn, "403 Forbidden", b"Invalid or expired VTG session token.")
                     return
                 view_q = (qs.get("view") or [""])[0].strip().lower()
-                if prefix == "vr" or view_q == "vr":
+                if prefix == "play":
+                    page_bytes = self._play_html_bytes
+                elif prefix == "vr" or view_q == "vr":
                     page_bytes = self._vr_html_bytes
                 elif prefix == "hud" or view_q == "hud":
                     page_bytes = self._hud_html_bytes
@@ -2567,6 +2582,51 @@ class VtgPhoneControllerServer:
                 out = json.dumps({"ok": True, "vr": self.read_vr_telemetry(), "telemetry": telem}, ensure_ascii=True).encode("utf-8")
                 self._send_http(conn, "200 OK", out, content_type="application/json")
                 return
+
+            # 3C. VTG v12.0 Fail-Closed Shared Human + AI Multiplayer Co-Presence & Custom World API (/api/mp/*)
+            if path.startswith("/api/mp/"):
+                if not self._token_ok(q_tok):
+                    self._send_http(conn, "403 Forbidden", b'{"ok":false,"error":"forbidden"}', content_type="application/json")
+                    return
+                if self._mp_hub is None:
+                    self._send_http(conn, "503 Service Unavailable", b'{"ok":false,"error":"mp_hub_disabled"}', content_type="application/json")
+                    return
+                if method == "GET" and path == "/api/mp/snapshot":
+                    out = json.dumps({"ok": True, "snapshot": self._mp_hub.snapshot()}, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, "200 OK", out, content_type="application/json")
+                    return
+                if method == "POST":
+                    clen = min(16384, max(0, int(headers.get("content-length") or 0)))
+                    body_b = bytearray(rest)
+                    while len(body_b) < clen:
+                        ch = conn.recv(min(4096, clen - len(body_b)))
+                        if not ch:
+                            break
+                        body_b.extend(ch)
+                    try:
+                        msg = json.loads(bytes(body_b[:clen]).decode("utf-8", errors="replace"))
+                        if not isinstance(msg, Mapping):
+                            msg = {}
+                    except Exception:
+                        msg = {}
+                    if path == "/api/mp/join":
+                        res_mp = self._mp_hub.join_peer(msg, peer_ip=peer_ip)
+                    elif path == "/api/mp/state":
+                        res_mp = self._mp_hub.update_peer_state(msg, peer_ip=peer_ip)
+                    elif path == "/api/mp/build":
+                        res_mp = self._mp_hub.place_shared_build(msg, peer_ip=peer_ip)
+                    elif path == "/api/mp/world":
+                        res_mp = self._mp_hub.switch_or_create_world(msg, peer_ip=peer_ip)
+                    elif path == "/api/mp/chat":
+                        res_mp = self._mp_hub.post_chat(msg, peer_ip=peer_ip)
+                    elif path == "/api/mp/leave":
+                        res_mp = self._mp_hub.leave_peer(str(msg.get("peer_id") or ""))
+                    else:
+                        res_mp = {"ok": False, "error": "unknown_mp_endpoint"}
+                    code_s = "200 OK" if res_mp.get("ok") else ("429 Too Many Requests" if res_mp.get("error") == "rate_limited" else "400 Bad Request")
+                    out = json.dumps(res_mp, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, code_s, out, content_type="application/json")
+                    return
 
             # 4. Health ping & live telemetry snapshot (token-gated)
             if method == "GET" and path == "/api/state":

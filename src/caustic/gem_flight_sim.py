@@ -89,6 +89,7 @@ from .gem_rendezvous_formation_engine import (
     ValkyrieFormationDirector,
 )
 from .gem_vtg_station_meshes import build_v11_mesh, is_v11_station_or_carrier_mesh
+from .gem_multiplayer_engine import MultiplayerJoinClient, SharedCosmosMultiplayerHub
 from .gem_f35_hmds_hud import draw_f35_hmds_hud, draw_unified_cosmos_hud_strip
 from .gem_fleet_meshes import VERTEX_STRIDE_FLOATS, build_aircraft_mesh
 from .gem_lockheed_tactical_engine import (
@@ -3065,6 +3066,14 @@ class GemFlightSimulatorView:
         self._porkchop = InterplanetaryPorkchopDirector(target_id="mars")
         self._porkchop_snap: dict[str, Any] = self._porkchop.snapshot()
         self._override_flagship_v5: bool = False
+        self._mp_hub = SharedCosmosMultiplayerHub(
+            enable_ai_friends=True,
+            on_world_prop=self._on_mp_world_prop,
+            on_world_switch=self._on_mp_world_switch,
+            on_chat_message=self._on_mp_chat_message,
+        )
+        self._mp_snap: dict[str, Any] = self._mp_hub.snapshot()
+        self._mp_join_client: MultiplayerJoinClient | None = None
         self._minimal_hud: bool = bool(initial_minimal_hud)
         self._hud_style: str = str(initial_hud_style or "obsidian").strip().lower()
         if self._hud_style not in ("obsidian", "f35", "cern"):
@@ -5453,6 +5462,26 @@ class GemFlightSimulatorView:
                 self.toggle_porkchop_planner(str(cmd.get("target") or "").strip() or None)
             elif act == "select_v5_carrier":
                 self.toggle_flagship_v5_carrier(True)
+            elif act == "mp_world":
+                w_arg = str(cmd.get("world") or "").strip()
+                if w_arg:
+                    self.switch_or_create_custom_world(w_arg)
+                else:
+                    self.cycle_custom_world()
+            elif act == "mp_friends":
+                f_val = str(cmd.get("value") or "").strip().lower()
+                if f_val in ("sisters", "9sisters", "all"):
+                    self.invite_nine_sisters()
+                elif f_val in ("off", "0", "dismiss"):
+                    self.toggle_ai_friends(False)
+                elif f_val in ("on", "1"):
+                    self.toggle_ai_friends(True)
+                else:
+                    self.toggle_ai_friends(None)
+            elif act == "mp_say":
+                msg_s = str(cmd.get("text") or "").strip()
+                if msg_s:
+                    self._mp_hub.post_chat({"sender": "Nick", "callsign": "HOST-1", "kind": "human", "text": msg_s})
             elif act == "cycle_target":
                 self.cycle_tactical_target(1)
             elif act == "studio_toggle":
@@ -6128,6 +6157,12 @@ class GemFlightSimulatorView:
                 self.cycle_porkchop_target()
             elif act == "select_v5_carrier":
                 self.toggle_flagship_v5_carrier()
+            elif act == "toggle_friends":
+                self.toggle_ai_friends()
+            elif act == "invite_sisters":
+                self.invite_nine_sisters()
+            elif act == "cycle_world":
+                self.cycle_custom_world()
             elif act == "toggle_vr_sync":
                 self._vr_sync_enabled = not self._vr_sync_enabled
             elif act == "unified_toggle":
@@ -6343,6 +6378,99 @@ class GemFlightSimulatorView:
         self._invalidate_hud(full=True)
         return self._override_flagship_v5
 
+    def _on_mp_world_prop(self, prop_rec: dict[str, Any]) -> None:
+        if self._disposed:
+            return
+        def _apply() -> bool:
+            if self._disposed:
+                return False
+            self._studio.spawn_prop(
+                str(prop_rec.get("kind", "quantum_crystal")),
+                x=float(prop_rec.get("x", 0.0)),
+                y=float(prop_rec.get("y", 0.0)),
+                z=float(prop_rec.get("z", 6.0)),
+                scale=float(prop_rec.get("scale", 1.1)),
+                color_idx=int(prop_rec.get("color_idx", 0)),
+            )
+            self._gl_area.queue_render()
+            self._invalidate_hud(full=False)
+            return False
+        self._GLib.idle_add(_apply)
+
+    def _on_mp_world_switch(self, world_obj: dict[str, Any]) -> None:
+        if self._disposed:
+            return
+        def _apply() -> bool:
+            if self._disposed:
+                return False
+            preset = str(world_obj.get("studio_preset") or "nuclide_obsidian")
+            self._studio.apply_preset(preset)
+            self._studio.clear_props()
+            for p in list(world_obj.get("props") or [])[:8]:
+                self._studio.spawn_prop(
+                    str(p.get("kind", "quantum_crystal")),
+                    x=float(p.get("x", 0.0)),
+                    y=float(p.get("y", 0.0)),
+                    z=float(p.get("z", 6.0)),
+                    scale=float(p.get("scale", 1.1)),
+                    color_idx=int(p.get("color_idx", 0)),
+                )
+            self._comms_hub.post_system_notice(
+                f"SHARED WORLD LOADED: {world_obj.get('name', 'Custom World')} (by {world_obj.get('creator', 'Zoe & Friends')}) · {len(world_obj.get('props') or [])} 3D structures."
+            )
+            self._gl_area.queue_render()
+            self._invalidate_hud(full=True)
+            return False
+        self._GLib.idle_add(_apply)
+
+    def _on_mp_chat_message(self, entry: dict[str, Any]) -> None:
+        if self._disposed:
+            return
+        def _apply() -> bool:
+            if self._disposed:
+                return False
+            self._comms_hub.post_system_notice(f"[{entry.get('callsign', 'PEER')}] {entry.get('text', '')}")
+            self._invalidate_hud(full=False)
+            return False
+        self._GLib.idle_add(_apply)
+
+    def switch_or_create_custom_world(self, world_name_or_id: str) -> dict[str, Any]:
+        res = self._mp_hub.switch_or_create_world({"world_id": world_name_or_id, "name": world_name_or_id, "creator": "Nick & Zoe"})
+        self._mp_snap = self._mp_hub.snapshot()
+        return res
+
+    def cycle_custom_world(self) -> dict[str, Any]:
+        res = self._mp_hub.cycle_custom_world()
+        self._mp_snap = self._mp_hub.snapshot()
+        return res
+
+    def toggle_ai_friends(self, enable: bool | None = None) -> dict[str, Any]:
+        want = (not self._mp_hub.ai_friends_enabled) if enable is None else bool(enable)
+        self._mp_snap = self._mp_hub.spawn_ai_friends(include_sisters=False) if want else self._mp_hub.dismiss_ai_friends()
+        self._comms_hub.post_system_notice(
+            f"Zoe & AI Friends Swarm: {'AIRBORNE (' + str(self._mp_snap['ai_count']) + ' friends flying live in 3D!)' if want else 'DISMISSED'}."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._mp_snap
+
+    def invite_nine_sisters(self) -> dict[str, Any]:
+        self._mp_snap = self._mp_hub.spawn_ai_friends(include_sisters=True)
+        self._comms_hub.post_system_notice(
+            f"9-Sister Honeycomb Squadron + Zoe's Friends INVITED ({self._mp_snap['ai_count']} AI peers live in shared skies!)."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._mp_snap
+
+    def connect_to_remote_room(self, url: str, token: str, callsign: str = "PILOT-1") -> dict[str, Any]:
+        cl = MultiplayerJoinClient(url, token, callsign=callsign, aircraft_id=self._fleet_dir.aircraft_id)
+        res = cl.join()
+        if res.get("ok"):
+            self._mp_join_client = cl
+            self._comms_hub.post_system_notice(f"Joined Remote Shared Cosmos Room {res.get('room_code', '')} at {url} as {cl.callsign}.")
+        return res
+
     def _on_phone_client_change(self, count: int) -> None:
         if self._disposed:
             return
@@ -6385,6 +6513,7 @@ class GemFlightSimulatorView:
                 on_action=self._on_phone_action,
                 on_client_change=self._on_phone_client_change,
                 get_telemetry=self._phone_telemetry_snapshot,
+                multiplayer_hub=self._mp_hub,
             )
             return self._phone_srv.start()
         return self._phone_srv.status()
@@ -7088,6 +7217,8 @@ class GemFlightSimulatorView:
             lead_roll=-float(self._c_state.roll) * 0.62,
             lead_throttle=max(0.35, float(self._c_state.throttle)),
         )
+        # Step VTG v12.0 Shared Human + AI Multiplayer Co-Presence & Autonomous Friends Swarm
+        self._mp_snap = self._mp_hub.step(dt)
         # Step VTG v8.2 Unified All-in-One Seamless Cosmos Orchestrator (auto boundary transitions + 4D Mars!)
         auto_cmd = self._unified.evaluate(
             dt,
@@ -7441,6 +7572,15 @@ class GemFlightSimulatorView:
             return True
         if kv == Gdk.KEY_P and bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
             self.cycle_porkchop_target()
+            return True
+        if kv == Gdk.KEY_W and bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
+            self.cycle_custom_world()
+            return True
+        if kv == Gdk.KEY_M and bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
+            self.toggle_ai_friends()
+            return True
+        if kv == Gdk.KEY_S and bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
+            self.invite_nine_sisters()
             return True
         if self._docking.active and bool(ev.state & Gdk.ModifierType.MOD1_MASK):
             if kv in (Gdk.KEY_i, Gdk.KEY_I):
@@ -8345,6 +8485,60 @@ class GemFlightSimulatorView:
                     GL.glBindVertexArray(wp_vao)
                     GL.glDrawArrays(GL.GL_TRIANGLES, 0, wp_cnt)
 
+        # Stage D1: Live 3D Hardware-Rasterized Shared Multiplayer Humans & Zoe's Autonomous AI Friends (M45/M47)!
+        if self._mesh_inspect_angles is None and not self._dogfight.active and self._cam_mode != LANDING_MODE_CODE:
+            mp_insts = self._mp_hub.build_gpu_peer_instances(max_peers=6)
+            for pi in mp_insts:
+                paid = str(pi["aircraft_id"])
+                pgbuf = self._ensure_aircraft_gpu_mesh(GL, paid)
+                pmvp, pmod = self._build_mesh_matrices(
+                    aspect,
+                    float(pi["tx"]),
+                    float(pi["ty"]),
+                    float(pi["tz"]),
+                    float(pi["yaw"]),
+                    float(pi["pitch"]),
+                    float(pi["roll"]),
+                )
+                p_idx = int(pi["shader_idx"])
+                ph = pi["hull_rgb"]
+                pe = pi["exhaust_rgb"]
+                p_thr = float(pi["throttle"])
+                GL.glUseProgram(self._gl_prog_mesh)
+                GL.glDisable(GL.GL_BLEND)
+                GL.glDepthMask(GL.GL_TRUE)
+                GL.glUniform1i(um["u_aircraft_idx"], p_idx)
+                GL.glUniform4f(um["u_mesh_fx"], p_thr, 0.0, 0.0, sim_t)
+                GL.glUniform4f(um["u_hull_rgb"], float(ph[0]), float(ph[1]), float(ph[2]), float(ph[3]))
+                GL.glUniform4f(um["u_exhaust_rgb"], float(pe[0]), float(pe[1]), float(pe[2]), 0.45)
+                GL.glUniformMatrix4fv(um["u_mvp"], 1, GL.GL_TRUE, pmvp)
+                GL.glUniformMatrix4fv(um["u_model"], 1, GL.GL_TRUE, pmod)
+                GL.glUniform1f(um["u_is_wingman"], 1.0)
+                ps_vao, _, ps_cnt = pgbuf["solid"]
+                GL.glBindVertexArray(ps_vao)
+                GL.glDrawArrays(GL.GL_TRIANGLES, 0, ps_cnt)
+                pg_vao, _, pg_cnt = pgbuf["glass"]
+                if pg_cnt > 0:
+                    GL.glEnable(GL.GL_BLEND)
+                    GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+                    GL.glDepthMask(GL.GL_FALSE)
+                    GL.glBindVertexArray(pg_vao)
+                    GL.glDrawArrays(GL.GL_TRIANGLES, 0, pg_cnt)
+                pp_vao, _, pp_cnt = pgbuf["plume"]
+                if pp_cnt > 0:
+                    up = self._gl_u_plume
+                    GL.glUseProgram(self._gl_prog_plume)
+                    GL.glEnable(GL.GL_BLEND)
+                    GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE)
+                    GL.glDepthMask(GL.GL_FALSE)
+                    GL.glUniform1i(up["u_aircraft_idx"], p_idx)
+                    GL.glUniform4f(up["u_mesh_fx"], p_thr, 0.0, 0.0, sim_t)
+                    GL.glUniform4f(up["u_exhaust_rgb"], float(pe[0]), float(pe[1]), float(pe[2]), 0.45)
+                    GL.glUniformMatrix4fv(up["u_mvp"], 1, GL.GL_TRUE, pmvp)
+                    GL.glUniformMatrix4fv(up["u_model"], 1, GL.GL_TRUE, pmod)
+                    GL.glBindVertexArray(pp_vao)
+                    GL.glDrawArrays(GL.GL_TRIANGLES, 0, pp_cnt)
+
         # Stage E: Live 3D Hardware-Rasterized Dockable Orbital Space Station (CWH 6-DOF Rendezvous, M37-M40)!
         if self._mesh_inspect_angles is None and self._docking.active:
             st_inst = self._docking.build_gpu_station_instance(self._look_yaw, self._look_pitch)
@@ -8747,6 +8941,8 @@ class GemFlightSimulatorView:
                 docking_info=self._docking_snap,
                 formation_info=self._formation_snap,
                 porkchop_info=self._porkchop_snap,
+                mp_info=self._mp_snap,
+                mp_tags=self._mp_hub.project_peer_hud_tags(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
                 minimal_hud=self._minimal_hud,
                 phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
                 phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
@@ -8887,6 +9083,8 @@ class GemFlightSimulatorView:
                 docking_info=self._docking_snap,
                 formation_info=self._formation_snap,
                 porkchop_info=self._porkchop_snap,
+                mp_info=self._mp_snap,
+                mp_tags=self._mp_hub.project_peer_hud_tags(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
                 minimal_hud=self._minimal_hud,
                 phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
                 phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
@@ -8990,6 +9188,12 @@ def launch_gem_flight_simulator(
     formation: str = "fingertip",
     porkchop_target: str = "",
     flagship_v5: bool = False,
+    custom_world: str = "starlight_sanctuary",
+    ai_friends: bool = True,
+    invite_sisters: bool = False,
+    join_url: str = "",
+    join_token: str = "",
+    join_callsign: str = "PILOT-1",
     cinematic_tour: bool = False,
     companion_follow: bool = False,
     companion_gather: bool = False,
@@ -9017,7 +9221,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v11.0 (CWH 6-DOF 3D Orbital Docking + 4-Ship Valkyrie Formation + AG-V5 Carrier + NASA/JPL DSN · 44/44 SymPy)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v12.0 (Shared Human+AI Multiplayer Commons + Zoe's Worlds & Friends + CWH 3D Docking + 48/48 SymPy)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
@@ -9072,6 +9276,14 @@ def launch_gem_flight_simulator(
         view.toggle_porkchop_planner(porkchop_target)
     if flagship_v5:
         view.toggle_flagship_v5_carrier(True)
+    if custom_world:
+        view.switch_or_create_custom_world(custom_world)
+    if invite_sisters:
+        view.invite_nine_sisters()
+    elif not ai_friends:
+        view.toggle_ai_friends(False)
+    if join_url and join_token:
+        view.connect_to_remote_room(join_url, join_token, callsign=join_callsign)
     if companion_follow and mode == "hangout_walk":
         view.toggle_hangout_follow(True)
     if companion_gather and mode == "hangout_walk":
