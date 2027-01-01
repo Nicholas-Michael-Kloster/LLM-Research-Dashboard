@@ -48,6 +48,7 @@ from typing import Any, Callable, Mapping
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
 from .gem_vtg_audio import VtgAudioEngine
+from .gem_vtg_phone import VtgPhoneControllerServer
 from .gem_vtg_telemetry import (
     VTG_BEACON_BY_ID,
     VTG_BEACON_ORDER,
@@ -2007,7 +2008,14 @@ def project_vtg_beacons_to_screen(
     return out
 
 
-def compute_hud_dirty_rects(w: int, h: int, cam_mode: int) -> list[tuple[int, int, int, int]]:
+def compute_hud_dirty_rects(
+    w: int,
+    h: int,
+    cam_mode: int,
+    *,
+    show_qr: bool = False,
+    phone_connected: bool = False,
+) -> list[tuple[int, int, int, int]]:
     """Return exact compact bounding rectangles covering the active VTG HUD instruments."""
     if w < 320 or h < 200:
         return []
@@ -2039,6 +2047,10 @@ def compute_hud_dirty_rects(w: int, h: int, cam_mode: int) -> list[tuple[int, in
         orb_r = int(min(w, h) * 0.42)
         rects.append((max(0, int(cx - orb_r)), max(68, int(cy - orb_r)), min(w, orb_r * 2), min(h - 110, orb_r * 2)))
         rects.append((max(0, int(cx - 390)), max(0, h - 42), 780, 36))
+    if show_qr:
+        rects.append((max(0, w - 254), 6, 246, 282))
+    elif phone_connected:
+        rects.append((max(0, w - 208), 8, 198, 36))
     return rects
 
 
@@ -2064,6 +2076,9 @@ def draw_glass_cockpit_hud(
     look_pitch: float = 0.0,
     orbit_zoom: float = 2.38,
     audio_on: bool = False,
+    phone_info: Mapping[str, Any] | None = None,
+    phone_qr_matrix: list[list[bool]] | None = None,
+    show_phone_qr: bool = False,
 ) -> None:
     """Draw ultra-sharp, low-overhead vector VTG Visual Telemetry Glass-Cockpit HUD."""
     if not show_hud or w < 320 or h < 200:
@@ -2609,6 +2624,57 @@ def draw_glass_cockpit_hud(
     sha_short = str(vtg.get("sha384") or "")[:10] or "SEALING"
     _txt(br_x + 14.0, br_y + 139.0, f"VTG LINK : HUMAN+AI+AGY · SHA384:{sha_short} · ADV", 9.2, CYAN, 0.90, bold=True)
 
+    # 5. Top-Right Vector QR Code Card for Smartphone Controller Pairing (or Compact Linked Pill)
+    pinfo = phone_info or {}
+    p_cnt = int(pinfo.get("connected_phones", 0))
+    if show_phone_qr and phone_qr_matrix:
+        qw = 232.0
+        qh = 268.0
+        qx = w - qw - 14.0
+        qy = 12.0
+        _rounded_rect(qx, qy, qw, qh, 12.0)
+        cr.set_source_rgba(*GLASS, 0.90)
+        cr.fill_preserve()
+        cr.set_source_rgba(*(MINT if p_cnt > 0 else CYAN), 0.72)
+        cr.set_line_width(1.3)
+        cr.stroke()
+
+        _txt(qx + qw * 0.5, qy + 19.0, "PHONE CONTROLLER · QR", 9.8, MINT if p_cnt > 0 else CYAN, 0.98, bold=True, align="center")
+
+        # Pure-white quiet-zone background + crisp sharp dark QR modules (high scan reliability)
+        n_mod = len(phone_qr_matrix)
+        box_sz = 186.0
+        bx0 = qx + (qw - box_sz) * 0.5
+        by0 = qy + 27.0
+        _rounded_rect(bx0 - 4.0, by0 - 4.0, box_sz + 8.0, box_sz + 8.0, 6.0)
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.98)
+        cr.fill()
+        if n_mod > 0:
+            cell = box_sz / float(n_mod)
+            cr.set_source_rgba(0.03, 0.05, 0.09, 1.0)
+            for rr_i, row in enumerate(phone_qr_matrix):
+                ry_m = by0 + rr_i * cell
+                for cc_i, dark in enumerate(row):
+                    if dark:
+                        cr.rectangle(bx0 + cc_i * cell, ry_m, cell + 0.35, cell + 0.35)
+            cr.fill()
+
+        host_s = str(pinfo.get("short_host") or "LAN:8795")
+        st_lbl = f"LINKED · {p_cnt} PHONE LIVE" if p_cnt > 0 else "SCAN WITH PHONE CAMERA"
+        _txt(qx + qw * 0.5, by0 + box_sz + 18.0, st_lbl, 9.4, MINT if p_cnt > 0 else FROST, 0.98, bold=True, align="center")
+        _txt(qx + qw * 0.5, by0 + box_sz + 32.0, f"{host_s} · Same Wi-Fi · K:Hide", 8.4, CYAN, 0.86, align="center")
+    elif p_cnt > 0:
+        pw = 186.0
+        px = w - pw - 14.0
+        py = 12.0
+        _rounded_rect(px, py, pw, 26.0, 8.0)
+        cr.set_source_rgba(*GLASS, 0.82)
+        cr.fill_preserve()
+        cr.set_source_rgba(*MINT, 0.78)
+        cr.set_line_width(1.2)
+        cr.stroke()
+        _txt(px + pw * 0.5, py + 16.5, f"PHONE PAD: {p_cnt} LIVE · K:QR", 9.4, MINT, 0.98, bold=True, align="center")
+
     cr.restore()
 
 
@@ -2697,6 +2763,8 @@ class GemFlightSimulatorView:
         auto_bench_core3: bool = True,
         auto_drs: bool = True,
         enable_audio: bool = True,
+        enable_phone_qr: bool = False,
+        phone_port: int = 8795,
     ) -> None:
         import gi
 
@@ -2754,6 +2822,11 @@ class GemFlightSimulatorView:
         self._vtg_probing: bool = False
         self._audio = VtgAudioEngine(enabled=bool(enable_audio), master_gain=0.30)
         self._audio_enabled: bool = bool(enable_audio)
+        self._phone_port: int = int(phone_port)
+        self._phone_srv: VtgPhoneControllerServer | None = None
+        self._phone_qr_visible: bool = False
+        self._phone_prev_count: int = 0
+        self._initial_phone_qr: bool = bool(enable_phone_qr)
         self._gpu_info: dict[str, Any] = {
             "renderer": "Probing Intel Iris Xe OpenGL 4.6...",
             "version": "",
@@ -2874,6 +2947,14 @@ class GemFlightSimulatorView:
         self._audio_btn.set_tooltip_text("Toggle real-time reactive PipeWire stereo VTG audio (Key: M)")
         self._audio_btn.connect("clicked", lambda *_: self.toggle_audio())
         bar.pack_start(self._audio_btn, False, False, 0)
+
+        self._phone_btn = Gtk.Button(label="Phone QR")
+        self._phone_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._phone_btn.set_can_focus(False)
+        self._phone_btn.get_style_context().add_class("gem-flt-chip")
+        self._phone_btn.set_tooltip_text("Show QR code to fly VTG from any smartphone on your Wi-Fi (Key: K)")
+        self._phone_btn.connect("clicked", lambda *_: self.toggle_phone_qr())
+        bar.pack_start(self._phone_btn, False, False, 0)
 
         self._silicon_btn = Gtk.Button(label="\u26a1 Core-3 + CP/M")
         self._silicon_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -3039,7 +3120,13 @@ class GemFlightSimulatorView:
         if full or w < 320 or h < 200:
             self._hud_area.queue_draw()
             return
-        for rx, ry, rw, rh in compute_hud_dirty_rects(w, h, self._cam_mode):
+        for rx, ry, rw, rh in compute_hud_dirty_rects(
+            w,
+            h,
+            self._cam_mode,
+            show_qr=self._phone_qr_visible,
+            phone_connected=bool(self._phone_srv is not None and self._phone_srv.connected_count() > 0),
+        ):
             self._hud_area.queue_draw_area(rx, ry, rw, rh)
 
     def set_mode(self, mode_key: str) -> None:
@@ -3197,6 +3284,118 @@ class GemFlightSimulatorView:
             self._on_status("VTG PipeWire reactive audio ON." if is_on else "VTG audio muted.")
         return is_on
 
+    def _phone_telemetry_snapshot(self) -> dict[str, Any]:
+        s = self._c_state
+        vtg_s = self._vtg_hub.latest()
+        meta = vtg_s.get("metacognition") or {}
+        svcs = vtg_s.get("services") or {}
+        hdg = (math.degrees(float(s.yaw)) % 360.0 + 360.0) % 360.0
+        return {
+            "mode": self._mode_key,
+            "hdg_deg": round(hdg, 1),
+            "mach": round(float(s.mach), 2),
+            "alt_km": round(float(s.pos_y), 2),
+            "agl_km": round(float(s.agl_km), 2),
+            "a_tau": int(meta.get("a_tau", s.a_tau)),
+            "phi4": round(float(meta.get("phi4", s.phi4)), 3),
+            "focus_beacon": self._vtg_focus_beacon,
+            "srv_up": int(svcs.get("up_count", 12)),
+            "srv_tot": int(svcs.get("total_count", 12)),
+            "fps": float(self._gpu_info.get("fps", 0.0)),
+        }
+
+    def _on_phone_action(self, act: str, params: dict[str, Any]) -> None:
+        if self._disposed:
+            return
+
+        def _apply() -> bool:
+            if self._disposed:
+                return False
+            if act == "set_mode":
+                self.set_mode(str(params.get("mode") or "cockpit"))
+            elif act == "cycle_beacon":
+                self.cycle_beacon_focus()
+            elif act == "focus_beacon":
+                self.focus_beacon(str(params.get("beacon") or "all"))
+            elif act == "probe_ai":
+                self.trigger_vtg_ai_probe()
+            elif act == "cycle_time":
+                self.cycle_time()
+            elif act == "cycle_quality":
+                self.cycle_quality()
+            elif act == "toggle_audio":
+                self.toggle_audio()
+            elif act == "toggle_drs":
+                self.toggle_auto_drs()
+            elif act == "engage_core3":
+                self.engage_core3_silicon(run_vtx_ring0=True)
+            return False
+
+        self._GLib.idle_add(_apply)
+
+    def _on_phone_client_change(self, count: int) -> None:
+        if self._disposed:
+            return
+
+        def _ui() -> bool:
+            if self._disposed:
+                return False
+            prev = self._phone_prev_count
+            self._phone_prev_count = int(count)
+            if count > 0:
+                self._phone_btn.set_label(f"Phone: {count} Live")
+                self._phone_btn.get_style_context().add_class("gem-flt-chip-active")
+                if prev == 0:
+                    self._audio.synth.trigger_event("phone_connect")
+                    if self._on_status:
+                        self._on_status(f"Smartphone VTG controller linked ({count} active).")
+                    # Auto-collapse big QR card shortly after first phone links so view is clear
+                    def _auto_hide() -> bool:
+                        if not self._disposed and self._phone_srv and self._phone_srv.connected_count() > 0:
+                            self._phone_qr_visible = False
+                            self._hud_dirty_force = True
+                            self._invalidate_hud(full=True)
+                        return False
+
+                    self._GLib.timeout_add(1500, _auto_hide)
+            else:
+                self._phone_btn.set_label("Phone QR" if not self._phone_qr_visible else "Hide QR")
+                if not self._phone_qr_visible:
+                    self._phone_btn.get_style_context().remove_class("gem-flt-chip-active")
+            self._hud_dirty_force = True
+            self._invalidate_hud(full=True)
+            return False
+
+        self._GLib.idle_add(_ui)
+
+    def ensure_phone_server(self) -> dict[str, Any]:
+        if self._phone_srv is None:
+            self._phone_srv = VtgPhoneControllerServer(
+                preferred_port=self._phone_port,
+                on_action=self._on_phone_action,
+                on_client_change=self._on_phone_client_change,
+                get_telemetry=self._phone_telemetry_snapshot,
+            )
+            return self._phone_srv.start()
+        return self._phone_srv.status()
+
+    def toggle_phone_qr(self, *, force_show: bool | None = None) -> dict[str, Any]:
+        st = self.ensure_phone_server()
+        self._phone_qr_visible = (not self._phone_qr_visible) if force_show is None else bool(force_show)
+        cnt = int(st.get("connected_phones", 0))
+        if self._phone_qr_visible:
+            self._phone_btn.set_label("Hide QR" if cnt == 0 else f"Phone: {cnt} (QR)")
+            self._phone_btn.get_style_context().add_class("gem-flt-chip-active")
+        else:
+            self._phone_btn.set_label(f"Phone: {cnt} Live" if cnt > 0 else "Phone QR")
+            if cnt == 0:
+                self._phone_btn.get_style_context().remove_class("gem-flt-chip-active")
+        self._hud_dirty_force = True
+        self._invalidate_hud(full=True)
+        if self._on_status and st.get("ok"):
+            self._on_status(f"Phone QR Controller ready: {st.get('url')}")
+        return st
+
     def _build_vtg_ctx(self) -> dict[str, Any]:
         return {
             "host_info": dict(self._host_info),
@@ -3259,6 +3458,12 @@ class GemFlightSimulatorView:
             elif act == "set_audio_volume":
                 vol = self._audio.synth.set_volume(float(params.get("volume", 0.30)))
                 detail = f"audio_volume={vol:.2f}"
+            elif act == "toggle_phone_qr":
+                st_p = self.toggle_phone_qr(
+                    force_show=bool(params["show"]) if "show" in params else None
+                )
+                detail = f"phone_qr_visible={self._phone_qr_visible} url={st_p.get('url', '')}"
+                extra = {"phone": st_p}
             elif act == "engage_core3":
                 self.engage_core3_silicon(run_vtx_ring0=bool(params.get("vtx", True)))
                 detail = "core3_engaged"
@@ -3353,6 +3558,8 @@ class GemFlightSimulatorView:
         if self._audio_enabled:
             self._audio.synth.update_telemetry(cam_mode=self._cam_mode)
             self._audio.start()
+        if self._initial_phone_qr and self._phone_srv is None:
+            self.toggle_phone_qr(force_show=True)
         if self._vtg_cmd_timer_id == 0:
             self._vtg_cmd_timer_id = self._GLib.timeout_add(400, self._poll_vtg_commands)
 
@@ -3371,6 +3578,9 @@ class GemFlightSimulatorView:
             self._vtg_cmd_timer_id = 0
         self._vtg_hub.stop()
         self._audio.stop()
+        if self._phone_srv is not None:
+            self._phone_srv.stop()
+            self._phone_srv = None
 
     def _on_destroy(self, *_args: Any) -> None:
         self._disposed = True
@@ -3434,6 +3644,31 @@ class GemFlightSimulatorView:
             thr_in -= 1.0
         if Gdk.KEY_space in self._keys_down:
             level = 1
+
+        # Mix live smartphone QR controller analog axes cleanly (zero latency, auto-deadman safe)
+        phone_axes = self._phone_srv.read_axes() if self._phone_srv is not None else {"active": False}
+        if phone_axes.get("active"):
+            if self._cam_mode == 1:
+                self._look_yaw -= float(phone_axes.get("roll", 0.0)) * dt * 1.95
+                self._look_pitch = max(
+                    -1.15,
+                    min(1.15, self._look_pitch + float(phone_axes.get("pitch", 0.0)) * dt * 1.45),
+                )
+                self._orbit_zoom = max(
+                    1.42,
+                    min(4.5, self._orbit_zoom - float(phone_axes.get("throttle", 0.0)) * dt * 1.55),
+                )
+                if phone_axes.get("level"):
+                    self._look_yaw = 0.0
+                    self._look_pitch = -0.18
+                    self._orbit_zoom = 2.38
+            else:
+                pitch_in = max(-1.0, min(1.0, pitch_in + float(phone_axes.get("pitch", 0.0))))
+                roll_in = max(-1.0, min(1.0, roll_in + float(phone_axes.get("roll", 0.0))))
+                yaw_in = max(-1.0, min(1.0, yaw_in + float(phone_axes.get("yaw", 0.0))))
+                thr_in = max(-1.0, min(1.0, thr_in + float(phone_axes.get("throttle", 0.0))))
+                if phone_axes.get("level"):
+                    level = 1
 
         manual_override = (abs(pitch_in) + abs(roll_in) + abs(yaw_in)) > 0.01
         auto = 1 if (self._cam_mode in (0, 2, 3) and not manual_override and self._cam_mode != 1) else 0
@@ -3559,6 +3794,9 @@ class GemFlightSimulatorView:
             return True
         if kv in (Gdk.KEY_m, Gdk.KEY_M):
             self.toggle_audio()
+            return True
+        if kv in (Gdk.KEY_k, Gdk.KEY_K):
+            self.toggle_phone_qr()
             return True
         if kv in (Gdk.KEY_h, Gdk.KEY_H):
             self._show_hud = not self._show_hud
@@ -3963,6 +4201,9 @@ class GemFlightSimulatorView:
             look_pitch=self._look_pitch,
             orbit_zoom=self._orbit_zoom,
             audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
+            phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
+            phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
+            show_phone_qr=self._phone_qr_visible,
         )
         return False
 
@@ -4035,6 +4276,9 @@ class GemFlightSimulatorView:
             look_pitch=self._look_pitch,
             orbit_zoom=self._orbit_zoom,
             audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
+            phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
+            phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
+            show_phone_qr=self._phone_qr_visible,
         )
         surf.write_to_png(str(out))
         raw_png = out.read_bytes()
@@ -4080,6 +4324,8 @@ def launch_gem_flight_simulator(
     focus_beacon: str = "all",
     probe_ai: bool = False,
     enable_audio: bool = True,
+    enable_phone_qr: bool = False,
+    phone_port: int = 8795,
     screenshot_out: str | None = None,
     screenshot_delay_ms: int = 1500,
 ) -> int:
@@ -4104,6 +4350,8 @@ def launch_gem_flight_simulator(
         auto_bench_core3=True,
         auto_drs=auto_drs,
         enable_audio=bool(enable_audio and not screenshot_out),
+        enable_phone_qr=bool(enable_phone_qr),
+        phone_port=int(phone_port),
     )
     if focus_beacon and focus_beacon != "all":
         view.focus_beacon(focus_beacon)

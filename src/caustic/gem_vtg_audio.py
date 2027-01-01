@@ -222,6 +222,9 @@ class VtgAudioSynthesizer:
                     )
             elif ev == "core3_engage":
                 self._chimes.append(_ActiveChime(220.0, freq_end_hz=880.0, amp=0.18, decay_s=0.35, duration_s=0.55, pan=0.0))
+            elif ev == "phone_connect":
+                self._chimes.append(_ActiveChime(587.33, amp=0.18, decay_s=0.30, duration_s=0.50, pan=-0.2))
+                self._chimes.append(_ActiveChime(880.00, amp=0.18, decay_s=0.45, duration_s=0.75, pan=0.2))
             elif ev == "radar_ping":
                 hz = 1318.5 if self._srv_health >= 0.99 else 783.99
                 self._chimes.append(_ActiveChime(hz, amp=0.065, decay_s=0.14, duration_s=0.32, pan=pan, harmonic=0.10))

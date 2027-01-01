@@ -4949,6 +4949,8 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument("--fullscreen", action="store_true", help="Start in full-screen cockpit mode.")
     st_flt.add_argument("--no-drs", action="store_true", help="Disable Smooth-60 dynamic resolution scaling (lock fixed FBO scale).")
     st_flt.add_argument("--no-audio", action="store_true", help="Start VTG with reactive PipeWire stereo audio muted/off.")
+    st_flt.add_argument("--phone-qr", action="store_true", help="Start LAN smartphone QR controller server & display QR code on HUD immediately.")
+    st_flt.add_argument("--phone-port", type=int, default=8795, help="Preferred LAN port for smartphone QR controller (auto-fallback 8795..8810).")
     st_flt.add_argument("--core3-vtx", action="store_true", help="Engage reboot-volatile Physical Core 3 Intel VT-x Ring-0 KVM coprocessor on startup.")
     st_flt.add_argument("--bench-core3", action="store_true", help="Run Physical Core 3 AVX-512F + optional VT-x Ring-0 silicon proof headlessly and exit.")
     st_flt.add_argument("--cpm-pack", action="store_true", help="Build/verify CP/M 2.2 CSPC compressed planetary cartridge + 8080 boot receipt and exit.")
@@ -10069,6 +10071,8 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         focus_beacon=str(getattr(args, "focus", "all") or "all"),
         probe_ai=bool(getattr(args, "probe_ai", False)),
         enable_audio=not bool(getattr(args, "no_audio", False)),
+        enable_phone_qr=bool(getattr(args, "phone_qr", False)),
+        phone_port=int(getattr(args, "phone_port", 8795) or 8795),
         screenshot_out=str(getattr(args, "screenshot", "") or "") or None,
         screenshot_delay_ms=int(getattr(args, "delay_ms", 1500) or 1500),
     )

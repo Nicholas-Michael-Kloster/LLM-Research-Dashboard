@@ -353,3 +353,138 @@ def test_vtg_reactive_audio_synthesizer() -> None:
         pcm_m = synth.render_chunk_int16(1024)
     arr_m = np.frombuffer(pcm_m, dtype=np.int16)
     assert int(np.max(np.abs(arr_m))) < 30
+
+
+def test_vtg_phone_qr_controller_http_ws_security_and_hud() -> None:
+    import base64
+    import json
+    import socket
+    import urllib.error
+    import urllib.request
+    from caustic.gem_vtg_phone import (
+        VTG_PHONE_CONTRACT,
+        VtgPhoneControllerServer,
+        encode_qr_pure_python,
+        render_qr_ascii,
+        ws_try_decode_frame,
+    )
+
+    phone_src = Path(__file__).resolve().parents[1] / "src" / "caustic" / "gem_vtg_phone.py"
+    assert "\u2014" not in phone_src.read_text(encoding="utf-8")
+
+    # Verify zero-dependency pure-Python ISO/IEC 18004 QR encoder across URL lengths
+    q_pure = encode_qr_pure_python("http://192.168.5.115:8795/c/0123456789abcdef", border=2)
+    assert len(q_pure) == 37 and all(len(row) == 37 for row in q_pure)
+    # Top-left finder pattern 7x7 dark border starts at (2,2) after border=2
+    assert all(q_pure[2][2 + i] for i in range(7))
+    assert all(q_pure[8][2 + i] for i in range(7))
+
+    actions_seen: list[tuple[str, dict]] = []
+    srv = VtgPhoneControllerServer(
+        bind_host="127.0.0.1",
+        preferred_port=0,
+        on_action=lambda a, p: actions_seen.append((a, p)),
+        get_telemetry=lambda: {"mode": "orbit", "hdg_deg": 42.0, "mach": 1.2, "alt_km": 185.0, "a_tau": 1, "phi4": 0.94},
+    )
+    try:
+        st = srv.start()
+        assert st["ok"] is True
+        assert st["contract"] == VTG_PHONE_CONTRACT
+        assert st["port"] > 0
+        assert len(srv.qr_matrix) >= 25
+        assert len(render_qr_ascii(srv.qr_matrix)) > 100
+
+        base = f"http://127.0.0.1:{srv.port}"
+
+        # 1. Invalid token must be rejected (403 Forbidden)
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(f"{base}/c/wrong-token", timeout=2.0)
+        assert exc_info.value.code == 403
+
+        # 2. Valid QR URL serves self-contained zero-CDN mobile HTML controller
+        with urllib.request.urlopen(f"{base}/c/{srv.token}", timeout=2.0) as r:
+            assert r.status == 200
+            html = r.read().decode("utf-8")
+            assert "Nuclide Research" in html
+            assert "FLIGHT STICK" in html
+            assert "https://" not in html  # zero external CDN links
+            assert "\u2014" not in html
+
+        # 3. HTTP POST fallback updates analog axes + triggers allowlisted action
+        req = urllib.request.Request(
+            f"{base}/api/input?token={srv.token}",
+            data=json.dumps({"pitch": 0.45, "roll": -0.6, "throttle": 0.5, "action": "set_mode", "params": {"mode": "cockpit"}}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=2.0) as r2:
+            body = json.loads(r2.read().decode("utf-8"))
+            assert body["ok"] is True
+            assert body["telemetry"]["phi4"] == 0.94
+        axes = srv.read_axes()
+        assert axes["active"] is True
+        assert abs(axes["pitch"] - 0.45) < 1e-6
+        assert abs(axes["roll"] + 0.6) < 1e-6
+        assert actions_seen[-1] == ("set_mode", {"mode": "cockpit"})
+
+        # 4. Live RFC 6455 WebSocket handshake + masked client frame + server telemetry frame
+        ws_sock = socket.create_connection(("127.0.0.1", srv.port), timeout=2.0)
+        try:
+            sec_key = base64.b64encode(b"0123456789abcdef").decode("ascii")
+            handshake = (
+                f"GET /ws?token={srv.token} HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{srv.port}\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {sec_key}\r\n"
+                "Sec-WebSocket-Version: 13\r\n\r\n"
+            ).encode("ascii")
+            ws_sock.sendall(handshake)
+            resp_raw = ws_sock.recv(4096)
+            assert b"101 Switching Protocols" in resp_raw
+            # Decode initial telemetry push frame sent immediately by server
+            tail = bytearray(resp_raw.split(b"\r\n\r\n", 1)[1])
+            if not tail:
+                tail.extend(ws_sock.recv(4096))
+            dec = ws_try_decode_frame(tail)
+            assert dec is not None and dec[0] == 0x1
+            push_msg = json.loads(dec[1].decode("utf-8"))
+            assert push_msg["mode"] == "orbit"
+
+            # Send masked client WebSocket text frame steering roll=+0.8 + cycle_beacon
+            msg_b = json.dumps({"pitch": -0.25, "roll": 0.8, "action": "cycle_beacon"}).encode("utf-8")
+            mask = b"\x12\x34\x56\x78"
+            masked = bytes(msg_b[i] ^ mask[i & 3] for i in range(len(msg_b)))
+            frame = bytes([0x81, 0x80 | len(msg_b)]) + mask + masked
+            ws_sock.sendall(frame)
+            import time as _t
+            _t.sleep(0.08)
+            axes2 = srv.read_axes()
+            assert abs(axes2["roll"] - 0.8) < 1e-6
+            assert any(a == "cycle_beacon" for a, _ in actions_seen)
+        finally:
+            ws_sock.close()
+
+        # 5. PyCairo HUD draws crisp QR code card cleanly without error
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+        cr = cairo.Context(surf)
+        draw_glass_cockpit_hud(
+            cr,
+            1600,
+            900,
+            state={"pitch": 0.0, "roll": 0.0, "yaw": 0.0, "pos_y": 185.0, "sim_time": 1.0},
+            gpu_info={"renderer": "Intel Iris Xe", "fps": 30.0, "frame_ms": 33.0},
+            host_info={"cpu_pct": 20.0, "mem_used_mb": 8000, "mem_total_mb": 31332},
+            silicon_info={"ok": True, "core3_mhz": 3400, "ns_per_op": 0.30, "mops_per_sec": 3300.0},
+            vtx_info={"ok": True, "bist_passed": 13, "bist_total": 13},
+            cam_mode=1,
+            quality_key="high",
+            time_key="twilight",
+            show_hud=True,
+            phone_info=srv.status(),
+            phone_qr_matrix=srv.qr_matrix,
+            show_phone_qr=True,
+        )
+        assert any(b != 0 for b in bytes(surf.get_data()))
+    finally:
+        srv.stop()
