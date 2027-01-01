@@ -14,14 +14,21 @@ import html as _html
 import ipaddress
 import json
 import os
+import secrets
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .browser_benchmarks import (
+    GEM_BENCHMARKS_URI,
+    build_gem_benchmarks_html,
+    run_browser_benchmark_suite,
+)
 from .browser_drm import (
     build_drm_probe_js,
     detect_widevine_runtime,
@@ -32,6 +39,7 @@ from .browser_privacy import (
     JS_STRIP_HYPERLINK_PING,
     BrowserPrivacyPolicy,
     PrivacyTier,
+    apply_policy_to_user_content_manager,
     apply_policy_to_web_context,
     apply_policy_to_website_data_manager,
     apply_policy_to_webview_settings,
@@ -41,11 +49,13 @@ from .browser_privacy import (
     build_zero_js_reader_html,
     check_https_upgrade,
     check_proxy_killswitch,
+    compile_tracker_content_filter,
     evaluate_privacy_posture,
     normalize_privacy_tier,
     resolve_vault_passphrase_from_env,
     run_zero_js_local_ai_reader,
     seal_profile_artifacts,
+    strip_tracking_query_params,
     unseal_profile_artifacts,
 )
 from .browser_ux import (
@@ -884,6 +894,7 @@ def build_gem_home_html(
       <a href="http://gem.local/merkle">gem://merkle</a>
       <a href="http://gem.local/oreilly">gem://oreilly</a>
       <a href="http://gem.local/privacy">gem://privacy</a>
+      <a href="http://gem.local/benchmarks">gem://benchmarks</a>
     </div>
   </details>
 </div>
@@ -1184,7 +1195,45 @@ def open_gem_browser(
         "policy": active_policy,
         "active_ctx": ctx,
         "upgraded_from_http": {},
+        "content_filter": None,
+        "shield_seed": (secrets.randbits(31) or 0x51A7F00D),
+        "last_benchmark_report": None,
     }
+
+    def _apply_content_shields_to_webview(wv: Any, pol: BrowserPrivacyPolicy | None = None) -> None:
+        eff_pol = pol if pol is not None else policy_state["policy"]
+        try:
+            ucm = wv.get_user_content_manager() if hasattr(wv, "get_user_content_manager") else None
+            apply_policy_to_user_content_manager(
+                ucm,
+                wk_mod,
+                eff_pol,
+                content_filter=policy_state.get("content_filter"),
+                session_seed=policy_state.get("shield_seed"),
+            )
+        except Exception:
+            pass
+
+    _filter_store_dir = (
+        (prof_dir / "content-filters")
+        if (prof_dir is not None and eff_persistent)
+        else (Path(tempfile.gettempdir()) / f"gem-content-filters-{os.getpid()}")
+    )
+
+    def _on_tracker_filter_ready(filt: Any | None, _err: str | None) -> None:
+        if filt is None:
+            return
+        policy_state["content_filter"] = filt
+        for t_item in list(tabs):
+            try:
+                _apply_content_shields_to_webview(t_item["webview"], policy_state["policy"])
+            except Exception:
+                pass
+
+    try:
+        compile_tracker_content_filter(wk_mod, _filter_store_dir, on_ready=_on_tracker_filter_ready)
+    except Exception:
+        pass
     pulse_dispatcher = TrackingPulseDispatcher()
     closed_tabs: list[tuple[str, str]] = []
     downloads_log: list[dict[str, Any]] = []
@@ -1911,6 +1960,7 @@ def open_gem_browser(
         for virt_u, virt_lbl in (
             (GEM_HOME_URI, "Browser Home"),
             (GEM_PRIVACY_URI, "5-Layer Privacy Audit"),
+            (GEM_BENCHMARKS_URI, "8-Pillar Browser Benchmarks"),
             (GEM_SESSION_URI, "Live $GEM_SESSION Ledger"),
             (GEM_OS_URI, "GEM Local OS Hub"),
             (GEM_MERKLE_URI, "SHA-384 Merkle Web Cache"),
@@ -2320,6 +2370,7 @@ def open_gem_browser(
         for t_item in tabs:
             try:
                 apply_policy_to_webview_settings(t_item["webview"].get_settings(), new_pol)
+                _apply_content_shields_to_webview(t_item["webview"], new_pol)
             except Exception:
                 pass
         _style_privacy_shield(new_pol)
@@ -2376,6 +2427,44 @@ def open_gem_browser(
             f"Privacy Audit ({posture['badge_label']}): {posture['protected_layers']}/{posture['total_layers']} layers protected"
         )
         _sync_chrome()
+
+    def _load_benchmarks_page(wv: Any, tab: dict[str, Any]) -> None:
+        tab["display_url"] = GEM_BENCHMARKS_URI
+        tab["title"] = "Browser Benchmarks"
+        tab["lbl"].set_text("Benchmarks")
+        loading_html = (
+            "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+            "<title>GEM Browser Benchmarks</title>"
+            "<style>body{margin:0;padding:40px;background:#0B0B0D;color:#E2E8F0;"
+            "font-family:system-ui,-apple-system,sans-serif;}"
+            ".card{max-width:680px;margin:40px auto;background:#121318;border:1px solid #262936;"
+            "border-radius:14px;padding:24px;}h1{margin:0 0 8px;font-size:20px;}"
+            "p{margin:0;color:#94A3B8;font-size:14px;}</style></head><body>"
+            "<div class='card'><h1>Nuclide Research ||| · Running 8-Pillar Live Browser Benchmarks...</h1>"
+            "<p>Executing live WebKit2GTK standards, WASM/WebCrypto, WebGL 1/2, Media/Widevine, "
+            "native tracker-blocker, anti-fingerprinting, CSP, and Agent Control checks.</p></div></body></html>"
+        )
+        wv.load_html(loading_html, _INTERNAL_BASE)
+        status_lbl.set_text("Running 8-Pillar Live Browser Benchmarks...")
+        _sync_chrome()
+
+        def _run_and_render() -> bool:
+            if not engine_state["alive"]:
+                return False
+            try:
+                rep = run_browser_benchmark_suite(live_webkit=True)
+                policy_state["last_benchmark_report"] = rep
+                wv.load_html(build_gem_benchmarks_html(rep), _INTERNAL_BASE)
+                status_lbl.set_text(
+                    f"Browser Benchmarks: {rep['passed']}/{rep['total']} ({rep['score_pct']}%) | "
+                    f"SHA-384 {str(rep.get('report_sha384') or '')[:16]}..."
+                )
+                _sync_chrome()
+            except Exception as exc:
+                status_lbl.set_text(f"Browser Benchmarks error: {exc}")
+            return False
+
+        GLib.idle_add(_run_and_render)
 
     def _vault_lock_ui(wv: Any, tab: dict[str, Any]) -> None:
         if prof_dir is None or policy_state["policy"].ephemeral_ram_only:
@@ -2514,6 +2603,9 @@ def open_gem_browser(
     def _load_virtual_page(wv: Any, tab: dict[str, Any], uri: str) -> None:
         if uri == GEM_PRIVACY_URI:
             _load_privacy_page(wv, tab)
+            return
+        if uri == GEM_BENCHMARKS_URI:
+            _load_benchmarks_page(wv, tab)
             return
         if uri == GEM_SESSION_URI:
             tab["display_url"] = GEM_SESSION_URI
@@ -2663,7 +2755,7 @@ def open_gem_browser(
         if target == GEM_HOME_URI:
             _load_home(wv, tab)
             return
-        if target in (GEM_SESSION_URI, GEM_OS_URI, GEM_MERKLE_URI, GEM_OREILLY_URI, GEM_PRIVACY_URI):
+        if target in (GEM_SESSION_URI, GEM_OS_URI, GEM_MERKLE_URI, GEM_OREILLY_URI, GEM_PRIVACY_URI, GEM_BENCHMARKS_URI):
             _load_virtual_page(wv, tab, target)
             return
         if target == "gem://start-gateway":
@@ -2699,6 +2791,9 @@ def open_gem_browser(
             if up["upgrade"]:
                 policy_state["upgraded_from_http"][str(up["upgraded_url"])] = target
                 target = str(up["upgraded_url"])
+            stripped = strip_tracking_query_params(target, cur_pol)
+            if stripped["changed"]:
+                target = str(stripped["url"])
         tab["display_url"] = target
         url_entry.set_text(target)
         status_lbl.set_text(f"Loading {target}...")
@@ -2905,6 +3000,7 @@ def open_gem_browser(
                 except Exception:
                     pass
         apply_policy_to_webview_settings(settings, policy_state["policy"])
+        _apply_content_shields_to_webview(wv, policy_state["policy"])
         try:
             if hasattr(wk_mod, "HardwareAccelerationPolicy") and hasattr(settings, "set_hardware_acceleration_policy"):
                 settings.set_hardware_acceleration_policy(wk_mod.HardwareAccelerationPolicy.ON_DEMAND)
@@ -3156,6 +3252,10 @@ def open_gem_browser(
                     decision.ignore()
                     GLib.idle_add(_load_privacy_page, wv, tab)
                     return True
+                if parsed.path == "/benchmarks":
+                    decision.ignore()
+                    GLib.idle_add(_load_benchmarks_page, wv, tab)
+                    return True
                 if parsed.path == "/privacy/set":
                     qs = urllib.parse.parse_qs(parsed.query)
                     tier_q = (qs.get("tier") or ["hardened"])[0]
@@ -3259,6 +3359,12 @@ def open_gem_browser(
                     policy_state["upgraded_from_http"][upgraded] = uri
                     GLib.idle_add(_navigate_tab, tab, upgraded)
                     return True
+                if decision_type == wk_mod.PolicyDecisionType.NAVIGATION_ACTION:
+                    stripped = strip_tracking_query_params(uri, cur_pol)
+                    if stripped["changed"] and stripped["url"] != uri:
+                        decision.ignore()
+                        GLib.idle_add(_navigate_tab, tab, str(stripped["url"]))
+                        return True
             # Middle-click or Ctrl+Click on any http(s) link opens in a new tab (Shift switches immediately)
             if (
                 decision_type == wk_mod.PolicyDecisionType.NAVIGATION_ACTION
@@ -3751,6 +3857,7 @@ def open_gem_browser(
     for lbl, target_url in (
         ("Browser Home (gem://home)", GEM_HOME_URI),
         ("5-Layer Privacy Audit (gem://privacy)", GEM_PRIVACY_URI),
+        ("8-Pillar Browser Benchmarks (gem://benchmarks)", GEM_BENCHMARKS_URI),
         ("GEM O'Reilly Dojo (gem://oreilly)", GEM_OREILLY_URI),
         ("Live $GEM_SESSION Ledger (gem://session)", GEM_SESSION_URI),
         ("GEM Local OS Hub (gem://os)", GEM_OS_URI),
@@ -4842,6 +4949,7 @@ def open_gem_browser(
     menu_reopen_tab = _menu_btn("Reopen Closed Tab  (Ctrl+Shift+T)", _reopen_closed_tab)
     menu_new_ephem = _menu_btn("New Private Window (0 Cookies)", _open_throwaway_window)
     menu_privacy_audit = _menu_btn("5-Layer Privacy Audit (gem://privacy)", lambda: _navigate_tab(_active_tab(), GEM_PRIVACY_URI))
+    menu_benchmarks = _menu_btn("8-Pillar Browser Benchmarks (gem://benchmarks)", lambda: _navigate_tab(_active_tab(), GEM_BENCHMARKS_URI))
     menu_zerojs_reader = _menu_btn(
         "0-JS Local-AI Reader (Active Page)",
         lambda: _run_zero_js_reader_ui(),
@@ -4917,6 +5025,7 @@ def open_gem_browser(
     menu_box.pack_start(menu_reopen_tab, False, False, 0)
     menu_box.pack_start(menu_new_ephem, False, False, 0)
     menu_box.pack_start(menu_privacy_audit, False, False, 0)
+    menu_box.pack_start(menu_benchmarks, False, False, 0)
     menu_box.pack_start(menu_zerojs_reader, False, False, 0)
     menu_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
     menu_box.pack_start(zoom_row, False, False, 0)
@@ -5233,6 +5342,18 @@ def open_gem_browser(
                 profile_dir=prof_dir,
                 probe_network=not bool(params.get("no_probe", False)),
             )
+
+        if action == "benchmark":
+            live_wk = bool(params.get("live_webkit", True))
+            if not live_wk:
+                return run_browser_benchmark_suite(live_webkit=False)
+
+            def _do_bench(finish: Callable[[dict[str, Any]], None]) -> None:
+                rep = run_browser_benchmark_suite(live_webkit=True)
+                policy_state["last_benchmark_report"] = rep
+                finish(rep)
+
+            return _run_on_main_sync(_do_bench, timeout_s=25.0)
 
         if action == "tabs":
             def _do_tabs(finish: Callable[[dict[str, Any]], None]) -> None:
@@ -6203,6 +6324,13 @@ def open_gem_browser(
     win.set_privacy_tier = _set_privacy_tier  # type: ignore[attr-defined]
     win.run_zero_js_reader_ui = _run_zero_js_reader_ui  # type: ignore[attr-defined]
     win.open_privacy_audit = lambda: _navigate_tab(_active_tab(), GEM_PRIVACY_URI)  # type: ignore[attr-defined]
+    win.open_benchmarks = lambda: _navigate_tab(_active_tab(), GEM_BENCHMARKS_URI)  # type: ignore[attr-defined]
+    win.get_last_benchmark_report = lambda: policy_state.get("last_benchmark_report")  # type: ignore[attr-defined]
+    win.get_privacy_shield_state = lambda: {  # type: ignore[attr-defined]
+        "filter_compiled": policy_state.get("content_filter") is not None,
+        "shield_seed": policy_state.get("shield_seed"),
+        "tier": policy_state["policy"].tier.value,
+    }
     win.webkit_context = ctx  # type: ignore[attr-defined]
 
     _create_tab(initial_url or GEM_HOME_URI, switch_to=True)

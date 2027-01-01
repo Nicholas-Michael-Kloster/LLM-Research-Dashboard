@@ -1411,6 +1411,7 @@ def evaluate_privacy_posture(
     }
 
     # Layer 3: Browser Leak Surface
+    shield_active = policy.tier != PrivacyTier.STANDARD
     l3_checks = {
         "webrtc_disabled": not policy.enable_webrtc,
         "itp_enabled": bool(policy.itp_enabled),
@@ -1418,6 +1419,10 @@ def evaluate_privacy_posture(
         "dns_prefetch_disabled": not policy.enable_dns_prefetching,
         "hyperlink_auditing_disabled": not policy.enable_hyperlink_auditing,
         "webgl_disabled": not policy.enable_webgl,
+        "gpc_enabled": shield_active,
+        "tracker_blocker_enabled": shield_active,
+        "fingerprint_shield_enabled": shield_active,
+        "tracking_param_stripping": shield_active,
     }
     l3_core_ok = (
         l3_checks["webrtc_disabled"]
@@ -2042,3 +2047,427 @@ def build_zero_js_reader_html(result: Mapping[str, Any]) -> str:
         + f"<div class='foot'>Receipt SHA-384: <code>{sha}</code> | Local loopback inference only (advisory_only=True).</div>"
         + "</div></body></html>"
     )
+
+
+# ---------------------------------------------------------------------------
+# Native C++ WebKit2 Tracker Content Blocker, Anti-Fingerprinting Shield & URL Hygiene
+# ---------------------------------------------------------------------------
+
+TRACKING_QUERY_PARAMS: frozenset[str] = frozenset(
+    {
+        "utm_source",
+        "utm_medium",
+        "utm_campaign",
+        "utm_term",
+        "utm_content",
+        "utm_id",
+        "utm_reader",
+        "utm_name",
+        "utm_cid",
+        "fbclid",
+        "gclid",
+        "gbraid",
+        "wbraid",
+        "dclid",
+        "msclkid",
+        "yclid",
+        "mc_cid",
+        "mc_eid",
+        "igshid",
+        "_hsenc",
+        "_hsmi",
+        "hsctatracking",
+        "mkt_tok",
+        "vero_id",
+        "oly_anon_id",
+        "oly_enc_id",
+        "wickedid",
+        "twclid",
+        "ttclid",
+        "s_cid",
+        "ref_src",
+        "ref_url",
+        "_openstat",
+        "rb_clickid",
+        "si",
+    }
+)
+
+TRACKER_BLOCK_DOMAINS: tuple[str, ...] = (
+    "google-analytics.com",
+    "googletagmanager.com",
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com",
+    "connect.facebook.net",
+    "pixel.facebook.com",
+    "bat.bing.com",
+    "analytics.tiktok.com",
+    "ads.twitter.com",
+    "static.ads-twitter.com",
+    "hotjar.com",
+    "mixpanel.com",
+    "cdn.segment.com",
+    "api.segment.io",
+    "sb.scorecardresearch.com",
+    "criteo.com",
+    "taboola.com",
+    "outbrain.com",
+    "adnxs.com",
+    "pubmatic.com",
+    "rubiconproject.com",
+    "openx.net",
+    "quantserve.com",
+    "chartbeat.com",
+    "bam.nr-data.net",
+    "fullstory.com",
+    "clarity.ms",
+    "amplitude.com",
+    "branch.io",
+    "appsflyer.com",
+    "fpjs.io",
+)
+
+
+def strip_tracking_query_params(
+    url: str,
+    policy: BrowserPrivacyPolicy | None = None,
+) -> dict[str, Any]:
+    """Strip cross-site ad/analytics query parameters while preserving functional query params."""
+    raw = str(url or "").strip()
+    if not raw or is_loopback_or_internal_url(raw):
+        return {"url": raw, "stripped": [], "changed": False}
+    if policy is not None and policy.tier == PrivacyTier.STANDARD:
+        return {"url": raw, "stripped": [], "changed": False}
+    parsed = urllib.parse.urlsplit(raw)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.query:
+        return {"url": raw, "stripped": [], "changed": False}
+    pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    kept: list[tuple[str, str]] = []
+    removed: list[str] = []
+    for k, v in pairs:
+        if k.strip().lower() in TRACKING_QUERY_PARAMS:
+            removed.append(k)
+        else:
+            kept.append((k, v))
+    if not removed:
+        return {"url": raw, "stripped": [], "changed": False}
+    new_q = urllib.parse.urlencode(kept, doseq=True)
+    cleaned = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, new_q, parsed.fragment))
+    return {"url": cleaned, "stripped": removed, "changed": True}
+
+
+def build_webkit_content_blocker_rules() -> list[dict[str, Any]]:
+    """Build native C++ WebKit2 Content Blocker JSON blocking 3rd-party trackers & fingerprinters."""
+    rules: list[dict[str, Any]] = []
+    for dom in TRACKER_BLOCK_DOMAINS:
+        esc = dom.replace(".", r"\.")
+        rules.append(
+            {
+                "trigger": {
+                    "url-filter": f"^https?://([^/]+\\.)?{esc}([:/].*)?$",
+                    "load-type": ["third-party"],
+                },
+                "action": {"type": "block"},
+            }
+        )
+    return rules
+
+
+def build_privacy_shield_user_script(
+    policy: BrowserPrivacyPolicy,
+    *,
+    session_seed: int | None = None,
+) -> str:
+    """Build document-start WebKit2 UserScript enforcing GPC, DNT, anti-fingerprinting & tracker-beacon blocks.
+
+    Active in HARDENED, ENCRYPTED_TOR, and ZERO_TRACE_RAM tiers; returns empty string in STANDARD.
+    Preserves full WebGL 1/2, Canvas 2D, and WebAudio rendering while defeating cross-site fingerprinting.
+    """
+    if policy.tier == PrivacyTier.STANDARD:
+        return ""
+    seed = int(session_seed) if session_seed is not None else int.from_bytes(secrets.token_bytes(4), "big")
+    seed = (seed & 0x7FFFFFFF) or 0x51A7F00D
+    trackers_json = json.dumps(list(TRACKER_BLOCK_DOMAINS))
+    return f"""
+(function() {{
+  if (window.__gemPrivacyShieldInstalled) return;
+  try {{ Object.defineProperty(window, '__gemPrivacyShieldInstalled', {{ value: true, configurable: false }}); }} catch (e) {{}}
+
+  var SEED = {seed};
+  var TRACKER_DOMAINS = {trackers_json};
+
+  // 1. Global Privacy Control (GPC) + Do Not Track + Hardware Bucket
+  try {{ Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {{ get: function() {{ return true; }}, configurable: true }}); }} catch (e) {{}}
+  try {{ Object.defineProperty(Navigator.prototype, 'doNotTrack', {{ get: function() {{ return '1'; }}, configurable: true }}); }} catch (e) {{}}
+  try {{ Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', {{ get: function() {{ return 4; }}, configurable: true }}); }} catch (e) {{}}
+  try {{ Object.defineProperty(Navigator.prototype, 'deviceMemory', {{ get: function() {{ return 4; }}, configurable: true }}); }} catch (e) {{}}
+
+  // 2. Deterministic Origin+Session Seed (consistent within origin, rotated across sessions)
+  function _originSeed() {{
+    var s = String((window.location && window.location.origin) || 'null');
+    var h = SEED | 0;
+    for (var i = 0; i < s.length; i++) {{
+      h = (Math.imul(h ^ s.charCodeAt(i), 2654435761)) >>> 0;
+    }}
+    return h >>> 0;
+  }}
+
+  // 3. Subtle 1-LSB Canvas 2D Anti-Fingerprinting Farbling (imperceptible visually, defeats cross-site hashes)
+  try {{
+    var origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+    var origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+    function _farblePixels(data, w, h) {{
+      if (!data || data.length < 16 || w * h < 4) return;
+      var s = _originSeed();
+      var totalPx = (data.length >>> 2);
+      var stridePx = Math.max(1, (Math.floor(totalPx / 97) | 1));
+      var modified = 0;
+      for (var p = (s % stridePx); p < totalPx && modified < 64; p += stridePx) {{
+        var idx = p << 2;
+        if (data[idx + 3] >= 128) {{
+          s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+          var ch = (s >>> 28) % 3;
+          data[idx + ch] = data[idx + ch] ^ 1;
+          modified++;
+        }}
+      }}
+      if (modified === 0) {{
+        for (var idx2 = 0; idx2 < data.length; idx2 += 4) {{
+          if (data[idx2 + 3] > 0) {{
+            s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+            data[idx2 + ((s >>> 28) % 3)] = data[idx2 + ((s >>> 28) % 3)] ^ 1;
+            if (++modified >= 16) break;
+          }}
+        }}
+      }}
+    }}
+    if (typeof origGetImageData === 'function') {{
+      CanvasRenderingContext2D.prototype.getImageData = function(sx, sy, sw, sh) {{
+        var img = origGetImageData.apply(this, arguments);
+        try {{ _farblePixels(img.data, img.width, img.height); }} catch (e) {{}}
+        return img;
+      }};
+    }}
+    if (typeof origToDataURL === 'function') {{
+      var _makeFarbledClone = function(src) {{
+        var ctx2 = src.getContext && src.getContext('2d');
+        if (ctx2 && src.width > 0 && src.height > 0 && src.width * src.height <= 262144) {{
+          var clone = document.createElement('canvas');
+          clone.width = src.width;
+          clone.height = src.height;
+          var cctx = clone.getContext('2d');
+          if (cctx) {{
+            cctx.drawImage(src, 0, 0);
+            var idata = origGetImageData.call(cctx, 0, 0, clone.width, clone.height);
+            _farblePixels(idata.data, clone.width, clone.height);
+            cctx.putImageData(idata, 0, 0);
+            return clone;
+          }}
+        }}
+        return null;
+      }};
+      HTMLCanvasElement.prototype.toDataURL = function() {{
+        try {{
+          var clone = _makeFarbledClone(this);
+          if (clone) return origToDataURL.apply(clone, arguments);
+        }} catch (e) {{}}
+        return origToDataURL.apply(this, arguments);
+      }};
+      var origToBlob = HTMLCanvasElement.prototype.toBlob;
+      if (typeof origToBlob === 'function') {{
+        HTMLCanvasElement.prototype.toBlob = function() {{
+          try {{
+            var clone = _makeFarbledClone(this);
+            if (clone) return origToBlob.apply(clone, arguments);
+          }} catch (e) {{}}
+          return origToBlob.apply(this, arguments);
+        }};
+      }}
+    }}
+  }} catch (e) {{}}
+
+  // 4. WebGL UNMASKED_VENDOR / UNMASKED_RENDERER Masking (keeps full GPU acceleration)
+  try {{
+    var _wrapGlParam = function(proto) {{
+      if (!proto || typeof proto.getParameter !== 'function') return;
+      var orig = proto.getParameter;
+      proto.getParameter = function(param) {{
+        if (param === 37445) return 'GEM Graphics';
+        if (param === 37446) return 'GEM WebGL Engine';
+        return orig.apply(this, arguments);
+      }};
+    }};
+    if (typeof WebGLRenderingContext !== 'undefined') _wrapGlParam(WebGLRenderingContext.prototype);
+    if (typeof WebGL2RenderingContext !== 'undefined') _wrapGlParam(WebGL2RenderingContext.prototype);
+  }} catch (e) {{}}
+
+  // 5. AudioBuffer Subtle Anti-Fingerprinting (1e-7 inaudible deterministic perturbation)
+  try {{
+    if (typeof AudioBuffer !== 'undefined' && typeof AudioBuffer.prototype.getChannelData === 'function') {{
+      var origAudio = AudioBuffer.prototype.getChannelData;
+      AudioBuffer.prototype.getChannelData = function() {{
+        var buf = origAudio.apply(this, arguments);
+        if (buf && buf.length > 0 && !buf.__gemFarbled) {{
+          try {{
+            var s = _originSeed();
+            var stride = Math.max(1, Math.floor(buf.length / 32));
+            for (var i = 0; i < buf.length; i += stride) {{
+              s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+              var sign = ((s >>> 29) & 1) ? 1 : -1;
+              var mag = (1 + ((s >>> 25) & 7)) * 1e-6;
+              buf[i] = buf[i] + (sign * mag);
+            }}
+            Object.defineProperty(buf, '__gemFarbled', {{ value: true }});
+          }} catch (e) {{}}
+        }}
+        return buf;
+      }};
+    }}
+  }} catch (e) {{}}
+
+  // 6. Block navigator.sendBeacon to known 3rd-party tracker hosts
+  try {{
+    if (navigator && typeof navigator.sendBeacon === 'function') {{
+      var origBeacon = navigator.sendBeacon.bind(navigator);
+      navigator.sendBeacon = function(url, data) {{
+        try {{
+          var u = new URL(String(url), window.location.href);
+          var h = (u.hostname || '').toLowerCase();
+          for (var i = 0; i < TRACKER_DOMAINS.length; i++) {{
+            var d = TRACKER_DOMAINS[i];
+            if (h === d || h.endsWith('.' + d)) return false;
+          }}
+        }} catch (e) {{}}
+        return origBeacon(url, data);
+      }};
+    }}
+  }} catch (e) {{}}
+
+  // 7. Strip <a ping> + enforce rel=noopener on target=_blank + default strict referrer policy
+  function _hardenAnchors(root) {{
+    try {{
+      var links = (root || document).querySelectorAll ? (root || document).querySelectorAll('a[ping], area[ping], a[target="_blank"]') : [];
+      for (var i = 0; i < links.length; i++) {{
+        var a = links[i];
+        if (a.hasAttribute('ping')) a.removeAttribute('ping');
+        if ((a.getAttribute('target') || '').toLowerCase() === '_blank') {{
+          var rel = (a.getAttribute('rel') || '').toLowerCase();
+          if (rel.indexOf('noopener') === -1) a.setAttribute('rel', (rel ? rel + ' ' : '') + 'noopener noreferrer');
+        }}
+      }}
+    }} catch (e) {{}}
+  }}
+  function _ensureReferrerMeta() {{
+    try {{
+      if (document.head && !document.querySelector('meta[name="referrer"]')) {{
+        var m = document.createElement('meta');
+        m.name = 'referrer';
+        m.content = 'strict-origin-when-cross-origin';
+        document.head.appendChild(m);
+      }}
+    }} catch (e) {{}}
+  }}
+  if (document.readyState === 'loading') {{
+    document.addEventListener('DOMContentLoaded', function() {{ _ensureReferrerMeta(); _hardenAnchors(document); }}, {{ once: true }});
+  }} else {{
+    _ensureReferrerMeta();
+    _hardenAnchors(document);
+  }}
+  try {{
+    var mo = new MutationObserver(function(muts) {{
+      for (var i = 0; i < muts.length; i++) {{
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {{
+          if (added[j] && added[j].nodeType === 1) _hardenAnchors(added[j]);
+        }}
+      }}
+    }});
+    if (document.documentElement) mo.observe(document.documentElement, {{ childList: true, subtree: true }});
+  }} catch (e) {{}}
+}})();
+"""
+
+
+def compile_tracker_content_filter(
+    wk_mod: Any,
+    store_dir: Path,
+    *,
+    filter_id: str = "gem-tracker-shield-v1",
+    on_ready: Callable[[Any | None, str | None], None] | None = None,
+) -> Any | None:
+    """Compile the native C++ WebKit2 UserContentFilter asynchronously (or sync via callback)."""
+    if not hasattr(wk_mod, "UserContentFilterStore"):
+        if on_ready is not None:
+            on_ready(None, "UserContentFilterStore unavailable")
+        return None
+    from gi.repository import GLib
+
+    store_dir.mkdir(parents=True, exist_ok=True)
+    store = wk_mod.UserContentFilterStore.new(str(store_dir))
+    payload = GLib.Bytes.new(json.dumps(build_webkit_content_blocker_rules()).encode("utf-8"))
+
+    def _on_saved(st: Any, res: Any) -> None:
+        try:
+            filt = st.save_finish(res)
+            if on_ready is not None:
+                on_ready(filt, None)
+        except Exception as exc:
+            if on_ready is not None:
+                on_ready(None, str(exc))
+
+    store.save(filter_id, payload, None, _on_saved)
+    return store
+
+
+def apply_policy_to_user_content_manager(
+    ucm: Any,
+    wk_mod: Any,
+    policy: BrowserPrivacyPolicy,
+    *,
+    content_filter: Any | None = None,
+    session_seed: int | None = None,
+) -> dict[str, Any]:
+    """Install or clear the document-start privacy UserScript and native C++ tracker filter on a WebView."""
+    out: dict[str, Any] = {
+        "shield_script_installed": False,
+        "tracker_filter_installed": False,
+        "tier": policy.tier.value,
+    }
+    if ucm is None:
+        return out
+    try:
+        ucm.remove_all_scripts()
+    except Exception:
+        pass
+    try:
+        ucm.remove_all_filters()
+    except Exception:
+        pass
+
+    if policy.tier == PrivacyTier.STANDARD:
+        return out
+
+    script_src = build_privacy_shield_user_script(policy, session_seed=session_seed)
+    if script_src and hasattr(wk_mod, "UserScript"):
+        try:
+            us = wk_mod.UserScript.new(
+                script_src,
+                wk_mod.UserContentInjectedFrames.ALL_FRAMES,
+                wk_mod.UserScriptInjectionTime.START,
+                None,
+                None,
+            )
+            ucm.add_script(us)
+            out["shield_script_installed"] = True
+        except Exception:
+            pass
+
+    if content_filter is not None and hasattr(ucm, "add_filter"):
+        try:
+            ucm.add_filter(content_filter)
+            out["tracker_filter_installed"] = True
+        except Exception:
+            pass
+    return out
+
