@@ -61,9 +61,21 @@ ALLOWED_PEER_AIRCRAFT: dict[str, int] = {
     "fa18e": 2,
 }
 
-ALLOWED_BUILD_KINDS: tuple[str, ...] = (
-    "bio_dome",
+COLONY_MODULE_KINDS: tuple[str, ...] = (
+    "habitat_dome",
+    "fusion_reactor",
+    "starport_pad",
+    "hydroponics_bay",
+    "comm_relay",
     "obsidian_spire",
+    "quantum_beacon",
+    "lounge_plaza",
+    "bio_dome",
+    "shield_emitter",
+)
+
+ALLOWED_BUILD_KINDS: tuple[str, ...] = (
+    *COLONY_MODULE_KINDS,
     "fire_bowl",
     "holo_orrery",
     "quantum_crystal",
@@ -472,6 +484,7 @@ class SharedCosmosMultiplayerHub:
         self._lock = threading.RLock()
         self._limiter = TokenBucketLimiter()
         self.skymesh: Any = None
+        self.open_world: Any = None
         self._worlds_dir = worlds_dir or (Path.home() / ".local" / "share" / "gem-vtg" / "worlds")
         self._on_world_prop = on_world_prop
         self._on_world_switch = on_world_switch
@@ -500,6 +513,18 @@ class SharedCosmosMultiplayerHub:
         self._seed_world_builds(self.active_world_id)
         if self.ai_friends_enabled:
             self.spawn_ai_friends(include_sisters=False)
+
+    def attach_open_world(self, open_world: Any) -> None:
+        with self._lock:
+            self.open_world = open_world
+
+    def peers_dict(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            return {pid: dict(p) for pid, p in self._peers.items()}
+
+    @property
+    def peers(self) -> dict[str, dict[str, Any]]:
+        return self.peers_dict()
 
     # ------------------------------------------------------------------
     # Persistent Custom Worlds Storage (~/.local/share/gem-vtg/worlds/)
@@ -584,14 +609,27 @@ class SharedCosmosMultiplayerHub:
             # Default scenic spawn offset around player
             idx = len(self._peers)
             ang = idx * 1.15
-            x0 = _clamp_finite(req.get("x", math.cos(ang) * 5.2), -28.0, 28.0)
-            y0 = _clamp_finite(req.get("y", 0.8 + (idx % 3) * 0.65), -8.0, 14.0)
-            z0 = _clamp_finite(req.get("z", -7.5 - (idx % 4) * 1.8), -36.0, -2.5)
+            on_foot = bool(req.get("on_foot", False))
+            if on_foot:
+                x0 = _clamp_finite(req.get("x", math.cos(ang) * 4.5), -48.0, 48.0)
+                y0 = _clamp_finite(req.get("y", 0.0), -8.0, 32.0)
+                z0 = _clamp_finite(req.get("z", math.sin(ang) * 4.5), -48.0, 48.0)
+            else:
+                x0 = _clamp_finite(req.get("x", math.cos(ang) * 5.2), -28.0, 28.0)
+                y0 = _clamp_finite(req.get("y", 0.8 + (idx % 3) * 0.65), -8.0, 14.0)
+                z0 = _clamp_finite(req.get("z", -7.5 - (idx % 4) * 1.8), -36.0, -2.5)
+            body_id = _slugify(str(req.get("body_id") or "")) if req.get("body_id") else ""
+            colony_id = _sanitize_text(req.get("colony_id") or "", 48)
+            sector = _sanitize_text(req.get("sector") or "", 64)
             rec = {
                 "peer_id": peer_id,
                 "name": name,
                 "callsign": callsign,
                 "kind": kind,
+                "on_foot": on_foot,
+                "body_id": body_id,
+                "colony_id": colony_id,
+                "sector": sector,
                 "gender": str(req.get("gender") or "female"),
                 "country_of_origin": str(req.get("country_of_origin") or "United States of America"),
                 "country_code": str(req.get("country_code") or "USA"),
@@ -612,9 +650,11 @@ class SharedCosmosMultiplayerHub:
                 "prev_x": x0, "prev_y": y0, "prev_z": z0,
                 "vx": 0.0, "vy": 0.0, "vz": 0.0,
                 "prev_vx": 0.0, "prev_vy": 0.0, "prev_vz": 0.0,
-                "yaw": -0.20, "pitch": 0.16, "roll": 0.0,
-                "throttle": 0.72,
-                "emote": "fly",
+                "yaw": _clamp_finite(req.get("yaw", 0.0 if on_foot else -0.20), -3.2, 3.2, -0.20),
+                "pitch": _clamp_finite(req.get("pitch", 0.0 if on_foot else 0.16), -1.5, 1.5, 0.16),
+                "roll": _clamp_finite(req.get("roll", 0.0), -2.2, 2.2, 0.0),
+                "throttle": _clamp_finite(req.get("throttle", 0.0 if on_foot else 0.72), 0.0, 1.0, 0.72),
+                "emote": _sanitize_text(req.get("emote") or ("idle" if on_foot else "fly"), 16),
                 "is_builtin_ai": bool(req.get("is_builtin_ai", False)),
                 "orbit_params": dict(req.get("orbit_params") or {}),
                 "last_seen": now,
@@ -655,9 +695,22 @@ class SharedCosmosMultiplayerHub:
                 return {"ok": False, "error": "unknown_peer"}
             now = time.monotonic()
             dt = max(0.02, min(1.5, now - float(p["last_update_t"])))
-            nx = _clamp_finite(req.get("x", p["x"]), -28.0, 28.0, p["x"])
-            ny = _clamp_finite(req.get("y", p["y"]), -8.0, 14.0, p["y"])
-            nz = _clamp_finite(req.get("z", p["z"]), -36.0, -2.5, p["z"])
+            on_foot = bool(req.get("on_foot", p.get("on_foot", False)))
+            p["on_foot"] = on_foot
+            if "body_id" in req and req["body_id"]:
+                p["body_id"] = _slugify(str(req["body_id"]))
+            if "colony_id" in req:
+                p["colony_id"] = _sanitize_text(req.get("colony_id") or "", 48)
+            if "sector" in req:
+                p["sector"] = _sanitize_text(req.get("sector") or "", 64)
+            if on_foot:
+                nx = _clamp_finite(req.get("x", p["x"]), -48.0, 48.0, p["x"])
+                ny = _clamp_finite(req.get("y", p["y"]), -8.0, 32.0, p["y"])
+                nz = _clamp_finite(req.get("z", p["z"]), -48.0, 48.0, p["z"])
+            else:
+                nx = _clamp_finite(req.get("x", p["x"]), -28.0, 28.0, p["x"])
+                ny = _clamp_finite(req.get("y", p["y"]), -8.0, 14.0, p["y"])
+                nz = _clamp_finite(req.get("z", p["z"]), -36.0, -2.5, p["z"])
             p["prev_x"], p["prev_y"], p["prev_z"] = p["x"], p["y"], p["z"]
             p["prev_vx"], p["prev_vy"], p["prev_vz"] = p["vx"], p["vy"], p["vz"]
             p["vx"] = _clamp_finite(req.get("vx", (nx - p["x"]) / dt), -24.0, 24.0)
@@ -667,7 +720,7 @@ class SharedCosmosMultiplayerHub:
             p["yaw"] = _clamp_finite(req.get("yaw", p["yaw"]), -3.2, 3.2, p["yaw"])
             p["pitch"] = _clamp_finite(req.get("pitch", p["pitch"]), -1.5, 1.5, p["pitch"])
             p["roll"] = _clamp_finite(req.get("roll", p["roll"]), -2.2, 2.2, p["roll"])
-            p["throttle"] = _clamp_finite(req.get("throttle", p["throttle"]), 0.1, 1.0, p["throttle"])
+            p["throttle"] = _clamp_finite(req.get("throttle", p["throttle"]), 0.0 if on_foot else 0.1, 1.0, p["throttle"])
             if "aircraft_id" in req:
                 aid = str(req["aircraft_id"]).strip().lower()
                 if aid in ALLOWED_PEER_AIRCRAFT:
@@ -693,17 +746,24 @@ class SharedCosmosMultiplayerHub:
             bid = _sanitize_text(req.get("build_id") or f"prop_{len(self._builds):02d}_{secrets.token_hex(2)}", 28)
             in_ts = int(req.get("lamport_ts") or 0)
             self._lamport_clock = max(self._lamport_clock, in_ts) + 1
-            rec = {
+            rec: dict[str, Any] = {
                 "build_id": bid,
                 "kind": kind,
-                "x": round(_clamp_finite(req.get("x", 0.0), -20.0, 20.0), 2),
-                "y": round(_clamp_finite(req.get("y", 0.0), 0.0, 6.0), 2),
-                "z": round(_clamp_finite(req.get("z", 6.0), -20.0, 20.0), 2),
+                "x": round(_clamp_finite(req.get("x", 0.0), -44.0, 44.0), 2),
+                "y": round(_clamp_finite(req.get("y", 0.0), 0.0, 12.0), 2),
+                "z": round(_clamp_finite(req.get("z", 6.0), -44.0, 44.0), 2),
+                "yaw": round(_clamp_finite(req.get("yaw", 0.0), -3.2, 3.2), 3),
                 "scale": round(_clamp_finite(req.get("scale", 1.15), 0.45, 2.2, 1.15), 2),
                 "color_idx": int(req.get("color_idx", self._lamport_clock % 3)) % 3,
                 "builder": builder,
                 "lamport_ts": self._lamport_clock,
             }
+            if req.get("body_id"):
+                rec["body_id"] = _slugify(str(req["body_id"]))
+            if req.get("colony_id"):
+                rec["colony_id"] = _sanitize_text(req["colony_id"], 48)
+            if req.get("hlc_ms") is not None:
+                rec["hlc_ms"] = int(req["hlc_ms"])
             # CRDT LWW merge (M46): higher (lamport_ts, builder) wins deterministically!
             existing = self._builds.get(bid)
             if existing is None or (rec["lamport_ts"], rec["builder"]) >= (existing["lamport_ts"], existing["builder"]):
@@ -1059,6 +1119,11 @@ class SharedCosmosMultiplayerHub:
                     "y": round(float(p["y"]), 2),
                     "z": round(float(p["z"]), 2),
                     "yaw": round(float(p["yaw"]), 3),
+                    "on_foot": bool(p.get("on_foot", False)),
+                    "body_id": str(p.get("body_id") or ""),
+                    "colony_id": str(p.get("colony_id") or ""),
+                    "sector": str(p.get("sector") or ""),
+                    "emote": str(p.get("emote") or "fly"),
                 }
                 for p in sorted(self._peers.values(), key=lambda r: (0 if r["kind"] == "human" else 1, r["peer_id"]))
             ]
@@ -1150,7 +1215,7 @@ class MultiplayerJoinClient:
 # ============================================================================
 def render_multiplayer_browser_html(token: str) -> str:
     """Single-file zero-CDN Obsidian browser multiplayer cockpit, radar, chat & world builder."""
-    safe_tok = html.escape(str(token or ""), quote=True)
+    safe_tok = json.dumps(str(token or "")).replace("</", "<\\/")
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1254,9 +1319,46 @@ canvas{{width:100%;height:320px;background:#070A12;border-radius:10px;border:1px
       <button id="btnSendChat">Send</button>
     </div>
   </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>5. Galactic World &amp; 361,119 Catalog Search + EVA</h2>
+      <div id="owBodyActive" class="muted">Active Body: Earth KEDW · Catalog 361,119 Objects</div>
+      <div class="row">
+        <input id="inpOwSearch" placeholder="Search 361,119 stars, exoplanets, NGC, moons..." maxlength="64" style="flex:1"/>
+        <button class="ghost" onclick="searchCatalog()">Search</button>
+        <button class="rose" id="btnEvaToggle" data-on-foot="0" onclick="toggleEva()">[E] Disembark On Foot</button>
+      </div>
+      <div id="owCatalogList" class="list"></div>
+      <h2>Galactic Colony Builder (10 Modules)</h2>
+      <div class="row">
+        <input id="inpColonyName" placeholder="Colony Name (optional)" maxlength="40" style="flex:1"/>
+      </div>
+      <div class="row">
+        <button onclick="buildColonyModule('habitat_dome')">+ Habitat Dome</button>
+        <button onclick="buildColonyModule('fusion_reactor')">+ Fusion Reactor</button>
+        <button onclick="buildColonyModule('starport_pad')">+ Starport Pad</button>
+        <button onclick="buildColonyModule('hydroponics_bay')">+ Hydroponics</button>
+        <button class="ghost" onclick="buildColonyModule('comm_relay')">+ Comm Relay</button>
+        <button class="ghost" onclick="buildColonyModule('obsidian_spire')">+ Obsidian Spire</button>
+        <button class="ghost" onclick="buildColonyModule('quantum_beacon')">+ Quantum Beacon</button>
+        <button class="ghost" onclick="buildColonyModule('lounge_plaza')">+ Lounge Plaza</button>
+        <button class="rose" onclick="buildColonyModule('bio_dome')">+ Bio-Dome</button>
+        <button class="rose" onclick="buildColonyModule('shield_emitter')">+ Shield Emitter</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>6. Galactic Player &amp; Colony Directory</h2>
+      <div class="muted">1-Click Meet to warp face-to-face on planet surfaces, or Visit any star colony</div>
+      <div id="owPlayerList" class="list"></div>
+      <h2>Active Star Colonies</h2>
+      <div id="owColonyList" class="list"></div>
+    </div>
+  </div>
 </div>
 <script>
-const TOKEN = "{safe_tok}";
+const TOKEN = {safe_tok};
 let peerId = "", me = {{x: 0.0, y: 1.2, z: -8.0, yaw: -0.2}}, snap = null;
 
 async function api(path, body) {{
@@ -1397,8 +1499,106 @@ async function refresh() {{
     drawRadar();
   }} catch (e) {{}}
 }}
+
+async function searchCatalog() {{
+  try {{
+    const q = document.getElementById('inpOwSearch').value.trim();
+    const res = await api('/api/openworld/bodies?q=' + encodeURIComponent(q) + '&limit=12');
+    const box = document.getElementById('owCatalogList'); box.innerHTML = '';
+    const rows = res.bodies || [];
+    for (const b of rows) {{
+      const d = document.createElement('div'); d.className = 'pill';
+      const s = document.createElement('span');
+      s.textContent = b.name + ' (' + Number(b.g_surf_m_s2 || 9.81).toFixed(2) + 'm/s2, ' + Math.round(Number(b.temp_k || 288)) + 'K)';
+      const btn = document.createElement('button'); btn.textContent = 'Visit';
+      btn.onclick = () => visitBody(b.body_id || b.catalog_uid || b.name);
+      d.append(s, btn); box.appendChild(d);
+    }}
+  }} catch (e) {{}}
+}}
+
+async function visitBody(target) {{
+  await api('/api/openworld/visit', {{body: target}});
+  refreshOpenWorld();
+}}
+
+async function toggleEva() {{
+  const btn = document.getElementById('btnEvaToggle');
+  const act = (btn.dataset.onFoot === '1') ? 'board' : 'disembark';
+  await api('/api/openworld/eva', {{action: act}});
+  refreshOpenWorld();
+}}
+
+async function buildColonyModule(modKind) {{
+  const bEl = document.getElementById('owBodyActive');
+  const bodyId = (bEl && bEl.dataset.bodyId) ? bEl.dataset.bodyId : 'earth_kedw';
+  const ang = Math.random() * Math.PI * 2, rad = 8.0 + Math.random() * 14.0;
+  await api('/api/openworld/colonize', {{
+    body: bodyId,
+    name: document.getElementById('inpColonyName').value.trim(),
+    module: modKind,
+    x: +(Math.cos(ang) * rad).toFixed(1),
+    z: +(Math.sin(ang) * rad).toFixed(1)
+  }});
+  refreshOpenWorld();
+}}
+
+async function meetPilot(callsign) {{
+  await api('/api/openworld/meet', {{callsign}});
+  refreshOpenWorld();
+}}
+
+async function refreshOpenWorld() {{
+  try {{
+    const [st, cols, pls] = await Promise.all([
+      api('/api/openworld/status'),
+      api('/api/openworld/colonies'),
+      api('/api/openworld/players')
+    ]);
+    if (st && st.ok !== false) {{
+      const b = st.active_body || {{}};
+      const bEl = document.getElementById('owBodyActive');
+      if (bEl) {{
+        bEl.dataset.bodyId = b.body_id || 'earth_kedw';
+        bEl.textContent = (b.name || 'Earth KEDW') + ' | g=' + Number(b.g_surf_m_s2 || 9.81).toFixed(2) + 'm/s2 | ' + (b.atmo_desc || 'N2/O2') + ' | Catalog ' + (st.catalog_total || 361119);
+      }}
+      const btn = document.getElementById('btnEvaToggle');
+      if (btn) {{
+        const onF = !!(st.eva && st.eva.on_foot);
+        btn.dataset.onFoot = onF ? '1' : '0';
+        btn.textContent = onF ? '[E] Board Parked Jet' : '[E] Disembark On Foot';
+      }}
+    }}
+    if (cols && Array.isArray(cols.colonies)) {{
+      const cl = document.getElementById('owColonyList'); cl.innerHTML = '';
+      for (const c of cols.colonies) {{
+        const d = document.createElement('div'); d.className = 'pill';
+        const s = document.createElement('span');
+        s.textContent = (c.name || c.body_name) + ' [' + c.tier + '] · Hab ' + Math.round(Number(c.habitability_score || 0)) + '% · Pop ' + (c.population_cap || 0);
+        const btn = document.createElement('button'); btn.className = 'ghost'; btn.textContent = 'Visit';
+        btn.onclick = () => visitBody(c.body_id);
+        d.append(s, btn); cl.appendChild(d);
+      }}
+    }}
+    if (pls && Array.isArray(pls.players)) {{
+      const pl = document.getElementById('owPlayerList'); pl.innerHTML = '';
+      for (const p of pls.players) {{
+        const d = document.createElement('div'); d.className = 'pill';
+        const s = document.createElement('span');
+        s.textContent = p.callsign + ' @ ' + (p.body_id || 'flight') + (p.on_foot ? ' [EVA]' : ' [FLIGHT]');
+        s.style.color = p.accent_hex || '#60A5FA';
+        const btn = document.createElement('button'); btn.className = 'rose'; btn.textContent = 'Meet';
+        btn.onclick = () => meetPilot(p.callsign);
+        d.append(s, btn); pl.appendChild(d);
+      }}
+    }}
+  }} catch (e) {{}}
+}}
 setInterval(refresh, 650);
+setInterval(refreshOpenWorld, 1200);
 refresh();
+refreshOpenWorld();
+searchCatalog();
 </script>
 </body>
 </html>"""

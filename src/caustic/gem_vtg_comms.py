@@ -323,12 +323,27 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
     if not parts:
         return None
     cmd = parts[0].lower()
-    arg = " ".join(parts[1:]).strip().lower()
+    raw_arg = " ".join(parts[1:]).strip()
+    arg = raw_arg.lower()
+    if cmd == "meet":
+        return {"action": "openworld_meet", "callsign": raw_arg}
+    if cmd == "board":
+        return {"action": "openworld_board"}
+    if cmd == "exit":
+        return {"action": "openworld_exit"}
+    if cmd in ("goto", "visit"):
+        return {"action": "openworld_goto", "target": raw_arg}
+    if cmd == "colonize":
+        return {"action": "openworld_colonize", "name": raw_arg}
+    if cmd == "colonies":
+        return {"action": "openworld_colonies"}
+    if cmd == "players":
+        return {"action": "openworld_players"}
     if cmd in ("walk", "hangout", "foot", "promenade"):
         return {"action": "mode", "mode": "hangout_walk", "site": arg}
-    if cmd in ("fly", "board", "cockpit", "launch", "solar"):
+    if cmd in ("fly", "cockpit", "launch", "solar"):
         return {"action": "mode", "mode": "solar_flight"}
-    if cmd in ("home", "meet", "trappist", "observatory"):
+    if cmd in ("home", "trappist", "observatory"):
         return {"action": "home_hangout" if arg in ("walk", "hangout") else "home"}
     if cmd in ("mars", "colony", "jezero"):
         return {"action": "mars_hangout" if arg in ("walk", "hangout") else "mars_colony"}
@@ -500,7 +515,7 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "unified_toggle", "value": arg}
     if cmd in ("odyssey", "grandtour", "cosmos"):
         return {"action": "odyssey_toggle", "value": arg}
-    if cmd in ("action", "go", "board", "disembark", "enter"):
+    if cmd in ("action", "go", "disembark", "enter"):
         return {"action": "unified_action"}
     if cmd in ("dock", "rendezvous", "cwh", "stationdock"):
         return {"action": "dock_station", "target": arg}
@@ -823,7 +838,7 @@ class VtgCommsHub:
                 sender="Comms",
                 callsign="SYS",
                 channel=self.active_channel,
-                text="Commands: /6dof /arcade /kedw /chute /unstart /teb /sr71 /dogfight /mig41 /f35x /fbw /weapon /fire /helmet /walk /fly /photo",
+                text="Commands: /goto <body|star> /exit /board /meet <callsign> /colonize [name] /colonies /players /walk /fly /6dof /kedw /sr71 /mig41 /f35x /photo",
                 accent_rgb=(0.58, 0.84, 1.0),
                 via="system",
             )

@@ -115,6 +115,10 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "toggle_friends",
         "invite_sisters",
         "cycle_world",
+        "openworld_visit",
+        "openworld_eva",
+        "openworld_colonize",
+        "openworld_meet",
     }
 )
 
@@ -2023,6 +2027,7 @@ class VtgPhoneControllerServer:
         get_telemetry: Callable[[], Mapping[str, Any]] | None = None,
         multiplayer_hub: Any = None,
         skymesh_node: Any = None,
+        open_world: Any = None,
     ) -> None:
         self._bind_host = str(bind_host)
         self._preferred_port = int(preferred_port)
@@ -2031,6 +2036,7 @@ class VtgPhoneControllerServer:
         self._get_telemetry = get_telemetry
         self._mp_hub = multiplayer_hub
         self._skymesh = skymesh_node
+        self._open_world = open_world
 
         self._token: str = secrets.token_urlsafe(12)
         self._lan_ip: str = detect_lan_ipv4()
@@ -2078,6 +2084,9 @@ class VtgPhoneControllerServer:
         self._vr_sync_enabled: bool = True
         self._vr_last_mono: float = 0.0
         self._vr_packets_rx: int = 0
+
+    def attach_open_world(self, open_world: Any) -> None:
+        self._open_world = open_world
 
     @property
     def token(self) -> str:
@@ -2688,6 +2697,198 @@ class VtgPhoneControllerServer:
                         res_m = {"ok": False, "error": "unknown_mesh_endpoint"}
                     code_s = "200 OK" if res_m.get("ok") else "400 Bad Request"
                     out = json.dumps(res_m, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, code_s, out, content_type="application/json")
+                    return
+
+            # 3E. VTG v16.0 Fail-Closed Open-World Universe API (/api/openworld/*)
+            if path.startswith("/api/openworld/"):
+                if not self._token_ok(q_tok):
+                    self._send_http(conn, "403 Forbidden", b'{"ok":false,"error":"forbidden"}', content_type="application/json")
+                    return
+                ow = self._open_world if self._open_world is not None else getattr(self._mp_hub, "open_world", None)
+                if ow is None:
+                    self._send_http(conn, "503 Service Unavailable", b'{"ok":false,"error":"openworld_disabled"}', content_type="application/json")
+                    return
+                if method == "GET" and path == "/api/openworld/status":
+                    st_ow = ow.status() if hasattr(ow, "status") else ow.get_status()
+                    if isinstance(st_ow, Mapping) and "ok" not in st_ow:
+                        st_ow = {"ok": True, **dict(st_ow)}
+                    out = json.dumps(st_ow, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, "200 OK", out, content_type="application/json")
+                    return
+                if method == "GET" and path == "/api/openworld/bodies":
+                    q_s = (qs.get("q") or [""])[0]
+                    sc_raw = (qs.get("scale") or [""])[0].strip()
+                    sc_i = int(sc_raw) if sc_raw.lstrip("-").isdigit() else None
+                    lim_raw = (qs.get("limit") or ["24"])[0].strip()
+                    lim_i = max(1, min(100, int(lim_raw) if lim_raw.isdigit() else 24))
+                    bodies = ow.search_bodies(q_s, scale=sc_i, limit=lim_i) if hasattr(ow, "search_bodies") else []
+                    out = json.dumps({"ok": True, "count": len(bodies), "bodies": bodies}, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, "200 OK", out, content_type="application/json")
+                    return
+                if method == "GET" and path == "/api/openworld/colonies":
+                    b_filt = (qs.get("body") or [""])[0].strip() or None
+                    cols = ow.list_colonies(body_id=b_filt) if hasattr(ow, "list_colonies") else []
+                    out = json.dumps({"ok": True, "count": len(cols), "colonies": cols}, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, "200 OK", out, content_type="application/json")
+                    return
+                if method == "GET" and path == "/api/openworld/players":
+                    pls = ow.list_players() if hasattr(ow, "list_players") else []
+                    out = json.dumps({"ok": True, "count": len(pls), "players": pls}, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, "200 OK", out, content_type="application/json")
+                    return
+                if method == "POST":
+                    try:
+                        raw_cl = headers.get("content-length")
+                        clen = int(raw_cl) if raw_cl is not None else 0
+                    except (TypeError, ValueError):
+                        self._send_http(conn, "400 Bad Request", b'{"ok":false,"error":"invalid_content_length"}', content_type="application/json")
+                        return
+                    if clen < 0 or clen > 65536:
+                        self._send_http(conn, "400 Bad Request", b'{"ok":false,"error":"invalid_content_length"}', content_type="application/json")
+                        return
+                    body_b = bytearray(rest)
+                    while len(body_b) < clen:
+                        ch = conn.recv(min(4096, clen - len(body_b)))
+                        if not ch:
+                            break
+                        body_b.extend(ch)
+                    if len(body_b) < clen:
+                        self._send_http(conn, "400 Bad Request", b'{"ok":false,"error":"incomplete_body"}', content_type="application/json")
+                        return
+                    try:
+                        def _reject_nan(tok_nan: str) -> Any:
+                            raise ValueError(f"non_finite:{tok_nan}")
+
+                        msg = json.loads(
+                            bytes(body_b[:clen]).decode("utf-8", errors="strict"),
+                            parse_constant=_reject_nan,
+                        )
+                        if not isinstance(msg, dict):
+                            raise ValueError("json_not_object")
+                    except Exception:
+                        self._send_http(conn, "400 Bad Request", b'{"ok":false,"error":"invalid_json"}', content_type="application/json")
+                        return
+
+                    def _parse_opt_float(val: Any) -> tuple[bool, float | None]:
+                        if val is None:
+                            return (True, None)
+                        if isinstance(val, bool) or not isinstance(val, (int, float)):
+                            try:
+                                if isinstance(val, str):
+                                    fval = float(val)
+                                else:
+                                    return (False, None)
+                            except (TypeError, ValueError):
+                                return (False, None)
+                        else:
+                            fval = float(val)
+                        if not math.isfinite(fval):
+                            return (False, None)
+                        return (True, fval)
+
+                    sm = self._skymesh if self._skymesh is not None else getattr(self._mp_hub, "skymesh", None)
+                    if path == "/api/openworld/visit":
+                        tgt = str(msg.get("body") or msg.get("body_id") or msg.get("target") or "").strip()
+                        res_ow = ow.visit_body(tgt) if hasattr(ow, "visit_body") else {"ok": False, "error": "unsupported"}
+                    elif path == "/api/openworld/eva":
+                        act_e = str(msg.get("action") or "disembark").strip().lower()
+                        if hasattr(ow, "handle_eva_http"):
+                            res_ow = ow.handle_eva_http(msg)
+                        elif act_e in ("board", "embark"):
+                            res_ow = ow.board() if hasattr(ow, "board") else {"ok": False, "error": "unsupported"}
+                        elif act_e in ("disembark", "exit"):
+                            ac_id = str(msg.get("aircraft_id") or "").strip() or None
+                            res_ow = ow.disembark(aircraft_id=ac_id) if hasattr(ow, "disembark") else {"ok": False, "error": "unsupported"}
+                        elif act_e == "emote" and hasattr(ow, "set_eva_state"):
+                            res_ow = ow.set_eva_state(emote=str(msg.get("emote") or "wave"))
+                        elif act_e == "jump" and hasattr(ow, "set_eva_state"):
+                            res_ow = ow.set_eva_state(jump=True)
+                        elif act_e == "move" and hasattr(ow, "set_eva_state"):
+                            ok_x, fx = _parse_opt_float(msg.get("x", 0.0))
+                            ok_y, fy = _parse_opt_float(msg.get("y", 0.0))
+                            ok_z, fz = _parse_opt_float(msg.get("z", 0.0))
+                            ok_w, fw = _parse_opt_float(msg.get("yaw", 0.0))
+                            if not (ok_x and ok_y and ok_z and ok_w) or fx is None or fy is None or fz is None or fw is None:
+                                self._send_http(conn, "400 Bad Request", b'{"ok":false,"error":"invalid_number"}', content_type="application/json")
+                                return
+                            res_ow = ow.set_eva_state(x=fx, y=fy, z=fz, yaw=fw)
+                        else:
+                            res_ow = {"ok": False, "error": "unknown_eva_action"}
+                        if res_ow.get("ok") and sm is not None and hasattr(sm, "broadcast_eva_pose"):
+                            eva_d = res_ow.get("eva")
+                            if not isinstance(eva_d, Mapping):
+                                ep_obj = getattr(ow, "eva_pose", None)
+                                eva_d = ep_obj.to_dict() if hasattr(ep_obj, "to_dict") else {}
+                            try:
+                                sm.broadcast_eva_pose(
+                                    x=float(eva_d.get("x", 0.0)),
+                                    y=float(eva_d.get("y", 0.0)),
+                                    z=float(eva_d.get("z", 0.0)),
+                                    yaw=float(eva_d.get("yaw", 0.0)),
+                                    pitch=float(eva_d.get("pitch", 0.0)),
+                                    on_foot=bool(eva_d.get("on_foot", False)),
+                                    body_id=str(eva_d.get("body_id") or getattr(getattr(ow, "active_body", None), "body_id", "")),
+                                    aircraft_id=str(eva_d.get("aircraft_id") or "f35x"),
+                                    emote=str(eva_d.get("emote") or "idle"),
+                                )
+                            except Exception:
+                                pass
+                    elif path == "/api/openworld/colonize":
+                        b_arg = str(msg.get("body") or msg.get("body_id") or "").strip() or None
+                        n_arg = str(msg.get("name") or "").strip() or None
+                        m_arg = str(msg.get("module") or msg.get("kind") or "habitat_dome").strip()
+                        bld_arg = str(msg.get("builder") or "").strip() or None
+                        ok_x, x_arg = _parse_opt_float(msg["x"]) if "x" in msg else (True, None)
+                        ok_z, z_arg = _parse_opt_float(msg["z"]) if "z" in msg else (True, None)
+                        if not (ok_x and ok_z):
+                            self._send_http(conn, "400 Bad Request", b'{"ok":false,"error":"invalid_number"}', content_type="application/json")
+                            return
+                        res_ow = ow.colonize_body(
+                            body=b_arg,
+                            name=n_arg,
+                            module=m_arg,
+                            x=x_arg,
+                            z=z_arg,
+                            builder=bld_arg,
+                        ) if hasattr(ow, "colonize_body") else {"ok": False, "error": "unsupported"}
+                        if res_ow.get("ok") and sm is not None:
+                            try:
+                                if res_ow.get("colony") and hasattr(sm, "send_colony_sync"):
+                                    sm.send_colony_sync(res_ow["colony"])
+                                crdt_fn = getattr(sm, "send_crdt_build", None) or getattr(sm, "broadcast_crdt_build", None)
+                                if res_ow.get("module") and callable(crdt_fn):
+                                    mod_d = dict(res_ow["module"])
+                                    if res_ow.get("colony"):
+                                        mod_d.setdefault("colony_id", res_ow["colony"].get("colony_id", ""))
+                                        mod_d.setdefault("body_id", res_ow["colony"].get("body_id", ""))
+                                    crdt_fn(mod_d)
+                            except Exception:
+                                pass
+                    elif path == "/api/openworld/meet":
+                        cs = str(msg.get("callsign") or msg.get("pilot") or msg.get("peer_id") or "").strip()
+                        res_ow = ow.meet_pilot(cs) if hasattr(ow, "meet_pilot") else {"ok": False, "error": "unsupported"}
+                        if res_ow.get("ok") and sm is not None and hasattr(sm, "broadcast_eva_pose"):
+                            eva_d = res_ow.get("eva")
+                            if isinstance(eva_d, Mapping):
+                                try:
+                                    sm.broadcast_eva_pose(
+                                        x=float(eva_d.get("x", 0.0)),
+                                        y=float(eva_d.get("y", 0.0)),
+                                        z=float(eva_d.get("z", 0.0)),
+                                        yaw=float(eva_d.get("yaw", 0.0)),
+                                        pitch=float(eva_d.get("pitch", 0.0)),
+                                        on_foot=bool(eva_d.get("on_foot", True)),
+                                        body_id=str(eva_d.get("body_id") or ""),
+                                        aircraft_id=str(eva_d.get("aircraft_id") or "f35x"),
+                                        emote=str(eva_d.get("emote") or "idle"),
+                                    )
+                                except Exception:
+                                    pass
+                    else:
+                        res_ow = {"ok": False, "error": "unknown_openworld_endpoint"}
+                    code_s = "200 OK" if res_ow.get("ok") else "400 Bad Request"
+                    out = json.dumps(res_ow, ensure_ascii=True, allow_nan=False).encode("utf-8")
                     self._send_http(conn, code_s, out, content_type="application/json")
                     return
 

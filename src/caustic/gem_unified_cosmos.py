@@ -78,18 +78,31 @@ GRAND_ODYSSEY_SEQUENCE: tuple[dict[str, Any], ...] = (
     {"mode": "universe_explore",  "landmark": "trappist_1e",       "label": "12/12 4D Spacetime Universe -> TRAPPIST-1 e",  "dwell_s": 8.0},
 )
 
-# Map landing body -> corresponding walkable hangout site
+# Map landing body -> corresponding walkable hangout site geometry fallback
 BODY_TO_HANGOUT_SITE: dict[str, str] = {
     "mars": "mars_aether_plaza",
+    "mars_jezero": "mars_aether_plaza",
     "trappist_1e": "trappist_1e_promenade",
     "earth": "aetherion_skydeck",
+    "earth_kedw": "aetherion_skydeck",
     "moon": "aetherion_skydeck",
+    "moon_tranquility": "trappist_1e_promenade",
     "europa": "trappist_1e_promenade",
     "titan": "mars_aether_plaza",
     "io": "mars_aether_plaza",
     "enceladus": "trappist_1e_promenade",
     "mercury": "mars_aether_plaza",
     "ganymede": "trappist_1e_promenade",
+    "proxima_centauri_b": "trappist_1e_promenade",
+    "kepler_186f": "trappist_1e_promenade",
+    "kepler_442b": "trappist_1e_promenade",
+    "55_cancri_e": "mars_aether_plaza",
+    "alpha_centauri_station": "aetherion_skydeck",
+    "sirius_prime": "aetherion_skydeck",
+    "vega_ring": "aetherion_skydeck",
+    "orion_nebula_citadel": "trappist_1e_promenade",
+    "sgr_a_halo": "aetherion_skydeck",
+    "andromeda_m31_spire": "aetherion_skydeck",
 }
 
 HANGOUT_SITE_TO_BODY: dict[str, str] = {
@@ -239,6 +252,7 @@ class UnifiedCosmosOrchestrator:
         bh_snap: Mapping[str, Any],
         uni_snap: Mapping[str, Any],
         spacetime_snap: Mapping[str, Any],
+        weight_on_wheels: bool = False,
     ) -> dict[str, Any] | None:
         """Advance seamless transition state, update [E] contextual prompt & 4D Mars, and emit any auto-transition."""
         dt_c = max(0.001, min(0.25, float(dt)))
@@ -276,19 +290,32 @@ class UnifiedCosmosOrchestrator:
         auto_cmd: dict[str, Any] | None = None
         can_auto = self.enabled and self.auto_transitions and (self.cooldown_s <= 0.0) and (not self.odyssey_active)
 
-        if cam_mode == 13:  # Walk & Hangout
+        if cam_mode == 13:  # Walk & Hangout (EVA On-Foot)
             site_id = str(hangout_snap.get("site_id") or "trappist_1e_promenade")
             p = hangout_snap.get("pos") or [0.0, 0.0, 0.0]
             ship = hangout_snap.get("ship_pos") or [-13.5, 0.0, -3.0]
             dist_ship = math.hypot(float(p[0]) - float(ship[0]), float(p[2]) - float(ship[2]))
-            body_out = HANGOUT_SITE_TO_BODY.get(site_id, "earth")
+            raw_bid = str(hangout_snap.get("body_id") or "").strip()
+            has_ow_biome = bool(hangout_snap.get("open_world_biome"))
+            if raw_bid and raw_bid != site_id:
+                body_out = raw_bid
+            else:
+                body_out = HANGOUT_SITE_TO_BODY.get(site_id, "earth")
             self.last_body = body_out
-            if site_id == "aetherion_skydeck":
+            if site_id == "aetherion_skydeck" and not has_ow_biome:
                 self._current_prompt = {
                     "key": "E",
                     "label": f"BOARD {aircraft_short} & UNDOCK SPACE STATION" if dist_ship < 14.0 else f"WALK TO PAD ({dist_ship:.0f}m) OR [E] BOARD {aircraft_short}",
                     "target_mode": "space_station",
                     "kwargs": {"host": "earth_leo"},
+                    "ready": True,
+                }
+            elif body_out in ("earth_kedw", "earth") and has_ow_biome:
+                self._current_prompt = {
+                    "key": "E",
+                    "label": f"BOARD {aircraft_short} AT KEDW RUNWAY 22L" if dist_ship < 14.0 else f"WALK TO {aircraft_short} ({dist_ship:.0f}m) · [E] BOARD",
+                    "target_mode": "cockpit",
+                    "kwargs": {"body": body_out},
                     "ready": True,
                 }
             else:
@@ -311,32 +338,40 @@ class UnifiedCosmosOrchestrator:
                     "key": "E",
                     "label": f"DISEMBARK & WALK {body_id.upper()} COLONY",
                     "target_mode": "hangout_walk",
-                    "kwargs": {"site": h_site},
+                    "kwargs": {"site": h_site, "body": body_id},
                     "ready": True,
                 }
             else:
-                up_mode = "cockpit" if body_id == "earth" else ("mars_launch" if body_id == "mars" else ("universe_explore" if body_id == "trappist_1e" else "solar_flight"))
-                up_lbl = "CLIMB TO EARTH FLIGHT" if body_id == "earth" else ("MARS ORBITAL ASCENT" if body_id == "mars" else f"BREAK ORBIT FROM {body_id.upper()}")
+                up_mode = "cockpit" if body_id in ("earth", "earth_kedw") else ("mars_launch" if body_id in ("mars", "mars_jezero") else ("universe_explore" if body_id == "trappist_1e" else "solar_flight"))
+                up_lbl = "CLIMB TO EARTH FLIGHT" if body_id in ("earth", "earth_kedw") else ("MARS ORBITAL ASCENT" if body_id in ("mars", "mars_jezero") else f"BREAK ORBIT FROM {body_id.upper()}")
                 self._current_prompt = {
                     "key": "E",
                     "label": up_lbl,
                     "target_mode": up_mode,
-                    "kwargs": {"target": body_id} if up_mode == "solar_flight" else ({ "landmark": "trappist_1e" } if up_mode == "universe_explore" else {}),
+                    "kwargs": {"target": body_id} if up_mode == "solar_flight" else ({"landmark": "trappist_1e"} if up_mode == "universe_explore" else {}),
                     "ready": True,
                 }
             if can_auto and alt_m >= 1650.0:
-                if body_id == "earth":
+                if body_id in ("earth", "earth_kedw"):
                     auto_cmd = {"target_mode": "cockpit", "banner": "EARTH ATMOSPHERIC FLIGHT · AIRBORNE", "kwargs": {"alt_km": 4.2}}
-                elif body_id == "mars":
+                elif body_id in ("mars", "mars_jezero"):
                     auto_cmd = {"target_mode": "mars_orbit", "banner": "MARS ORBITAL INSERTION · PHOBOS & DEIMOS", "kwargs": {}}
                 elif body_id == "trappist_1e":
                     auto_cmd = {"target_mode": "universe_explore", "banner": "DEEP 4D UNIVERSE · TRAPPIST-1 SYSTEM", "kwargs": {"landmark": "trappist_1e"}}
                 else:
                     auto_cmd = {"target_mode": "solar_flight", "banner": f"SOLAR SYSTEM ESCAPE · DEPARTING {body_id.upper()}", "kwargs": {"target": body_id}}
 
-        elif cam_mode in (0, 2, 3):  # Earth Flight
-            self.last_body = "earth"
-            if alt_km < 1.2:
+        elif cam_mode in (0, 2, 3):  # Earth Flight (including KEDW Runway 22L EVA disembark)
+            self.last_body = "earth_kedw" if weight_on_wheels else "earth"
+            if weight_on_wheels or alt_km <= 0.025:
+                self._current_prompt = {
+                    "key": "E",
+                    "label": "DISEMBARK & WALK EARTH KEDW",
+                    "target_mode": "hangout_walk",
+                    "kwargs": {"site": "aetherion_skydeck", "body": "earth_kedw"},
+                    "ready": True,
+                }
+            elif alt_km < 1.2:
                 self._current_prompt = {
                     "key": "E",
                     "label": f"STOVL LAND ON EARTH PAD ({alt_km:.2f} km)",

@@ -780,6 +780,10 @@ class SolarSpaceTravelEngine:
         self.last_snapshot = self.snapshot()
         return self.last_snapshot
 
+    def select_target(self, target_id: str) -> dict[str, Any]:
+        """Compatibility alias for jump_to_body(target_id)."""
+        return self.jump_to_body(target_id)
+
     def cycle_destination(self, step: int = 1) -> str:
         try:
             idx = DESTINATION_ORDER.index(self.target_id)

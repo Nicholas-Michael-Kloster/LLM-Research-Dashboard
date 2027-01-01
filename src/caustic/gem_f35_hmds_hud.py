@@ -77,6 +77,7 @@ def draw_f35_hmds_hud(
     hud_theme: str = "obsidian",
     sr71_info: Mapping[str, Any] | None = None,
     sixdof_info: Mapping[str, Any] | None = None,
+    open_world_info: Mapping[str, Any] | None = None,
 ) -> None:
     """Render Obsidian Optical Studio or MIL-STD F-35 Gen-III HMDS + 4D Spacetime HUD via PyCairo."""
     if w < 360 or h < 220:
@@ -90,6 +91,7 @@ def draw_f35_hmds_hud(
     flt_pre = dict(fleet_info or {})
     sr71_d = dict(sr71_info or {})
     sixdof_d = dict(sixdof_info or {})
+    ow_d = dict(open_world_info or {})
     is_sr71 = bool(sr71_info) or str(flt_pre.get("id") or "").strip().lower() == "sr71" or str(flt_pre.get("short_name") or "").strip().lower() in ("sr-71", "sr-71a", "sr71")
     is_obsidian = True if is_sr71 else (str(hud_theme or "obsidian").strip().lower() != "f35")
 
@@ -379,6 +381,70 @@ def draw_f35_hmds_hud(
                 yy += 13.4
         return y0 + box_h
 
+    def _draw_open_world_card(x0: float, y0: float, box_w: float, *, max_y_bottom: float) -> float:
+        if not ow_d:
+            return y0
+        box_h = 132.0
+        if y0 + box_h > max_y_bottom:
+            return y0
+        ab = dict(ow_d.get("active_body") or {})
+        col_d = dict(ow_d.get("active_colony") or ow_d.get("colony") or {})
+        ls = dict(col_d.get("life_support") or ow_d.get("life_support") or {})
+        eva_d = dict(ow_d.get("eva") or {}) if isinstance(ow_d.get("eva"), Mapping) else {}
+
+        b_name = str(ab.get("name") or ow_d.get("body_name") or "Earth KEDW")[:26]
+        g_s = float(ab.get("g_surf_m_s2") or ow_d.get("g_surf_m_s2") or 9.80665)
+        tmp_k = float(ab.get("temp_k") or ow_d.get("temp_k") or 288.15)
+        atmo = str(ab.get("atmo_desc") or ow_d.get("atmo_desc") or "N2/O2")[:18]
+
+        tier = str(col_d.get("tier") or ow_d.get("colony_tier") or "UNCLAIMED").upper()
+        hab = float(col_d.get("habitability_score") or ow_d.get("habitability_score") or 0.0)
+        pop_cap = int(col_d.get("population_cap") or ow_d.get("population_cap") or 0)
+        o2_m = float(ls.get("o2_margin", 0.0))
+        pwr_m = float(ls.get("power_margin_kw", 0.0))
+        h2o_m = float(ls.get("water_margin_l", 0.0))
+        rad_p = float(ls.get("rad_shield_pct", 0.0))
+        on_foot = bool(eva_d.get("on_foot", ow_d.get("on_foot", cam_mode == 13)))
+        n_foot = int(ow_d.get("on_foot_count", 0))
+        n_flt = int(ow_d.get("in_flight_count", 0))
+        n_col = int(ow_d.get("colony_count", 0))
+        cue_s = str(
+            ow_d.get("eva_cue")
+            or ow_d.get("action_cue")
+            or (f"[E] BOARD {ac_short}" if on_foot else f"[E] DISEMBARK {ac_short}")
+        )[:34]
+
+        t_col = SAGE if tier in ("HABITAT CITY", "STARPORT", "INTERSTELLAR CAPITAL") else (CYAN if tier != "UNCLAIMED" else HMDS_D)
+        _draw_obsidian_panel(x0, y0, box_w, box_h, r=11.0, alpha=0.84, triad_top=True, accent_border=CYAN if on_foot else RIM_COL, border_alpha=0.52 if on_foot else 0.22)
+        _txt(x0 + 12.0, y0 + 17.0, "GALACTIC DIRECTORY · OPEN WORLD", 7.8, CYAN, 0.98, bold=True, sans=True)
+        _txt(x0 + box_w - 12.0, y0 + 17.0, f"{n_col} COL", 7.2, AMBER, 0.94, bold=True, align="right")
+        _txt(x0 + 12.0, y0 + 34.0, f"{b_name} · {g_s:.2f}m/s2 · {tmp_k:.0f}K", 8.2, FROST, 0.98, bold=True)
+        _txt(x0 + 12.0, y0 + 49.0, f"ATMO : {atmo} · PILOTS {n_foot} EVA / {n_flt} FLT", 7.2, HMDS, 0.92)
+        _txt(x0 + 12.0, y0 + 64.0, f"COLONY: {tier} · HAB {hab:.0f}% · POP {pop_cap}", 7.3, t_col, 0.96, bold=True)
+
+        # Compact 4-bar life-support strip (O2 / PWR / H2O / RAD)
+        bars = (
+            ("O2", max(0.0, min(1.0, (o2_m + 10.0) / 50.0)), CYAN),
+            ("PWR", max(0.0, min(1.0, (pwr_m + 20.0) / 140.0)), AMBER),
+            ("H2O", max(0.0, min(1.0, (h2o_m + 10.0) / 60.0)), SAGE),
+            ("RAD", max(0.0, min(1.0, rad_p / 100.0)), ROSE),
+        )
+        bw = (box_w - 36.0) / 4.0
+        by = y0 + 73.0
+        for bi, (blbl, bfrac, bcol) in enumerate(bars):
+            bx = x0 + 12.0 + bi * (bw + 4.0)
+            _txt(bx, by + 8.0, blbl, 6.4, bcol, 0.92, bold=True)
+            cr.set_source_rgba(0.12, 0.15, 0.22, 0.90)
+            cr.rectangle(bx, by + 11.0, bw, 4.0)
+            cr.fill()
+            cr.set_source_rgba(bcol[0], bcol[1], bcol[2], 0.94)
+            cr.rectangle(bx, by + 11.0, bw * bfrac, 4.0)
+            cr.fill()
+
+        _txt(x0 + 12.0, y0 + 105.0, cue_s, 7.6, ROSE if on_foot else CYAN, 0.98, bold=True)
+        _txt(x0 + 12.0, y0 + 121.0, "/goto <body|star> · /colonize · /meet · /exit", 6.8, HMDS_D, 0.88)
+        return y0 + box_h
+
     # ==================================================================
     # MODE 13 SPECIALIZED IMMERSIVE WALKABLE HANGOUT VISOR OVERLAY
     # ==================================================================
@@ -465,6 +531,9 @@ def draw_f35_hmds_hud(
             _txt(sx, py + 26.0, sub, 7.6, CYAN if is_spk else HMDS_D, 0.95, bold=is_spk, align="center")
 
         _draw_comms_feed(18.0, 62.0, min(392.0, w * 0.33))
+        if ow_d and w >= 720:
+            ow_w13 = min(334.0, max(256.0, w * 0.24))
+            _draw_open_world_card(w - ow_w13 - 18.0, 62.0, ow_w13, max_y_bottom=h - 102.0)
 
         prompt = str(hng.get("interact_prompt") or "WASD Walk  ·  Space Jump  ·  E Interact  ·  Tab GEM-N Studio")
         max_pr_w = max(240.0, w - 650.0) if w >= 980 else max(220.0, w - 340.0)
@@ -2251,6 +2320,20 @@ def draw_f35_hmds_hud(
             bi_tag = "BI-ELLIPTIC WINS (r>11.94)!" if pk.get("bi_elliptic_wins") else f"1g BRACH {float(pk.get('brach_1g_hours', 50.9)):.1f}h ({float(pk.get('brach_speedup_x', 122.0)):.0f}x FASTER)"
             _txt(pp_x + 11.0, pp_y + 64.0, bi_tag, 7.1, SAGE if pk.get("bi_elliptic_wins") else ROSE, 0.94, bold=True)
             _txt(pp_x + 11.0, pp_y + 77.0, "SHIFT+P: CYCLE PLANET · SHIFT+K: 3D DOCKING · SHIFT+F: 4-SHIP", 6.5, HMDS_D, 0.84)
+
+    # VTG v16.0 Open-World Galactic Directory & Colony HUD Card (Right side below DSN/Porkchop, above Bottom-Right MFD!)
+    if ow_d and not minimal_hud and not sr_blocks_tr and w >= 960 and cam_mode != 13 and not (dogfight_info and dogfight_info.get("active")):
+        ow_w = 342.0
+        ow_x = w - ow_w - 18.0
+        tac_shown_o = bool(not is_sr71 and tac and tac.get("overlay_on") and tov)
+        nasa_shown_o = bool(nasa_info)
+        pork_shown_o = bool(porkchop_info and porkchop_info.get("visible"))
+        ow_y = (sr_panel_bottom_y + 8.0) if sr_panel_bottom_y > 0.0 else ((202.0 if (helmet_visor_on or not f35_chase_view) else 150.0) if tac_shown_o else (66.0 if (helmet_visor_on or not f35_chase_view) else 14.0))
+        if nasa_shown_o:
+            ow_y += 94.0
+        if pork_shown_o:
+            ow_y += 92.0
+        _draw_open_world_card(ow_x, ow_y, ow_w, max_y_bottom=br_y - 8.0)
 
     # VTG v12.0 Floating 3D Multiplayer Human & AI Friend Callsign Beacons (Anti-Overlap Projected Tags!)
     if mp_tags and not minimal_hud and cam_mode != 13 and not (dogfight_info and dogfight_info.get("active")):

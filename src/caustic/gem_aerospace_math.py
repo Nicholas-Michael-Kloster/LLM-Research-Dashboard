@@ -79,6 +79,12 @@ NASA/JPL DSN & CR3BP Lagrange astrodynamics, Clohessy-Wiltshire-Hill 6-DOF orbit
   M66. SkyMesh Spatial Sector Sharding O(1) Per-Peer Bandwidth Invariance
   M67. SkyMesh Linear Opt-In Relay Capacity Invariance & Token-Bucket Rate Envelope
   M68. SkyMesh Join-Semilattice SEC Convergence & Binary Merkle Anti-Entropy Bound
+  M69. Floating-Origin Interstellar Camera-Relative Translation & Distance Invariance
+  M70. Closed-Loop Colony Life-Support Carrying Capacity & Stability Margin Monotonicity
+  M71. Local-Gravity EVA Ballistics & Planetary Escape-Velocity Ratio Identity
+  M72. Interstellar Colony-Relay Connectivity & Multi-Path Mesh Availability Growth
+  M73. Jet-to-EVA Kinematic Continuity & Zero-Impulse Parked Frame Handoff
+  M74. Multi-Star CRDT Colony-Ledger Join-Semilattice SEC Convergence & SHA-384 Binding
 
 Pure Python + NumPy at runtime (SymPy imported lazily ONLY inside verify_sympy_* functions).
 
@@ -106,6 +112,7 @@ VTG12_MATH_CONTRACT: str = "gem-vtg12-multiplayer-crdt-copresence-math/v12.0"
 VTG13_SR71_6DOF_MATH_CONTRACT: str = "gem-vtg13-sr71-6dof-aerospace-math/v13.0"
 VTG14_MOUTON_MATH_CONTRACT: str = "gem-vtg14-mouton-control-confidence-math/v14.0"
 VTG15_SKYMESH_MATH_CONTRACT: str = "gem-vtg15-skymesh-p2p-math/v15.0"
+VTG16_OPEN_WORLD_MATH_CONTRACT: str = "gem-vtg16-open-world-universe-math/v16.0"
 
 C_LIGHT_M_S: float = 299_792_458.0
 C_LIGHT_KM_S: float = 299_792.458
@@ -2751,6 +2758,11 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
 
     proofs.update(verify_sympy_skymesh_proofs()["proofs"])
 
+    # M69-M74: GEM-N VTG v16.0 Seamless Open-World Universe Theorems (delegated modularly)
+    from .gem_open_world_universe import verify_sympy_open_world_proofs
+
+    proofs.update(verify_sympy_open_world_proofs()["proofs"])
+
     proved_count = sum(1 for v in proofs.values() if v["proved"])
     rep: dict[str, Any] = {
         "contract": VTG9_MATH_CONTRACT,
@@ -2760,6 +2772,7 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
         "v13_contract": VTG13_SR71_6DOF_MATH_CONTRACT,
         "v14_contract": VTG14_MOUTON_MATH_CONTRACT,
         "v15_contract": VTG15_SKYMESH_MATH_CONTRACT,
+        "v16_contract": VTG16_OPEN_WORLD_MATH_CONTRACT,
         "proved_count": proved_count,
         "total_count": len(proofs),
         "all_proved": bool(proved_count == len(proofs)),

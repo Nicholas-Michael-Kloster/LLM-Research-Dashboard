@@ -109,6 +109,7 @@ from .gem_unified_cosmos import (
     CONTINUUM_STAGES,
     UnifiedCosmosOrchestrator,
 )
+from .gem_open_world_universe import OpenWorldUniverseEngine
 from .gem_vtg_audio import VtgAudioEngine
 from .gem_vtg_comms import CHANNEL_META, VtgCommsHub
 from .gem_vtg_phone import VtgPhoneControllerServer, pair_usb_adb_phone
@@ -3161,6 +3162,7 @@ class GemFlightSimulatorView:
         self._skymesh = SkyMeshNode(mp_hub=self._mp_hub, mode="lan"); self._skymesh.start()
         self._mp_snap: dict[str, Any] = self._mp_hub.snapshot()
         self._mp_join_client: MultiplayerJoinClient | None = None
+        self._open_world = OpenWorldUniverseEngine().attach_flight_sim(self); self._open_world_snap: dict[str, Any] = self._open_world.get_status()
         self._canyon_stage = MoutonCanyonStageEngine(stage_id=initial_canyon_stage, autopilot=True)
         self._canyon_snap: dict[str, Any] = self._canyon_stage.snapshot()
         self._minimal_hud: bool = bool(initial_minimal_hud)
@@ -5404,6 +5406,7 @@ class GemFlightSimulatorView:
             if self._disposed:
                 return False
             act = str(cmd.get("action") or "")
+            if self._open_world.handle_comms_action(self, cmd): return False
             if act == "mode":
                 mk = str(cmd.get("mode") or "")
                 if mk == "hangout_walk" and cmd.get("site"):
@@ -7412,6 +7415,7 @@ class GemFlightSimulatorView:
         )
         # Step VTG v12.0 Shared Human + AI Multiplayer Co-Presence & Autonomous Friends Swarm
         self._mp_snap = self._mp_hub.step(dt)
+        self._open_world.step_frame(self, dt)
         # Step VTG v8.2 Unified All-in-One Seamless Cosmos Orchestrator (auto boundary transitions + 4D Mars!)
         auto_cmd = self._unified.evaluate(
             dt,
@@ -7692,6 +7696,7 @@ class GemFlightSimulatorView:
             self.toggle_grand_odyssey()
             return True
         if kv in (Gdk.KEY_e, Gdk.KEY_E):
+            if self._open_world.toggle_eva_at_current_location(self): return True
             if self._cam_mode == HANGOUT_MODE_CODE:
                 p_h = (self._hangout_snap or {}).get("pos") or [0.0, 0.0, 0.0]
                 sh_h = (self._hangout_snap or {}).get("ship_pos") or [-13.5, 0.0, -3.0]
@@ -8098,7 +8103,7 @@ class GemFlightSimulatorView:
                 "u_uni_params", "u_uni_cam", "u_uni_col", "u_st_rel", "u_copilot",
                 "u_stn_params", "u_stn_view", "u_studio_ship", "u_studio_exhaust",
                 "u_fleet_geom", "u_fleet_spec", "u_fleet_hull", "u_fleet_exh",
-                "u_mesh_airframe", "u_kedw_state",
+                "u_mesh_airframe", "u_kedw_state", "u_ow_sky_rgb", "u_ow_ground_rgb", "u_ow_dust_rgb", "u_ow_accent_rgb", "u_ow_flags",
             ):
                 self._gl_u_main[uname] = int(GL.glGetUniformLocation(self._gl_prog_main, uname))
             for hname in (
@@ -8108,7 +8113,7 @@ class GemFlightSimulatorView:
                 "u_studio_atmo", "u_studio_ship", "u_studio_exhaust", "u_studio_suit",
                 "u_studio_prop_count", "u_studio_props", "u_studio_prop_meta",
                 "u_fleet_geom", "u_fleet_spec", "u_fleet_hull", "u_fleet_exh",
-                "u_mesh_airframe", "u_kedw_state",
+                "u_mesh_airframe", "u_kedw_state", "u_ow_sky_rgb", "u_ow_ground_rgb", "u_ow_dust_rgb", "u_ow_accent_rgb", "u_ow_flags",
             ):
                 self._gl_u_hangout[hname] = int(GL.glGetUniformLocation(self._gl_prog_hangout, hname))
             for ename in ("u_terrain_tex", "u_cloud_tex", "u_star_tex", "u_cpm_ready", "u_star_ready", "u_res", "u_time", "u_cam_pos", "u_cam_angles", "u_look_offset", "u_cam_mode", "u_time_mode", "u_terrain_steps", "u_cloud_steps", "u_shadows", "u_ao", "u_telemetry", "u_vtg_env", "u_vtg_focus_idx", "u_kedw_state"):
@@ -9022,6 +9027,7 @@ class GemFlightSimulatorView:
                 GL.glUniform4f(uh["u_fleet_hull"], *fpkt_h["hull"])
             if uh.get("u_fleet_exh", -1) >= 0:
                 GL.glUniform4f(uh["u_fleet_exh"], *fpkt_h["exhaust"])
+            self._open_world.populate_hangout_uniforms(self, GL, uh)
             GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
         elif self._cam_mode in (0, 2, 3, CANYON_RALLY_MODE_CODE) and self._gl_prog_earth:
             self._render_earth_flight_pass(GL, draw_w, draw_h, qcfg)
@@ -9196,6 +9202,7 @@ class GemFlightSimulatorView:
             "f35_chase_view": self._f35_chase_view,
             "audio_on": bool(self._audio_enabled and not self._audio.synth.muted),
             "hud_theme": self._hud_style,
+            "open_world_info": self._open_world.build_hud_payload(self),
             "sr71_info": (self._sr71.to_hud_dict() if self._fleet_dir.aircraft_id == "sr71" else None),
             "sixdof_info": (self._real_6dof.to_hud_dict() if self._cam_mode in (0, 2) else None),
         }

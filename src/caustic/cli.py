@@ -5812,6 +5812,26 @@ def build_parser() -> argparse.ArgumentParser:
     st_sm.add_argument("--duration", type=float, default=0.0, help="Seconds to serve in headless seed mode (0 = until Ctrl+C).")
     st_sm.add_argument("--json", action="store_true")
 
+    st_ow = sub.add_parser(
+        "openworld",
+        help="GEM-N VTG v16.0 Seamless Open-World Universe ('Colonize The Starz') CLI.",
+    )
+    st_ow.add_argument(
+        "action",
+        nargs="?",
+        default="status",
+        choices=["status", "galaxies", "colonies", "colonize", "visit", "meet", "proofs"],
+        help="Open-world action.",
+    )
+    st_ow.add_argument("--query", default="", help="Search query across named bodies and 361,119 astronomical objects.")
+    st_ow.add_argument("--scale", default="", help="Optional astronomical scale filter (solar, exoplanet, deep_space, etc.).")
+    st_ow.add_argument("--limit", type=int, default=20, help="Maximum catalog search results.")
+    st_ow.add_argument("--body", default="", help="Target body id/name (e.g. mars, earth_kedw, trappist1e, sgr_a).")
+    st_ow.add_argument("--name", default="", help="Colony display name.")
+    st_ow.add_argument("--module", default="", help="Colony module kind to deploy.")
+    st_ow.add_argument("--callsign", default="", help="Pilot callsign for galactic /meet warp.")
+    st_ow.add_argument("--json", action="store_true")
+
     st_hlx = sub.add_parser(
         "helix",
         help="Run zero-token Unified Trillion Helix Performance Braiding (THPB) x Bio-Helix probe.",
@@ -11300,6 +11320,143 @@ def cmd_skymesh(args: argparse.Namespace) -> int:
         node.stop()
 
 
+def cmd_openworld(args: argparse.Namespace) -> int:
+    """Operate GEM-N VTG v16.0 Seamless Open-World Universe ('Colonize The Starz')."""
+    from .gem_open_world_universe import OpenWorldUniverseEngine, verify_sympy_open_world_proofs
+
+    act = str(getattr(args, "action", "status") or "status").strip().lower()
+    as_json = bool(getattr(args, "json", False))
+
+    if act == "proofs":
+        res = verify_sympy_open_world_proofs()
+        ok_p = bool(res.get("all_proved", res.get("all_verified", False)))
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            cnt = res.get("proved_count", res.get("theorem_count", 0))
+            tot = res.get("total_count", cnt)
+            sha = str(res.get("sha384", res.get("proof_sha384", "")))
+            print(
+                f"GEM-N Open-World SymPy Proofs ({cnt}/{tot} theorems): "
+                f"verified={ok_p} | sha384={sha[:16]}..."
+            )
+        return 0 if ok_p else 1
+
+    engine = OpenWorldUniverseEngine()
+    query = str(getattr(args, "query", "") or "")
+    scale_raw = str(getattr(args, "scale", "") or "").strip()
+    scale_map = {
+        "solar": 1, "solar_system": 1, "planets": 1, "moons": 1, "station": 1,
+        "exoplanet": 2, "exoplanets": 2,
+        "star": 3, "stars": 3, "stellar": 3, "nebula": 3, "nebulae": 3,
+        "black_hole": 4, "blackhole": 4, "galactic": 4, "milky_way": 4,
+        "deep_space": 5, "deepspace": 5, "extragalactic": 5, "galaxy": 5, "galaxies": 5, "cluster": 5,
+    }
+    scale_val: int | None = None
+    if scale_raw:
+        low_sc = scale_raw.lower().replace("-", "_")
+        if low_sc in scale_map:
+            scale_val = scale_map[low_sc]
+        elif scale_raw.lstrip("-").isdigit():
+            scale_val = int(scale_raw)
+        else:
+            err_msg = f"Unrecognized --scale value {scale_raw!r}. Valid: solar, exoplanet, star, nebula, black_hole, galactic, deep_space, or integer scale_id."
+            if as_json:
+                print(json.dumps({"ok": False, "error": err_msg}, indent=2, ensure_ascii=True))
+            else:
+                print(err_msg, file=sys.stderr)
+            return 2
+    limit = max(1, min(100, int(getattr(args, "limit", 20) or 20)))
+    body = str(getattr(args, "body", "") or "").strip()
+    name = str(getattr(args, "name", "") or "").strip()
+    module = str(getattr(args, "module", "") or "").strip()
+    callsign = str(getattr(args, "callsign", "") or "").strip()
+
+    if act == "galaxies":
+        bodies = engine.search_bodies(query=query, scale=scale_val, limit=limit)
+        payload = {"ok": True, "count": len(bodies), "bodies": bodies}
+        if as_json:
+            print(json.dumps(payload, indent=2, ensure_ascii=True))
+        else:
+            print(f"Open-World Catalog ({len(bodies)} bodies matching query={query!r}, scale={scale_val!r}):")
+            for b in bodies:
+                print(
+                    f"  - {b.get('body_id')} | {b.get('name')} | scale={b.get('scale_id', b.get('scale'))} | "
+                    f"cat={b.get('category', '')} | g={b.get('g_surf_m_s2')} m/s2"
+                )
+        return 0
+
+    if act == "colonies":
+        cols = engine.list_colonies(body_id=body or None)
+        payload = {"ok": True, "count": len(cols), "colonies": cols}
+        if as_json:
+            print(json.dumps(payload, indent=2, ensure_ascii=True))
+        else:
+            print(f"Open-World Colonies ({len(cols)}):")
+            for c in cols:
+                print(
+                    f"  - {c.get('colony_id')} | {c.get('name')} @ {c.get('body_name')} | "
+                    f"tier={c.get('tier')} | modules={len(c.get('modules', {}))}"
+                )
+        return 0
+
+    if act == "colonize":
+        res = engine.colonize_body(
+            body=body or None,
+            name=name or None,
+            module=module or "habitat_dome",
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            if res.get("ok"):
+                c = res.get("colony") or {}
+                print(
+                    f"Colonized {c.get('body_name')} -> {c.get('name')} ({c.get('colony_id')}) | "
+                    f"tier={c.get('tier')} | modules={len(c.get('modules', {}))}"
+                )
+            else:
+                print(f"Colonize failed: {res.get('error', 'unknown error')}", file=sys.stderr)
+        return 0 if bool(res.get("ok", False)) else 1
+
+    if act == "visit":
+        target = body or query
+        res = engine.visit_body(target)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            if res.get("ok"):
+                b = res.get("body") or res.get("active_body") or {}
+                print(f"Visiting {b.get('name')} ({b.get('body_id')}) | scale={b.get('scale')} | g={b.get('g_surf_m_s2')} m/s2")
+            else:
+                print(f"Visit failed: {res.get('error', 'destination not found')}", file=sys.stderr)
+        return 0 if bool(res.get("ok", False)) else 1
+
+    if act == "meet":
+        res = engine.meet_pilot(callsign)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            if res.get("ok"):
+                b = res.get("body") or res.get("active_body") or {}
+                print(f"Meeting {callsign} on {b.get('name')} ({b.get('body_id')})")
+            else:
+                print(f"Meet failed: {res.get('error', 'pilot not found')}", file=sys.stderr)
+        return 0 if bool(res.get("ok", False)) else 1
+
+    st = engine.get_status()
+    if as_json:
+        print(json.dumps(st, indent=2, ensure_ascii=True))
+    else:
+        ab = st.get("active_body") or {}
+        print(
+            f"GEM-N Open-World Universe | body={ab.get('name')} ({ab.get('body_id')}) | "
+            f"colonies={st.get('colony_count', 0)} | players={st.get('player_count', 0)} | "
+            f"catalog={st.get('catalog_total', 0)}"
+        )
+    return 0
+
+
 def main_gem_flight(argv: Sequence[str] | None = None) -> int:
     """Direct entrypoint for `gem-flight` launching the GPU Planetary Flight Simulator."""
     raw = list(argv) if argv is not None else sys.argv[1:]
@@ -11526,6 +11683,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "flight-sim": cmd_flight_sim,
         "sr71": cmd_sr71,
         "skymesh": cmd_skymesh,
+        "openworld": cmd_openworld,
         "helix": cmd_helix,
         "bio-helix": cmd_bio_helix,
     }[args.cmd](args)

@@ -839,6 +839,10 @@ class BlackHoleSimulator:
         self.last_snapshot = self.snapshot()
         return self.last_snapshot
 
+    def select(self, bh_id: str) -> dict[str, Any]:
+        """Compatibility alias for select_black_hole(bh_id)."""
+        return self.select_black_hole(bh_id)
+
     def cycle_black_hole(self) -> dict[str, Any]:
         idx = BLACK_HOLE_ORDER.index(self.bh_id) if self.bh_id in BLACK_HOLE_ORDER else 0
         nxt = BLACK_HOLE_ORDER[(idx + 1) % len(BLACK_HOLE_ORDER)]
@@ -1018,6 +1022,41 @@ class PlanetaryLandingSimulator:
         self.sim_time: float = 0.0
         self.last_snapshot: dict[str, Any] = self.snapshot()
         return self.last_snapshot
+
+    def select_body(self, body_id: str) -> dict[str, Any]:
+        """Compatibility alias for reset_approach(body_id), resolving Open-World aliases when needed."""
+        bid = str(body_id or "").strip().lower()
+        if bid not in self._specs:
+            try:
+                from .gem_open_world_universe import BODY_ALIASES, NAMED_OPEN_WORLD_BODIES
+                cand = BODY_ALIASES.get(bid, bid)
+                ow_b = NAMED_OPEN_WORLD_BODIES.get(cand)
+                if ow_b is not None:
+                    return self.set_open_world_body(ow_b.to_dict())
+            except Exception:
+                pass
+        return self.reset_approach(bid)
+
+    def set_open_world_body(self, body_dict: Mapping[str, Any]) -> dict[str, Any]:
+        """Inject any named or 361,119-catalog OpenWorldBody directly into PlanetaryLandingSimulator."""
+        bid = str(body_dict.get("body_id") or "mars").strip().lower()
+        has_atmo = bool(body_dict.get("has_atmo", True))
+        p_bar = float(body_dict.get("pressure_bar", 1.0 if has_atmo else 0.0))
+        rho0 = max(0.0, p_bar * 1.2) if has_atmo else 0.0
+        self._specs[bid] = {
+            "id": bid,
+            "name": str(body_dict.get("name") or bid.title()),
+            "site_name": f"{body_dict.get('name', bid.title())} Landing Zone",
+            "terrain_kind": int(body_dict.get("terrain_kind", 1)),
+            "g_surf_m_s2": max(0.05, float(body_dict.get("g_surf_m_s2", 3.721))),
+            "rho0_kg_m3": rho0,
+            "scale_height_km": 11.0 if has_atmo else 1.0,
+            "has_atmo": has_atmo,
+            "sky_rgb": list(body_dict.get("sky_rgb") or [0.22, 0.42, 0.78]),
+            "ground_rgb": list(body_dict.get("ground_rgb") or [0.34, 0.28, 0.22]),
+            "dust_rgb": list(body_dict.get("dust_rgb") or [0.68, 0.56, 0.48]),
+        }
+        return self.reset_approach(bid)
 
     def cycle_body(self) -> dict[str, Any]:
         idx = LANDING_BODY_ORDER.index(self.body_id) if self.body_id in LANDING_BODY_ORDER else 0
@@ -1282,6 +1321,10 @@ class UniverseExplorerEngine:
             self.fly_z = 0.0
         self.last_snapshot = self.snapshot()
         return self.last_snapshot
+
+    def select_landmark(self, landmark_id: str) -> dict[str, Any]:
+        """Compatibility alias for jump_landmark(landmark_id)."""
+        return self.jump_landmark(landmark_id)
 
     def cycle_landmark(self, step: int = 1) -> dict[str, Any]:
         self.current_idx = (self.current_idx + int(step)) % len(self._order)
@@ -2013,7 +2056,22 @@ class WalkableHangoutSimulator:
         self.kiosk_pos: tuple[float, float, float] = (4.6, 0.0, -6.8)
         self.cinematic_tour: bool = False
         self.tour_angle: float = -0.32
+        self.active_body_id: str = ""
+        self.open_world_biome: dict[str, Any] | None = None
+        self.parked_aircraft_id: str = "f35x"
         self.select_site(self.site_id)
+
+    def set_open_world_body(self, body_dict: Mapping[str, Any], *, aircraft_id: str | None = None) -> dict[str, Any]:
+        """Inject exact OpenWorldBody biome, gravity, and world name without collapsing to 3 static sites."""
+        bid = str(body_dict.get("body_id") or "").strip().lower()
+        h_site = str(body_dict.get("site_id") or "")
+        if h_site in HANGOUT_SITES and h_site != self.site_id:
+            self.select_site(h_site)
+        self.active_body_id = bid
+        self.open_world_biome = dict(body_dict)
+        if aircraft_id:
+            self.parked_aircraft_id = str(aircraft_id)
+        return self.snapshot()
 
     def apply_studio_physics(
         self,
@@ -2037,6 +2095,8 @@ class WalkableHangoutSimulator:
         if sid not in HANGOUT_SITES:
             sid = "trappist_1e_promenade"
         self.site_id = sid
+        self.active_body_id = ""
+        self.open_world_biome = None
         spec = HANGOUT_SITES[sid]
         sx, sy, sz = spec["spawn_pos"]
         self.x, self.y, self.z = float(sx), float(sy), float(sz)
@@ -2061,6 +2121,10 @@ class WalkableHangoutSimulator:
         self.third_person = not self.third_person
         self.cinematic_tour = False
         return self.third_person
+
+    def toggle_perspective(self) -> bool:
+        """Compatibility alias for toggle_camera_perspective()."""
+        return self.toggle_camera_perspective()
 
     def toggle_cinematic_tour(self, active: bool | None = None) -> bool:
         """Toggle smooth slow museum-grade showcase orbit camera (auto-yields on manual WASD/mouse)."""
@@ -2107,7 +2171,11 @@ class WalkableHangoutSimulator:
         if self.emote == "sit":
             self.emote = "idle"
         spec = HANGOUT_SITES[self.site_id]
-        self.vy = float(spec["jump_v0_ms"]) * self.jump_mult
+        base_g = float((self.open_world_biome or {}).get("g_surf_m_s2", spec["g_surf_m_s2"]))
+        g_loc = max(0.05, base_g * self.gravity_scale)
+        # Scale jump velocity cleanly on micro-g bodies like Enceladus (0.113 m/s^2) so apex stays under ~12m
+        safe_v0 = min(float(spec["jump_v0_ms"]), math.sqrt(2.0 * g_loc * 9.5))
+        self.vy = max(1.15, safe_v0) * self.jump_mult
         self.grounded = False
         return True
 
@@ -2209,7 +2277,8 @@ class WalkableHangoutSimulator:
         self.vz += (des_vz - self.vz) * blend
 
         # Real world local gravity scaled by In-Game GEM-N Studio gravity_scale
-        g_loc = float(spec["g_surf_m_s2"]) * self.gravity_scale
+        base_g = float((self.open_world_biome or {}).get("g_surf_m_s2", spec["g_surf_m_s2"]))
+        g_loc = max(0.05, base_g * self.gravity_scale)
         if not self.grounded or self.vy > 0.0:
             self.vy -= g_loc * dt
             self.y += self.vy * dt
@@ -2503,17 +2572,28 @@ class WalkableHangoutSimulator:
         else:
             prompt = "WASD: WALK · SPACE: JUMP · DRAG: LOOK · TAB: GEM-N STUDIO · V: 1P/3P"
 
-        g_eff = float(spec["g_surf_m_s2"]) * self.gravity_scale
+        base_g = float((self.open_world_biome or {}).get("g_surf_m_s2", spec["g_surf_m_s2"]))
+        g_eff = base_g * self.gravity_scale
+        body_id_out = self.active_body_id or self.site_id
+        world_name_out = str((self.open_world_biome or {}).get("name") or spec["world_name"])
+        site_name_out = (
+            f"{self.open_world_biome['name']} · Open-World Surface"
+            if self.open_world_biome and self.open_world_biome.get("name")
+            else str(spec["site_name"])
+        )
         return {
             "site_id": self.site_id,
+            "body_id": body_id_out,
             "site_kind": int(spec["site_kind"]),
-            "site_name": str(spec["site_name"]),
-            "short_name": str(spec["short_name"]),
-            "world_name": str(spec["world_name"]),
-            "g_surf_m_s2": float(spec["g_surf_m_s2"]),
+            "site_name": site_name_out,
+            "short_name": str((self.open_world_biome or {}).get("name") or spec["short_name"]),
+            "world_name": world_name_out,
+            "g_surf_m_s2": base_g,
             "g_eff_m_s2": round(g_eff, 3),
             "gravity_scale": round(self.gravity_scale, 3),
             "g_earth": round(g_eff / G0_SI, 2),
+            "parked_aircraft_id": self.parked_aircraft_id,
+            "open_world_biome": dict(self.open_world_biome) if self.open_world_biome else None,
             "pos": [round(self.x, 3), round(self.y, 3), round(self.z, 3)],
             "yaw": round(self.yaw, 4),
             "pitch": round(self.pitch, 4),

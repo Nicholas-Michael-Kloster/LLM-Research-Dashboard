@@ -93,6 +93,18 @@ SKYMESH_KEEPALIVE_S: float = 15.0
 SKYMESH_DEFAULT_CHURN_P_FAIL: float = 0.35
 
 ALLOWED_SKYMESH_MODES: tuple[str, ...] = ("off", "lan", "global")
+COLONY_MODULE_KINDS: tuple[str, ...] = (
+    "habitat_dome",
+    "fusion_reactor",
+    "starport_pad",
+    "hydroponics_bay",
+    "comm_relay",
+    "obsidian_spire",
+    "quantum_beacon",
+    "lounge_plaza",
+    "bio_dome",
+    "shield_emitter",
+)
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_SLUG_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 
@@ -936,6 +948,7 @@ class SkyMeshNode:
         ephemeral_identity: bool = False,
         worlds_dir: Path | None = None,
         bootstrap_peers: Sequence[str] = (),
+        open_world: Any = None,
     ) -> None:
         self.mode: str = mode if mode in ALLOWED_SKYMESH_MODES else "lan"
         self.bind_host: str = str(bind_host or "0.0.0.0")
@@ -946,6 +959,7 @@ class SkyMeshNode:
         self.relay_opt_in: bool = bool(relay_opt_in)
         self.enable_multicast: bool = bool(enable_multicast)
         self._mp_hub = mp_hub
+        self._open_world = open_world
 
         self.identity = SkyMeshIdentity(
             identity_path=identity_path,
@@ -973,6 +987,7 @@ class SkyMeshNode:
         self._wanted_worlds: set[str] = set()
         self._bootstrap_peers: list[str] = list(bootstrap_peers)
         self._remote_poses: dict[str, dict[str, Any]] = {}
+        self._remote_colonies: dict[str, dict[str, Any]] = {}
         self._peer_events: deque[dict[str, Any]] = deque(maxlen=64)
 
         # Counters for security/telemetry auditing
@@ -1136,6 +1151,18 @@ class SkyMeshNode:
             return {"ok": False, "error": str(exc)}
         return self.connect_peer(host, port)
 
+    def attach_open_world(self, open_world: Any) -> None:
+        """Bind an OpenWorldUniverseEngine for live EVA_POSE / COLONY_SYNC / CRDT_BUILD sync."""
+        self._open_world = open_world
+
+    def remote_poses(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(v) for v in self._remote_poses.values()]
+
+    def remote_colonies(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(v) for v in self._remote_colonies.values()]
+
     def broadcast_pose(
         self,
         *,
@@ -1151,8 +1178,12 @@ class SkyMeshNode:
         throttle: float = 0.72,
         world_id: str = "starlight_sanctuary",
         aircraft_id: str | None = None,
+        on_foot: bool = False,
+        body_id: str = "",
+        colony_id: str = "",
+        emote: str = "",
     ) -> int:
-        """Broadcast live aircraft pose to <= C_max spatial sector neighbors (O(1) M66)."""
+        """Broadcast live aircraft/EVA pose to <= C_max spatial sector neighbors (O(1) M66)."""
         if not self._running:
             return 0
         aid = aircraft_id or self.aircraft_id
@@ -1160,35 +1191,214 @@ class SkyMeshNode:
         neighbors = self.sectors.select_active_neighbors(self.dht.all_peers())
         msg_id = secrets.token_hex(6)
         self._seen_gossip[msg_id] = SKYMESH_GOSSIP_DUP_CUTOFF
-        body = {
+        cx_pose = _clamp_f(x, -48.0, 48.0) if on_foot else _clamp_f(x, -28.0, 28.0)
+        cy_pose = _clamp_f(y, -8.0, 32.0) if on_foot else _clamp_f(y, -8.0, 14.0)
+        cz_pose = _clamp_f(z, -48.0, 48.0) if on_foot else _clamp_f(z, -36.0, -2.5)
+        body: dict[str, Any] = {
             "mid": msg_id,
             "ttl": 2,
             "cs": self.callsign,
             "ac": aid,
             "wid": _slugify(world_id),
             "sec": sec,
-            "x": round(_clamp_f(x, -28.0, 28.0), 3),
-            "y": round(_clamp_f(y, -8.0, 14.0), 3),
-            "z": round(_clamp_f(z, -36.0, -2.5), 3),
+            "x": round(cx_pose, 3),
+            "y": round(cy_pose, 3),
+            "z": round(cz_pose, 3),
             "vx": round(_clamp_f(vx, -24.0, 24.0), 3),
             "vy": round(_clamp_f(vy, -24.0, 24.0), 3),
             "vz": round(_clamp_f(vz, -24.0, 24.0), 3),
             "yw": round(_clamp_f(yaw, -3.2, 3.2), 3),
             "pt": round(_clamp_f(pitch, -1.5, 1.5), 3),
             "rl": round(_clamp_f(roll, -2.2, 2.2), 3),
-            "th": round(_clamp_f(throttle, 0.1, 1.0), 3),
+            "th": round(_clamp_f(throttle, 0.0, 1.0), 3),
         }
+        if on_foot:
+            body["on_foot"] = True
+        if body_id:
+            body["body_id"] = _slugify(body_id)
+        if colony_id:
+            body["colony_id"] = _clean_text(colony_id, 48)
+        if emote:
+            body["em"] = _clean_text(emote, 16).lower()
         sent = 0
         for p in neighbors:
             if self.send_signed("GOSSIP_POSE", body, (p["host"], int(p["port"]))):
                 sent += 1
         return sent
 
+    def broadcast_eva_pose(
+        self,
+        *,
+        on_foot: bool = True,
+        body_id: str = "earth_kedw",
+        colony_id: str = "",
+        sector: str = "",
+        aircraft_id: str | None = None,
+        emote: str = "idle",
+        x: float = 0.0,
+        y: float = 0.0,
+        z: float = 0.0,
+        vx: float = 0.0,
+        vy: float = 0.0,
+        vz: float = 0.0,
+        yaw: float = 0.0,
+        pitch: float = 0.0,
+        roll: float = 0.0,
+        throttle: float = 0.0,
+        grounded: bool = True,
+        hlc_ms: int | None = None,
+    ) -> int:
+        """Broadcast cross-planet flight or on-foot EVA pose via dht.all_peers() for Galactic Directory & /meet."""
+        if not self._running:
+            return 0
+        aid = _clean_text(aircraft_id or self.aircraft_id, 24).lower() or "sr71"
+        bid = _slugify(body_id or "earth_kedw")
+        sec = _clean_text(sector or self.sectors.update_position(bid, x * 20.0, z * 20.0), 64)
+        msg_id = secrets.token_hex(6)
+        self._seen_gossip[msg_id] = SKYMESH_GOSSIP_DUP_CUTOFF
+        cx_p = _clamp_f(x, -48.0, 48.0) if on_foot else _clamp_f(x, -28.0, 28.0)
+        cy_p = _clamp_f(y, -8.0, 32.0) if on_foot else _clamp_f(y, -8.0, 14.0)
+        cz_p = _clamp_f(z, -48.0, 48.0) if on_foot else _clamp_f(z, -36.0, -2.5)
+        body = {
+            "mid": msg_id,
+            "ttl": 2,
+            "cs": self.callsign,
+            "ac": aid,
+            "on_foot": bool(on_foot),
+            "body_id": bid,
+            "colony_id": _clean_text(colony_id, 48),
+            "sec": sec,
+            "em": _clean_text(emote or ("idle" if on_foot else "fly"), 16).lower(),
+            "x": round(cx_p, 3),
+            "y": round(cy_p, 3),
+            "z": round(cz_p, 3),
+            "vx": round(_clamp_f(vx, -24.0, 24.0), 3),
+            "vy": round(_clamp_f(vy, -24.0, 24.0), 3),
+            "vz": round(_clamp_f(vz, -24.0, 24.0), 3),
+            "yw": round(_clamp_f(yaw, -3.2, 3.2), 3),
+            "pt": round(_clamp_f(pitch, -1.5, 1.5), 3),
+            "rl": round(_clamp_f(roll, -2.2, 2.2), 3),
+            "th": round(_clamp_f(throttle, 0.0, 1.0), 3),
+            "gnd": bool(grounded),
+            "hlc_ms": int(hlc_ms if hlc_ms is not None else time.time() * 1000),
+        }
+        sent = 0
+        for p in self.dht.all_peers():
+            if self.send_signed("EVA_POSE", body, (p["host"], int(p["port"]))):
+                sent += 1
+        return sent
+
+    def build_colony_sync_packets(self, colony: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """Build signed COLONY_SYNC envelopes chunked strictly <= 1200 B per UDP datagram."""
+        colony_id = _clean_text(colony.get("colony_id") or colony.get("body_id") or "colony", 48)
+        body_id = _slugify(str(colony.get("body_id") or colony_id))
+        name = _clean_text(colony.get("name") or body_id, 48)
+        founder = _clean_text(colony.get("founder") or self.callsign, 24)
+        claimed_at = float(colony.get("claimed_at") or 0.0)
+        lamport_ts = int(colony["lamport_ts"]) if colony.get("lamport_ts") is not None else 1
+        hlc_ms = int(colony["hlc_ms"]) if colony.get("hlc_ms") is not None else lamport_ts
+        name_hlc_ms = int(colony["name_hlc_ms"]) if colony.get("name_hlc_ms") is not None else hlc_ms
+        name_writer = _clean_text(colony.get("name_writer") or founder, 24)
+        colony_sha384 = str(colony.get("sha384") or colony.get("colony_sha384") or "")[:96]
+        tx_ts_ms = int(time.time() * 1000)
+
+        raw_mods = colony.get("modules")
+        if isinstance(raw_mods, Mapping):
+            mod_iter = list(raw_mods.values())
+        elif isinstance(raw_mods, Sequence) and not isinstance(raw_mods, (str, bytes)):
+            mod_iter = list(raw_mods)
+        else:
+            mod_iter = []
+
+        compact_mods: list[dict[str, Any]] = []
+        for m in mod_iter:
+            if not isinstance(m, Mapping):
+                continue
+            kind = str(m.get("kind") or "habitat_dome").strip().lower()
+            if kind not in COLONY_MODULE_KINDS:
+                kind = "habitat_dome"
+            m_lam = int(m["lamport_ts"]) if m.get("lamport_ts") is not None else lamport_ts
+            m_hlc = int(m["hlc_ms"]) if m.get("hlc_ms") is not None else lamport_ts
+            compact_mods.append({
+                "module_id": _clean_text(m.get("module_id") or m.get("build_id") or f"mod_{len(compact_mods)}", 36),
+                "kind": kind,
+                "x": round(_clamp_f(m.get("x", 0.0), -44.0, 44.0), 3),
+                "y": round(_clamp_f(m.get("y", 0.0), -8.0, 32.0), 3),
+                "z": round(_clamp_f(m.get("z", 0.0), -44.0, 44.0), 3),
+                "yaw": round(_clamp_f(m.get("yaw", 0.0), -3.2, 3.2), 4),
+                "scale": round(_clamp_f(m.get("scale", 1.0), 0.5, 2.5, 1.0), 3),
+                "color_idx": int(m.get("color_idx", 0)) % 3,
+                "builder": _clean_text(m.get("builder") or founder, 20),
+                "hlc_ms": m_hlc,
+                "lamport_ts": m_lam,
+            })
+
+        msg_id = secrets.token_hex(6)
+        base_meta: dict[str, Any] = {
+            "mid": msg_id,
+            "ttl": 2,
+            "tx_ts_ms": tx_ts_ms,
+            "colony_id": colony_id,
+            "body_id": body_id,
+            "name": name,
+            "founder": founder,
+            "claimed_at": round(claimed_at, 3),
+            "hlc_ms": hlc_ms,
+            "name_hlc_ms": name_hlc_ms,
+            "name_writer": name_writer,
+            "lamport_ts": lamport_ts,
+            "colony_sha384": colony_sha384,
+        }
+
+        if not compact_mods:
+            body0 = {**base_meta, "chunk_idx": 0, "chunk_total": 1, "modules": []}
+            return [self.identity.sign_envelope("COLONY_SYNC", body0)]
+
+        chunks_mods: list[list[dict[str, Any]]] = []
+        cur_batch: list[dict[str, Any]] = []
+        for mod in compact_mods:
+            cand_batch = [*cur_batch, mod]
+            probe_body = {**base_meta, "chunk_idx": 99, "chunk_total": 99, "modules": cand_batch}
+            probe_env = self.identity.sign_envelope("COLONY_SYNC", probe_body)
+            if len(_canonical_json_bytes(probe_env)) <= SKYMESH_WAN_MTU_BYTES:
+                cur_batch = cand_batch
+            else:
+                if cur_batch:
+                    chunks_mods.append(cur_batch)
+                cur_batch = [mod]
+        if cur_batch:
+            chunks_mods.append(cur_batch)
+
+        total = len(chunks_mods)
+        envelopes: list[dict[str, Any]] = []
+        for c_idx, c_mods in enumerate(chunks_mods):
+            c_body = {**base_meta, "chunk_idx": c_idx, "chunk_total": total, "modules": c_mods}
+            envelopes.append(self.identity.sign_envelope("COLONY_SYNC", c_body))
+        return envelopes
+
+    def send_colony_sync(self, colony: Mapping[str, Any]) -> int:
+        """Broadcast persistent colony state chunked <= 1200 B per UDP packet via dht.all_peers()."""
+        if not self._running:
+            return 0
+        packets = self.build_colony_sync_packets(colony)
+        if packets:
+            mid = str(packets[0]["b"]["mid"])
+            for ci in range(len(packets)):
+                self._seen_gossip[f"{mid}:{ci}"] = SKYMESH_GOSSIP_DUP_CUTOFF
+        peers = self.dht.all_peers()
+        sent = 0
+        for p in peers:
+            addr = (p["host"], int(p["port"]))
+            for env in packets:
+                if self._send_raw(env, addr):
+                    sent += 1
+        return sent
+
     def publish_and_announce_world(self, world_dict: Mapping[str, Any]) -> dict[str, Any]:
         """Merkle-chunk a world blueprint and announce its content_id across connected peers."""
         man = self.swarm.publish_world(world_dict)
         cid = man["content_id"]
-        summary = {
+        summary: dict[str, Any] = {
             "cid": cid,
             "wid": man["world_id"],
             "name": man["world_name"],
@@ -1196,6 +1406,10 @@ class SkyMeshNode:
             "n": man["chunk_count"],
             "bytes": man["total_bytes"],
         }
+        if world_dict.get("body_id"):
+            summary["body_id"] = _slugify(str(world_dict["body_id"]))
+        if world_dict.get("colony_id"):
+            summary["colony_id"] = _clean_text(world_dict["colony_id"], 48)
         announced = 0
         for p in self.dht.all_peers()[: SKYMESH_K_BUCKET_SIZE]:
             if self.send_signed("WORLD_ANNOUNCE", summary, (p["host"], int(p["port"]))):
@@ -1228,15 +1442,20 @@ class SkyMeshNode:
         return self.send_signed("RELAY_FWD", {"to": target_node_id, "inner": inner}, (rel["host"], int(rel["port"])))
 
     def send_crdt_build(self, build_rec: Mapping[str, Any]) -> int:
-        """Gossip an HLC-timestamped LWW-CRDT world build event across peers."""
+        """Gossip an HLC-timestamped LWW-CRDT world/colony build event across peers."""
         msg_id = secrets.token_hex(6)
         self._seen_gossip[msg_id] = SKYMESH_GOSSIP_DUP_CUTOFF
-        body = {
+        brec = dict(build_rec)
+        body: dict[str, Any] = {
             "mid": msg_id,
             "ttl": 3,
             "hlc_ms": int(time.time() * 1000),
-            "build": dict(build_rec),
+            "build": brec,
         }
+        if brec.get("body_id"):
+            body["body_id"] = _slugify(str(brec["body_id"]))
+        if brec.get("colony_id"):
+            body["colony_id"] = _clean_text(brec["colony_id"], 48)
         sent = 0
         for p in self.dht.all_peers()[: SKYMESH_GOSSIP_FANOUT * 2]:
             if self.send_signed("CRDT_BUILD", body, (p["host"], int(p["port"]))):
@@ -1416,6 +1635,14 @@ class SkyMeshNode:
             self._handle_gossip_pose(sid, body, addr, now)
             return
 
+        if mtype == "EVA_POSE":
+            self._handle_eva_pose(sid, body, addr, now)
+            return
+
+        if mtype == "COLONY_SYNC":
+            self._handle_colony_sync(sid, env, body, addr, now)
+            return
+
         if mtype == "CRDT_BUILD":
             self._handle_crdt_build(sid, body, now)
             return
@@ -1423,7 +1650,14 @@ class SkyMeshNode:
         if mtype == "WORLD_ANNOUNCE":
             cid = str(body.get("cid") or "")
             if cid:
-                self._peer_events.append({"event": "world_announce", "from": sid[:12], "cid": cid[:16], "name": str(body.get("name") or "")})
+                self._peer_events.append({
+                    "event": "world_announce",
+                    "from": sid[:12],
+                    "cid": cid[:16],
+                    "name": str(body.get("name") or ""),
+                    "body_id": _slugify(str(body.get("body_id") or "")) if body.get("body_id") else "",
+                    "colony_id": _clean_text(body.get("colony_id") or "", 48),
+                })
                 if self.swarm.get_manifest(cid) is None:
                     self.send_signed("MANIFEST_REQ", {"cid": cid}, addr)
             return
@@ -1513,25 +1747,33 @@ class SkyMeshNode:
             if seen_c > 1:
                 return
 
+        on_foot = bool(body.get("on_foot", False))
+        cx_p = _clamp_f(body.get("x", 0.0), -48.0, 48.0) if on_foot else _clamp_f(body.get("x", 0.0), -28.0, 28.0)
+        cy_p = _clamp_f(body.get("y", 0.0 if on_foot else 1.2), -8.0, 32.0) if on_foot else _clamp_f(body.get("y", 1.2), -8.0, 14.0)
+        cz_p = _clamp_f(body.get("z", 0.0 if on_foot else -8.0), -48.0, 48.0) if on_foot else _clamp_f(body.get("z", -8.0), -36.0, -2.5)
         pose = {
             "peer_id": f"sm_{sid[:12]}",
             "node_id": sid,
             "callsign": _clean_text(body.get("cs") or f"SM-{sid[:4].upper()}", 14).upper(),
             "name": _clean_text(body.get("cs") or f"Pilot {sid[:4].upper()}", 24),
             "kind": "human",
+            "on_foot": on_foot,
+            "body_id": _slugify(str(body.get("body_id") or "")) if body.get("body_id") else "",
+            "colony_id": _clean_text(body.get("colony_id") or "", 48),
+            "emote": _clean_text(body.get("em") or ("idle" if on_foot else "fly"), 16).lower(),
             "aircraft_id": _clean_text(body.get("ac") or "sr71", 24).lower(),
             "world_id": _slugify(str(body.get("wid") or "starlight_sanctuary")),
             "sector": str(body.get("sec") or ""),
-            "x": _clamp_f(body.get("x", 0.0), -28.0, 28.0),
-            "y": _clamp_f(body.get("y", 1.2), -8.0, 14.0),
-            "z": _clamp_f(body.get("z", -8.0), -36.0, -2.5),
+            "x": cx_p,
+            "y": cy_p,
+            "z": cz_p,
             "vx": _clamp_f(body.get("vx", 0.0), -24.0, 24.0),
             "vy": _clamp_f(body.get("vy", 0.0), -24.0, 24.0),
             "vz": _clamp_f(body.get("vz", 0.0), -24.0, 24.0),
             "yaw": _clamp_f(body.get("yw", -0.2), -3.2, 3.2),
             "pitch": _clamp_f(body.get("pt", 0.16), -1.5, 1.5),
             "roll": _clamp_f(body.get("rl", 0.0), -2.2, 2.2),
-            "throttle": _clamp_f(body.get("th", 0.72), 0.1, 1.0),
+            "throttle": _clamp_f(body.get("th", 0.72), 0.0 if on_foot else 0.1, 1.0),
             "ts": now,
         }
         with self._lock:
@@ -1545,6 +1787,11 @@ class SkyMeshNode:
                     self._mp_hub.join_peer(pose, peer_ip=addr[0])
             except Exception:
                 pass
+        if self._open_world is not None and hasattr(self._open_world, "merge_remote_eva_pose"):
+            try:
+                self._open_world.merge_remote_eva_pose(pose)
+            except Exception:
+                pass
 
         # Plumtree bounded fanout forwarding (b=3, ttl > 1)
         ttl = int(body.get("ttl") or 0)
@@ -1556,6 +1803,186 @@ class SkyMeshNode:
             for tp in targets[:SKYMESH_GOSSIP_FANOUT]:
                 self.send_signed("GOSSIP_POSE", fwd, (tp["host"], int(tp["port"])))
 
+    def _handle_eva_pose(self, sid: str, body: Mapping[str, Any], addr: tuple[str, int], now: float) -> None:
+        mid = str(body.get("mid") or "")
+        if mid:
+            seen_c = self._seen_gossip.get(mid, 0) + 1
+            self._seen_gossip[mid] = seen_c
+            if len(self._seen_gossip) > 2048:
+                self._seen_gossip = dict(list(self._seen_gossip.items())[-1024:])
+            if seen_c > 1:
+                return
+
+        on_foot = bool(body.get("on_foot", True))
+        cx_p = _clamp_f(body.get("x", 0.0), -48.0, 48.0) if on_foot else _clamp_f(body.get("x", 0.0), -28.0, 28.0)
+        cy_p = _clamp_f(body.get("y", 0.0), -8.0, 32.0) if on_foot else _clamp_f(body.get("y", 1.2), -8.0, 14.0)
+        cz_p = _clamp_f(body.get("z", 0.0), -48.0, 48.0) if on_foot else _clamp_f(body.get("z", -8.0), -36.0, -2.5)
+        bid = _slugify(str(body.get("body_id") or "earth_kedw"))
+        pose = {
+            "peer_id": f"sm_{sid[:12]}",
+            "node_id": sid,
+            "callsign": _clean_text(body.get("cs") or f"SM-{sid[:4].upper()}", 14).upper(),
+            "name": _clean_text(body.get("cs") or f"Pilot {sid[:4].upper()}", 24),
+            "kind": "human",
+            "on_foot": on_foot,
+            "body_id": bid,
+            "colony_id": _clean_text(body.get("colony_id") or "", 48),
+            "sector": _clean_text(body.get("sec") or "", 64),
+            "aircraft_id": _clean_text(body.get("ac") or "sr71", 24).lower(),
+            "emote": _clean_text(body.get("em") or ("idle" if on_foot else "fly"), 16).lower(),
+            "x": cx_p,
+            "y": cy_p,
+            "z": cz_p,
+            "vx": _clamp_f(body.get("vx", 0.0), -24.0, 24.0),
+            "vy": _clamp_f(body.get("vy", 0.0), -24.0, 24.0),
+            "vz": _clamp_f(body.get("vz", 0.0), -24.0, 24.0),
+            "yaw": _clamp_f(body.get("yw", 0.0), -3.2, 3.2),
+            "pitch": _clamp_f(body.get("pt", 0.0), -1.5, 1.5),
+            "roll": _clamp_f(body.get("rl", 0.0), -2.2, 2.2),
+            "throttle": _clamp_f(body.get("th", 0.0), 0.0, 1.0),
+            "grounded": bool(body.get("gnd", True)),
+            "hlc_ms": int(body.get("hlc_ms") or int(time.time() * 1000)),
+            "ts": now,
+        }
+        with self._lock:
+            self._remote_poses[sid] = pose
+
+        if self._mp_hub is not None:
+            try:
+                res = self._mp_hub.update_peer_state(pose, peer_ip=addr[0])
+                if not res.get("ok") and res.get("error") == "unknown_peer":
+                    self._mp_hub.join_peer(pose, peer_ip=addr[0])
+            except Exception:
+                pass
+        if self._open_world is not None and hasattr(self._open_world, "merge_remote_eva_pose"):
+            try:
+                self._open_world.merge_remote_eva_pose(pose)
+            except Exception:
+                pass
+
+        ttl = int(body.get("ttl") or 0)
+        if ttl > 1:
+            fwd = dict(body)
+            fwd["ttl"] = ttl - 1
+            targets = [p for p in self.dht.all_peers() if p["node_id"] != sid]
+            random.shuffle(targets)
+            for tp in targets[:SKYMESH_GOSSIP_FANOUT]:
+                self.send_signed("EVA_POSE", fwd, (tp["host"], int(tp["port"])))
+
+    def _handle_colony_sync(
+        self,
+        sid: str,
+        env: Mapping[str, Any],
+        body: Mapping[str, Any],
+        addr: tuple[str, int],
+        now: float,
+    ) -> None:
+        mid = str(body.get("mid") or "")
+        c_idx = int(body.get("chunk_idx") or 0)
+        dedup_key = f"{mid}:{c_idx}" if mid else ""
+        if dedup_key:
+            seen_c = self._seen_gossip.get(dedup_key, 0) + 1
+            self._seen_gossip[dedup_key] = seen_c
+            if len(self._seen_gossip) > 2048:
+                self._seen_gossip = dict(list(self._seen_gossip.items())[-1024:])
+            if seen_c > 1:
+                return
+
+        # Separate envelope transmission drift (+-5000 ms) from historical persisted lamport_ts / claimed_at
+        tx_ts_ms = int(body.get("tx_ts_ms") or env.get("ts") or 0)
+        if not self.swarm.validate_hlc_timestamp(tx_ts_ms):
+            return
+
+        colony_id = _clean_text(body.get("colony_id") or body.get("body_id") or "", 48)
+        body_id = _slugify(str(body.get("body_id") or colony_id))
+        if not colony_id:
+            return
+        lamport_ts = int(body["lamport_ts"]) if body.get("lamport_ts") is not None else 1
+        hlc_ms = int(body["hlc_ms"]) if body.get("hlc_ms") is not None else lamport_ts
+        claimed_at = float(body.get("claimed_at") or 0.0)
+        founder = _clean_text(body.get("founder") or "PEER", 24)
+        name = _clean_text(body.get("name") or body_id, 48)
+        name_hlc_ms = int(body["name_hlc_ms"]) if body.get("name_hlc_ms") is not None else hlc_ms
+        name_writer = _clean_text(body.get("name_writer") or founder, 24)
+        mods_in = list(body.get("modules") or [])
+
+        with self._lock:
+            existing = self._remote_colonies.get(colony_id)
+            if existing is None:
+                existing = {
+                    "colony_id": colony_id,
+                    "body_id": body_id,
+                    "name": name,
+                    "founder": founder,
+                    "claimed_at": claimed_at,
+                    "hlc_ms": hlc_ms,
+                    "name_hlc_ms": name_hlc_ms,
+                    "name_writer": name_writer,
+                    "lamport_ts": lamport_ts,
+                    "colony_sha384": str(body.get("colony_sha384") or "")[:96],
+                    "modules": {},
+                }
+                self._remote_colonies[colony_id] = existing
+            else:
+                cur_cf = (float(existing.get("claimed_at", claimed_at)), str(existing.get("founder", founder)))
+                if (claimed_at, founder) < cur_cf:
+                    existing["claimed_at"] = claimed_at
+                    existing["founder"] = founder
+                cur_nw = (int(existing.get("name_hlc_ms", 0)), str(existing.get("name_writer", "")))
+                if name and (name_hlc_ms, name_writer) >= cur_nw:
+                    existing["name"] = name
+                    existing["name_hlc_ms"] = name_hlc_ms
+                    existing["name_writer"] = name_writer
+                existing["hlc_ms"] = max(int(existing.get("hlc_ms", 0)), hlc_ms)
+                existing["lamport_ts"] = max(int(existing.get("lamport_ts", 0)), lamport_ts)
+                if lamport_ts >= int(existing.get("lamport_ts", 0)) and body.get("colony_sha384"):
+                    existing["colony_sha384"] = str(body["colony_sha384"])[:96]
+            mod_map: dict[str, dict[str, Any]] = existing.setdefault("modules", {})
+            for m in mods_in:
+                if not isinstance(m, Mapping):
+                    continue
+                mod_id = _clean_text(m.get("module_id") or "", 36)
+                if not mod_id:
+                    continue
+                kind = str(m.get("kind") or "habitat_dome").strip().lower()
+                if kind not in COLONY_MODULE_KINDS:
+                    kind = "habitat_dome"
+                m_lam = int(m["lamport_ts"]) if m.get("lamport_ts") is not None else lamport_ts
+                m_hlc = int(m["hlc_ms"]) if m.get("hlc_ms") is not None else lamport_ts
+                m_rec = {
+                    "module_id": mod_id,
+                    "kind": kind,
+                    "x": round(_clamp_f(m.get("x", 0.0), -44.0, 44.0), 3),
+                    "y": round(_clamp_f(m.get("y", 0.0), -8.0, 32.0), 3),
+                    "z": round(_clamp_f(m.get("z", 0.0), -44.0, 44.0), 3),
+                    "yaw": round(_clamp_f(m.get("yaw", 0.0), -3.2, 3.2), 4),
+                    "scale": round(_clamp_f(m.get("scale", 1.0), 0.5, 2.5, 1.0), 3),
+                    "color_idx": int(m.get("color_idx", 0)) % 3,
+                    "builder": _clean_text(m.get("builder") or founder, 20),
+                    "hlc_ms": m_hlc,
+                    "lamport_ts": m_lam,
+                }
+                cur_m = mod_map.get(mod_id)
+                if cur_m is None or (m_rec["hlc_ms"], m_rec["builder"]) >= (int(cur_m.get("hlc_ms", 0)), str(cur_m.get("builder", ""))):
+                    mod_map[mod_id] = m_rec
+            merged_copy = json.loads(json.dumps(existing))
+            merged_copy["modules"] = list(mod_map.values())
+
+        if self._open_world is not None and hasattr(self._open_world, "merge_remote_colony_sync"):
+            try:
+                self._open_world.merge_remote_colony_sync(merged_copy)
+            except Exception:
+                pass
+
+        ttl = int(body.get("ttl") or 0)
+        if ttl > 1:
+            fwd = dict(body)
+            fwd["ttl"] = ttl - 1
+            targets = [p for p in self.dht.all_peers() if p["node_id"] != sid]
+            random.shuffle(targets)
+            for tp in targets[:SKYMESH_GOSSIP_FANOUT]:
+                self.send_signed("COLONY_SYNC", fwd, (tp["host"], int(tp["port"])))
+
     def _handle_crdt_build(self, sid: str, body: Mapping[str, Any], now: float) -> None:
         mid = str(body.get("mid") or "")
         if mid and self._seen_gossip.get(mid, 0) >= 1:
@@ -1566,11 +1993,48 @@ class SkyMeshNode:
         if not self.swarm.validate_hlc_timestamp(hlc_ms):
             return
         brec = body.get("build")
-        if isinstance(brec, Mapping) and self._mp_hub is not None:
+        if not isinstance(brec, Mapping):
+            return
+        bcopy = dict(brec)
+        if body.get("body_id") and not bcopy.get("body_id"):
+            bcopy["body_id"] = _slugify(str(body["body_id"]))
+        if body.get("colony_id") and not bcopy.get("colony_id"):
+            bcopy["colony_id"] = _clean_text(body["colony_id"], 48)
+        if self._mp_hub is not None:
             try:
-                self._mp_hub.place_shared_build(brec, peer_ip=f"skymesh:{sid[:12]}")
+                self._mp_hub.place_shared_build(bcopy, peer_ip=f"skymesh:{sid[:12]}")
             except Exception:
                 pass
+        if self._open_world is not None and (bcopy.get("colony_id") or bcopy.get("body_id")):
+            if hasattr(self._open_world, "merge_remote_crdt_build"):
+                try:
+                    self._open_world.merge_remote_crdt_build(bcopy)
+                except Exception:
+                    pass
+            elif hasattr(self._open_world, "merge_remote_colony_sync"):
+                try:
+                    cid = str(bcopy.get("colony_id") or bcopy.get("body_id") or "")
+                    bid = str(bcopy.get("body_id") or cid)
+                    self._open_world.merge_remote_colony_sync({
+                        "colony_id": cid,
+                        "body_id": bid,
+                        "lamport_ts": int(bcopy.get("lamport_ts") or 1),
+                        "modules": [{
+                            "module_id": str(bcopy.get("build_id") or bcopy.get("module_id") or f"crdt_{sid[:8]}"),
+                            "kind": str(bcopy.get("kind") or "habitat_dome"),
+                            "x": bcopy.get("x", 0.0),
+                            "y": bcopy.get("y", 0.0),
+                            "z": bcopy.get("z", 0.0),
+                            "yaw": bcopy.get("yaw", 0.0),
+                            "scale": bcopy.get("scale", 1.0),
+                            "color_idx": bcopy.get("color_idx", 0),
+                            "builder": bcopy.get("builder", "PEER"),
+                            "hlc_ms": int(bcopy.get("hlc_ms") or hlc_ms),
+                            "lamport_ts": int(bcopy.get("lamport_ts") or 1),
+                        }],
+                    })
+                except Exception:
+                    pass
 
     def _handle_relay_forward(self, sid: str, body: Mapping[str, Any], addr: tuple[str, int], now: float) -> None:
         inner = body.get("inner")

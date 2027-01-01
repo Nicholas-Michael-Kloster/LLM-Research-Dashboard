@@ -4765,6 +4765,12 @@ uniform vec4  u_fleet_geom;
 uniform vec4  u_fleet_spec;
 uniform vec4  u_fleet_hull;
 uniform vec4  u_fleet_exh;
+// VTG v16.0: Seamless Open-World Universe ("Colonize The Starz") Biome & Colony Uniforms
+uniform vec3  u_ow_sky_rgb;
+uniform vec3  u_ow_ground_rgb;
+uniform vec3  u_ow_dust_rgb;
+uniform vec3  u_ow_accent_rgb;
+uniform vec4  u_ow_flags;
 
 const float PI = 3.14159265359;
 const float INV_PI = 0.31830988618;
@@ -5021,9 +5027,24 @@ vec2 sdStudioProp(vec3 p, float kindId, float colIdx, float simTime) {
         if (dW < r.x) r = vec2(dW, 44.0);
         if (dP < r.x) r = vec2(dP, 43.0);
         return r;
-    } else {
-        // 7: Extra GEM-N Obsidian Glass Terminal Kiosk
+    } else if (kindId < 7.5) {
+        // 7: Extra GEM-N Obsidian Glass Terminal Kiosk / Lounge Plaza
         return sdGemNKiosk(p);
+    } else {
+        // 8..15: Compact Parametric Colony Module SDFs (Mesa-safe fast link, zero helper bloat)
+        float mIdx = floor(kindId + 0.5);
+        bool isDome = (abs(mIdx - 8.0) < 0.5 || abs(mIdx - 11.0) < 0.5);
+        bool isPad = (abs(mIdx - 10.0) < 0.5 || abs(mIdx - 14.0) < 0.5);
+        bool isMast = (abs(mIdx - 12.0) < 0.5);
+        float rad = (abs(mIdx - 10.0) < 0.5) ? 4.1 : ((abs(mIdx - 14.0) < 0.5) ? 3.1 : (isDome ? 3.4 : (isMast ? 0.52 : 1.75)));
+        float hgt = isPad ? 0.22 : (isMast ? 5.6 : 2.8);
+        float dCore = isDome
+            ? max(length(p) - rad, -p.y)
+            : max(length(p.xz) - rad, abs(p.y - hgt * 0.5) - hgt * 0.5);
+        float ringR = isMast ? 1.35 : rad * 0.96;
+        float ringY = isPad ? 0.24 : (isMast ? 5.25 : hgt * 0.72);
+        float dRing = max(abs(length(p.xz) - ringR) - 0.14, abs(p.y - ringY) - 0.12);
+        return (dRing < dCore) ? vec2(dRing, accMat) : vec2(dCore, isDome ? 49.0 : 40.0);
     }
 }
 
@@ -5303,8 +5324,8 @@ vec2 mapHangoutWorld(vec3 q, float siteKind, float simTime, int propMask) {
             float sc = max(0.45, pm.y);
             vec3 qpU = q - u_studio_props[pi].xyz;
             float kId = pm.x;
-            float bRad = ((kId < 0.5) ? 3.85 : ((kId < 1.5) ? 4.85 : ((kId > 4.5 && kId < 5.5) ? 1.65 : ((kId > 5.5 && kId < 6.5) ? 2.15 : 2.25)))) * sc;
-            float bY   = ((kId < 1.5 && kId >= 0.5) ? 4.4 : ((kId > 4.5 && kId < 5.5) ? 0.42 : ((kId > 5.5 && kId < 6.5) ? 1.95 : 1.50))) * sc;
+            float bRad = ((kId >= 7.5) ? 5.05 : ((kId < 0.5) ? 3.85 : ((kId < 1.5) ? 4.85 : ((kId > 4.5 && kId < 5.5) ? 1.65 : ((kId > 5.5 && kId < 6.5) ? 2.15 : 2.25))))) * sc;
+            float bY   = ((kId >= 7.5) ? 2.4 : ((kId < 1.5 && kId >= 0.5) ? 4.4 : ((kId > 4.5 && kId < 5.5) ? 0.42 : ((kId > 5.5 && kId < 6.5) ? 1.95 : 1.50)))) * sc;
             float bP = length(qpU - vec3(0.0, bY, 0.0)) - bRad;
             if (bP < best.x) {
                 if (bP < 0.24) {
@@ -5558,9 +5579,10 @@ vec2 mapHangoutWorld(vec3 q, float siteKind, float simTime, int propMask) {
 }
 
 vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
+    vec3 sky = vec3(0.0);
     if (siteKind < 0.5) {
         float horiz = pow(1.0 - max(rd.y, 0.0), 3.0);
-        vec3 sky = mix(vec3(0.018, 0.032, 0.108), vec3(0.28, 0.11, 0.24), smoothstep(0.58, 0.12, rd.y));
+        sky = mix(vec3(0.018, 0.032, 0.108), vec3(0.28, 0.11, 0.24), smoothstep(0.58, 0.12, rd.y));
         sky = mix(sky, vec3(0.96, 0.38, 0.22), horiz * (0.55 + 0.45 * max(dot(rd, sunDir), 0.0)));
         sky += sampleStarSky(rd) * smoothstep(0.04, 0.42, rd.y) * 0.95;
         // Drifting Translucent Sunset Twilight Cirrus Clouds lit rose-gold from beneath by TRAPPIST-1!
@@ -5658,10 +5680,9 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
             sky = mix(sky, farMCol + vec3(0.95, 0.46, 0.28) * ridgeRim, mFar * 0.92);
             sky = mix(sky, midMCol, mMid * 0.96);
         }
-        return sky;
     } else if (siteKind < 1.5) {
         float horiz = pow(1.0 - max(rd.y, 0.0), 3.2);
-        vec3 sky = mix(vec3(0.08, 0.09, 0.18), vec3(0.90, 0.46, 0.28), horiz);
+        sky = mix(vec3(0.08, 0.09, 0.18), vec3(0.90, 0.46, 0.28), horiz);
         // Backlit Martian CO2 High-Altitude Twilight Ice Cirrus Wisps
         if (rd.y > 0.04) {
             vec2 mUv = rd.xz / (rd.y + 0.28);
@@ -5707,9 +5728,8 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
             float fadeM = smoothstep(0.0, 0.10, mCyc) * smoothstep(1.0, 0.88, mCyc);
             sky += (vec3(2.4, 1.55, 0.82) * lFlare + vec3(1.15, 0.76, 0.54) * lTrail * 0.52) * fadeM;
         }
-        return sky;
     } else {
-        vec3 sky = sampleStarSky(rd);
+        sky = sampleStarSky(rd);
         float sd = max(dot(rd, sunDir), 0.0);
         // Razor-clean orbital sun with restrained corona (zero soft circular bokeh blobs!)
         sky += vec3(1.08, 0.96, 0.84) * (pow(sd, 48.0) * 0.14 + smoothstep(0.9993, 0.99985, sd) * 2.85);
@@ -5783,8 +5803,13 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
             float skyCupola = smoothstep(0.028, 0.004, ribA) * smoothstep(0.32, 0.60, rd.y);
             sky += mix(vec3(0.24, 0.58, 1.15), vec3(0.92, 0.42, 0.76), smoothstep(0.35, 0.85, rd.y)) * skyCupola * 0.14;
         }
-        return sky;
     }
+    if (u_ow_flags.x > 0.5) {
+        float owH = pow(1.0 - max(rd.y, 0.0), 2.4);
+        vec3 owSky = mix(u_ow_sky_rgb * 0.55, u_ow_dust_rgb * 1.15, owH * (0.35 + 0.55 * u_ow_flags.w));
+        sky = mix(sky, owSky + sky * (0.38 * (1.0 - u_ow_flags.w)), (u_ow_flags.w > 0.5) ? 0.72 : 0.52);
+    }
+    return sky;
 }
 
 vec3 renderWalkableHangout(vec2 uv) {
@@ -5816,7 +5841,7 @@ vec3 renderWalkableHangout(vec2 uv) {
         : ((siteKind < 1.5)
             ? normalize(vec3(0.52, clamp(0.36 + u_studio_atmo.x, 0.04, 0.85), 0.77))
             : normalize(vec3(0.58, clamp(0.44 + u_studio_atmo.x, 0.06, 0.88), 0.68)));
-    vec3 acc1 = (u_studio_exhaust.w > 0.5) ? u_studio_acc1.xyz : vec3(0.231, 0.510, 0.965);
+    vec3 acc1 = (u_studio_exhaust.w > 0.5) ? u_studio_acc1.xyz : ((u_ow_flags.x > 0.5) ? u_ow_accent_rgb : vec3(0.231, 0.510, 0.965));
     vec3 acc2 = (u_studio_exhaust.w > 0.5) ? u_studio_acc2.xyz : vec3(0.925, 0.282, 0.600);
     float starMult = (u_studio_exhaust.w > 0.5) ? clamp(u_studio_acc1.w, 0.2, 2.5) : 1.0;
     float wetCtrl = (u_studio_exhaust.w > 0.5) ? clamp(u_studio_atmo.w, 0.0, 1.0) : 0.65;
@@ -5841,8 +5866,8 @@ vec3 renderWalkableHangout(vec2 uv) {
         if (pm.w < 0.5) continue;
         float sc = max(0.45, pm.y);
         float kId = pm.x;
-        float bRad = ((kId < 0.5) ? 3.95 : ((kId < 1.5) ? 4.95 : ((kId > 4.5 && kId < 5.5) ? 1.75 : ((kId > 5.5 && kId < 6.5) ? 2.25 : 2.35)))) * sc + 0.30;
-        float bY   = ((kId < 1.5 && kId >= 0.5) ? 4.4 : ((kId > 4.5 && kId < 5.5) ? 0.42 : ((kId > 5.5 && kId < 6.5) ? 1.95 : 1.50))) * sc;
+        float bRad = ((kId >= 7.5) ? 5.15 : ((kId < 0.5) ? 3.95 : ((kId < 1.5) ? 4.95 : ((kId > 4.5 && kId < 5.5) ? 1.75 : ((kId > 5.5 && kId < 6.5) ? 2.25 : 2.35))))) * sc + 0.30;
+        float bY   = ((kId >= 7.5) ? 2.4 : ((kId < 1.5 && kId >= 0.5) ? 4.4 : ((kId > 4.5 && kId < 5.5) ? 0.42 : ((kId > 5.5 && kId < 6.5) ? 1.95 : 1.50)))) * sc;
         vec3 ocP = ro - (u_studio_props[pi].xyz + vec3(0.0, bY, 0.0));
         float bProj = dot(ocP, rd);
         float cVal = dot(ocP, ocP) - bRad * bRad;
@@ -5954,6 +5979,9 @@ vec3 renderWalkableHangout(vec2 uv) {
                 vec3 baseStone = (siteKind < 0.5)
                     ? vec3(0.026, 0.032, 0.046)
                     : ((siteKind < 1.5) ? vec3(0.068, 0.048, 0.046) : vec3(0.020, 0.024, 0.036));
+                if (u_ow_flags.x > 0.5) {
+                    baseStone = mix(baseStone, u_ow_ground_rgb * 0.42 + vec3(0.014, 0.016, 0.022), 0.72);
+                }
                 baseStone *= (0.80 + 0.30 * fbm3(pH.xz * 0.52)) * (1.0 - 0.52 * grout);
                 vec3 hF = normalize(sunDir - rd);
                 float specF = min(1.55, D_GGX(max(dot(nF, hF), 0.0), roughF) * V_SmithGGX_Hammon(ndvF, max(sunDir.y, 0.02), roughF) * max(sunDir.y, 0.0));
@@ -6203,9 +6231,12 @@ vec3 renderWalkableHangout(vec2 uv) {
             }
         }
 
-        if (siteKind < 1.5) {
+        if (siteKind < 1.5 || (u_ow_flags.x > 0.5 && u_ow_flags.w > 0.5)) {
             float fogH = 1.0 - exp(-hitT * 0.0024 * hazeCtrl);
             vec3 fogC = (siteKind < 0.5) ? mix(vec3(0.06, 0.08, 0.16), mix(acc1, acc2, 0.5) * 0.34, 0.26) : vec3(0.46, 0.24, 0.16);
+            if (u_ow_flags.x > 0.5) {
+                fogC = mix(fogC, u_ow_dust_rgb, (u_ow_flags.w > 0.5) ? 0.82 : 0.45);
+            }
             col = mix(col, fogC, clamp(fogH, 0.0, 0.58));
         }
     }
