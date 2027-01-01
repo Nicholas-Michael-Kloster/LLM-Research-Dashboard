@@ -4979,6 +4979,7 @@ vec3 renderPlanetaryLanding(vec2 uv) {
         }
     }
 
+    vec3 skyBg = col;
     if (hitT < 4150.0) {
         vec3 pHit = ro + rd * hitT;
         if (archMat >= 19.5) {
@@ -5112,7 +5113,8 @@ vec3 renderPlanetaryLanding(vec2 uv) {
             float sunGlint = pow(max(dot(rW, sunDir), 0.0), 96.0) * 3.4 + pow(max(dot(rW, sunDir), 0.0), 16.0) * 0.38;
             vec3 surf = mix(vec3(0.014, 0.058, 0.155), reflSky, fresW) + vec3(1.48, 0.60, 0.34) * sunGlint;
             float fogO = 1.0 - exp(-hitT * 0.00042);
-            col = mix(surf, vec3(0.56, 0.28, 0.28), clamp(fogO, 0.0, 0.86));
+            vec3 oceanFog = mix(surf, vec3(0.56, 0.28, 0.28), clamp(fogO, 0.0, 0.80));
+            col = mix(oceanFog, skyBg, smoothstep(2150.0, 4080.0, hitT));
         } else {
             float eps = max(1.0, hitT * 0.0026);
             vec3 n = normalize(vec3(
@@ -5215,6 +5217,7 @@ vec3 renderPlanetaryLanding(vec2 uv) {
                 float fog = 1.0 - exp(-hitT * ((abs(kind - 7.0) < 0.5) ? 0.00085 : (isHome > 0.5 ? 0.00038 : 0.00034)));
                 vec3 fogC = (isHome > 0.5) ? vec3(0.40, 0.18, 0.26) : (u_land_sky * 0.88);
                 surf = mix(surf, fogC, clamp(fog, 0.0, 0.84));
+                surf = mix(surf, skyBg, smoothstep(2450.0, 4120.0, hitT));
             }
             col = surf;
         }
@@ -5797,7 +5800,7 @@ uniform vec4  u_hng_meta;       // x=site_kind(0..2), y=speaking_idx, z=voice_lv
 uniform vec4  u_hng_comp[3];       // xyz=companion pos, w=companion yaw
 uniform vec4  u_hng_comp_col[3];   // rgb=companion accent, w=is_speaking(0/1)
 uniform vec4  u_hng_comp_anim;     // xyz=companion walk speed [0..1], w=wave_back(0/1)
-// In-Game GEM-N World Studio Live Uniforms (VTG v5.5)
+// In-Game GEM-N World Studio Live Uniforms (VTG v5.6)
 uniform vec4  u_studio_acc1;       // xyz=primary triad RGB, w=star_brilliance
 uniform vec4  u_studio_acc2;       // xyz=secondary triad RGB, w=time_flow_mult
 uniform vec4  u_studio_atmo;       // x=sun_elev_off, y=aurora_mult, z=haze_mult, w=floor_wetness
@@ -6645,6 +6648,13 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
                 sky += (vec3(1.9, 1.95, 2.1) * headS + sCol * wakeS * 0.88) * smoothstep(0.0, 0.08, cycS) * smoothstep(1.0, 0.92, cycS);
             }
         }
+        // Ultra-subtle Architectural Celestial Zenith Meridian Arc high overhead (observatory glass feel!)
+        if (rd.y > 0.45) {
+            float zenR = length(rd.xz);
+            float merRing = smoothstep(0.008, 0.001, abs(zenR - 0.52)) + smoothstep(0.006, 0.001, abs(zenR - 0.26)) * 0.7;
+            float merCross = smoothstep(0.006, 0.001, min(abs(rd.x), abs(rd.z))) * smoothstep(0.86, 0.54, zenR);
+            sky += vec3(0.32, 0.58, 0.96) * (merRing + merCross * 0.45) * smoothstep(0.45, 0.72, rd.y) * 0.075;
+        }
         return sky;
     } else if (siteKind < 1.5) {
         float horiz = pow(1.0 - max(rd.y, 0.0), 3.2);
@@ -6960,6 +6970,15 @@ vec3 renderWalkableHangout(vec2 uv) {
                 float padRing = smoothstep(0.14, 0.02, abs(length(pH.xz - shXZ) - 6.8));
                 surf += mix(acc1 * 1.32, acc2 * 1.32, smoothstep(-6.0, 6.0, pH.x - shXZ.x)) * padRing * 0.76;
 
+                // Grounded Real-Time Bounced Wet Floor Reflection from Parked F-35X Plasma Exhaust & Nav Strobes!
+                vec2 dShipF = pH.xz - shXZ;
+                float rShip2 = dot(dShipF, dShipF);
+                if (rShip2 < 85.0) {
+                    vec3 exhC = (u_studio_exhaust.w > 0.5) ? u_studio_exhaust.xyz : vec3(0.28, 0.82, 2.85);
+                    float exhBounce = exp(-rShip2 * 0.055) * (0.28 + 0.58 * wetMask * fresF);
+                    surf += exhC * exhBounce * 0.34;
+                }
+
                 // Subtle Interactive Player Optical Footstep Resonance Ripple Ring beneath EVA Boots!
                 if (u_hng_state.z > 0.5) {
                     float dMeF = length(pH.xz - u_hng_player.xz);
@@ -6976,7 +6995,9 @@ vec3 renderWalkableHangout(vec2 uv) {
                     float spk = u_hng_comp_col[ci].w;
                     float ringRad = 0.76 + spk * 0.22 * sin(u_time * 8.0);
                     float halo = smoothstep(0.12, 0.015, abs(dC - ringRad));
-                    surf += u_hng_comp_col[ci].rgb * halo * (0.35 + 1.55 * spk * max(0.4, u_hng_meta.z));
+                    // Soft colored EVA floor bounce glow onto wet obsidian tiles beneath each companion!
+                    float compBounce = exp(-dC * dC * 0.38) * (0.16 + 0.35 * wetMask * fresF) * (1.0 + 0.85 * spk);
+                    surf += u_hng_comp_col[ci].rgb * (halo * (0.35 + 1.55 * spk * max(0.4, u_hng_meta.z)) + compBounce * 0.38);
                 }
                 col = surf;
             }
@@ -7298,7 +7319,7 @@ void main() {
 }
 """
 
-# Final Composite Pass: CAS-Lite + Edge Dispersion + Dual-Kawase Bloom + Stephen Hill ACES RRT+ODT + sRGB + IGN Triangular Dither
+# Final Composite Pass: HDR-Safe FXAA 3.11 Edge AA + Adaptive CAS-Lite + Dual-Kawase Bloom + Stephen Hill ACES + sRGB + IGN Dither
 POST_FRAG_GLSL: str = """#version 330 core
 in vec2 v_uv;
 out vec4 fragColor;
@@ -7341,6 +7362,12 @@ float ignPost(vec2 px) {
     return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
 }
 
+// Reinhard-compressed perceptual luma so HDR specular spikes never skew FXAA 3.11 edge tangent vectors!
+float fxaaLuma(vec3 c) {
+    vec3 tm = max(c, vec3(0.0)) / (vec3(1.0) + max(c, vec3(0.0)));
+    return dot(tm, vec3(0.299, 0.587, 0.114));
+}
+
 void main() {
     vec2 uv = min(v_uv * u_uv_scale, u_uv_max);
     vec2 step1 = u_texel;
@@ -7355,15 +7382,48 @@ void main() {
         texture(u_tex, uv).g,
         texture(u_tex, clamp(uv - disp, vec2(0.0), u_uv_max)).b
     );
-    vec3 cL = texture(u_tex, clamp(uv - vec2(step1.x, 0.0), vec2(0.0), u_uv_max)).rgb;
-    vec3 cR = texture(u_tex, clamp(uv + vec2(step1.x, 0.0), vec2(0.0), u_uv_max)).rgb;
-    vec3 cD = texture(u_tex, clamp(uv - vec2(0.0, step1.y), vec2(0.0), u_uv_max)).rgb;
-    vec3 cU = texture(u_tex, clamp(uv + vec2(0.0, step1.y), vec2(0.0), u_uv_max)).rgb;
 
-    // 5-tap CAS-Lite edge-preserving micro-contrast sharpening
-    vec3 avgN = (cL + cR + cD + cU) * 0.25;
-    vec3 detail = clamp(c0 - avgN, vec3(-0.20), vec3(0.20));
-    vec3 sharp = max(c0 + detail * 0.15, vec3(0.0));
+    // NVIDIA FXAA 3.11 Console HDR-Safe Edge-Directed Anti-Aliasing (silky wings, rings, domes & EVA edges across ALL 14 modes!)
+    vec3 cNW = texture(u_tex, clamp(uv + vec2(-step1.x, -step1.y), vec2(0.0), u_uv_max)).rgb;
+    vec3 cNE = texture(u_tex, clamp(uv + vec2( step1.x, -step1.y), vec2(0.0), u_uv_max)).rgb;
+    vec3 cSW = texture(u_tex, clamp(uv + vec2(-step1.x,  step1.y), vec2(0.0), u_uv_max)).rgb;
+    vec3 cSE = texture(u_tex, clamp(uv + vec2( step1.x,  step1.y), vec2(0.0), u_uv_max)).rgb;
+    float lM  = fxaaLuma(c0);
+    float lNW = fxaaLuma(cNW);
+    float lNE = fxaaLuma(cNE);
+    float lSW = fxaaLuma(cSW);
+    float lSE = fxaaLuma(cSE);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    float lRange = lMax - lMin;
+
+    vec3 aaCol = c0;
+    float edgeMask = 0.0;
+    if (lRange > max(0.0312, lMax * 0.125)) {
+        vec2 dir;
+        dir.x = -((lNW + lNE) - (lSW + lSE));
+        dir.y =  ((lNW + lSW) - (lNE + lSE));
+        float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+        float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+        dir = clamp(dir * rcpDirMin, vec2(-6.0), vec2(6.0)) * step1;
+
+        vec3 rgbA = 0.5 * (
+            texture(u_tex, clamp(uv + dir * (1.0 / 3.0 - 0.5), vec2(0.0), u_uv_max)).rgb +
+            texture(u_tex, clamp(uv + dir * (2.0 / 3.0 - 0.5), vec2(0.0), u_uv_max)).rgb
+        );
+        vec3 rgbB = rgbA * 0.5 + 0.25 * (
+            texture(u_tex, clamp(uv + dir * -0.5, vec2(0.0), u_uv_max)).rgb +
+            texture(u_tex, clamp(uv + dir *  0.5, vec2(0.0), u_uv_max)).rgb
+        );
+        float lB = fxaaLuma(rgbB);
+        aaCol = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+        edgeMask = smoothstep(0.0312, 0.18, lRange);
+    }
+
+    // Edge-Aware CAS-Lite micro-contrast sharpening (crisp interior textures, ZERO jagged staircase accentuation!)
+    vec3 avgDiag = (cNW + cNE + cSW + cSE) * 0.25;
+    vec3 detail = clamp(aaCol - avgDiag, vec3(-0.18), vec3(0.18));
+    vec3 sharp = max(aaCol + detail * (0.14 * (1.0 - 0.85 * edgeMask)), vec3(0.0));
 
     // Wide-radius 4-level Dual-Kawase optical lens bloom + continuous 8-tap zero-ghost anamorphic streak!
     vec3 bloom = texture(u_bloom_tex, v_uv).rgb;
@@ -10253,6 +10313,26 @@ class GemFlightSimulatorView:
         self._invalidate_hud(full=True)
         return on
 
+    def toggle_hangout_gather(self, active: bool | None = None) -> bool:
+        """Gather all 3 companions into a live semi-circular hangout arc beside you."""
+        if self._cam_mode != HANGOUT_MODE_CODE:
+            self.set_mode("hangout_walk")
+        on = self._hangout_sim.toggle_companion_gather(active)
+        self._hangout_snap = self._hangout_sim.snapshot()
+        btn = getattr(self, "_follow_btn", None)
+        if btn is not None:
+            ctx = btn.get_style_context()
+            if on or self._hangout_sim.companion_follow:
+                ctx.add_class("gem-flt-chip-active")
+                btn.set_label("Squad: ON" if on else "Follow: ON")
+            else:
+                ctx.remove_class("gem-flt-chip-active")
+                btn.set_label("Follow (F7)")
+        self._audio.synth.trigger_event("studio_preset" if on else "copilot_comms")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return on
+
     # ------------------------------------------------------------------
     # In-Game GEM-N World Studio (Obsidian Optical Studio Drawer & Live API)
     # ------------------------------------------------------------------
@@ -10955,11 +11035,11 @@ class GemFlightSimulatorView:
             elif act == "hangout_follow":
                 self.toggle_hangout_follow()
             elif act == "hangout_gather":
-                self.toggle_hangout_follow(True)
+                self.toggle_hangout_gather(True)
                 self.trigger_hangout_emote("wave")
                 self._comms_hub.select_channel("all")
                 self._comms_hub.post_system_notice(
-                    "Squad Gather active: Antigravity walking wingman beside you · Zoe & Lumen open on ALL SQUAD."
+                    "Squad Gather active: all 3 companions walking into hangout arc beside you on ALL SQUAD."
                 )
             elif act == "studio_toggle":
                 self.toggle_gemn_studio()
@@ -11365,6 +11445,8 @@ class GemFlightSimulatorView:
                 self.toggle_hangout_tour()
             elif act == "toggle_follow":
                 self.toggle_hangout_follow()
+            elif act == "toggle_gather":
+                self.toggle_hangout_gather()
             return False
 
         self._GLib.idle_add(_apply)
@@ -13336,7 +13418,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v5.5 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v5.6 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:

@@ -1825,6 +1825,7 @@ class WalkableHangoutSimulator:
         self.companion_speeds: dict[str, float] = {}
         self.companion_phases: dict[str, float] = {}
         self.companion_follow: bool = False
+        self.companion_gather: bool = False
         self.companion_wave_timer: float = 0.0
         # Live In-Game GEM-N World Studio physics overrides
         self.gravity_scale: float = 1.0
@@ -1892,7 +1893,17 @@ class WalkableHangoutSimulator:
     def toggle_companion_follow(self, active: bool | None = None) -> bool:
         """Toggle live wingman Follow-Me AI so Antigravity walks beside you across the promenade."""
         self.companion_follow = (not self.companion_follow) if active is None else bool(active)
+        if not self.companion_follow:
+            self.companion_gather = False
         return self.companion_follow
+
+    def toggle_companion_gather(self, active: bool | None = None) -> bool:
+        """Gather all 3 companions into a live semi-circular hangout arc around the player."""
+        self.companion_gather = (not self.companion_gather) if active is None else bool(active)
+        if self.companion_gather:
+            self.companion_follow = True
+            self.companion_wave_timer = max(self.companion_wave_timer, 3.0)
+        return self.companion_gather
 
     def set_emote(self, emote: str) -> str:
         em = str(emote or "idle").strip().lower()
@@ -2071,10 +2082,15 @@ class WalkableHangoutSimulator:
             home_x, home_y, home_z = float(c["pos"][0]), float(c["pos"][1]), float(c["pos"][2])
             cur_p = self.companion_pos.setdefault(cid, [home_x, home_y, home_z])
             cx, cz = float(cur_p[0]), float(cur_p[2])
-            # Companion 0 (Antigravity) smoothly walks beside player when Follow-Me is enabled
-            if idx == 0 and self.companion_follow:
-                tx = self.x + rx * 2.35 - fx * 0.65
-                tz = self.z + rz * 2.35 - fz * 0.65
+            # Companion 0 (Antigravity) walks wingman on Follow-Me; all 3 companions form a hangout arc on Squad Gather!
+            if self.companion_gather or (idx == 0 and self.companion_follow):
+                if self.companion_gather:
+                    offsets = ((2.35, 0.45), (-2.35, 0.85), (1.55, 2.75))
+                    off_r, off_f = offsets[idx % 3]
+                else:
+                    off_r, off_f = 2.35, -0.65
+                tx = self.x + rx * off_r + fx * off_f
+                tz = self.z + rz * off_r + fz * off_f
                 # Keep cleanly inside promenade & outside Holo-Orrery table
                 r_t = math.hypot(tx, tz)
                 if r_t > 21.5:
@@ -2091,7 +2107,7 @@ class WalkableHangoutSimulator:
             dx, dz = tx - cx, tz - cz
             dist_t = math.hypot(dx, dz)
             if dist_t > 0.22:
-                max_c_spd = 3.9 if (idx == 0 and self.companion_follow) else 2.6
+                max_c_spd = 3.9 if (self.companion_gather or (idx == 0 and self.companion_follow)) else 2.6
                 spd = min(max_c_spd, dist_t * 2.4)
                 step_d = min(dist_t, spd * dt)
                 nx = cx + (dx / dist_t) * step_d
@@ -2181,8 +2197,11 @@ class WalkableHangoutSimulator:
                 pdist = math.hypot(self.x - px, self.z - pz)
                 is_spk = cid == str(speaking_companion or "")
                 sub_s = "SPEAKING" if is_spk else (
-                    f"{pdist:.1f}m · FOLLOWING" if (cid == str(spec["companions"][0]["id"]) and self.companion_follow)
-                    else f"{pdist:.1f}m" + (" · [E] TALK" if pdist <= 7.5 else "")
+                    f"{pdist:.1f}m · SQUAD" if self.companion_gather
+                    else (
+                        f"{pdist:.1f}m · FOLLOWING" if (cid == str(spec["companions"][0]["id"]) and self.companion_follow)
+                        else f"{pdist:.1f}m" + (" · [E] TALK" if pdist <= 7.5 else "")
+                    )
                 )
                 tags.append({
                     "kind": "companion",
@@ -2313,6 +2332,7 @@ class WalkableHangoutSimulator:
             "third_person": bool(self.third_person),
             "cinematic_tour": bool(self.cinematic_tour),
             "companion_follow": bool(self.companion_follow),
+            "companion_gather": bool(self.companion_gather),
             "companion_wave_active": bool(self.companion_wave_timer > 0.05),
             "emote": self.emote,
             "ship_pos": list(spec["ship_pos"]),

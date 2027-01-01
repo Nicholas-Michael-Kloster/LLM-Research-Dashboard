@@ -1537,15 +1537,23 @@ def test_vtg_v52_obsidian_studio_sympy_physics_voice_ducking_phone_and_hud(tmp_p
 
 
 def test_vtg_v55_coastal_galleries_spatial_footsteps_and_mood_commands() -> None:
+    import math
     import numpy as np
-    from caustic.gem_flight_sim import HANGOUT_FRAG_GLSL
+    from caustic.gem_flight_sim import HANGOUT_FRAG_GLSL, PLANETARY_FRAG_GLSL, POST_FRAG_GLSL
+    from caustic.gem_universe_f35_engine import WalkableHangoutSimulator
     from caustic.gem_vtg_audio import VtgAudioSynthesizer
     from caustic.gem_vtg_comms import parse_comms_slash_command
+    from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
 
-    # 1. Verify VTG v5.5 GLSL shader features (coastal foam, observatory galleries, airlock band, time-flow stardust, collar trim)
-    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "VTG v5.5"):
-        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.5 shader marker {marker}"
+    # 1. Verify VTG v5.5/v5.6 GLSL shader features (FXAA 3.11 HDR AA, coastal foam, observatory galleries,
+    #    airlock collar, floor bounce glow, horizon mist dissolve, zenith meridian, time-flow stardust)
+    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "exhBounce", "compBounce", "merRing", "VTG v5.6"):
+        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.6 hangout shader marker {marker}"
+    for marker in ("fxaaLuma", "edgeMask", "rgbA", "rgbB"):
+        assert marker in POST_FRAG_GLSL, f"missing FXAA 3.11 marker {marker}"
+    assert "vec3 skyBg = col;" in PLANETARY_FRAG_GLSL
     assert "\u2014" not in HANGOUT_FRAG_GLSL
+    assert "\u2014" not in POST_FRAG_GLSL
 
     # 2. Verify spatial L/R EVA footstep & jump-land acoustic events produce clean non-clipping stereo audio
     synth = VtgAudioSynthesizer(sample_rate=44100, master_gain=0.35)
@@ -1561,7 +1569,7 @@ def test_vtg_v55_coastal_galleries_spatial_footsteps_and_mood_commands() -> None
     pcm_land = np.frombuffer(synth.render_chunk_int16(1024), dtype=np.int16)
     assert int(np.max(np.abs(pcm_land))) > 150
 
-    # 3. Verify VTG v5.5 1-word instant mood & squad gather slash commands
+    # 3. Verify VTG v5.5/v5.6 1-word instant mood & full 3-companion squad gather AI + phone button
     assert parse_comms_slash_command("/midnight") == {"action": "studio_preset", "preset": "midnight_obsidian"}
     assert parse_comms_slash_command("/aurora") == {"action": "studio_preset", "preset": "cyber_aurora"}
     assert parse_comms_slash_command("/orbital") == {"action": "studio_preset", "preset": "orbital_prism"}
@@ -1569,6 +1577,19 @@ def test_vtg_v55_coastal_galleries_spatial_footsteps_and_mood_commands() -> None
     assert parse_comms_slash_command("/citadel") == {"action": "studio_preset", "preset": "mars_citadel"}
     assert parse_comms_slash_command("/gather") == {"action": "hangout_gather"}
     assert parse_comms_slash_command("/squad") == {"action": "hangout_gather"}
+
+    hng = WalkableHangoutSimulator("trappist_1e_promenade")
+    before_pos = [list(c["pos"]) for c in hng.snapshot()["companions"]]
+    assert hng.toggle_companion_gather(True) is True
+    assert hng.snapshot()["companion_gather"] is True
+    for _ in range(45):
+        hng.step(0.05)
+    after_pos = [list(c["pos"]) for c in hng.snapshot()["companions"]]
+    moved = [math.hypot(a[0] - b[0], a[2] - b[2]) for a, b in zip(after_pos, before_pos)]
+    assert all(m > 0.5 for m in moved), f"expected all 3 companions to gather, moved={moved}"
+    assert "toggle_gather" in _ALLOWED_PHONE_ACTIONS
+    html_p = render_phone_controller_html("testtok56")
+    assert "toggle_gather" in html_p and "solar_toggle_cern" in html_p
 
 
 
