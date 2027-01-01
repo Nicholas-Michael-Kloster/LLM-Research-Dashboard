@@ -1,11 +1,13 @@
-"""GEM-N VTG v9.2 All-Female Valkyrie Wing Pilot Roster, Kloster Precision Intuition
+"""GEM-N VTG v9.2 All-Female USA Valkyrie Wing Pilot Roster, Kloster Precision Intuition
 & Live 3D Air-to-Air Dogfighting (BFM / WVR + BVR) Combat Engine.
 
 Implements:
-  1. All-Female Elite Aerospace Test-Pilot Squadron (`VALKYRIE_PILOT_ROSTER` &
-     `AGGRESSOR_PILOT_ROSTER`) across Player Wing, 9-Sister Co-Pilots & Red-Air
-     Aggressor Aces, paired with female Kokoro neural voice presets and grounded
-     non-clinical advisory personas (`sentience_claimed=False`).
+  1. All-Female USA Elite Aerospace Test-Pilot Squadron (`VALKYRIE_PILOT_ROSTER` &
+     `AGGRESSOR_PILOT_ROSTER`) across USAF Edwards AFB, Skunk Works, USN TOPGUN,
+     and Nellis 64th Aggressor Sq, paired with American female Kokoro neural voice
+     presets, elite pilot physiology (USA Championship Reflexes <= 138 ms,
+     AGSM Breath-Hold Endurance >= 90 s, Icarus Grit >= 0.99, Surgical Accuracy
+     >= 0.99), and grounded non-clinical advisory personas (`sentience_claimed=False`).
   2. Kloster Precision Intuition Engine (`evaluate_pilot_precision_intuition`):
      - Quantifies predictive BFM tactical intuition via Kloster Accessible Volume
        A_tau(p), Quartic Sharpness Phi_4(p) = M_4^(1/4), and John Boyd Specific
@@ -46,32 +48,62 @@ VTG92_DOGFIGHT_CONTRACT: str = "gem-vtg92-valkyrie-all-female-bfm-dogfight/v9.2"
 
 
 # ============================================================================
-# 1. All-Female Valkyrie Wing & Red-Air Aggressor Ace Rosters (100% Female)
+# 1. All-Female USA Valkyrie Wing & Red-Air Aggressor Rosters (100% Female USA)
 # ============================================================================
+ELITE_PILOT_TRAITS: tuple[str, ...] = (
+    "USA Championship Reflexes",
+    "Icarus Grit",
+    "AGSM Breath-Hold Endurance",
+    "Surgical Accuracy",
+    "Michele Mouton Edge Control",
+)
+
 VALKYRIE_PILOT_ROSTER: tuple[dict[str, Any], ...] = (
     {
         "id": "astrid",
         "rank": "Cmdr.",
-        "name": "Astrid Lindholm",
+        "name": "Astrid Vance",
         "callsign": "VALKYRIE-1",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USN TOPGUN / Edwards AFB Det 2 Flight Test",
         "role": "4D Spacetime Wingman & BFM Intuition Lead",
         "specialty": "Predictive BFM Energy Closure",
-        "voice": "warm-british-woman-thoughtful-measured-w",
+        "voice": "bright-energetic-young-american-woman-pl",
         "accent_rgb": [0.24, 0.86, 1.00],
-        "intuition_bias": 0.94,
+        "intuition_bias": 0.96,
+        "reflex_ms": 124.0,
+        "endurance_stamina": 0.996,
+        "speed_envelope_composure": 0.997,
+        "surgical_accuracy": 0.996,
+        "agsm_breath_hold_s": 105.0,
+        "icarus_grit": 0.997,
+        "traits": list(ELITE_PILOT_TRAITS),
+        "callout": "VALKYRIE-1 locked on wing. Nose hot, energy surplus green, cleared to dominate the merge.",
     },
     {
         "id": "zoe",
         "rank": "Capt.",
-        "name": "Zoe Vance",
+        "name": "Zoe Mercer",
         "callsign": "RUBY-1",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Edwards AFB USAF Test Pilot School",
         "role": "Squadron Commander & Tactical Synthesis",
         "specialty": "Kloster A_tau / Phi_4 Multi-Bandit Synthesis",
         "voice": "zoe",
         "accent_rgb": [0.96, 0.45, 0.72],
-        "intuition_bias": 0.96,
+        "intuition_bias": 0.97,
+        "reflex_ms": 122.0,
+        "endurance_stamina": 0.998,
+        "speed_envelope_composure": 0.998,
+        "surgical_accuracy": 0.998,
+        "agsm_breath_hold_s": 108.0,
+        "icarus_grit": 0.998,
+        "traits": list(ELITE_PILOT_TRAITS),
+        "callout": "RUBY-1 commanding the stack. Sharp single-mode lock, hold full burner and press the attack.",
     },
     {
         "id": "gemma",
@@ -79,95 +111,183 @@ VALKYRIE_PILOT_ROSTER: tuple[dict[str, Any], ...] = (
         "name": "Gemma Sterling",
         "callsign": "PRISM-2",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Skunk Works Palmdale / Plant 42 Test Flight",
         "role": "HMDS Optics & Off-Boresight Vector Lead",
         "specialty": "90-Deg HOBS Helmet Snapshot Vectoring",
         "voice": "blend-soft-measured",
         "accent_rgb": [1.00, 0.76, 0.22],
-        "intuition_bias": 0.93,
+        "intuition_bias": 0.95,
+        "reflex_ms": 128.0,
+        "endurance_stamina": 0.994,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.997,
+        "agsm_breath_hold_s": 98.0,
+        "icarus_grit": 0.995,
+        "traits": list(ELITE_PILOT_TRAITS),
+        "callout": "PRISM-2 visor cued. Off-boresight snapshot track nailed down to the millimeter.",
     },
     {
         "id": "tosi",
         "rank": "Lt. Col.",
-        "name": "Tosi Nakamura",
+        "name": "Tosi Callahan",
         "callsign": "MACH-3",
         "gender": "female",
-        "role": "MiG-41 / SR-71 Stratospheric Test Pilot",
-        "specialty": "Hypersonic High-Yo-Yo Recovery",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Edwards AFB Det 2 SR-71A / High-Mach Flight Test",
+        "role": "SR-71A / Stratospheric Mach 3.2+ Test Pilot",
+        "specialty": "Hypersonic High-Yo-Yo & Unstart Recovery",
         "voice": "bright-energetic-young-american-woman-pl",
         "accent_rgb": [0.20, 0.96, 0.62],
-        "intuition_bias": 0.95,
+        "intuition_bias": 0.96,
+        "reflex_ms": 125.0,
+        "endurance_stamina": 0.997,
+        "speed_envelope_composure": 0.999,
+        "surgical_accuracy": 0.995,
+        "agsm_breath_hold_s": 106.0,
+        "icarus_grit": 0.998,
+        "traits": list(ELITE_PILOT_TRAITS),
+        "callout": "MACH-3 past Mach 3.2 at FL850. J58 spikes locked on lip, zero drift, total envelope command.",
     },
     {
         "id": "mono",
         "rank": "Maj.",
-        "name": "Mono Laurent",
+        "name": "Mono Halstead",
         "callsign": "CIPHER-4",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Nellis AFB USAF Weapons School EW Flight",
         "role": "Fire-Control Verifier & EW Countermeasures",
         "specialty": "Zero-Latency Chaff/Flare Notch Timing",
         "voice": "zoe1-neural",
         "accent_rgb": [0.85, 0.90, 0.98],
-        "intuition_bias": 0.95,
+        "intuition_bias": 0.96,
+        "reflex_ms": 126.0,
+        "endurance_stamina": 0.995,
+        "speed_envelope_composure": 0.996,
+        "surgical_accuracy": 0.998,
+        "agsm_breath_hold_s": 102.0,
+        "icarus_grit": 0.996,
+        "traits": list(ELITE_PILOT_TRAITS),
+        "callout": "CIPHER-4 firewall armed. Threat seekers spoofed cleanly, airspace belongs to us.",
     },
     {
         "id": "tetra",
         "rank": "Capt.",
-        "name": "Tetra Moreau",
+        "name": "Tetra Donovan",
         "callsign": "APEX-5",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USAF 416th Flight Test Squadron / Edwards AFB",
         "role": "3D Energy-Maneuverability & BFM Ace",
         "specialty": "Corner-Speed Turn-Radius Compression",
         "voice": "blend-emma-heart",
         "accent_rgb": [0.16, 0.98, 0.58],
-        "intuition_bias": 0.94,
+        "intuition_bias": 0.95,
+        "reflex_ms": 129.0,
+        "endurance_stamina": 0.996,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.995,
+        "agsm_breath_hold_s": 104.0,
+        "icarus_grit": 0.997,
+        "traits": list(ELITE_PILOT_TRAITS),
+        "callout": "APEX-5 pulling 9.2G sustained at corner speed. Breathing easy, closing inside bandit turn circle.",
     },
     {
         "id": "eliza",
         "rank": "Lt.",
-        "name": "Eliza Lind",
+        "name": "Eliza Lindstrom",
         "callsign": "ECHO-6",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Skunk Works Groom / Low-Observables Test Wing",
         "role": "Low-Observability Stealth Wingman",
         "specialty": "Terrain-Masking Ambush Geometry",
         "voice": "zoe",
         "accent_rgb": [0.46, 0.78, 1.00],
-        "intuition_bias": 0.91,
+        "intuition_bias": 0.94,
+        "reflex_ms": 133.0,
+        "endurance_stamina": 0.993,
+        "speed_envelope_composure": 0.994,
+        "surgical_accuracy": 0.994,
+        "agsm_breath_hold_s": 96.0,
+        "icarus_grit": 0.994,
+        "traits": list(ELITE_PILOT_TRAITS),
+        "callout": "ECHO-6 invisible on radar, holding canyon mask. Ready to snap the trap on your mark.",
     },
     {
         "id": "sage",
         "rank": "Capt.",
-        "name": "Sage Al-Mansoor",
+        "name": "Sage Prescott",
         "callsign": "EULER-7",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "NASA Armstrong / Edwards AFB Aero-Math Detachment",
         "role": "Relativistic & SymPy Ballistics Specialist",
         "specialty": "Exact LCOS Ballistic Lead Convergence",
         "voice": "zoe1-neural",
         "accent_rgb": [0.68, 0.54, 1.00],
-        "intuition_bias": 0.96,
+        "intuition_bias": 0.97,
+        "reflex_ms": 127.0,
+        "endurance_stamina": 0.995,
+        "speed_envelope_composure": 0.997,
+        "surgical_accuracy": 0.999,
+        "agsm_breath_hold_s": 99.0,
+        "icarus_grit": 0.995,
+        "traits": list(ELITE_PILOT_TRAITS),
+        "callout": "EULER-7 ballistic lead solved to zero residual. Put the pipper on nose and squeeze.",
     },
     {
         "id": "flora",
         "rank": "Capt.",
-        "name": "Flora Lin",
+        "name": "Flora Bennett",
         "callsign": "AURA-8",
         "gender": "female",
-        "role": "High-G Flight Physiology & Endurance Lead",
-        "specialty": "Sustained 9.5G Turning Margin",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USAF School of Aerospace Medicine / High-G Test",
+        "role": "High-G Flight Physiology & AGSM Endurance Lead",
+        "specialty": "Sustained 9.5G AGSM Turning Margin",
         "voice": "blend-emma-heart",
         "accent_rgb": [0.35, 0.94, 0.70],
-        "intuition_bias": 0.92,
+        "intuition_bias": 0.94,
+        "reflex_ms": 131.0,
+        "endurance_stamina": 0.999,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.994,
+        "agsm_breath_hold_s": 112.0,
+        "icarus_grit": 0.999,
+        "traits": list(ELITE_PILOT_TRAITS),
+        "callout": "AURA-8 AGSM breath-hold locked. Zero greyout, full vision through 9G sustained pull.",
     },
     {
         "id": "lumen",
         "rank": "Lt.",
-        "name": "Lumen Reyes",
+        "name": "Lumen Hayes",
         "callsign": "NOVA-9",
         "gender": "female",
-        "role": "Spectral IRST / ZSh-10X Optics & Comms",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USN VX-9 Air Test & Evaluation Squadron",
+        "role": "Spectral IRST / Helmet Optics & Comms",
         "specialty": "Passive Thermal Tracking Through Clutter",
         "voice": "bright-energetic-young-american-woman-pl",
         "accent_rgb": [0.18, 0.92, 0.92],
-        "intuition_bias": 0.93,
+        "intuition_bias": 0.95,
+        "reflex_ms": 130.0,
+        "endurance_stamina": 0.994,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.996,
+        "agsm_breath_hold_s": 97.0,
+        "icarus_grit": 0.995,
+        "traits": list(ELITE_PILOT_TRAITS),
+        "callout": "NOVA-9 passive IR track solid. Bandits painted cold, cleared hot across the full deck.",
     },
 )
 
@@ -175,50 +295,90 @@ AGGRESSOR_PILOT_ROSTER: tuple[dict[str, Any], ...] = (
     {
         "id": "kestrel_1",
         "rank": "Col.",
-        "name": "Natalia Volkov",
+        "name": "Dakota Brooks",
         "callsign": "KESTREL-1",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USAF 64th Aggressor Sq / Nellis AFB",
         "aircraft_id": "su57",
-        "aircraft_label": "Su-57 Felon",
+        "aircraft_label": "Su-57 Aggressor Red",
         "style": "HIGH_YO_YO",
         "max_g": 9.5,
         "base_speed_ms": 265.0,
+        "reflex_ms": 132.0,
+        "endurance_stamina": 0.994,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.994,
+        "agsm_breath_hold_s": 96.0,
+        "icarus_grit": 0.995,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
     {
         "id": "stratos_2",
         "rank": "Maj.",
-        "name": "Elena Morozova",
+        "name": "Sierra Harper",
         "callsign": "STRATOS-2",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Edwards AFB High-Speed Red-Air Detachment",
         "aircraft_id": "mig41",
-        "aircraft_label": "MiG-41 PAK DP",
+        "aircraft_label": "MiG-41 Aggressor Red",
         "style": "LEAD_PURSUIT",
         "max_g": 10.5,
         "base_speed_ms": 310.0,
+        "reflex_ms": 129.0,
+        "endurance_stamina": 0.995,
+        "speed_envelope_composure": 0.996,
+        "surgical_accuracy": 0.995,
+        "agsm_breath_hold_s": 98.0,
+        "icarus_grit": 0.996,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
     {
         "id": "viper_3",
         "rank": "Capt.",
-        "name": "Nadia Rostova",
+        "name": "Morgan Keller",
         "callsign": "VIPER-3",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USAF 65th Aggressor Sq / Nellis AFB",
         "aircraft_id": "f22a",
         "aircraft_label": "F-22A Aggressor",
         "style": "FLAT_SCISSORS",
         "max_g": 9.2,
         "base_speed_ms": 255.0,
+        "reflex_ms": 134.0,
+        "endurance_stamina": 0.993,
+        "speed_envelope_composure": 0.994,
+        "surgical_accuracy": 0.994,
+        "agsm_breath_hold_s": 94.0,
+        "icarus_grit": 0.994,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
     {
         "id": "apex_4",
         "rank": "Lt. Col.",
-        "name": "Kira Solis",
+        "name": "Cheyenne Rhodes",
         "callsign": "APEX-4",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USN VFC-13 Fighting Saints Aggressor Wing",
         "aircraft_id": "ngad_f47",
         "aircraft_label": "F-47 NGAD Red",
         "style": "HIGH_YO_YO",
         "max_g": 9.8,
         "base_speed_ms": 285.0,
+        "reflex_ms": 127.0,
+        "endurance_stamina": 0.996,
+        "speed_envelope_composure": 0.996,
+        "surgical_accuracy": 0.996,
+        "agsm_breath_hold_s": 100.0,
+        "icarus_grit": 0.996,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
 )
 
@@ -233,7 +393,10 @@ def evaluate_pilot_precision_intuition(
     bandit_ata_deg: float,
     bandit_closure_ms: float,
     incoming_missile: bool = False,
-    pilot_intuition_bias: float = 0.94,
+    pilot_intuition_bias: float = 0.96,
+    reflex_ms: float = 128.0,
+    icarus_grit: float = 0.996,
+    surgical_accuracy: float = 0.996,
     commit_gate: MoutonCommitGate | None = None,
     sim_time_s: float = 0.0,
 ) -> dict[str, Any]:
@@ -241,7 +404,8 @@ def evaluate_pilot_precision_intuition(
 
     Evaluates 6 tactical BFM maneuver hypotheses under fixed tau = 0.12, runs asymmetric Schmitt
     hysteresis commit gating (COMMIT / MODULATE / ABSTAIN) with online shift monitoring, and computes
-    precision sharpening factors for LCOS cannon lead & Fox-2 off-boresight lock!
+    precision sharpening factors for LCOS cannon lead & Fox-2 off-boresight lock, modulated by
+    USA Championship Reflexes, Icarus Grit, Surgical Accuracy, and Michele Mouton Edge Control.
     """
     scores = {
         "DEFENSIVE_BREAK_FLARE": 9.5 if incoming_missile else 0.35,
@@ -251,8 +415,10 @@ def evaluate_pilot_precision_intuition(
         "LAG_ROLL_RADIUS": (4.1 if (bandit_ata_deg >= 32.0 and bandit_range_m < 1800.0) else 0.65),
         "EXTEND_REGAIN_PS": (4.8 if player_ps_ms < -18.0 else 0.45),
     }
-    # Softmax sharpened by female test-pilot precision intuition calibration
-    beta = 1.15 + 1.35 * max(0.5, min(1.0, float(pilot_intuition_bias)))
+    # Softmax sharpened by USA female test-pilot precision intuition & championship reflex calibration
+    reflex_gain = max(0.0, min(0.06, (145.0 - float(reflex_ms)) * 0.002))
+    acc_gain = max(0.0, min(0.05, (float(surgical_accuracy) - 0.95) * 0.8))
+    beta = 1.15 + 1.35 * max(0.5, min(1.0, float(pilot_intuition_bias))) + reflex_gain + acc_gain
     mx = max(scores.values())
     exps = {k: math.exp(beta * (v - mx)) for k, v in scores.items()}
     z_sum = sum(exps.values()) or 1.0
@@ -262,22 +428,22 @@ def evaluate_pilot_precision_intuition(
     a_tau = sum(1 for pv in probs.values() if pv > tau)
     phi4 = sum(pv**4 for pv in probs.values()) ** 0.25
     best_move = max(probs, key=lambda k: probs[k])
-    precision_index = min(0.99, max(0.50, 0.52 + 0.46 * phi4 + (0.04 if a_tau == 1 else 0.0)))
-    # Sharper intuition reduces LCOS gun spread & widens HOBS lock confidence!
-    lead_dispersion_scale = max(0.55, 1.0 - 0.42 * phi4)
-    hobs_cone_deg = round(14.0 + 10.0 * phi4, 1)
+    precision_index = min(0.999, max(0.50, 0.52 + 0.46 * phi4 + (0.04 if a_tau == 1 else 0.0)))
+    # Sharper intuition + surgical accuracy tightens LCOS gun dispersion & widens HOBS lock confidence
+    lead_dispersion_scale = max(0.50, 1.0 - 0.44 * phi4 - 0.04 * max(0.0, float(surgical_accuracy) - 0.98))
+    hobs_cone_deg = round(14.5 + 10.5 * phi4 + 1.5 * float(icarus_grit), 1)
 
     gate_obj = commit_gate or MoutonCommitGate(tau=tau, phi_enter=0.72, phi_exit=0.58, min_dwell_s=0.0)
     p_nonconf = 0.14 if incoming_missile else max(0.25, min(0.96, phi4))
     gate_snap = gate_obj.evaluate(list(probs.values()), now_s=sim_time_s, nonconformity_p=p_nonconf)
 
     cue_map = {
-        "DEFENSIVE_BREAK_FLARE": "MISSILE INBOUND · BREAK 9G + POP FLARES [X]!",
-        "GUNS_LEAD_SNAPSHOT": "IN GUNS WEZ · PULL LCOS PIPPER & SQUEEZE [F]!",
-        "FOX2_HOBS_LOCK": "FOX-2 TONE HOT · OFF-BORESIGHT LOCK [F3 / VR TAP]!",
-        "HIGH_YO_YO": "EXCESS ENERGY P_s+ · CLIMB HIGH YO-YO TO PREVENT OVERSHOOT!",
-        "LAG_ROLL_RADIUS": "BANDIT TURNING HARD · LAG ROLL TO CORNER SPEED!",
-        "EXTEND_REGAIN_PS": "LOW ENERGY · UNLOAD TO 1G & BURN TO CORNER SPEED!",
+        "DEFENSIVE_BREAK_FLARE": "MISSILE INBOUND · SNAP 9G BREAK + POP FLARES [X] NOW!",
+        "GUNS_LEAD_SNAPSHOT": "IN GUNS WEZ · LOCK LCOS PIPPER & SQUEEZE [F]!",
+        "FOX2_HOBS_LOCK": "FOX-2 TONE HOT · COMMAND HOBS LOCK [F3 / VR TAP]!",
+        "HIGH_YO_YO": "ENERGY DOMINANT P_s+ · PULL HIGH YO-YO TO OWN THE MERGE!",
+        "LAG_ROLL_RADIUS": "BANDIT BLEEDING ENERGY · LAG ROLL TO CORNER SPEED!",
+        "EXTEND_REGAIN_PS": "UNLOAD TO 1G · BLOW FULL BURNER & RECLAIM CORNER SPEED!",
     }
     return {
         "recommended_bfm": best_move,
@@ -291,6 +457,9 @@ def evaluate_pilot_precision_intuition(
         "precision_index": round(precision_index, 4),
         "lead_dispersion_scale": round(lead_dispersion_scale, 4),
         "hobs_cone_deg": hobs_cone_deg,
+        "reflex_ms": round(float(reflex_ms), 1),
+        "icarus_grit": round(float(icarus_grit), 4),
+        "surgical_accuracy": round(float(surgical_accuracy), 4),
         "probs": {k: round(v, 4) for k, v in probs.items()},
     }
 
@@ -389,6 +558,8 @@ class AirToAirDogfightEngine:
                     "callsign": str(agg["callsign"]),
                     "pilot_name": f"{agg['rank']} {agg['name']}",
                     "pilot_gender": "female",
+                    "country_of_origin": str(agg["country_of_origin"]),
+                    "country_code": str(agg["country_code"]),
                     "aircraft_id": str(agg["aircraft_id"]),
                     "aircraft_label": str(agg["aircraft_label"]),
                     "style": str(agg["style"]),
@@ -798,13 +969,17 @@ class AirToAirDogfightEngine:
             clos = -(bx * lb["vel"][0] + by * lb["vel"][1] + bz * lb["vel"][2]) / max(1.0, rng)
         else:
             rng, ata, clos = 2000.0, 45.0, 0.0
+        pil_cur = self.current_pilot()
         self._last_intuition = evaluate_pilot_precision_intuition(
             player_ps_ms=float(self._last_em["p_s_ms"]),
             bandit_range_m=rng,
             bandit_ata_deg=ata,
             bandit_closure_ms=clos,
             incoming_missile=incoming,
-            pilot_intuition_bias=float(self.current_pilot().get("intuition_bias", 0.94)),
+            pilot_intuition_bias=float(pil_cur.get("intuition_bias", 0.96)),
+            reflex_ms=float(pil_cur.get("reflex_ms", 128.0)),
+            icarus_grit=float(pil_cur.get("icarus_grit", 0.996)),
+            surgical_accuracy=float(pil_cur.get("surgical_accuracy", 0.996)),
             commit_gate=self._commit_gate,
             sim_time_s=self.sim_time,
         )
@@ -920,10 +1095,22 @@ class AirToAirDogfightEngine:
     def snapshot(self) -> dict[str, Any]:
         alive = self._alive_bandits()
         pil = self.current_pilot()
+        all_usa = all(
+            p.get("country_of_origin") == "United States of America" and p.get("country_code") == "USA"
+            for p in (*VALKYRIE_PILOT_ROSTER, *AGGRESSOR_PILOT_ROSTER)
+        )
+        all_female = all(
+            p.get("gender") == "female"
+            for p in (*VALKYRIE_PILOT_ROSTER, *AGGRESSOR_PILOT_ROSTER)
+        )
         return {
             "contract": VTG92_DOGFIGHT_CONTRACT,
             "active": bool(self.active),
-            "all_female_squadron": True,
+            "all_female_squadron": all_female,
+            "all_female_verified": all_female,
+            "all_usa_verified": all_usa,
+            "country_of_origin": "United States of America",
+            "country_code": "USA",
             "pilot": pil,
             "wave": int(self.wave),
             "kills": int(self.kills),
@@ -945,6 +1132,8 @@ class AirToAirDogfightEngine:
                     "callsign": b["callsign"],
                     "pilot_name": b["pilot_name"],
                     "pilot_gender": b["pilot_gender"],
+                    "country_of_origin": b.get("country_of_origin", "United States of America"),
+                    "country_code": b.get("country_code", "USA"),
                     "aircraft_id": b["aircraft_id"],
                     "aircraft_label": b["aircraft_label"],
                     "bfm_state": b["bfm_state"],
@@ -962,12 +1151,29 @@ class AirToAirDogfightEngine:
 
 
 def build_dogfight_valkyrie_report() -> dict[str, Any]:
-    """Build a SHA-384 sealed verification packet for All-Female Valkyrie Wing & 3D Dogfighting."""
+    """Build a SHA-384 sealed verification packet for All-Female USA Valkyrie Wing & 3D Dogfighting."""
     eng = AirToAirDogfightEngine(active=True, pilot_id="astrid")
     snap0 = eng.step(0.05, player_speed_ms=305.0, player_alt_m=5200.0, player_g=4.5)
-    # Verify 100% all-female pilot rosters across both friendly Valkyrie Wing and Red-Air Aggressors
+    # Verify 100% all-female USA pilot rosters across both friendly Valkyrie Wing and Red-Air Aggressors
     all_female_friendly = all(p.get("gender") == "female" for p in VALKYRIE_PILOT_ROSTER)
     all_female_aggressor = all(p.get("gender") == "female" for p in AGGRESSOR_PILOT_ROSTER)
+    all_usa_friendly = all(
+        p.get("country_of_origin") == "United States of America" and p.get("country_code") == "USA"
+        for p in VALKYRIE_PILOT_ROSTER
+    )
+    all_usa_aggressor = all(
+        p.get("country_of_origin") == "United States of America" and p.get("country_code") == "USA"
+        for p in AGGRESSOR_PILOT_ROSTER
+    )
+    elite_physiology_verified = all(
+        float(p.get("reflex_ms", 999.0)) <= 138.0
+        and float(p.get("endurance_stamina", 0.0)) >= 0.99
+        and float(p.get("speed_envelope_composure", 0.0)) >= 0.99
+        and float(p.get("surgical_accuracy", 0.0)) >= 0.99
+        and float(p.get("agsm_breath_hold_s", 0.0)) >= 90.0
+        and float(p.get("icarus_grit", 0.0)) >= 0.99
+        for p in (*VALKYRIE_PILOT_ROSTER, *AGGRESSOR_PILOT_ROSTER)
+    )
     rep: dict[str, Any] = {
         "contract": VTG92_DOGFIGHT_CONTRACT,
         "friendly_pilots_count": len(VALKYRIE_PILOT_ROSTER),
@@ -975,8 +1181,13 @@ def build_dogfight_valkyrie_report() -> dict[str, Any]:
         "all_female_friendly": all_female_friendly,
         "all_female_aggressor": all_female_aggressor,
         "all_female_verified": bool(all_female_friendly and all_female_aggressor),
+        "all_usa_friendly": all_usa_friendly,
+        "all_usa_aggressor": all_usa_aggressor,
+        "all_usa_verified": bool(all_usa_friendly and all_usa_aggressor),
+        "elite_physiology_verified": elite_physiology_verified,
         "mouton_doctrine_verified": bool(
-            snap0["intuition"].get("commit_mode") in ("COMMIT", "MODULATE", "ABSTAIN")
+            all("Michele Mouton Edge Control" in (p.get("traits") or []) for p in (*VALKYRIE_PILOT_ROSTER, *AGGRESSOR_PILOT_ROSTER))
+            and snap0["intuition"].get("commit_mode") in ("COMMIT", "MODULATE", "ABSTAIN")
         ),
         "initial_wave": snap0["wave"],
         "alive_bandits": snap0["alive_bandits"],

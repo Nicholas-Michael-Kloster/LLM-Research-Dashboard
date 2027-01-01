@@ -80,7 +80,13 @@ from .gem_universe_f35_engine import (
     VTG5_ENGINE_CONTRACT,
     WalkableHangoutSimulator,
 )
-from .gem_aerospace_math import compute_multi_sensor_crlb_gdop, evaluate_lyapunov_flight_margin
+from .gem_aerospace_math import compute_multi_sensor_crlb_gdop, euler_zyx_from_quat, evaluate_lyapunov_flight_margin, quat_from_euler_zyx
+from .gem_real_6dof_engine import (
+    KEDW_RWY_22L_TRUE_DEG,
+    Real6DofFlightEngine,
+    get_wind_aloft,
+)
+from .gem_sr71_blackbird import SR71_CREW_ROSTER, Sr71BlackbirdSystem
 from .gem_dogfight_engine import AirToAirDogfightEngine
 from .gem_nasa_jpl_engine import NasaJplMissionEngine
 from .gem_rendezvous_formation_engine import (
@@ -3004,6 +3010,12 @@ class GemFlightSimulatorView:
         initial_dogfight: bool = False,
         initial_minimal_hud: bool = False,
         initial_canyon_stage: str = "col_de_turini",
+        initial_physics_mode: str = "real_6dof",
+        initial_kedw: bool = False,
+        initial_unstart_test: bool = False,
+        initial_teb_flash: bool = False,
+        initial_chute: bool = False,
+        initial_scenario: str = "",
         enable_comms_services: bool = True,
         enable_voice_tts: bool = True,
         autoload_studio: bool = False,
@@ -3086,7 +3098,38 @@ class GemFlightSimulatorView:
         self._copilot_snap: dict[str, Any] = self._copilot_dir.evaluate(cam_mode=self._cam_mode)
         self._fleet_dir = FighterFleetDirector(initial_aircraft=initial_aircraft, helmet_visor_on=bool(initial_helmet_visor))
         self._fleet_snap: dict[str, Any] = self._fleet_dir.snapshot()
+        self._physics_mode: str = "arcade" if str(initial_physics_mode or "real_6dof").strip().lower() == "arcade" else "real_6dof"
+        self._real_6dof = Real6DofFlightEngine(
+            aircraft_id=self._fleet_dir.aircraft_id,
+            mode=self._physics_mode,  # type: ignore[arg-type]
+        )
+        self._sr71 = Sr71BlackbirdSystem()
+        self._kedw_active: bool = bool(initial_kedw) or (self._physics_mode == "real_6dof" and self._cam_mode == 0)
+        scen = str(initial_scenario or "").strip().lower()
+        if scen == "cruise_fl850":
+            self._real_6dof.reset_kedw_runway("cruise_fl850")
+            self._sr71.step(6.0, mach=float(self._real_6dof.mach), alt_m=float(self._real_6dof.alt_m), throttle=0.92, physics_mode=self._physics_mode)
+        elif scen == "approach":
+            self._real_6dof.reset_kedw_runway("approach")
+        elif initial_kedw or (self._physics_mode == "real_6dof" and self._cam_mode == 0):
+            self._real_6dof.reset_kedw_runway("takeoff")
+        if initial_chute:
+            self._real_6dof.set_chute(True)
+            self._real_6dof.chute_deployed = 1.0
+        if initial_teb_flash:
+            self._real_6dof.throttle = max(0.95, float(self._real_6dof.throttle))
+            self._sr71.trigger_teb_flash("both")
+        if initial_unstart_test:
+            if float(self._real_6dof.mach) < 1.8 and scen not in ("takeoff", "approach"):
+                self._real_6dof.reset_kedw_runway("cruise_fl850")
+                self._sr71.step(6.0, mach=float(self._real_6dof.mach), alt_m=float(self._real_6dof.alt_m), throttle=0.92, physics_mode=self._physics_mode)
+            self._sr71.trigger_unstart("left")
+        self._sr71_snap: dict[str, Any] = self._sr71.to_hud_dict()
+        self._sixdof_snap: dict[str, Any] = self._real_6dof.to_hud_dict()
+        if self._cam_mode in (0, 2) and self._physics_mode == "real_6dof":
+            self._sync_c_state_from_real_6dof()
         self._tactical = LockheedPalantirTacticalEngine(enabled=bool(initial_palantir_geo), initial_weapon=initial_weapon)
+        self._tactical.bind_real_flight_systems(real_6dof=self._real_6dof, sr71=self._sr71)
         if str(initial_fbw_law or "cas_9g").strip().lower() == "cas_9g":
             self._tactical.fbw.sync_law_to_aircraft(self._fleet_dir.aircraft_id)
         else:
@@ -3636,6 +3679,20 @@ class GemFlightSimulatorView:
         self._drs_btn.connect("clicked", lambda *_: self.toggle_auto_drs())
         self._ctx_earth.pack_start(self._drs_btn, False, False, 0)
 
+        self._physics_btn = Gtk.Button(
+            label="Physics: REAL 6-DOF" if self._physics_mode == "real_6dof" else "Physics: ARCADE"
+        )
+        self._physics_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._physics_btn.set_can_focus(False)
+        self._physics_btn.get_style_context().add_class("gem-flt-chip")
+        if self._physics_mode == "real_6dof":
+            self._physics_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._physics_btn.set_tooltip_text(
+            "Toggle 240 Hz RK4 Real 6-DOF Aerodynamics vs Arcade Steering live without resetting flight (Keys: Ctrl+R / Shift+6 / /6dof / /arcade)"
+        )
+        self._physics_btn.connect("clicked", lambda *_: self.toggle_physics_mode())
+        self._ctx_earth.pack_start(self._physics_btn, False, False, 0)
+
         self._beacon_btn = Gtk.Button(label="Beacon: 9-Sister")
         self._beacon_btn.set_relief(Gtk.ReliefStyle.NONE)
         self._beacon_btn.set_can_focus(False)
@@ -4169,6 +4226,10 @@ class GemFlightSimulatorView:
             hctx.remove_class("gem-flt-chip-active")
         if self._cam_mode != HANGOUT_MODE_CODE:
             self._chase_btn.set_label(f"View: 3D {sn}" if self._f35_chase_view else "View: Visor")
+        self._real_6dof.set_aircraft(self._fleet_dir.aircraft_id)
+        self._sixdof_snap = self._real_6dof.to_hud_dict()
+        self._sr71_snap = self._sr71.to_hud_dict()
+        self._tactical.bind_real_flight_systems(real_6dof=self._real_6dof, sr71=self._sr71)
         self._tactical.sync_weapon_to_aircraft(self._fleet_dir.aircraft_id)
         law_synced = self._tactical.fbw.sync_law_to_aircraft(self._fleet_dir.aircraft_id)
         self._tactical_snap = self._tactical.snapshot()
@@ -4339,7 +4400,134 @@ class GemFlightSimulatorView:
         self._invalidate_hud(full=True)
         return self._bh_snap
 
+    def _sync_c_state_from_real_6dof(self) -> None:
+        """Synchronize C99 display/shader state fields from 240 Hz Real6DofFlightEngine."""
+        r6 = self._real_6dof
+        roll_r, pitch_r, yaw_r = euler_zyx_from_quat(r6.q)
+        g_elev = r6.get_ground_elev_m()
+        self._c_state.pos_x = float(r6.east_m) / 1000.0
+        self._c_state.pos_y = float(r6.alt_m) / 1000.0
+        self._c_state.pos_z = float(r6.north_m) / 1000.0
+        self._c_state.pitch = float(pitch_r)
+        self._c_state.roll = float(roll_r)
+        self._c_state.yaw = float(yaw_r)
+        self._c_state.speed_km_s = (float(r6.ktas) * 0.514444444) / 1000.0
+        self._c_state.throttle = float(r6.throttle)
+        self._c_state.g_load = float(r6.g_load)
+        self._c_state.vsi_fpm = float(r6.vsi_fpm)
+        self._c_state.ground_alt_km = float(g_elev) / 1000.0
+        self._c_state.agl_km = max(0.0, float(r6.alt_m - g_elev) / 1000.0)
+        self._c_state.mach = float(r6.mach)
+        self._c_state.lat_deg = float(r6.lat_deg)
+        self._c_state.lon_deg = float(r6.lon_deg)
+        self._c_state.sim_time = float(r6.sim_time_s)
+        self._c_state.tick_count = int(r6.total_substeps)
+
+    def _sync_real_6dof_from_c_state(self) -> None:
+        """Synchronize Real6DofFlightEngine from live C99 DriFlightState (preserves ARCADE -> REAL 6-DOF state)."""
+        r6, s = self._real_6dof, self._c_state
+        r6.east_m, r6.north_m = float(s.pos_x) * 1000.0, float(s.pos_z) * 1000.0
+        r6.alt_m = max(r6.get_ground_elev_m() + 0.5, float(s.pos_y) * 1000.0)
+        r6.q = quat_from_euler_zyx(float(s.roll), float(s.pitch), float(s.yaw))
+        r6.omega = (0.0, 0.0, 0.0)
+        r6.u, r6.v, r6.w = max(0.0, float(s.speed_km_s) * 1000.0), 0.0, 0.0
+        r6.throttle = max(0.0, min(1.0, float(s.throttle)))
+        r6.sim_time_s = float(s.sim_time)
+        r6._update_lat_lon()
+        r6._update_derived_telemetry(get_wind_aloft(r6.alt_m, r6.weather))
+
+    def set_physics_mode(self, mode: str) -> str:
+        """Switch live between 'real_6dof' and 'arcade' without resetting flight."""
+        prev_mode = self._physics_mode
+        target = "arcade" if str(mode or "real_6dof").strip().lower() == "arcade" else "real_6dof"
+        self._physics_mode = self._real_6dof.set_physics_mode(target)
+        if prev_mode == "arcade" and self._physics_mode == "real_6dof" and self._cam_mode in (0, 2):
+            self._sync_real_6dof_from_c_state()
+        if self._physics_mode == "real_6dof" and self._cam_mode == 0:
+            self._kedw_active = True
+        btn = getattr(self, "_physics_btn", None)
+        if btn is not None:
+            btn.set_label("Physics: REAL 6-DOF" if self._physics_mode == "real_6dof" else "Physics: ARCADE")
+            ctx = btn.get_style_context()
+            if self._physics_mode == "real_6dof":
+                ctx.add_class("gem-flt-chip-active")
+            else:
+                ctx.remove_class("gem-flt-chip-active")
+        self._sixdof_snap = self._real_6dof.to_hud_dict()
+        self._tactical.bind_real_flight_systems(real_6dof=self._real_6dof, sr71=self._sr71)
+        self._comms_hub.post_system_notice(
+            f"Physics Engine -> {'REAL 6-DOF (240 Hz RK4 + BET)' if self._physics_mode == 'real_6dof' else 'ARCADE (Kinematic)'} (preserved live flight state)."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._physics_mode
+
+    def toggle_physics_mode(self) -> str:
+        return self.set_physics_mode("arcade" if self._physics_mode == "real_6dof" else "real_6dof")
+
+    def toggle_sr71_chute(self, deployed: bool | None = None) -> bool:
+        val = self._real_6dof.set_chute(deployed)
+        on = bool(val >= 0.5)
+        self._sixdof_snap = self._real_6dof.to_hud_dict()
+        self._comms_hub.post_system_notice(
+            f"SR-71A 40-ft Ribbon Drag-Chute: {'DEPLOYED' if on else 'STOWED'}."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return on
+
+    def reset_kedw_runway(self, phase: str = "takeoff") -> dict[str, Any]:
+        if self._cam_mode not in (0, 2, 3):
+            self.set_mode("cockpit")
+        self._kedw_active = True
+        self._sixdof_snap = self._real_6dof.reset_kedw_runway(phase)
+        if str(phase).lower() in ("cruise", "cruise_fl850", "fl850"):
+            self._sr71.step(6.0, mach=float(self._real_6dof.mach), alt_m=float(self._real_6dof.alt_m), throttle=0.92, physics_mode=self._physics_mode)
+        else:
+            self._sr71.reset()
+        self._sr71_snap = self._sr71.to_hud_dict()
+        self._sync_c_state_from_real_6dof()
+        self._tactical.bind_real_flight_systems(real_6dof=self._real_6dof, sr71=self._sr71)
+        self._comms_hub.post_system_notice(
+            f"Edwards AFB KEDW Runway 22L ({phase.upper()}) · 34.9054 N, -117.8837 W · 2,311 ft MSL."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._sixdof_snap
+
+    def trigger_sr71_unstart(self, side: str = "left") -> dict[str, Any]:
+        self._sr71_snap = self._sr71.trigger_unstart(side)
+        self._tactical.bind_real_flight_systems(real_6dof=self._real_6dof, sr71=self._sr71)
+        self._comms_hub.post_system_notice(
+            f"J58 INLET UNSTART TEST ({str(side).upper()}): Asymmetric yaw/drag spike + DAFIC auto-restart armed."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._sr71_snap
+
+    def trigger_sr71_teb_flash(self, side: str = "both") -> dict[str, Any]:
+        self._real_6dof.throttle = max(0.95, float(self._real_6dof.throttle))
+        self._c_state.throttle = max(0.95, float(self._c_state.throttle))
+        self._sr71_snap = self._sr71.trigger_teb_flash(side)
+        self._tactical.bind_real_flight_systems(real_6dof=self._real_6dof, sr71=self._sr71)
+        self._comms_hub.post_system_notice(
+            f"TEB IGNITION FLASH: Emerald-green Triethylborane AB light-off (L {self._sr71.left.teb_shots}/16 · R {self._sr71.right.teb_shots}/16)."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._sr71_snap
+
     def toggle_landing_gear(self) -> bool:
+        if self._cam_mode in (0, 2, 3):
+            val = self._real_6dof.set_gear()
+            dn = bool(val >= 0.5)
+            self._sixdof_snap = self._real_6dof.to_hud_dict()
+            self._comms_hub.post_system_notice(
+                f"Tricycle Landing Gear: {'DOWN & LOCKED' if dn else 'RETRACTED'}."
+            )
+            self._gl_area.queue_render()
+            self._invalidate_hud(full=True)
+            return dn
         if self._cam_mode != LANDING_MODE_CODE:
             self.set_mode("planetary_landing")
         dn = self._land_sim.toggle_gear()
@@ -4469,70 +4657,6 @@ class GemFlightSimulatorView:
         self._invalidate_hud(full=True)
         return on
 
-    def toggle_palantir_geo(self, active: bool | None = None) -> bool:
-        on = self._tactical.toggle_overlay(active)
-        self._tactical_snap = self._tactical.snapshot()
-        self._palantir_btn.set_label("Geo: ON" if on else "Geo: OFF")
-        ctx = self._palantir_btn.get_style_context()
-        if on:
-            ctx.add_class("gem-flt-chip-active")
-        else:
-            ctx.remove_class("gem-flt-chip-active")
-        self._comms_hub.post_system_notice(
-            f"Palantir 3D Geometric Sensor-Fusion Overlay {'ENABLED' if on else 'HIDDEN'} ({self._tactical_snap.get('sensor_nodes_active', 5)} sensor nodes)."
-        )
-        self._invalidate_hud(full=True)
-        return on
-
-    def cycle_fbw_law(self, law_mode: str = "") -> str:
-        law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
-        self._tactical_snap = self._tactical.snapshot()
-        self._fbw_btn.set_label(f"FBW: {law.replace('boeing_', 'B-').upper()[:10]}")
-        self._comms_hub.post_system_notice(
-            f"Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
-        )
-        self._invalidate_hud(full=True)
-        return law
-
-    def select_weapon(self, weapon_id: str) -> dict[str, Any]:
-        self._tactical_snap = self._tactical.select_weapon(weapon_id)
-        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
-        self._comms_hub.post_system_notice(
-            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']} ({self._tactical_snap['weapon_guidance']})."
-        )
-        self._invalidate_hud(full=True)
-        return self._tactical_snap
-
-    def cycle_weapon(self, delta: int = 1) -> dict[str, Any]:
-        self._tactical_snap = self._tactical.cycle_weapon(delta)
-        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
-        self._comms_hub.post_system_notice(
-            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']}."
-        )
-        self._invalidate_hud(full=True)
-        return self._tactical_snap
-
-    def cycle_tactical_target(self, delta: int = 1) -> dict[str, Any]:
-        self._tactical_snap = self._tactical.cycle_target(delta)
-        st = self._tactical_snap.get("selected_track") or {}
-        self._comms_hub.post_system_notice(
-            f"Geometric Lock -> {st.get('id', 'HGV-01')} ({st.get('domain', 'AIR')}, {st.get('range_km', 0):.0f} km, CEP {st.get('cep_50_m', 0):.1f} m)."
-        )
-        self._invalidate_hud(full=True)
-        return self._tactical_snap
-
-    def fire_simulated_weapon(self) -> dict[str, Any]:
-        res = self._tactical.fire_simulated_weapon()
-        self._tactical_snap = self._tactical.snapshot()
-        if res.get("ok"):
-            sh = res["shot"]
-            self._audio.synth.trigger_event("time_jump")
-            self._comms_hub.post_system_notice(
-                f"SIM FOX-3 LAUNCH: {sh['weapon_name']} -> {sh['target_id']} (APN N'={sh['nav_gain_n']}, Pred CEP {sh['pred_cep_m']:.1f}m)."
-            )
-        self._invalidate_hud(full=True)
-        return res
-
     def toggle_hangout_follow(self, active: bool | None = None) -> bool:
         """Toggle live wingman Follow-Me AI so Antigravity walks beside you across the promenade."""
         if self._cam_mode != HANGOUT_MODE_CODE:
@@ -4567,70 +4691,6 @@ class GemFlightSimulatorView:
         self._invalidate_hud(full=True)
         return on
 
-    def toggle_palantir_geo(self, active: bool | None = None) -> bool:
-        on = self._tactical.toggle_overlay(active)
-        self._tactical_snap = self._tactical.snapshot()
-        self._palantir_btn.set_label("Geo: ON" if on else "Geo: OFF")
-        ctx = self._palantir_btn.get_style_context()
-        if on:
-            ctx.add_class("gem-flt-chip-active")
-        else:
-            ctx.remove_class("gem-flt-chip-active")
-        self._comms_hub.post_system_notice(
-            f"Palantir 3D Geometric Sensor-Fusion Overlay {'ENABLED' if on else 'HIDDEN'} ({self._tactical_snap.get('sensor_nodes_active', 5)} sensor nodes)."
-        )
-        self._invalidate_hud(full=True)
-        return on
-
-    def cycle_fbw_law(self, law_mode: str = "") -> str:
-        law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
-        self._tactical_snap = self._tactical.snapshot()
-        self._fbw_btn.set_label(f"FBW: {law.replace('boeing_', 'B-').upper()[:10]}")
-        self._comms_hub.post_system_notice(
-            f"Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
-        )
-        self._invalidate_hud(full=True)
-        return law
-
-    def select_weapon(self, weapon_id: str) -> dict[str, Any]:
-        self._tactical_snap = self._tactical.select_weapon(weapon_id)
-        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
-        self._comms_hub.post_system_notice(
-            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']} ({self._tactical_snap['weapon_guidance']})."
-        )
-        self._invalidate_hud(full=True)
-        return self._tactical_snap
-
-    def cycle_weapon(self, delta: int = 1) -> dict[str, Any]:
-        self._tactical_snap = self._tactical.cycle_weapon(delta)
-        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
-        self._comms_hub.post_system_notice(
-            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']}."
-        )
-        self._invalidate_hud(full=True)
-        return self._tactical_snap
-
-    def cycle_tactical_target(self, delta: int = 1) -> dict[str, Any]:
-        self._tactical_snap = self._tactical.cycle_target(delta)
-        st = self._tactical_snap.get("selected_track") or {}
-        self._comms_hub.post_system_notice(
-            f"Geometric Lock -> {st.get('id', 'HGV-01')} ({st.get('domain', 'AIR')}, {st.get('range_km', 0):.0f} km, CEP {st.get('cep_50_m', 0):.1f} m)."
-        )
-        self._invalidate_hud(full=True)
-        return self._tactical_snap
-
-    def fire_simulated_weapon(self) -> dict[str, Any]:
-        res = self._tactical.fire_simulated_weapon()
-        self._tactical_snap = self._tactical.snapshot()
-        if res.get("ok"):
-            sh = res["shot"]
-            self._audio.synth.trigger_event("time_jump")
-            self._comms_hub.post_system_notice(
-                f"SIM FOX-3 LAUNCH: {sh['weapon_name']} -> {sh['target_id']} (APN N'={sh['nav_gain_n']}, Pred CEP {sh['pred_cep_m']:.1f}m)."
-            )
-        self._invalidate_hud(full=True)
-        return res
-
     def toggle_hangout_gather(self, active: bool | None = None) -> bool:
         """Gather all 3 companions into a live semi-circular hangout arc beside you."""
         if self._cam_mode != HANGOUT_MODE_CODE:
@@ -4664,70 +4724,6 @@ class GemFlightSimulatorView:
         self._gl_area.queue_render()
         self._invalidate_hud(full=True)
         return on
-
-    def toggle_palantir_geo(self, active: bool | None = None) -> bool:
-        on = self._tactical.toggle_overlay(active)
-        self._tactical_snap = self._tactical.snapshot()
-        self._palantir_btn.set_label("Geo: ON" if on else "Geo: OFF")
-        ctx = self._palantir_btn.get_style_context()
-        if on:
-            ctx.add_class("gem-flt-chip-active")
-        else:
-            ctx.remove_class("gem-flt-chip-active")
-        self._comms_hub.post_system_notice(
-            f"Palantir 3D Geometric Sensor-Fusion Overlay {'ENABLED' if on else 'HIDDEN'} ({self._tactical_snap.get('sensor_nodes_active', 5)} sensor nodes)."
-        )
-        self._invalidate_hud(full=True)
-        return on
-
-    def cycle_fbw_law(self, law_mode: str = "") -> str:
-        law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
-        self._tactical_snap = self._tactical.snapshot()
-        self._fbw_btn.set_label(f"FBW: {law.replace('boeing_', 'B-').upper()[:10]}")
-        self._comms_hub.post_system_notice(
-            f"Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
-        )
-        self._invalidate_hud(full=True)
-        return law
-
-    def select_weapon(self, weapon_id: str) -> dict[str, Any]:
-        self._tactical_snap = self._tactical.select_weapon(weapon_id)
-        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
-        self._comms_hub.post_system_notice(
-            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']} ({self._tactical_snap['weapon_guidance']})."
-        )
-        self._invalidate_hud(full=True)
-        return self._tactical_snap
-
-    def cycle_weapon(self, delta: int = 1) -> dict[str, Any]:
-        self._tactical_snap = self._tactical.cycle_weapon(delta)
-        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
-        self._comms_hub.post_system_notice(
-            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']}."
-        )
-        self._invalidate_hud(full=True)
-        return self._tactical_snap
-
-    def cycle_tactical_target(self, delta: int = 1) -> dict[str, Any]:
-        self._tactical_snap = self._tactical.cycle_target(delta)
-        st = self._tactical_snap.get("selected_track") or {}
-        self._comms_hub.post_system_notice(
-            f"Geometric Lock -> {st.get('id', 'HGV-01')} ({st.get('domain', 'AIR')}, {st.get('range_km', 0):.0f} km, CEP {st.get('cep_50_m', 0):.1f} m)."
-        )
-        self._invalidate_hud(full=True)
-        return self._tactical_snap
-
-    def fire_simulated_weapon(self) -> dict[str, Any]:
-        res = self._tactical.fire_simulated_weapon()
-        self._tactical_snap = self._tactical.snapshot()
-        if res.get("ok"):
-            sh = res["shot"]
-            self._audio.synth.trigger_event("time_jump")
-            self._comms_hub.post_system_notice(
-                f"SIM FOX-3 LAUNCH: {sh['weapon_name']} -> {sh['target_id']} (APN N'={sh['nav_gain_n']}, Pred CEP {sh['pred_cep_m']:.1f}m)."
-            )
-        self._invalidate_hud(full=True)
-        return res
 
     # ------------------------------------------------------------------
     # In-Game GEM-N World Studio (Obsidian Optical Studio Drawer & Live API)
@@ -5549,6 +5545,16 @@ class GemFlightSimulatorView:
                 self._comms_hub.post_system_notice(
                     f"Mouton Canyon Autopilot {'ENGAGED' if self._canyon_stage.autopilot else 'MANUAL'} · Fabrizia Pons Pace Notes Live."
                 )
+            elif act == "physics_mode":
+                self.set_physics_mode(str(cmd.get("mode") or "real_6dof"))
+            elif act == "reset_kedw":
+                self.reset_kedw_runway("takeoff")
+            elif act == "deploy_chute":
+                self.toggle_sr71_chute()
+            elif act == "trigger_sr71_unstart":
+                self.trigger_sr71_unstart("left")
+            elif act == "trigger_teb_flash":
+                self.trigger_sr71_teb_flash("both")
             elif act == "cycle_target":
                 self.cycle_tactical_target(1)
             elif act == "studio_toggle":
@@ -6753,6 +6759,21 @@ class GemFlightSimulatorView:
                 detail = f"cern_overlay={self.toggle_solar_cern()}"
             elif act == "solar_toggle_shelter":
                 detail = f"storm_shelter={self.toggle_solar_shelter()}"
+            elif act == "set_physics_mode":
+                pm = self.set_physics_mode(str(params.get("mode") or "real_6dof"))
+                detail = f"physics_mode={pm}"
+            elif act == "deploy_chute":
+                dep = self.toggle_sr71_chute(bool(params["deployed"]) if "deployed" in params else None)
+                detail = f"chute_deployed={dep}"
+            elif act == "reset_kedw":
+                self.reset_kedw_runway(str(params.get("phase") or "takeoff"))
+                detail = "kedw_reset=True"
+            elif act == "trigger_sr71_unstart":
+                self.trigger_sr71_unstart(str(params.get("side") or "left"))
+                detail = "sr71_unstart=True"
+            elif act == "trigger_teb_flash":
+                self.trigger_sr71_teb_flash(str(params.get("side") or "both"))
+                detail = "sr71_teb_flash=True"
             elif act == "capture_frame":
                 out_p = str(params.get("path") or "/tmp/gem_vtg_live/latest_frame.png")
                 cap = self.capture_composite_png(out_p)
@@ -6824,6 +6845,7 @@ class GemFlightSimulatorView:
             "sim_time": float(s.sim_time),
             "tick_count": int(s.tick_count),
             "mode": self._mode_key,
+            "physics_mode": self._physics_mode,
             "quality": self._quality_key,
             "time": self._time_key,
             "auto_drs": self._auto_drs,
@@ -7242,6 +7264,40 @@ class GemFlightSimulatorView:
                 self._comms_hub.post_system_notice(
                     f"[PACE-0] {_pn.get('callout', '')} -> {_pn.get('next_callout', '')}"
                 )
+        elif self._cam_mode in (0, 2) and self._physics_mode == "real_6dof":
+            # 240 Hz RK4 Real 6-DOF aerodynamic / ground-roll integration + SR-71A J58/Thermal/ANS
+            if abs(thr_in) > 0.01:
+                self._real_6dof.throttle = max(0.0, min(1.0, float(self._real_6dof.throttle) + thr_in * dt * 0.45))
+            self._sr71_snap = self._sr71.step(
+                dt,
+                mach=float(self._real_6dof.mach),
+                alt_m=float(self._real_6dof.alt_m),
+                alpha_deg=float(self._real_6dof.alpha_deg),
+                beta_deg=float(self._real_6dof.beta_deg),
+                throttle=float(self._real_6dof.throttle),
+                physics_mode=self._physics_mode,
+                chute_deployed=bool(self._real_6dof.chute_deployed >= 0.1),
+                weight_on_wheels=bool(self._real_6dof.weight_on_wheels),
+            )
+            sr71_delta = (
+                self._sr71.get_aero_forces_delta()
+                if self._fleet_dir.aircraft_id in ("sr71", "a12_oxcart")
+                else None
+            )
+            self._sixdof_snap = self._real_6dof.step(
+                dt,
+                pitch_in=pitch_in,
+                roll_in=roll_in,
+                yaw_in=yaw_in,
+                throttle_in=float(self._real_6dof.throttle),
+                wheel_brake=1.0 if Gdk.KEY_space in self._keys_down else 0.0,
+                turb_intensity=float(self._turb_snap.get("turb_intensity", 0.08)),
+                sr71_aero_delta=sr71_delta,
+            )
+            self._sync_c_state_from_real_6dof()
+            self._c_state.a_tau = a_tau_live
+            self._c_state.phi4 = phi4_live
+            self._c_state.gate_state = 1 if (phi4_live < 0.60 or a_tau_live >= 3) else 0
         elif manual_override or self._cam_mode != 1:
             if self._lib is not None:
                 inp = DriFlightInput(
@@ -7260,6 +7316,20 @@ class GemFlightSimulatorView:
                 self._c_state.sim_time += dt
                 self._c_state.pos_z += self._c_state.speed_km_s * dt * 4.2
                 self._c_state.tick_count += 1
+            self._sr71_snap = self._sr71.step(
+                dt,
+                mach=float(self._c_state.mach),
+                alt_m=max(0.0, float(self._c_state.pos_y) * 1000.0),
+                alpha_deg=float(self._tactical.fbw.alpha_deg),
+                beta_deg=float(self._tactical.fbw.beta_deg),
+                throttle=float(self._c_state.throttle),
+                physics_mode=self._physics_mode,
+                chute_deployed=bool(self._real_6dof.chute_deployed >= 0.1),
+                weight_on_wheels=False,
+            )
+            if self._physics_mode == "arcade" and self._cam_mode in (0, 2):
+                self._sync_real_6dof_from_c_state()
+                self._sixdof_snap = self._real_6dof.to_hud_dict()
         else:
             self._c_state.sim_time += dt
             self._c_state.lon_deg = ((self._c_state.lon_deg + dt * 1.8 + 180.0) % 360.0) - 180.0
@@ -7282,6 +7352,8 @@ class GemFlightSimulatorView:
             shooter_alt_km=max(0.5, float(self._c_state.pos_y)),
             aircraft_id=self._fleet_dir.aircraft_id,
             copilot_enabled=bool(self._copilot_snap.get("enabled", True)),
+            real_6dof_snap=self._sixdof_snap,
+            sr71_snap=self._sr71_snap,
         )
         # Step VTG v9.2 All-Female Valkyrie Wing 3D Air-to-Air Dogfighting & Boyd P_s Intuition Engine!
         self._dogfight_snap = self._dogfight.step(
@@ -7339,6 +7411,18 @@ class GemFlightSimulatorView:
             self._unified_action_btn.set_label(f"[E] {pl[:26]}")
         if auto_cmd is not None:
             self._apply_unified_transition(auto_cmd)
+
+        # Sync active USA pilot physiology (AGSM breath-hold, Icarus Grit, reflexes) into turbulence/G-LOC model
+        if self._fleet_dir.aircraft_id == "sr71":
+            plt_p = SR71_CREW_ROSTER[0]
+        else:
+            plt_p = (self._dogfight_snap or {}).get("pilot") or {}
+        if isinstance(plt_p, Mapping):
+            self._turbulence.agsm_breath_hold_s = float(plt_p.get("agsm_breath_hold_s", self._turbulence.agsm_breath_hold_s))
+            self._turbulence.icarus_grit = float(plt_p.get("icarus_grit", self._turbulence.icarus_grit))
+            self._turbulence.reflex_ms = float(plt_p.get("reflex_ms", self._turbulence.reflex_ms))
+            self._turbulence.endurance_stamina = float(plt_p.get("endurance_stamina", self._turbulence.endurance_stamina))
+            self._turbulence.surgical_accuracy = float(plt_p.get("surgical_accuracy", self._turbulence.surgical_accuracy))
 
         # Push real-time flight + Mars + Solar + VTG v5.0 Black Hole / STOVL / 4D Universe telemetry into PipeWire audio synth
         vtg_svcs = vtg_snap.get("services") or {}
@@ -7453,7 +7537,30 @@ class GemFlightSimulatorView:
     def _on_key_press(self, _w: Any, ev: Any) -> bool:
         Gdk = self._Gdk
         kv = int(ev.keyval)
+        state_bits = int(getattr(ev, "state", 0))
+        shift_held = bool(state_bits & int(Gdk.ModifierType.SHIFT_MASK))
+        ctrl_held = bool(state_bits & int(Gdk.ModifierType.CONTROL_MASK))
         self._keys_down.add(kv)
+
+        # VTG v13.0 SR-71A & Real 6-DOF high-priority modifier shortcuts
+        if ctrl_held and kv in (Gdk.KEY_r, Gdk.KEY_R):
+            self.toggle_physics_mode()
+            return True
+        if kv == Gdk.KEY_asciicircum or (shift_held and kv == Gdk.KEY_6):
+            self.toggle_physics_mode()
+            return True
+        if shift_held and kv in (Gdk.KEY_d, Gdk.KEY_D):
+            self.toggle_sr71_chute()
+            return True
+        if shift_held and kv in (Gdk.KEY_k, Gdk.KEY_K) and (self._cam_mode in (0, 2, 3) or not self._docking.active):
+            self.reset_kedw_runway("takeoff")
+            return True
+        if shift_held and kv in (Gdk.KEY_u, Gdk.KEY_U):
+            self.trigger_sr71_unstart("left")
+            return True
+        if shift_held and kv in (Gdk.KEY_e, Gdk.KEY_E):
+            self.trigger_sr71_teb_flash("both")
+            return True
         if kv == Gdk.KEY_1:
             self.set_mode("cockpit")
             return True
@@ -7612,6 +7719,9 @@ class GemFlightSimulatorView:
             self.cycle_mars_warp(2.0)
             return True
         if kv in (Gdk.KEY_g, Gdk.KEY_G):
+            if not shift_held and not ctrl_held and self._cam_mode in (0, 2, 3, LANDING_MODE_CODE):
+                self.toggle_landing_gear()
+                return True
             self.cycle_quality()
             return True
         if kv in (Gdk.KEY_v, Gdk.KEY_V):
@@ -8014,6 +8124,7 @@ class GemFlightSimulatorView:
                 "u_fleet_hull",
                 "u_fleet_exh",
                 "u_mesh_airframe",
+                "u_kedw_state",
             ):
                 self._gl_u_main[uname] = int(GL.glGetUniformLocation(self._gl_prog_main, uname))
             for hname in (
@@ -8044,6 +8155,7 @@ class GemFlightSimulatorView:
                 "u_fleet_hull",
                 "u_fleet_exh",
                 "u_mesh_airframe",
+                "u_kedw_state",
             ):
                 self._gl_u_hangout[hname] = int(GL.glGetUniformLocation(self._gl_prog_hangout, hname))
             for pname in ("u_tex", "u_bloom_tex", "u_texel", "u_uv_scale", "u_uv_max", "u_bloom_str", "u_frame_seq", "u_physio_fx"):
@@ -8053,9 +8165,9 @@ class GemFlightSimulatorView:
             for bname in ("u_tex", "u_texel"):
                 self._gl_u_bloom_down[bname] = int(GL.glGetUniformLocation(self._gl_prog_bloom_down, bname))
                 self._gl_u_bloom_up[bname] = int(GL.glGetUniformLocation(self._gl_prog_bloom_up, bname))
-            for mname in ("u_mvp", "u_model", "u_aircraft_idx", "u_mesh_fx", "u_cam_world", "u_sun_dir", "u_env_tint", "u_hull_rgb", "u_exhaust_rgb", "u_is_wingman"):
+            for mname in ("u_mvp", "u_model", "u_aircraft_idx", "u_mesh_fx", "u_cam_world", "u_sun_dir", "u_env_tint", "u_hull_rgb", "u_exhaust_rgb", "u_is_wingman", "u_sr71_fx", "u_sr71_thermal"):
                 self._gl_u_mesh[mname] = int(GL.glGetUniformLocation(self._gl_prog_mesh, mname))
-            for plname in ("u_mvp", "u_model", "u_aircraft_idx", "u_mesh_fx", "u_cam_world", "u_exhaust_rgb"):
+            for plname in ("u_mvp", "u_model", "u_aircraft_idx", "u_mesh_fx", "u_cam_world", "u_exhaust_rgb", "u_sr71_thermal"):
                 self._gl_u_plume[plname] = int(GL.glGetUniformLocation(self._gl_prog_plume, plname))
 
             self._upload_pending_cpm_textures()
@@ -8123,7 +8235,9 @@ class GemFlightSimulatorView:
             GL.glUniform1i(u["u_star_ready"], 1 if self._star_tex_uploaded else 0)
         GL.glUniform2f(u["u_res"], float(draw_w), float(draw_h))
         GL.glUniform1f(u["u_time"], float(s.sim_time))
-        GL.glUniform3f(u["u_cam_pos"], float(s.pos_x), float(s.pos_y), float(s.pos_z))
+        kedw_on = 1.0 if (self._cam_mode == 0 and (self._kedw_active or self._physics_mode == "real_6dof")) else 0.0
+        cam_y_eff = float(s.pos_y) + (0.0045 if (kedw_on > 0.5 and self._f35_chase_view and float(s.agl_km) < 0.05) else 0.0)
+        GL.glUniform3f(u["u_cam_pos"], float(s.pos_x), cam_y_eff, float(s.pos_z))
         GL.glUniform3f(u["u_cam_angles"], float(s.pitch), float(s.roll), float(s.yaw))
         GL.glUniform2f(u["u_look_offset"], float(self._look_yaw), float(self._look_pitch))
         GL.glUniform1f(u["u_orbit_zoom"], float(self._orbit_zoom))
@@ -8302,6 +8416,13 @@ class GemFlightSimulatorView:
             GL.glUniform4f(u["u_fleet_exh"], *fpkt["exhaust"])
         if u.get("u_mesh_airframe", -1) >= 0:
             GL.glUniform1i(u["u_mesh_airframe"], 1 if (self._gl_prog_mesh and self._gl_fbo_depth) else 0)
+        if u.get("u_kedw_state", -1) >= 0:
+            kedw_on_u = 1.0 if (self._cam_mode == 0 and (self._kedw_active or self._physics_mode == "real_6dof")) else 0.0
+            hdg_rad_k = math.radians(KEDW_RWY_22L_TRUE_DEG)
+            rwy_cx_km = 2.2895 * math.sin(hdg_rad_k)
+            rwy_cz_km = 2.2895 * math.cos(hdg_rad_k)
+            agl_m_u = max(0.0, float(s.agl_km) * 1000.0)
+            GL.glUniform4f(u["u_kedw_state"], rwy_cx_km, agl_m_u, rwy_cz_km, kedw_on_u)
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
 
     def _ensure_aircraft_gpu_mesh(self, GL: Any, aircraft_id: str) -> dict[str, Any]:
@@ -8446,6 +8567,8 @@ class GemFlightSimulatorView:
             if self._cam_mode == SOLAR_MODE_CODE
             else 0.0
         )
+        sr71_d = self._sr71.to_hud_dict() if self._sr71 is not None else {}
+        sr_chute_d = float(self._real_6dof.chute_deployed) if self._cam_mode in (0, 2, 3) else 0.0
         if self._mesh_inspect_angles is not None:
             iyaw, ipitch, idist = self._mesh_inspect_angles
             tx, ty, tz = 0.0, -0.08, -abs(float(idist))
@@ -8465,6 +8588,11 @@ class GemFlightSimulatorView:
             yaw_v = -0.20 + float(self._look_yaw) * 1.45 + brach_flip_rad
             pitch_v = 0.24 - pitch_a * 0.34 + float(self._look_pitch) * 0.95
             roll_v = -roll_a * 0.62
+            if aid == "sr71" and sr_chute_d > 0.1:
+                tx -= 0.42 * sr_chute_d
+                tz -= 1.85 * sr_chute_d
+                yaw_v += 0.38 * sr_chute_d
+                pitch_v += 0.05 * sr_chute_d
 
         # Assemble draw instances: Lead Jet (4-ship Valkyrie Wingmen handled cleanly in Stage D0!)
         instances: list[tuple[Any, Any, float]] = []
@@ -8481,8 +8609,26 @@ class GemFlightSimulatorView:
 
         um = self._gl_u_mesh
         GL.glUseProgram(self._gl_prog_mesh)
+        l_spk_in = float(sr71_d.get("spike_left_in", spike_in))
+        r_spk_in = float(sr71_d.get("spike_right_in", spike_in))
+        l_spk_w = (l_spk_in / 26.0) * 0.07423
+        r_spk_w = (r_spk_in / 26.0) * 0.07423
+        sr_gear_d = float(self._real_6dof.gear_deployed) if self._cam_mode in (0, 2, 3) else (1.0 if (self._cam_mode == LANDING_MODE_CODE and self._land_snap.get("gear_deployed")) else 0.0)
+        sr_nose_k = float(sr71_d.get("nose_temp_k", self._fleet_snap.get("skin_temp_k", 288.15)))
+        sr_skin_norm = max(0.0, min(1.0, (sr_nose_k - 340.0) / 500.0))
+        sr_teb_flash = max(0.0, min(1.0, float(sr71_d.get("teb_flash", 0.0))))
+        sr_stretch_in = float(sr71_d.get("thermal_stretch_in", 0.0))
+        sr_therm_elong_w = max(0.0, min(0.01, (sr_stretch_in * 0.0254) / 32.74))
+        sr_u_side_s = str(sr71_d.get("unstart_side", "NONE")).upper()
+        sr_u_side_f = -1.0 if sr_u_side_s == "LEFT" else (1.0 if sr_u_side_s == "RIGHT" else (2.0 if sr_u_side_s == "BOTH" else 0.0))
+        if aid == "sr71" and sr_teb_flash > 0.05:
+            f_thr = max(f_thr, 0.88)
         GL.glUniform1i(um["u_aircraft_idx"], a_idx)
         GL.glUniform4f(um["u_mesh_fx"], f_thr, f_noz_rad, spike_world, sim_t)
+        if um.get("u_sr71_fx", -1) >= 0:
+            GL.glUniform4f(um["u_sr71_fx"], l_spk_w, r_spk_w, sr_gear_d, sr_chute_d)
+        if um.get("u_sr71_thermal", -1) >= 0:
+            GL.glUniform4f(um["u_sr71_thermal"], sr_skin_norm, sr_teb_flash, sr_therm_elong_w, sr_u_side_f)
         GL.glUniform3f(um["u_cam_world"], 0.0, 0.0, 0.0)
         GL.glUniform3f(um["u_sun_dir"], *sun_d)
         GL.glUniform3f(um["u_env_tint"], *env_t)
@@ -8521,6 +8667,8 @@ class GemFlightSimulatorView:
             GL.glDepthMask(GL.GL_FALSE)
             GL.glUniform1i(up["u_aircraft_idx"], a_idx)
             GL.glUniform4f(up["u_mesh_fx"], f_thr, f_noz_rad, spike_world, sim_t)
+            if up.get("u_sr71_thermal", -1) >= 0:
+                GL.glUniform4f(up["u_sr71_thermal"], sr_skin_norm, sr_teb_flash, sr_therm_elong_w, sr_u_side_f)
             GL.glUniform3f(up["u_cam_world"], 0.0, 0.0, 0.0)
             GL.glUniform4f(up["u_exhaust_rgb"], float(exh_rgb[0]), float(exh_rgb[1]), float(exh_rgb[2]), plasma_lv)
             GL.glBindVertexArray(p_vao)
@@ -8974,11 +9122,11 @@ class GemFlightSimulatorView:
         if dt_r_ms < 500.0:
             self._ms_ema = self._ms_ema * 0.80 + dt_r_ms * 0.20
             self._fps_ema = 1000.0 / max(1.0, self._ms_ema)
-            # Smooth hysteresis Auto-DRS governor targeting silky <= 22 ms (~45-60 FPS)
+            # Smooth hysteresis Auto-DRS governor targeting <= 16.2 ms (>= 60 FPS)
             if self._auto_drs:
-                if self._ms_ema > 26.0 and self._drs_factor > 0.66:
-                    self._drs_factor = max(0.66, self._drs_factor - 0.025)
-                elif self._ms_ema < 18.5 and self._drs_factor < 1.0:
+                if self._ms_ema > 16.6 and self._drs_factor > 0.48:
+                    self._drs_factor = max(0.48, self._drs_factor - 0.04)
+                elif self._ms_ema < 14.2 and self._drs_factor < 1.0:
                     self._drs_factor = min(1.0, self._drs_factor + 0.015)
 
         self._gpu_info["draw_w"] = draw_w
@@ -8988,104 +9136,106 @@ class GemFlightSimulatorView:
         self._gpu_info["fps"] = round(min(120.0, self._fps_ema), 1)
         return True
 
+    def _build_f35_hud_kwargs(self, w: int, h: int) -> dict[str, Any]:
+        cms_now = self._comms_hub.snapshot()
+        self._comms_snap = cms_now
+        fleet_inf = (
+            {
+                **self._fleet_snap,
+                "name": "AG-V5 Valkyrie Sovereign",
+                "short_name": "AG-V5",
+                "generation": "Antigravity Orbital Carrier",
+                "engines": "Quad Variable-Cycle MPD Carrier Drives",
+                "helmet": "Sovereign Tactical Fleet Command Visor",
+                "max_mach": 18.0,
+                "ceiling_km": 420.0,
+                "max_g": 12.0,
+            }
+            if self._override_flagship_v5
+            else self._fleet_snap
+        )
+        return {
+            "cam_mode": self._cam_mode,
+            "state": self.state_dict(),
+            "gpu_info": self._gpu_info,
+            "spacetime_info": self._spacetime_snap,
+            "turbulence_info": self._turb_snap,
+            "black_hole_info": self._bh_snap if self._cam_mode == BLACK_HOLE_MODE_CODE else None,
+            "landing_info": self._land_snap if self._cam_mode == LANDING_MODE_CODE else None,
+            "universe_info": self._uni_snap if self._cam_mode == UNIVERSE_MODE_CODE else None,
+            "universe_beacons": self._uni_sim.project_landmark_beacons(w, h) if self._cam_mode == UNIVERSE_MODE_CODE else None,
+            "station_info": self._stn_snap if self._cam_mode == STATION_MODE_CODE else None,
+            "hangout_info": self._hangout_snap if self._cam_mode == HANGOUT_MODE_CODE else None,
+            "hangout_tags": self._hangout_sim.project_hangout_tags(w, h, speaking_companion=str(cms_now.get("speaking_companion") or "")) if self._cam_mode == HANGOUT_MODE_CODE else None,
+            "comms_info": cms_now,
+            "copilot_info": self._copilot_snap,
+            "fleet_info": fleet_inf,
+            "tactical_info": self._tactical_snap,
+            "tactical_overlay": self._tactical.project_tactical_overlay(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
+            "unified_info": self._unified_snap,
+            "vr_info": self._vr_telem,
+            "dogfight_info": self._dogfight_snap,
+            "dogfight_overlay": self._dogfight.project_dogfight_hud(w, h) if self._dogfight.active else None,
+            "nasa_info": self._nasa_jpl_snap,
+            "docking_info": self._docking_snap,
+            "formation_info": self._formation_snap,
+            "porkchop_info": self._porkchop_snap,
+            "mp_info": self._mp_snap,
+            "mp_tags": self._mp_hub.project_peer_hud_tags(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
+            "canyon_info": self._canyon_snap if self._cam_mode == CANYON_RALLY_MODE_CODE else None,
+            "minimal_hud": self._minimal_hud,
+            "phone_info": self._phone_srv.status() if self._phone_srv is not None else None,
+            "phone_qr_matrix": self._phone_srv.qr_matrix if self._phone_srv is not None else None,
+            "show_phone_qr": self._phone_qr_visible,
+            "solar_info": self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
+            "solar_markers": self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
+            "flight_path_info": self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
+            "show_flight_path": self._show_flight_path,
+            "f35_chase_view": self._f35_chase_view,
+            "audio_on": bool(self._audio_enabled and not self._audio.synth.muted),
+            "hud_theme": self._hud_style,
+            "sr71_info": (self._sr71.to_hud_dict() if self._fleet_dir.aircraft_id == "sr71" else None),
+            "sixdof_info": (self._real_6dof.to_hud_dict() if self._cam_mode in (0, 2) else None),
+        }
+
+    def _build_glass_hud_kwargs(self, w: int, h: int, vtg_info: Mapping[str, Any]) -> dict[str, Any]:
+        phi_hist, cpu_hist = self._vtg_hub.histories()
+        return {
+            "state": self.state_dict(),
+            "gpu_info": self._gpu_info,
+            "host_info": self._host_info,
+            "silicon_info": self._silicon_info,
+            "vtx_info": self._vtx_info,
+            "cam_mode": self._cam_mode,
+            "quality_key": self._quality_key,
+            "time_key": self._time_key,
+            "show_hud": self._show_hud,
+            "cpm_info": self._cpm_info,
+            "vtg_info": vtg_info,
+            "phi4_history": phi_hist,
+            "cpu_history": cpu_hist,
+            "look_yaw": self._look_yaw,
+            "look_pitch": self._look_pitch,
+            "orbit_zoom": self._orbit_zoom,
+            "audio_on": bool(self._audio_enabled and not self._audio.synth.muted),
+            "phone_info": self._phone_srv.status() if self._phone_srv is not None else None,
+            "phone_qr_matrix": self._phone_srv.qr_matrix if self._phone_srv is not None else None,
+            "show_phone_qr": self._phone_qr_visible,
+            "mars_info": self._mars_snap,
+            "mars_cpm_info": self._mars_cpm_info,
+            "solar_info": self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
+            "solar_markers": self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
+        }
+
     def _on_hud_draw(self, area: Any, cr: Any) -> bool:
         alloc = area.get_allocation()
         w, h = int(alloc.width), int(alloc.height)
         if not self._show_hud:
             return False
         if self._hud_style in ("obsidian", "f35") and self._cam_mode in (0, 2, 3, SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, HANGOUT_MODE_CODE, CANYON_RALLY_MODE_CODE):
-            cms_now = self._comms_hub.snapshot()
-            self._comms_snap = cms_now
-            draw_f35_hmds_hud(
-                cr,
-                w,
-                h,
-                cam_mode=self._cam_mode,
-                state=self.state_dict(),
-                gpu_info=self._gpu_info,
-                spacetime_info=self._spacetime_snap,
-                turbulence_info=self._turb_snap,
-                black_hole_info=self._bh_snap if self._cam_mode == BLACK_HOLE_MODE_CODE else None,
-                landing_info=self._land_snap if self._cam_mode == LANDING_MODE_CODE else None,
-                universe_info=self._uni_snap if self._cam_mode == UNIVERSE_MODE_CODE else None,
-                universe_beacons=self._uni_sim.project_landmark_beacons(w, h) if self._cam_mode == UNIVERSE_MODE_CODE else None,
-                station_info=self._stn_snap if self._cam_mode == STATION_MODE_CODE else None,
-                hangout_info=self._hangout_snap if self._cam_mode == HANGOUT_MODE_CODE else None,
-                hangout_tags=self._hangout_sim.project_hangout_tags(w, h, speaking_companion=str(cms_now.get("speaking_companion") or "")) if self._cam_mode == HANGOUT_MODE_CODE else None,
-                comms_info=cms_now,
-                copilot_info=self._copilot_snap,
-                fleet_info=(
-                    {
-                        **self._fleet_snap,
-                        "name": "AG-V5 Valkyrie Sovereign",
-                        "short_name": "AG-V5",
-                        "generation": "Antigravity Orbital Carrier",
-                        "engines": "Quad Variable-Cycle MPD Carrier Drives",
-                        "helmet": "Sovereign Tactical Fleet Command Visor",
-                        "max_mach": 18.0,
-                        "ceiling_km": 420.0,
-                        "max_g": 12.0,
-                    }
-                    if self._override_flagship_v5
-                    else self._fleet_snap
-                ),
-                tactical_info=self._tactical_snap,
-                tactical_overlay=self._tactical.project_tactical_overlay(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
-                unified_info=self._unified_snap,
-                vr_info=self._vr_telem,
-                dogfight_info=self._dogfight_snap,
-                dogfight_overlay=self._dogfight.project_dogfight_hud(w, h) if self._dogfight.active else None,
-                nasa_info=self._nasa_jpl_snap,
-                docking_info=self._docking_snap,
-                formation_info=self._formation_snap,
-                porkchop_info=self._porkchop_snap,
-                mp_info=self._mp_snap,
-                mp_tags=self._mp_hub.project_peer_hud_tags(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
-                canyon_info=self._canyon_snap if self._cam_mode == CANYON_RALLY_MODE_CODE else None,
-                minimal_hud=self._minimal_hud,
-                phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
-                phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
-                show_phone_qr=self._phone_qr_visible,
-                solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
-                solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
-                flight_path_info=self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
-                show_flight_path=self._show_flight_path,
-                f35_chase_view=self._f35_chase_view,
-                audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
-                hud_theme=self._hud_style,
-            )
+            draw_f35_hmds_hud(cr, w, h, **self._build_f35_hud_kwargs(w, h))
             return False
-        phi_hist, cpu_hist = self._vtg_hub.histories()
-        draw_glass_cockpit_hud(
-            cr,
-            w,
-            h,
-            state=self.state_dict(),
-            gpu_info=self._gpu_info,
-            host_info=self._host_info,
-            silicon_info=self._silicon_info,
-            vtx_info=self._vtx_info,
-            cam_mode=self._cam_mode,
-            quality_key=self._quality_key,
-            time_key=self._time_key,
-            show_hud=self._show_hud,
-            cpm_info=self._cpm_info,
-            vtg_info=self._vtg_hub.latest(),
-            phi4_history=phi_hist,
-            cpu_history=cpu_hist,
-            look_yaw=self._look_yaw,
-            look_pitch=self._look_pitch,
-            orbit_zoom=self._orbit_zoom,
-            audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
-            phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
-            phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
-            show_phone_qr=self._phone_qr_visible,
-            mars_info=self._mars_snap,
-            mars_cpm_info=self._mars_cpm_info,
-            solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
-            solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
-            unified_info=self._unified_snap,
-        )
+        draw_glass_cockpit_hud(cr, w, h, **self._build_glass_hud_kwargs(w, h, self._vtg_hub.latest()), unified_info=self._unified_snap)
         return False
 
     # ------------------------------------------------------------------
@@ -9135,98 +9285,10 @@ class GemFlightSimulatorView:
         surf = cairo.ImageSurface.create_for_data(buf, cairo.FORMAT_ARGB32, w, h, w * 4)
         cr = cairo.Context(surf)
         vtg_snap = self.vtg_snapshot()
-        phi_hist, cpu_hist = self._vtg_hub.histories()
         if self._show_hud and self._hud_style in ("obsidian", "f35") and self._cam_mode in (0, 2, 3, SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, HANGOUT_MODE_CODE, CANYON_RALLY_MODE_CODE):
-            cms_now = self._comms_hub.snapshot()
-            self._comms_snap = cms_now
-            draw_f35_hmds_hud(
-                cr,
-                w,
-                h,
-                cam_mode=self._cam_mode,
-                state=self.state_dict(),
-                gpu_info=self._gpu_info,
-                spacetime_info=self._spacetime_snap,
-                turbulence_info=self._turb_snap,
-                black_hole_info=self._bh_snap if self._cam_mode == BLACK_HOLE_MODE_CODE else None,
-                landing_info=self._land_snap if self._cam_mode == LANDING_MODE_CODE else None,
-                universe_info=self._uni_snap if self._cam_mode == UNIVERSE_MODE_CODE else None,
-                universe_beacons=self._uni_sim.project_landmark_beacons(w, h) if self._cam_mode == UNIVERSE_MODE_CODE else None,
-                station_info=self._stn_snap if self._cam_mode == STATION_MODE_CODE else None,
-                hangout_info=self._hangout_snap if self._cam_mode == HANGOUT_MODE_CODE else None,
-                hangout_tags=self._hangout_sim.project_hangout_tags(w, h, speaking_companion=str(cms_now.get("speaking_companion") or "")) if self._cam_mode == HANGOUT_MODE_CODE else None,
-                comms_info=cms_now,
-                copilot_info=self._copilot_snap,
-                fleet_info=(
-                    {
-                        **self._fleet_snap,
-                        "name": "AG-V5 Valkyrie Sovereign",
-                        "short_name": "AG-V5",
-                        "generation": "Antigravity Orbital Carrier",
-                        "engines": "Quad Variable-Cycle MPD Carrier Drives",
-                        "helmet": "Sovereign Tactical Fleet Command Visor",
-                        "max_mach": 18.0,
-                        "ceiling_km": 420.0,
-                        "max_g": 12.0,
-                    }
-                    if self._override_flagship_v5
-                    else self._fleet_snap
-                ),
-                tactical_info=self._tactical_snap,
-                tactical_overlay=self._tactical.project_tactical_overlay(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
-                unified_info=self._unified_snap,
-                vr_info=self._vr_telem,
-                dogfight_info=self._dogfight_snap,
-                dogfight_overlay=self._dogfight.project_dogfight_hud(w, h) if self._dogfight.active else None,
-                nasa_info=self._nasa_jpl_snap,
-                docking_info=self._docking_snap,
-                formation_info=self._formation_snap,
-                porkchop_info=self._porkchop_snap,
-                mp_info=self._mp_snap,
-                mp_tags=self._mp_hub.project_peer_hud_tags(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
-                canyon_info=self._canyon_snap if self._cam_mode == CANYON_RALLY_MODE_CODE else None,
-                minimal_hud=self._minimal_hud,
-                phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
-                phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
-                show_phone_qr=self._phone_qr_visible,
-                solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
-                solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
-                flight_path_info=self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
-                show_flight_path=self._show_flight_path,
-                f35_chase_view=self._f35_chase_view,
-                audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
-                hud_theme=self._hud_style,
-            )
+            draw_f35_hmds_hud(cr, w, h, **self._build_f35_hud_kwargs(w, h))
         else:
-            draw_glass_cockpit_hud(
-                cr,
-                w,
-                h,
-                state=self.state_dict(),
-                gpu_info=self._gpu_info,
-                host_info=self._host_info,
-                silicon_info=self._silicon_info,
-                vtx_info=self._vtx_info,
-                cam_mode=self._cam_mode,
-                quality_key=self._quality_key,
-                time_key=self._time_key,
-                show_hud=self._show_hud,
-                cpm_info=self._cpm_info,
-                vtg_info=vtg_snap,
-                phi4_history=phi_hist,
-                cpu_history=cpu_hist,
-                look_yaw=self._look_yaw,
-                look_pitch=self._look_pitch,
-                orbit_zoom=self._orbit_zoom,
-                audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
-                phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
-                phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
-                show_phone_qr=self._phone_qr_visible,
-                mars_info=self._mars_snap,
-                mars_cpm_info=self._mars_cpm_info,
-                solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
-                solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
-            )
+            draw_glass_cockpit_hud(cr, w, h, **self._build_glass_hud_kwargs(w, h, vtg_snap))
         surf.write_to_png(str(out))
         raw_png = out.read_bytes()
         return {
@@ -9283,6 +9345,13 @@ def launch_gem_flight_simulator(
     dogfight_active: bool = False,
     minimal_hud: bool = False,
     canyon_stage: str = "col_de_turini",
+    physics_mode: str = "real_6dof",
+    kedw: bool = False,
+    unstart_test: bool = False,
+    teb_flash: bool = False,
+    chute: bool = False,
+    scenario: str = "",
+    mesh_inspect_angles: tuple[float, float, float] | None = None,
     brach_target: str = "",
     brach_accel_g: float = 1.0,
     dock_target: str = "",
@@ -9322,75 +9391,56 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v12.0 (Shared Human+AI Multiplayer Commons + Zoe's Worlds & Friends + CWH 3D Docking + 48/48 SymPy)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v13.0 (SR-71A Blackbird + 240 Hz Real 6-DOF + KEDW + 54/54 SymPy)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
-    win.set_default_size(max(960, int(width)), max(600, int(height)))
+    req_w, req_h = max(960, int(width)), max(600, int(height))
+    win.set_default_size(req_w, req_h + 76 if screenshot_out else req_h)
+    if screenshot_out:
+        win.set_resizable(False)
     if fullscreen:
         win.fullscreen()
 
     view = GemFlightSimulatorView(
-        initial_mode=mode,
-        initial_quality=quality,
-        initial_time=time_preset,
-        initial_solar_target=solar_target,
-        initial_black_hole=black_hole,
-        initial_landing_body=landing_body,
-        initial_landmark=landmark,
-        initial_station_host=station_host,
-        initial_hangout_site=hangout_site,
-        initial_copilot=copilot,
-        initial_hud_style=hud_style,
-        initial_aircraft=aircraft,
-        initial_helmet_visor=helmet_visor,
-        initial_weapon=weapon,
-        initial_fbw_law=fbw_law,
-        initial_palantir_geo=palantir_geo,
-        initial_f35_chase=f35_chase,
-        initial_dogfight=bool(dogfight_active),
-        initial_minimal_hud=bool(minimal_hud),
-        initial_canyon_stage=canyon_stage,
+        initial_mode=mode, initial_quality=quality, initial_time=time_preset,
+        initial_solar_target=solar_target, initial_black_hole=black_hole,
+        initial_landing_body=landing_body, initial_landmark=landmark,
+        initial_station_host=station_host, initial_hangout_site=hangout_site,
+        initial_copilot=copilot, initial_hud_style=hud_style,
+        initial_aircraft=aircraft, initial_helmet_visor=helmet_visor,
+        initial_weapon=weapon, initial_fbw_law=fbw_law,
+        initial_palantir_geo=palantir_geo, initial_f35_chase=f35_chase,
+        initial_dogfight=bool(dogfight_active), initial_minimal_hud=bool(minimal_hud),
+        initial_canyon_stage=canyon_stage, initial_physics_mode=physics_mode,
+        initial_kedw=bool(kedw), initial_unstart_test=bool(unstart_test),
+        initial_teb_flash=bool(teb_flash), initial_chute=bool(chute),
+        initial_scenario=scenario,
         enable_comms_services=not bool(screenshot_out),
         enable_voice_tts=bool(enable_voice_tts and not screenshot_out),
-        auto_bench_core3=True,
-        auto_drs=auto_drs,
+        auto_bench_core3=True, auto_drs=bool(auto_drs and not screenshot_out),
         enable_audio=bool(enable_audio and not screenshot_out),
-        enable_phone_qr=bool(enable_phone_qr),
-        enable_phone_usb=bool(enable_phone_usb),
+        enable_phone_qr=bool(enable_phone_qr), enable_phone_usb=bool(enable_phone_usb),
         phone_port=int(phone_port),
     )
-    if focus_beacon and focus_beacon != "all":
-        view.focus_beacon(focus_beacon)
-    if probe_ai:
-        view.trigger_vtg_ai_probe()
-    if engage_vtx:
-        view.engage_core3_silicon(run_vtx_ring0=True)
-    if studio_preset:
-        view.apply_studio_preset(studio_preset)
-    if cinematic_tour and mode == "hangout_walk":
-        view.toggle_hangout_tour(True)
-    if brach_target:
-        view.engage_brachistochrone_leg(brach_target, accel_g=float(brach_accel_g))
-    if formation:
-        view.set_valkyrie_formation(formation)
-    if dock_target:
-        view.engage_orbital_docking(dock_target, autodock=True)
-    if porkchop_target:
-        view.toggle_porkchop_planner(porkchop_target)
-    if flagship_v5:
-        view.toggle_flagship_v5_carrier(True)
-    if custom_world:
-        view.switch_or_create_custom_world(custom_world)
-    if invite_sisters:
-        view.invite_nine_sisters()
-    elif not ai_friends:
-        view.toggle_ai_friends(False)
-    if join_url and join_token:
-        view.connect_to_remote_room(join_url, join_token, callsign=join_callsign)
-    if companion_follow and mode == "hangout_walk":
-        view.toggle_hangout_follow(True)
-    if companion_gather and mode == "hangout_walk":
-        view.toggle_hangout_gather(True)
+    if focus_beacon and focus_beacon != "all": view.focus_beacon(focus_beacon)
+    if probe_ai: view.trigger_vtg_ai_probe()
+    if engage_vtx: view.engage_core3_silicon(run_vtx_ring0=True)
+    if studio_preset: view.apply_studio_preset(studio_preset)
+    if cinematic_tour and mode == "hangout_walk": view.toggle_hangout_tour(True)
+    if brach_target: view.engage_brachistochrone_leg(brach_target, accel_g=float(brach_accel_g))
+    if formation: view.set_valkyrie_formation(formation)
+    if dock_target: view.engage_orbital_docking(dock_target, autodock=True)
+    if porkchop_target: view.toggle_porkchop_planner(porkchop_target)
+    if flagship_v5: view.toggle_flagship_v5_carrier(True)
+    if mesh_inspect_angles is not None: view._mesh_inspect_angles = mesh_inspect_angles
+    if custom_world: view.switch_or_create_custom_world(custom_world)
+    if invite_sisters: view.invite_nine_sisters()
+    elif not ai_friends: view.toggle_ai_friends(False)
+    if join_url and join_token: view.connect_to_remote_room(join_url, join_token, callsign=join_callsign)
+    if companion_follow and mode == "hangout_walk": view.toggle_hangout_follow(True)
+    if companion_gather and mode == "hangout_walk": view.toggle_hangout_gather(True)
 
+    if screenshot_out:
+        view._gl_area.set_size_request(req_w, req_h)
     win.add(view.widget)
 
     def _on_key(_w: Any, ev: Any) -> bool:
@@ -9408,6 +9458,9 @@ def launch_gem_flight_simulator(
     win.connect("key-press-event", _on_key)
     win.connect("destroy", lambda *_: (view.stop(), Gtk.main_quit()))
     win.show_all()
+    if screenshot_out:
+        win.unmaximize()
+        win.resize(req_w, req_h + 76)
 
     if screenshot_out:
         deadline = time.monotonic() + max(2.5, screenshot_delay_ms / 1000.0 + 12.0)

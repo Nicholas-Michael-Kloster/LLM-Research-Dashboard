@@ -513,44 +513,99 @@ _FORMATION_OFFSETS: dict[str, list[tuple[float, float, float]]] = {
     ],
 }
 
+_ELITE_WINGMAN_TRAITS: tuple[str, ...] = (
+    "USA Championship Reflexes",
+    "Icarus Grit",
+    "AGSM Breath-Hold Endurance",
+    "Surgical Accuracy",
+)
+
 VALKYRIE_WINGMEN_ROSTER: tuple[dict[str, Any], ...] = (
     {
         "slot": 2,
         "callsign": "VALKYRIE-2",
         "pilot_name": "Lt. Cmdr. Nadia Vance",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USN TOPGUN / Edwards AFB Det 2 Flight Test",
         "aircraft_id": "ag_seraph_x1",
         "shader_idx": 15,
         "hull_rgb": [0.045, 0.052, 0.072, 1.0],
         "exhaust_rgb": [0.38, 0.68, 2.75, 1.0],
+        "reflex_ms": 125.0,
+        "endurance_stamina": 0.996,
+        "speed_envelope_composure": 0.997,
+        "surgical_accuracy": 0.996,
+        "agsm_breath_hold_s": 103.0,
+        "icarus_grit": 0.997,
+        "traits": list(_ELITE_WINGMAN_TRAITS),
+        "callout": "VALKYRIE-2 welded onto your starboard wingtip. Zero slot drift, ready to push Mach 3+.",
     },
     {
         "slot": 3,
         "callsign": "VALKYRIE-3",
-        "pilot_name": "Maj. Elena Rostova",
+        "pilot_name": "Maj. Avery Caldwell",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USAF 416th Flight Test Squadron / Edwards AFB",
         "aircraft_id": "ag_lancer_a2",
         "shader_idx": 16,
         "hull_rgb": [0.065, 0.072, 0.095, 1.0],
         "exhaust_rgb": [0.95, 0.42, 2.45, 1.0],
+        "reflex_ms": 127.0,
+        "endurance_stamina": 0.995,
+        "speed_envelope_composure": 0.998,
+        "surgical_accuracy": 0.996,
+        "agsm_breath_hold_s": 101.0,
+        "icarus_grit": 0.996,
+        "traits": list(_ELITE_WINGMAN_TRAITS),
+        "callout": "VALKYRIE-3 port element locked. Critically damped consensus holding dead-on your lead.",
     },
     {
         "slot": 4,
         "callsign": "VALKYRIE-4",
-        "pilot_name": "Capt. Sora Takahashi",
+        "pilot_name": "Capt. Sora Callahan",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Skunk Works Palmdale / Plant 42 Flight Test",
         "aircraft_id": "ag_kronos_s4",
         "shader_idx": 18,
         "hull_rgb": [0.036, 0.044, 0.068, 1.0],
         "exhaust_rgb": [0.92, 0.34, 2.85, 1.0],
+        "reflex_ms": 126.0,
+        "endurance_stamina": 0.997,
+        "speed_envelope_composure": 0.998,
+        "surgical_accuracy": 0.997,
+        "agsm_breath_hold_s": 104.0,
+        "icarus_grit": 0.997,
+        "traits": list(_ELITE_WINGMAN_TRAITS),
+        "callout": "VALKYRIE-4 high-wing overwatch set. Icarus Grit armed, full sky under USA command.",
     },
 )
 
 _CARRIER_WINGMAN_SLOT4: dict[str, Any] = {
     "slot": 4,
     "callsign": "SOVEREIGN-01",
-    "pilot_name": "Capt. Amara Okafor",
+    "pilot_name": "Capt. Amara Hayes",
+    "gender": "female",
+    "country_of_origin": "United States of America",
+    "country_code": "USA",
+    "unit": "Edwards AFB USAF Strategic Flight Test Command",
     "aircraft_id": "ag_valkyrie_v5",
     "shader_idx": 95,
     "hull_rgb": [0.038, 0.042, 0.058, 1.0],
     "exhaust_rgb": [0.42, 0.72, 2.90, 1.0],
+    "reflex_ms": 123.0,
+    "endurance_stamina": 0.998,
+    "speed_envelope_composure": 0.999,
+    "surgical_accuracy": 0.998,
+    "agsm_breath_hold_s": 108.0,
+    "icarus_grit": 0.998,
+    "traits": list(_ELITE_WINGMAN_TRAITS),
+    "callout": "SOVEREIGN-01 carrier flagship airborne overhead. Lead the formation, we own the whole corridor.",
 }
 
 
@@ -667,6 +722,9 @@ class ValkyrieFormationDirector:
                 "slot": int(wm["slot"]),
                 "callsign": str(wm["callsign"]),
                 "pilot_name": str(wm["pilot_name"]),
+                "gender": str(wm.get("gender", "female")),
+                "country_of_origin": str(wm.get("country_of_origin", "United States of America")),
+                "country_code": str(wm.get("country_code", "USA")),
                 "aircraft_id": str(wm["aircraft_id"]),
                 "shader_idx": int(wm["shader_idx"]),
                 "tx": round(lead_tx + float(p[0]), 4),
@@ -692,6 +750,11 @@ class ValkyrieFormationDirector:
             for i in range(3)
         ] if self.formation != "off" else [0.0, 0.0, 0.0]
         lyap_v = 0.5 * self.k_p * sum(e * e for e in errs) + 0.5 * sum(float(np.dot(v, v)) for v in self._vel)
+        all_female = all(w.get("gender") == "female" for w in (*VALKYRIE_WINGMEN_ROSTER, _CARRIER_WINGMAN_SLOT4))
+        all_usa = all(
+            w.get("country_of_origin") == "United States of America" and w.get("country_code") == "USA"
+            for w in (*VALKYRIE_WINGMEN_ROSTER, _CARRIER_WINGMAN_SLOT4)
+        )
         return {
             "contract": VTG11_OPS_CONTRACT,
             "active": self.formation != "off",
@@ -704,12 +767,24 @@ class ValkyrieFormationDirector:
             "max_envelope_util": round(max(self._last_env_utils), 4),
             "max_slot_err_world": round(max(errs), 4),
             "lyapunov_energy_v": round(lyap_v, 5),
+            "all_female_verified": all_female,
+            "all_usa_verified": all_usa,
+            "country_of_origin": "United States of America",
+            "country_code": "USA",
             "wingmen": [
                 {
                     "slot": wm["slot"],
                     "callsign": wm["callsign"],
                     "pilot_name": wm["pilot_name"],
+                    "gender": wm.get("gender", "female"),
+                    "country_of_origin": wm.get("country_of_origin", "United States of America"),
+                    "country_code": wm.get("country_code", "USA"),
+                    "unit": wm.get("unit", "Edwards AFB Flight Test"),
                     "aircraft_id": wm["aircraft_id"],
+                    "reflex_ms": wm.get("reflex_ms", 126.0),
+                    "icarus_grit": wm.get("icarus_grit", 0.997),
+                    "agsm_breath_hold_s": wm.get("agsm_breath_hold_s", 104.0),
+                    "callout": wm.get("callout", ""),
                 }
                 for wm in roster
             ],

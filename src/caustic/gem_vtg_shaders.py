@@ -129,6 +129,7 @@ uniform vec4  u_fleet_spec;     // x=fleet_idx(0..7), y=mach_live, z=plasma_leve
 uniform vec4  u_fleet_hull;     // xyz=fleet hull RGB, w=canopy_tint_code
 uniform vec4  u_fleet_exh;      // xyz=fleet exhaust RGB, w=use_fleet_colors(0/1)
 uniform int   u_mesh_airframe;  // VTG v8.1: 1=hardware-rasterized exact-copy 3D CAD mesh pass active
+uniform vec4  u_kedw_state;     // x=rel_x_km, y=alt_agl_m, z=rel_z_km, w=active_0_or_1
 
 const float PI = 3.14159265359;
 const float INV_PI = 0.31830988618;
@@ -212,9 +213,19 @@ vec3 blackbodyGlow(float tNorm) {
     return c * (t * t);
 }
 
+float kedwMojaveHeight(vec2 xz, float raw_r) {
+    float dKedw = length(xz - u_kedw_state.xz);
+    float kedwFlat = 1.0 - smoothstep(15.0, 25.0, dKedw);
+    float mojaveHills = 0.70439 + max(0.0, raw_r * 2.35 - 0.35);
+    return mix(mojaveHills, 0.70439, kedwFlat);
+}
+
 // 1-Cycle Single-Tap Coarse Terrain Height (2x faster raymarch on Intel Iris Xe!)
 float sampleTerrainFast(vec2 xz, float lod) {
     float r0 = textureLod(u_terrain_tex, xz * INV_TILE, lod).r;
+    if (u_cam_mode == 0 && u_kedw_state.w > 0.5) {
+        return kedwMojaveHeight(xz, r0);
+    }
     float canyonX = sin(xz.y * 0.045) * 9.5 + cos(xz.y * 0.019) * 5.2;
     float corridor = clamp((abs(xz.x - canyonX) - 2.35) / 9.8, 0.0, 1.0);
     corridor = corridor * corridor * (3.0 - 2.0 * corridor);
@@ -226,6 +237,9 @@ vec4 sampleTerrainData(vec2 xz, float lod) {
     vec4 t0 = textureLod(u_terrain_tex, xz * INV_TILE, lod);
     float hDet = textureLod(u_terrain_tex, xz * 0.0417 + vec2(0.37, 0.71), max(0.0, lod - 0.35)).r;
     float ridge = mix(t0.r, hDet, 0.18);
+    if (u_cam_mode == 0 && u_kedw_state.w > 0.5) {
+        return vec4(kedwMojaveHeight(xz, ridge), t0.g, t0.b, t0.a);
+    }
 
     float canyonX = sin(xz.y * 0.045) * 9.5 + cos(xz.y * 0.019) * 5.2;
     float corridor = clamp((abs(xz.x - canyonX) - 2.35) / 9.8, 0.0, 1.0);
@@ -238,6 +252,9 @@ vec4 sampleTerrainData(vec2 xz, float lod) {
 float sampleTerrainHeight(vec2 xz, float lod) {
     float r0 = textureLod(u_terrain_tex, xz * INV_TILE, lod).r;
     float r1 = textureLod(u_terrain_tex, xz * 0.0417 + vec2(0.37, 0.71), max(0.0, lod - 0.35)).r;
+    if (u_cam_mode == 0 && u_kedw_state.w > 0.5) {
+        return kedwMojaveHeight(xz, mix(r0, r1, 0.18));
+    }
     float canyonX = sin(xz.y * 0.045) * 9.5 + cos(xz.y * 0.019) * 5.2;
     float corridor = clamp((abs(xz.x - canyonX) - 2.35) / 9.8, 0.0, 1.0);
     corridor = corridor * corridor * (3.0 - 2.0 * corridor);
@@ -712,53 +729,69 @@ vec3 renderFlightDeck(vec2 uv) {
 
     vec3 rd = normalize(fwd * 1.48 + right * p.x + up * p.y);
     vec3 ro = u_cam_pos;
+    bool kedwActive = (u_cam_mode == 0 && u_kedw_state.w > 0.5);
+    if (kedwActive) ro.y = max(ro.y, 0.7045);
 
     vec3 sunDir, sunCol, skyZenith, skyHorizon;
     float auroraStr;
     getSunAndPalette(sunDir, sunCol, skyZenith, skyHorizon, auroraStr);
     vec3 skyCol = renderSky(rd, sunDir, sunCol, skyZenith, skyHorizon, auroraStr);
 
-    // 1-Tap Hardware-Texture Cone-Accelerated Alpine Terrain Raymarch (2x faster!)
+    // 1-Tap Hardware-Texture Cone-Accelerated Alpine Terrain Raymarch (or exact flat KEDW Rogers Playa)
     float maxDist = 128.0;
-    float t = 0.08;
-    float prevT = t;
+    float t = kedwActive ? 0.001 : 0.08;
+    float prevT = kedwActive ? 0.0005 : t;
     bool hitTerrain = false;
     int maxSteps = u_terrain_steps;
 
-    for (int i = 0; i < 112; ++i) {
-        if (i >= maxSteps || t > maxDist) break;
-        vec3 pos = ro + rd * t;
-        if (pos.y > 5.0 && rd.y > 0.0) break;
-        float lod = clamp(log2(1.0 + t * 0.09), 0.0, 4.0);
-        float h = sampleTerrainFast(pos.xz, lod);
-        float diff = pos.y - h;
-        if (diff < 0.0035 * t) {
-            // 4-step binary refinement for razor-smooth coastlines & knife-edge alpine peaks
-            float lo = prevT;
-            float hi = t;
-            for (int b = 0; b < 4; ++b) {
-                float mid = 0.5 * (lo + hi);
-                vec3 mp = ro + rd * mid;
-                if (mp.y - sampleTerrainHeight(mp.xz, 0.0) < 0.0) hi = mid;
-                else lo = mid;
-            }
-            t = 0.5 * (lo + hi);
+    if (kedwActive && rd.y < -1e-5 && ro.y > 0.70439) {
+        float tPlaya = (0.70439 - ro.y) / rd.y;
+        if (tPlaya > 0.0005 && tPlaya < maxDist && length(ro.xz + rd.xz * tPlaya - u_kedw_state.xz) < 15.0) {
+            t = tPlaya;
             hitTerrain = true;
-            break;
         }
-        prevT = t;
-        float stepScale = (pos.y < 0.45) ? 0.38 : 0.48;
-        t += max(0.04, diff * stepScale + t * 0.0085);
     }
 
-    // Analytical Fjord / Ocean Water Plane Intersection at y = 0.0
+    if (!hitTerrain) {
+        for (int i = 0; i < 112; ++i) {
+            if (i >= maxSteps || t > maxDist) break;
+            vec3 pos = ro + rd * t;
+            if (pos.y > 5.0 && rd.y > 0.0) break;
+            float lod = clamp(log2(1.0 + t * 0.09), 0.0, 4.0);
+            float h = sampleTerrainFast(pos.xz, lod);
+            float diff = pos.y - h;
+            if (diff < 0.0035 * t) {
+                // 4-step binary refinement for razor-smooth coastlines & knife-edge alpine peaks
+                float lo = prevT;
+                float hi = t;
+                for (int b = 0; b < 4; ++b) {
+                    float mid = 0.5 * (lo + hi);
+                    vec3 mp = ro + rd * mid;
+                    if (mp.y - sampleTerrainHeight(mp.xz, 0.0) < 0.0) hi = mid;
+                    else lo = mid;
+                }
+                t = 0.5 * (lo + hi);
+                hitTerrain = true;
+                break;
+            }
+            prevT = t;
+            float stepScale = (pos.y < 0.45) ? 0.38 : 0.48;
+            t += max(kedwActive ? 0.003 : 0.04, diff * stepScale + t * 0.0085);
+        }
+    }
+
+    // Analytical Fjord / Ocean Water Plane Intersection at y = 0.0 (suppressed inside KEDW playa basin)
     float tWater = 1e9;
     bool hitWater = false;
     if (rd.y < -1e-4 && ro.y > 0.0) {
         float tw = -ro.y / rd.y;
         if (tw > 0.05 && tw < maxDist && (!hitTerrain || tw < t)) {
-            tWater = tw;
-            hitWater = true;
+            vec2 w_xz = ro.xz + rd.xz * tw;
+            bool in_kedw_basin = (kedwActive && length(w_xz - u_kedw_state.xz) < 38.0);
+            if (!in_kedw_basin) {
+                tWater = tw;
+                hitWater = true;
+            }
         }
     }
 
@@ -808,7 +841,8 @@ vec3 renderFlightDeck(vec2 uv) {
         sceneT = t;
         vec3 pos = ro + rd * t;
         vec4 tData = sampleTerrainData(pos.xz, clamp(log2(1.0 + t * 0.05), 0.0, 2.5));
-        vec3 N = terrainNormal(pos.xz, t);
+        float dKedw = kedwActive ? length(pos.xz - u_kedw_state.xz) : 999.0;
+        vec3 N = (kedwActive && dKedw < 15.0) ? vec3(0.0, 1.0, 0.0) : terrainNormal(pos.xz, t);
         float slope = 1.0 - clamp(N.y, 0.0, 1.0);
 
         // Single-eval close-up rock strata & glacial micro-grain
@@ -824,14 +858,65 @@ vec3 renderFlightDeck(vec2 uv) {
         float vegMask = smoothstep(1.38, 0.20, pos.y) * smoothstep(0.42, 0.10, slope);
         // Curvature channel (tData.a) traps powder snow in glacial bowls & knife-edge crests
         float snowLine = 0.98 + 0.32 * sin(pos.x * 0.08 + pos.z * 0.06) + slope * 1.42;
-        float snowMask = smoothstep(snowLine - 0.22, snowLine + 0.26, pos.y + (tData.a - 0.5) * 0.38 + micro * 0.16);
+        float snowMask = kedwActive ? 0.0 : smoothstep(snowLine - 0.22, snowLine + 0.26, pos.y + (tData.a - 0.5) * 0.38 + micro * 0.16);
 
         vec3 albedo = mix(rock, tundra, vegMask);
         albedo = mix(albedo, snow, snowMask);
+        vec3 rwLightEmit = vec3(0.0);
+
+        if (kedwActive) {
+            // Edwards AFB (KEDW) Rogers Dry Lakebed Playa + Mojave Desert & Concrete Runway 22L/04R
+            float playaCrack = textureLod(u_cloud_tex, pos.xz * 0.85, 0.0).r;
+            vec3 playaAlkali = mix(vec3(0.48, 0.41, 0.32), vec3(0.56, 0.49, 0.38), micro * 0.65 + playaCrack * 0.35);
+            vec3 mojaveSand  = mix(vec3(0.30, 0.25, 0.18), vec3(0.42, 0.34, 0.25), strata * 0.55 + micro * 0.45);
+            float inPlaya = 1.0 - smoothstep(7.5, 14.5, dKedw);
+            albedo = mix(mojaveSand, playaAlkali, inPlaya);
+
+            // Rogers Dry Lakebed N-S emergency lakebed runway 17/35 stripe
+            vec2 relRw = pos.xz - u_kedw_state.xz;
+            float lake17 = smoothstep(0.022, 0.008, abs(relRw.x - 1.2)) * step(abs(relRw.y), 3.8);
+            albedo = mix(albedo, vec3(0.36, 0.31, 0.24), lake17 * inPlaya * 0.65);
+
+            // KEDW 22L/04R Concrete Runway (15,024 ft = 4.579 km x 300 ft = 0.0914 km, true heading 236/056 deg)
+            vec2 rwDir  = vec2(-0.8290376, -0.5591929); // sin(236 deg), cos(236 deg)
+            vec2 rwPerp = vec2( 0.5591929, -0.8290376);
+            float along = dot(relRw, rwDir);
+            float across = dot(relRw, rwPerp);
+
+            float onShoulder = step(abs(along), 2.48) * step(abs(across), 0.062);
+            float onRunway   = step(abs(along), 2.2895) * step(abs(across), 0.0457);
+            if (onShoulder > 0.5) {
+                albedo = vec3(0.11, 0.11, 0.12);
+            }
+            if (onRunway > 0.5) {
+                float slabGrid = 0.94 + 0.06 * step(0.05, fract(along * 66.0)) * step(0.05, fract(across * 66.0));
+                float skid = exp(-pow(across * 85.0, 2.0)) * smoothstep(1.45, 1.95, abs(along)) * smoothstep(2.22, 1.98, abs(along));
+                vec3 concrete = vec3(0.34, 0.34, 0.35) * slabGrid * (1.0 - 0.38 * skid);
+                // White centerline dashes, edge stripes, threshold piano keys & aiming blocks
+                float clDash = step(abs(across), 0.0009) * step(abs(along), 2.08) * step(fract((along + 2.2895) * 16.4), 0.58);
+                float edgeLine = step(abs(abs(across) - 0.0435), 0.0009) * step(abs(along), 2.28);
+                float pianoKeys = step(2.13, abs(along)) * step(abs(along), 2.26) * step(abs(across), 0.040) * step(fract(across * 165.0), 0.56);
+                float aimBars = step(abs(abs(along) - 1.95), 0.025) * step(abs(abs(across) - 0.016), 0.0045);
+                float paintMask = clamp(clDash + edgeLine + pianoKeys + aimBars, 0.0, 1.0);
+                albedo = mix(concrete, vec3(0.92, 0.93, 0.95), paintMask);
+            }
+            // Runway edge & threshold lights (every 60 m along runway boundary)
+            float edgeDist = abs(abs(across) - 0.0472);
+            if (abs(along) < 2.31 && edgeDist < 0.0022) {
+                float spacing = abs(fract(along / 0.060 + 0.5) - 0.5) * 0.060;
+                float ptGlow = exp(-(edgeDist * edgeDist + spacing * spacing) * 1600000.0);
+                rwLightEmit += vec3(2.4, 2.1, 1.4) * ptGlow;
+            }
+            float threshDist = abs(abs(along) - 2.290);
+            if (abs(across) < 0.048 && threshDist < 0.0025) {
+                float ptT = exp(-(threshDist * threshDist + pow(abs(fract(across * 100.0) - 0.5) * 0.01, 2.0)) * 1200000.0);
+                rwLightEmit += ((along > 0.0) ? vec3(2.4, 0.25, 0.20) : vec3(0.25, 2.4, 0.55)) * ptT;
+            }
+        }
 
         // Pre-baked CP/M Horizon Shadow blended with ultra-fast 6-tap long-range TMU shadow!
-        float shadow = mix(1.0, tData.g, 0.65);
-        if (u_shadows > 0) {
+        float shadow = kedwActive ? 1.0 : mix(1.0, tData.g, 0.65);
+        if (u_shadows > 0 && (!kedwActive || dKedw > 13.0)) {
             float st = 0.45;
             float res = 1.0;
             for (int si = 0; si < 6; ++si) {
@@ -845,7 +930,7 @@ vec3 renderFlightDeck(vec2 uv) {
         }
 
         // Pre-baked Multi-Radius CP/M Cavity Ambient Occlusion (zero extra ALU!)
-        float ao = (u_ao > 0) ? mix(0.48, 1.0, tData.b) : 1.0;
+        float ao = (u_ao > 0 && !kedwActive) ? mix(0.48, 1.0, tData.b) : 1.0;
 
         float ndl = max(dot(N, sunDir), 0.0);
         float skyBounce = 0.42 + 0.58 * N.y;
@@ -854,10 +939,10 @@ vec3 renderFlightDeck(vec2 uv) {
         vec3 H = normalize(sunDir - rd);
         float iceSpec = pow(max(dot(N, H), 0.0), 46.0) * snowMask * shadow * 0.54;
 
-        col = albedo * (direct + ambient) + sunCol * iceSpec;
+        col = albedo * (direct + ambient) + sunCol * iceSpec + rwLightEmit;
 
-        float fog = 1.0 - exp(-t * 0.0135);
-        float valleyMist = exp(-max(0.0, pos.y) * 1.40) * (1.0 - exp(-t * 0.030)) * 0.44;
+        float fog = 1.0 - exp(-t * (kedwActive ? 0.0085 : 0.0135));
+        float valleyMist = kedwActive ? 0.0 : (exp(-max(0.0, pos.y) * 1.40) * (1.0 - exp(-t * 0.030)) * 0.44);
         vec3 fogCol = mix(skyHorizon, skyZenith, 0.24) + sunCol * pow(max(dot(rd, sunDir), 0.0), 8.0) * 0.20;
         col = mix(col, fogCol, clamp(fog + valleyMist, 0.0, 0.97));
         col = mix(col, skyCol, smoothstep(maxDist * 0.64, maxDist * 0.98, t));
@@ -6483,17 +6568,21 @@ uniform mat4  u_mvp;
 uniform mat4  u_model;
 uniform int   u_aircraft_idx;
 uniform vec4  u_mesh_fx; // x=throttle(0..1), y=nozzle_rad(0..1.57), z=spike_retract_m, w=time
+uniform vec4  u_sr71_fx;       // x=L_spike_world, y=R_spike_world, z=gear_deploy(0..1), w=chute_deploy(0..1)
+uniform vec4  u_sr71_thermal;  // x=skin_temp_norm(0..1), y=teb_flash(0..1), z=thermal_elong_world, w=unstart_side
 
 out vec3 v_world;
 out vec3 v_local;
 out vec3 v_norm;
 out vec2 v_uv;
 out vec2 v_mat;
+flat out float v_sr71_part;
 
 void main() {
     vec3 pos = a_pos;
     vec3 nrm = a_norm;
     float mid = a_mat.x;
+    v_sr71_part = 0.0;
 
     // Live F-35X STOVL 90-deg vectoring nozzle + plume articulation
     if (u_aircraft_idx == 4 && u_mesh_fx.y > 0.01 && (mid == 2.0 || mid == 4.0 || mid > 7.5)) {
@@ -6507,9 +6596,44 @@ void main() {
         }
     }
 
-    // Live Lockheed SR-71 Mach 3.2 translating conical J58 inlet shock-spikes!
-    if (u_aircraft_idx == 8 && mid < 0.5 && abs(pos.x) > 0.30 && pos.z < 0.14 && pos.z > -0.30) {
-        pos.z += clamp(u_mesh_fx.z, 0.0, 0.11);
+    // Live Lockheed SR-71A: translating J58 shock spikes (aux=0.35), deployable tricycle gear (aux=0.44),
+    // unfolded tail drag-chute (aux=0.64), bypass/ejector collar (aux=0.55) & thermal elongation!
+    if (u_aircraft_idx == 8) {
+        if (mid < 0.5) {
+            if (a_mat.y > 0.31 && a_mat.y < 0.39) {
+                v_sr71_part = 1.0;
+                float spikeDz = (abs(u_sr71_fx.x) + abs(u_sr71_fx.y) > 1e-5)
+                    ? ((pos.x < 0.0) ? u_sr71_fx.x : u_sr71_fx.y)
+                    : clamp(u_mesh_fx.z, -0.11, 0.11);
+                pos.z += spikeDz;
+            } else if (a_mat.y > 0.39 && a_mat.y < 0.49) {
+                v_sr71_part = 2.0;
+                float gearD = clamp(u_sr71_fx.z, 0.0, 1.0);
+                if (gearD < 0.02) {
+                    pos = vec3(pos.x * 0.01, 0.02, pos.z);
+                } else {
+                    pos.y = mix(-0.025, pos.y, gearD);
+                }
+            } else if (a_mat.y > 0.59 && a_mat.y < 0.69) {
+                v_sr71_part = 3.0;
+                float chuteD = clamp(u_sr71_fx.w, 0.0, 1.0);
+                if (chuteD < 0.02) {
+                    pos = vec3(pos.x * 0.001, pos.y * 0.001, 1.78);
+                } else {
+                    float ct = clamp(a_uv.y, 0.0, 1.0);
+                    float zAnchor = 1.7422;
+                    pos.z = zAnchor + ct * chuteD * 1.4612;
+                    float flare = mix(1.0, 16.0 * chuteD, smoothstep(0.20, 0.65, ct));
+                    pos.x *= flare;
+                    pos.y = 0.0045 + (pos.y - 0.0045) * flare;
+                    pos.x += sin(u_mesh_fx.w * 14.0 - ct * 6.0) * 0.018 * ct * chuteD;
+                    pos.y += cos(u_mesh_fx.w * 11.0 - ct * 5.0) * 0.014 * ct * chuteD;
+                }
+            } else if (a_mat.y > 0.52 && a_mat.y < 0.58) {
+                v_sr71_part = 4.0;
+            }
+        }
+        pos.z *= (1.0 + clamp(u_sr71_thermal.z, 0.0, 0.01));
     }
 
     // Live Boeing 787-9 Dreamliner composite aeroelastic wing-flex (u_mesh_fx.z = wing_flex_norm)!
@@ -6637,6 +6761,7 @@ in vec3 v_local;
 in vec3 v_norm;
 in vec2 v_uv;
 in vec2 v_mat;
+flat in float v_sr71_part;
 
 out vec4 fragColor;
 
@@ -6648,6 +6773,8 @@ uniform vec4  u_hull_rgb;      // xyz=base hull RGB, w=canopy_tint_code
 uniform vec4  u_exhaust_rgb;   // xyz=exhaust RGB, w=plasma_level(0..1)
 uniform vec4  u_mesh_fx;       // x=throttle, y=nozzle_rad, z=spike_retract, w=time
 uniform float u_is_wingman;
+uniform vec4  u_sr71_fx;       // x=L_spike_world, y=R_spike_world, z=gear_deploy(0..1), w=chute_deploy(0..1)
+uniform vec4  u_sr71_thermal;  // x=skin_temp_norm(0..1), y=teb_flash(0..1), z=thermal_elong_world, w=unstart_side
 
 const float PI_M = 3.14159265359;
 
@@ -6796,15 +6923,54 @@ void main() {
                 emit += pCol * bow * plasmaLv * ionP * 0.86;
             }
         } else if (u_aircraft_idx == 8) {
-            // Lockheed SR-71 Blackbird: Corrugated Iron-Ball Black Titanium + Red No-Step Pinstripes!
-            float corrug = 0.86 + 0.14 * sin(v_local.x * 95.0);
-            baseCol = vec3(0.022, 0.025, 0.034) * corrug;
-            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.042, 0.048, 0.062);
-            float redLine = smoothstep(0.009, 0.001, abs(abs(v_local.x) - 0.145)) * step(-0.75, v_local.z) * step(v_local.z, 1.10) * smoothstep(0.35, 0.75, N.y);
-            baseCol = mix(baseCol, vec3(0.56, 0.05, 0.07), redLine * 0.92);
-            metallic = 0.50;
-            rough = 0.28;
-            emit += vec3(0.07, 0.15, 0.30) * fres * 0.34;
+            // Lockheed SR-71A Blackbird: Corrugated Beta-Ti, Iron Ball Obsidian, Gear, Ribbon Chute & Mach 3.2 Thermal Glow!
+            bool isSrGear = (v_sr71_part > 1.5 && v_sr71_part < 2.5)
+                         && (u_sr71_fx.z >= 0.02) && (v_local.y < -0.02) && (aux > 0.39 && aux < 0.49);
+            bool isSrChute = (v_sr71_part > 2.5 && v_sr71_part < 3.5)
+                          && (u_sr71_fx.w >= 0.02) && (v_local.z > 1.70) && (aux > 0.59 && aux < 0.69);
+            if (isSrGear) {
+                bool isTire = (v_local.y < -0.095);
+                baseCol = isTire ? vec3(0.46, 0.49, 0.54) : vec3(0.70, 0.74, 0.80);
+                metallic = isTire ? 0.42 : 0.88;
+                rough = isTire ? 0.46 : 0.16;
+            } else if (isSrChute) {
+                float isCanopy = step(0.25, v_uv.y);
+                float band = step(0.50, fract(v_uv.y * 8.0));
+                vec3 chuteCol = mix(vec3(0.96, 0.30, 0.05), vec3(0.92, 0.92, 0.94), band);
+                baseCol = mix(vec3(0.14, 0.14, 0.16), chuteCol, isCanopy);
+                metallic = 0.05;
+                rough = 0.72;
+            } else {
+                float corrug = 0.86 + 0.14 * sin(v_local.x * 110.0);
+                baseCol = vec3(0.018, 0.020, 0.028) * corrug;
+                if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.036, 0.042, 0.055);
+                if (v_sr71_part > 0.5 && v_sr71_part < 1.5) {
+                    baseCol = vec3(0.065, 0.070, 0.088);
+                    metallic = 0.78;
+                    rough = 0.22;
+                } else if (v_sr71_part > 3.5 && v_sr71_part < 4.5) {
+                    baseCol = vec3(0.085, 0.092, 0.112);
+                    metallic = 0.68;
+                    rough = 0.26;
+                } else {
+                    metallic = 0.38;
+                    rough = 0.34 + 0.08 * sin(v_local.x * 110.0);
+                }
+                float redLine = smoothstep(0.008, 0.001, abs(abs(v_local.x) - 0.28))
+                              * step(-0.55, v_local.z) * step(v_local.z, 1.30) * smoothstep(0.35, 0.75, N.y);
+                baseCol = mix(baseCol, vec3(0.62, 0.05, 0.07), redLine * 0.92);
+                float therm = clamp(u_sr71_thermal.x, 0.0, 1.0);
+                if (therm > 0.04) {
+                    float noseZone = smoothstep(-1.25, -1.84, v_local.z);
+                    float leZone = smoothstep(0.88, 0.99, aux);
+                    float chineZone = smoothstep(-0.55, -1.45, v_local.z)
+                                    * smoothstep(0.09, 0.19, abs(v_local.x)) * (1.0 - smoothstep(0.22, 0.34, abs(v_local.x)));
+                    float heatMask = clamp(max(noseZone, max(leZone, chineZone * 0.65)), 0.0, 1.0);
+                    vec3 thermCol = mix(vec3(0.65, 0.06, 0.01), vec3(2.40, 0.58, 0.09), therm);
+                    emit += thermCol * heatMask * therm * therm * 1.45;
+                }
+                emit += vec3(0.06, 0.12, 0.26) * (fres * smoothstep(0.02, 0.25, ndv)) * 0.16;
+            }
         } else if (u_aircraft_idx == 9) {
             // Boeing 747-8I Intercontinental: Pearl White Crown + Boeing Cobalt Belly & Tall Tail Fin + Illuminated Cabin Windows!
             vec3 pearlW = vec3(0.84, 0.87, 0.91);
@@ -7271,11 +7437,13 @@ void main() {
             emit += vec3(0.14, 0.44, 1.15) * fres * 0.24;
         }
 
+        float ndv_safe = max(0.08, ndv);
+        float ndl_safe = max(0.06, ndl);
         vec3 f0Mat = mix(F0, baseCol, metallic);
         float D = ggxDist(ndh, rough);
-        float G = geomSmith(ndv, ndl, rough);
+        float G = geomSmith(ndv_safe, ndl_safe, rough);
         vec3 F = fresSchlick(hdv, f0Mat);
-        vec3 spec = (D * G * F) / max(0.001, 4.0 * ndv * ndl);
+        vec3 spec = min(vec3(2.2), (D * G * F) / max(0.015, 4.0 * ndv_safe * ndl_safe));
         vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
 
         vec3 skyAmb = mix(vec3(0.06, 0.08, 0.12), u_env_tint * 0.36, 0.50);
@@ -7285,7 +7453,9 @@ void main() {
         vec3 envRefl = mix(vec3(0.05, 0.06, 0.09), u_env_tint * 0.65 + vec3(0.22, 0.28, 0.38), clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
         vec3 direct = (kD * baseCol / PI_M + spec) * ndl * 2.95;
         vec3 fill = baseCol * ndlFill * 0.26;
-        vec3 rim = (envRefl * fresSchlick(ndv, f0Mat) * (0.58 + 0.50 * metallic)) + u_env_tint * fres * 0.16;
+        float fresEdge = fres * smoothstep(0.02, 0.25, ndv);
+        float rimAtten = (u_aircraft_idx == 8) ? (0.35 * smoothstep(0.02, 0.25, ndv)) : 1.0;
+        vec3 rim = (envRefl * fresSchlick(ndv_safe, f0Mat) * (0.58 + 0.50 * metallic) * rimAtten) + u_env_tint * fresEdge * 0.16;
 
         fragColor = vec4(max(amb + direct + fill + rim + emit, vec3(0.0)), 1.0);
         return;
@@ -7295,7 +7465,12 @@ void main() {
         // ===================================================================
         // MAT_CANOPY: Translucent Reflective Bubble Canopy + Structural Bows!
         // ===================================================================
-        if (aux > 0.5) {
+        if (u_aircraft_idx == 8 && aux > 0.75 && aux < 0.92) {
+            vec3 ansCol = vec3(0.08, 0.22, 0.42) * (0.35 + 0.85 * fres) + vec3(0.95, 0.98, 1.15) * pow(ndh, 160.0) * 3.8;
+            fragColor = vec4(ansCol, clamp(0.65 + 0.30 * fres, 0.60, 0.95));
+            return;
+        }
+        if (aux > 0.95 || (u_aircraft_idx != 8 && aux > 0.5)) {
             // Opaque dark carbon/titanium canopy bow arch frame
             vec3 bow = vec3(0.055, 0.062, 0.075) * (0.35 + 1.15 * ndl) + vec3(0.35, 0.42, 0.52) * pow(ndh, 48.0) * 0.45;
             fragColor = vec4(bow, 1.0);
@@ -7388,6 +7563,7 @@ in vec3 v_local;
 in vec3 v_norm;
 in vec2 v_uv;
 in vec2 v_mat;
+flat in float v_sr71_part;
 
 out vec4 fragColor;
 
@@ -7395,6 +7571,7 @@ uniform int   u_aircraft_idx;
 uniform vec3  u_cam_world;
 uniform vec4  u_exhaust_rgb;   // xyz=exhaust RGB, w=plasma_level
 uniform vec4  u_mesh_fx;       // x=throttle, y=nozzle_rad, z=spike_retract, w=time
+uniform vec4  u_sr71_thermal;  // x=skin_temp_norm(0..1), y=teb_flash(0..1), z=thermal_elong_world, w=unstart_side
 
 void main() {
     vec3 N = normalize(v_norm);
@@ -7426,15 +7603,23 @@ void main() {
 
     // Dual-Regime Standing Supersonic Prandtl-Meyer Mach Shock-Diamond Expansion Cones (M44)!
     vec3 exh = max(u_exhaust_rgb.xyz, vec3(0.35, 0.72, 2.2));
-    float freq = 22.0 + 8.0 * thr;
-    float diamonds = pow(max(0.0, 0.5 + 0.5 * sin(t * freq - 0.8)), 3.4);
+    float teb = (u_aircraft_idx == 8) ? clamp(u_sr71_thermal.y, 0.0, 1.0) : 0.0;
+    float freq = (u_aircraft_idx == 8) ? (28.0 + 6.0 * thr) : (22.0 + 8.0 * thr);
+    float expPow = (u_aircraft_idx == 8) ? 4.6 : 3.4;
+    float diamonds = pow(max(0.0, 0.5 + 0.5 * sin(t * freq - 0.8)), expPow);
     float fineHarm = pow(max(0.0, 0.5 + 0.5 * sin(t * freq * 2.0 + 0.4)), 4.0) * 0.35;
     float flicker = 0.90 + 0.10 * sin(tNow * 52.0 - t * 21.0);
     float axialFade = smoothstep(0.0, 0.06, t) * pow(1.0 - t, 1.35);
     float isCore = step(0.5, aux);
     vec3 coreWhite = vec3(2.55, 2.65, 2.95) * (0.52 + 1.25 * (diamonds + fineHarm)) * (1.0 - t * 0.62);
     vec3 col = mix(exh * (0.92 + 0.98 * diamonds), exh * 0.62 + coreWhite, isCore);
+    if (teb > 0.02) {
+        float tebMix = smoothstep(0.02, 0.45, teb);
+        vec3 tebGreen = vec3(0.06, 4.60, 1.15) * (0.75 + 0.55 * isCore + 0.85 * diamonds);
+        col = mix(col, tebGreen, tebMix);
+    }
     float intensity = axialFade * edgeFade * (0.44 + 1.12 * thr) * flicker * (isCore > 0.5 ? 1.22 : 0.66);
+    if (teb > 0.02) intensity *= (1.0 + 0.45 * smoothstep(0.02, 0.45, teb));
     fragColor = vec4(col * intensity, clamp(intensity, 0.0, 1.0));
 }
 """

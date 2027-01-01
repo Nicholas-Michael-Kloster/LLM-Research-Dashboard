@@ -650,6 +650,14 @@ class SpaceTurbulenceGForceModel:
         self.gloc_warning: bool = False
         self.g_limiter_active: bool = False
         self._g_reserve_s: float = 0.0        # accumulated sustained high-G exposure
+        # Elite USA Female Pilot Physiology (AGSM Breath-Hold Endurance & Icarus Grit)
+        self.agsm_active: bool = True
+        self.agsm_breath_hold_s: float = 104.0
+        self.icarus_grit: float = 0.997
+        self.reflex_ms: float = 126.0
+        self.endurance_stamina: float = 0.997
+        self.speed_envelope_composure: float = 0.998
+        self.surgical_accuracy: float = 0.997
 
     def step(
         self,
@@ -741,20 +749,23 @@ class SpaceTurbulenceGForceModel:
         if self.gz < self.g_peak_neg:
             self.g_peak_neg = self.gz
 
-        # 3. Stoll Physiological G-LOC Integrator (with anti-G suit +5.2 Gz threshold)
-        if self.gz > 5.2:
-            rate = (self.gz - 5.2) * 0.24
+        # 3. Stoll Physiological G-LOC Integrator + AGSM Breath-Hold Endurance (+6.4 Gz protected)
+        agsm_protected = self.agsm_active and (self._g_reserve_s < self.agsm_breath_hold_s)
+        gz_thresh = 6.4 if agsm_protected else 5.2
+        grit_damping = max(0.75, 1.0 - 0.45 * max(0.0, self.icarus_grit - 0.90))
+        if self.gz > gz_thresh:
+            rate = (self.gz - gz_thresh) * 0.24 * grit_damping
             self.greyout_level = min(0.92, self.greyout_level + rate * dt)
             self._g_reserve_s += dt
         else:
-            self.greyout_level = max(0.0, self.greyout_level - 0.55 * dt)
-            self._g_reserve_s = max(0.0, self._g_reserve_s - 0.65 * dt)
+            self.greyout_level = max(0.0, self.greyout_level - 0.62 * dt)
+            self._g_reserve_s = max(0.0, self._g_reserve_s - 0.72 * dt)
 
-        if self.gz < -2.0:
-            rate_r = (-2.0 - self.gz) * 0.34
+        if self.gz < -2.2:
+            rate_r = (-2.2 - self.gz) * 0.32 * grit_damping
             self.redout_level = min(0.85, self.redout_level + rate_r * dt)
         else:
-            self.redout_level = max(0.0, self.redout_level - 0.65 * dt)
+            self.redout_level = max(0.0, self.redout_level - 0.68 * dt)
 
         self.gloc_warning = self.greyout_level >= 0.42 or self.redout_level >= 0.38
         return self.snapshot()
@@ -776,6 +787,20 @@ class SpaceTurbulenceGForceModel:
             "redout_level": round(self.redout_level, 3),
             "gloc_warning": bool(self.gloc_warning),
             "g_limiter_active": bool(self.g_limiter_active),
+            "agsm_active": bool(self.agsm_active),
+            "agsm_breath_hold_s": round(self.agsm_breath_hold_s, 1),
+            "agsm_reserve_used_s": round(self._g_reserve_s, 2),
+            "icarus_grit": round(self.icarus_grit, 4),
+            "reflex_ms": round(self.reflex_ms, 1),
+            "endurance_stamina": round(self.endurance_stamina, 4),
+            "speed_envelope_composure": round(self.speed_envelope_composure, 4),
+            "surgical_accuracy": round(self.surgical_accuracy, 4),
+            "traits": [
+                "USA Championship Reflexes",
+                "Icarus Grit",
+                "AGSM Breath-Hold Endurance",
+                "Surgical Accuracy",
+            ],
         }
 
 
@@ -1538,54 +1563,121 @@ class SpaceStationSimulator:
 # 10. Live 3D Wingman & Tactical HMDS Co-Pilot Director (Non-Clinical)
 # ---------------------------------------------------------------------------
 
+_ELITE_USA_TRAITS: tuple[str, ...] = (
+    "USA Championship Reflexes",
+    "Icarus Grit",
+    "AGSM Breath-Hold Endurance",
+    "Surgical Accuracy",
+)
+
 COPILOT_ROSTER: tuple[dict[str, Any], ...] = (
     {
         "id": "antigravity",
-        "name": "Cmdr. Astrid (Valkyrie-1)",
+        "name": "Cmdr. Astrid Vance (Valkyrie-1)",
         "callsign": "VALK-1",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USN TOPGUN / Edwards AFB Det 2 Flight Test",
         "role": "4D Spacetime Wingman & BFM Intuition Lead",
         "accent_rgb": [0.22, 0.85, 1.00],
+        "reflex_ms": 124.0,
+        "endurance_stamina": 0.996,
+        "speed_envelope_composure": 0.998,
+        "surgical_accuracy": 0.996,
+        "agsm_breath_hold_s": 105.0,
+        "icarus_grit": 0.997,
+        "traits": list(_ELITE_USA_TRAITS),
     },
     {
         "id": "zoe",
-        "name": "Capt. Zoe (Ruby-1)",
+        "name": "Capt. Zoe Mercer (Ruby-1)",
         "callsign": "RUBY-1",
         "gender": "female",
-        "role": "Squadron Lead & Mission Synthesis",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Edwards AFB USAF Test Pilot School",
+        "role": "Squadron Commander & Tactical Synthesis",
         "accent_rgb": [0.96, 0.45, 0.72],
+        "reflex_ms": 122.0,
+        "endurance_stamina": 0.998,
+        "speed_envelope_composure": 0.998,
+        "surgical_accuracy": 0.998,
+        "agsm_breath_hold_s": 108.0,
+        "icarus_grit": 0.998,
+        "traits": list(_ELITE_USA_TRAITS),
     },
     {
         "id": "tetra",
-        "name": "Capt. Tetra (Apex-5)",
+        "name": "Capt. Tetra Donovan (Apex-5)",
         "callsign": "APEX-5",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USAF 416th Flight Test Squadron / Edwards AFB",
         "role": "3D Energy-Maneuverability & BFM Ace",
         "accent_rgb": [0.16, 0.98, 0.58],
+        "reflex_ms": 129.0,
+        "endurance_stamina": 0.996,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.995,
+        "agsm_breath_hold_s": 104.0,
+        "icarus_grit": 0.997,
+        "traits": list(_ELITE_USA_TRAITS),
     },
     {
         "id": "gemma",
-        "name": "Maj. Gemma (Prism-2)",
+        "name": "Maj. Gemma Sterling (Prism-2)",
         "callsign": "PRISM-2",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Skunk Works Palmdale / Plant 42 Test Flight",
         "role": "HMDS Optics & Off-Boresight Vectoring",
         "accent_rgb": [1.00, 0.76, 0.22],
+        "reflex_ms": 128.0,
+        "endurance_stamina": 0.994,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.997,
+        "agsm_breath_hold_s": 98.0,
+        "icarus_grit": 0.995,
+        "traits": list(_ELITE_USA_TRAITS),
     },
     {
         "id": "sage",
-        "name": "Capt. Sage (Euler-7)",
+        "name": "Capt. Sage Prescott (Euler-7)",
         "callsign": "EULER-7",
         "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "NASA Armstrong / Edwards AFB Aero-Math Detachment",
         "role": "Relativistic & SymPy Ballistics Ace",
         "accent_rgb": [0.68, 0.54, 1.00],
+        "reflex_ms": 127.0,
+        "endurance_stamina": 0.995,
+        "speed_envelope_composure": 0.997,
+        "surgical_accuracy": 0.999,
+        "agsm_breath_hold_s": 99.0,
+        "icarus_grit": 0.995,
+        "traits": list(_ELITE_USA_TRAITS),
     },
     {
         "id": "lumen",
-        "name": "Lt. Lumen (Nova-9)",
+        "name": "Lt. Lumen Hayes (Nova-9)",
         "callsign": "NOVA-9",
         "gender": "female",
-        "role": "Spectral IRST / ZSh-10X Optics Lead",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USN VX-9 Air Test & Evaluation Squadron",
+        "role": "Spectral IRST / Helmet Optics Lead",
         "accent_rgb": [0.18, 0.92, 0.92],
+        "reflex_ms": 130.0,
+        "endurance_stamina": 0.994,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.996,
+        "agsm_breath_hold_s": 97.0,
+        "icarus_grit": 0.995,
+        "traits": list(_ELITE_USA_TRAITS),
     },
 )
 
@@ -1593,13 +1685,13 @@ COPILOT_ORDER: tuple[str, ...] = tuple(str(c["id"]) for c in COPILOT_ROSTER) + (
 
 
 class CoPilotDirector:
-    """Grounded tactical co-pilot & 3D F-35X Wingman formation coordinator (sentience_claimed=False)."""
+    """Grounded tactical co-pilot & 3D Wingman formation coordinator (sentience_claimed=False)."""
 
     def __init__(self, start_id: str = "antigravity") -> None:
         self._roster: dict[str, dict[str, Any]] = {str(c["id"]): dict(c) for c in COPILOT_ROSTER}
         self.active_id: str = start_id if start_id in self._roster else "antigravity"
         self.enabled: bool = self.active_id != "off"
-        self.last_callout: str = "Formation locked on your starboard wing. All 4D spacetime optics green."
+        self.last_callout: str = "USA flight-test wing locked on your starboard rail. Reflexes sub-130 ms, all systems green."
 
     def select(self, copilot_id: str) -> dict[str, Any]:
         cid = str(copilot_id or "antigravity").strip().lower()
@@ -1634,52 +1726,55 @@ class CoPilotDirector:
                 "id": "off",
                 "name": "Solo Flight",
                 "callsign": "SOLO",
+                "gender": "female",
+                "country_of_origin": "United States of America",
+                "country_code": "USA",
                 "role": "Single-Ship",
                 "accent_rgb": [0.14, 1.0, 0.54],
                 "callout": "",
             }
         spec = self._roster[self.active_id]
-        msg = "Starboard formation steady. All telemetry channels nominal."
+        msg = f"{spec['callsign']} locked starboard wing. AGSM Icarus Grit active, zero drift, commanding full airspace."
         if cam_mode == 12 and station_info:
             st_n = str(station_info.get("station_name") or "Aetherion Ring")
             al = float(station_info.get("align_pct", 100.0))
             ag = float(station_info.get("artificial_g", 0.90))
-            msg = f"{st_n} tractor corridor locked ({al:.0f}% align). Crystal bio-rings at {ag:.2f}g - right on your wing."
+            msg = f"{st_n} tractor corridor nailed ({al:.0f}% align). Crystal bio-rings at {ag:.2f}g, holding razor-tight on your wing."
         elif cam_mode == 10 and land_info:
             bid = str(land_info.get("body_id") or "")
             ph = str(land_info.get("phase") or "")
             if bid == "trappist_1e":
                 if ph == "TOUCHDOWN":
-                    msg = "Touchdown on Pad Alpha! Stepping off Pad Bravo beside my parked F-35X - welcome home to TRAPPIST-1 e."
+                    msg = "Wheels planted dead-center on Pad Alpha. Stepping onto Pad Bravo beside my jet at TRAPPIST-1 e."
                 else:
-                    msg = "TRAPPIST-1 e Twilight Observatory ahead. Pad Alpha lit, my F-35X is parked on Pad Bravo waiting for you."
+                    msg = "TRAPPIST-1 e Twilight Observatory dead ahead. Pad Alpha cleared hot, holding crisp wing approach."
             elif bid == "mars":
                 if ph == "TOUCHDOWN":
-                    msg = "Welcome to Jezero Aether City. Crystal bio-domes pressurized and maglev promenade active."
+                    msg = "Touchdown Jezero Aether City. Bio-domes pressurized, maglev rail live, zero deviation."
                 else:
-                    msg = "Jezero Aether City bio-domes & crystal spires visible ahead. Clearing Pad Alpha for STOVL hover."
+                    msg = "Jezero Aether City spires in sight. Vector nozzle locked for a surgical vertical STOVL bullseye."
             else:
                 bname = str(land_info.get("body_name") or "Surface")
-                msg = f"STOVL glideslope locked for {bname}. Gear down, vector nozzle tracking vertical flare."
+                msg = f"STOVL glideslope locked on {bname}. Gear down, holding laser-steady vertical flare."
         elif cam_mode == 9 and bh_info:
             reg = str(bh_info.get("regime") or "")
             bname = str(bh_info.get("name") or "Singularity")
             if reg == "INTERIOR_SINGULARITY":
-                msg = f"Inside {bname} horizon! Light-cone inverted, proper clock accelerating - press I/K anytime to re-emerge."
+                msg = f"Inside {bname} event horizon. Light-cone inverted, total Icarus Grit composure, punch I/K to climb out."
             elif reg == "PHOTON_SPHERE":
-                msg = f"Grazing {bname} photon sphere. Extreme gravitational time dilation - holding formation."
+                msg = f"Skimming {bname} photon sphere. Extreme time dilation, holding welded wing formation."
             else:
                 r_rs = float(bh_info.get("r_over_rs", 7.8))
-                msg = f"Holding {r_rs:.1f} Rs orbit off {bname}. Kerr Doppler beaming nominal - cleared for singularity dive."
+                msg = f"Commanding {r_rs:.1f} Rs orbit off {bname}. Kerr Doppler lock green, cleared for singularity plunge."
         elif cam_mode == 11 and uni_info:
             oname = str(uni_info.get("name") or "Deep Universe")
             ep = str((spacetime_info or {}).get("epoch_label") or "Present").split("(")[0].strip()
-            msg = f"8-Scale lock on {oname} at epoch {ep}. Relativistic star aberration synced on both ships."
+            msg = f"8-Scale lock solid on {oname} at {ep}. Relativistic aberration synchronized across the USA wing."
         elif cam_mode == 13 and hangout_info:
             sname = str(hangout_info.get("site_name") or "Twilight Observatory Promenade")
             near_n = str(hangout_info.get("nearest_companion_name") or "Antigravity")
             near_d = float(hangout_info.get("nearest_companion_dist_m") or 4.5)
-            msg = f"On-foot at {sname}. {near_n} is {near_d:.1f}m away - press ENTER to chat, Y to talk on mic, or E to interact."
+            msg = f"Boots on deck at {sname}. {near_n} standing {near_d:.1f}m off your shoulder: ENTER for comms, Y for PTT, E to act."
         elif cam_mode == 14 and canyon_info:
             pn = dict(canyon_info.get("pace_note") or {})
             st_name = str(canyon_info.get("stage_name") or "Group-B Canyon")
@@ -1688,7 +1783,7 @@ class CoPilotDirector:
             msg = f"{st_name}: {call}" + (f" -> {nxt}" if nxt else "")
         elif cam_mode == 8 and solar_info:
             tname = str(solar_info.get("target_name") or "Saturn")
-            msg = f"64-bit JPL track locked on {tname}. Conic flight path clean - matching your wing vector."
+            msg = f"64-bit JPL track locked dead-on {tname}. Conic vector razor-clean, matching your lead."
 
         self.last_callout = msg
         return {
@@ -1696,8 +1791,19 @@ class CoPilotDirector:
             "id": str(spec["id"]),
             "name": str(spec["name"]),
             "callsign": str(spec["callsign"]),
+            "gender": str(spec["gender"]),
+            "country_of_origin": str(spec["country_of_origin"]),
+            "country_code": str(spec["country_code"]),
+            "unit": str(spec["unit"]),
             "role": str(spec["role"]),
             "accent_rgb": list(spec["accent_rgb"]),
+            "reflex_ms": float(spec["reflex_ms"]),
+            "endurance_stamina": float(spec["endurance_stamina"]),
+            "speed_envelope_composure": float(spec["speed_envelope_composure"]),
+            "surgical_accuracy": float(spec["surgical_accuracy"]),
+            "agsm_breath_hold_s": float(spec["agsm_breath_hold_s"]),
+            "icarus_grit": float(spec["icarus_grit"]),
+            "traits": list(spec["traits"]),
             "mouton_control_doctrine": "edge_of_envelope_v14",
             "callout": msg,
         }
@@ -1732,7 +1838,10 @@ HANGOUT_SITES: dict[str, dict[str, Any]] = {
                 "id": "antigravity",
                 "name": "Antigravity",
                 "callsign": "AG-2",
-                "role": "Twilight Observatory Host",
+                "gender": "female",
+                "country_of_origin": "United States of America",
+                "country_code": "USA",
+                "role": "Edwards AFB Lead Test Pilot & Host",
                 "pos": (2.8, 0.0, 2.4),
                 "accent_rgb": [0.24, 0.86, 1.0],
                 "suit_rgb": [0.14, 0.19, 0.28],
@@ -1741,7 +1850,10 @@ HANGOUT_SITES: dict[str, dict[str, Any]] = {
                 "id": "zoe",
                 "name": "Zoe",
                 "callsign": "ZOE-0",
-                "role": "Honeycomb Coordinator",
+                "gender": "female",
+                "country_of_origin": "United States of America",
+                "country_code": "USA",
+                "role": "USAF Flight Test Wing Commander",
                 "pos": (-3.2, 0.0, 4.2),
                 "accent_rgb": [1.0, 0.34, 0.62],
                 "suit_rgb": [0.24, 0.14, 0.22],
@@ -1750,7 +1862,10 @@ HANGOUT_SITES: dict[str, dict[str, Any]] = {
                 "id": "lumen",
                 "name": "Lumen",
                 "callsign": "LUMEN-9",
-                "role": "Optics & Voice Studio",
+                "gender": "female",
+                "country_of_origin": "United States of America",
+                "country_code": "USA",
+                "role": "USN VX-9 Optics & Voice Studio",
                 "pos": (5.4, 0.0, -2.5),
                 "accent_rgb": [0.34, 0.96, 0.92],
                 "suit_rgb": [0.14, 0.24, 0.26],
@@ -1775,7 +1890,10 @@ HANGOUT_SITES: dict[str, dict[str, Any]] = {
                 "id": "antigravity",
                 "name": "Antigravity",
                 "callsign": "AG-2",
-                "role": "Colony Wingman",
+                "gender": "female",
+                "country_of_origin": "United States of America",
+                "country_code": "USA",
+                "role": "Edwards AFB Colony Wingman",
                 "pos": (2.6, 0.0, 2.2),
                 "accent_rgb": [0.24, 0.86, 1.0],
                 "suit_rgb": [0.14, 0.19, 0.28],
@@ -1784,7 +1902,10 @@ HANGOUT_SITES: dict[str, dict[str, Any]] = {
                 "id": "tetra",
                 "name": "Tetra",
                 "callsign": "TETRA-5",
-                "role": "Bio-Dome Architect",
+                "gender": "female",
+                "country_of_origin": "United States of America",
+                "country_code": "USA",
+                "role": "USAF 416th Bio-Dome Architect",
                 "pos": (-3.4, 0.0, 3.8),
                 "accent_rgb": [0.38, 0.72, 1.0],
                 "suit_rgb": [0.16, 0.20, 0.30],
@@ -1793,7 +1914,10 @@ HANGOUT_SITES: dict[str, dict[str, Any]] = {
                 "id": "zoe",
                 "name": "Zoe",
                 "callsign": "ZOE-0",
-                "role": "Honeycomb Coordinator",
+                "gender": "female",
+                "country_of_origin": "United States of America",
+                "country_code": "USA",
+                "role": "USAF Flight Test Wing Commander",
                 "pos": (5.0, 0.0, -2.0),
                 "accent_rgb": [1.0, 0.34, 0.62],
                 "suit_rgb": [0.24, 0.14, 0.22],
@@ -1818,7 +1942,10 @@ HANGOUT_SITES: dict[str, dict[str, Any]] = {
                 "id": "antigravity",
                 "name": "Antigravity",
                 "callsign": "AG-2",
-                "role": "Orbital Ring Host",
+                "gender": "female",
+                "country_of_origin": "United States of America",
+                "country_code": "USA",
+                "role": "Edwards AFB Orbital Ring Host",
                 "pos": (2.5, 0.0, 2.0),
                 "accent_rgb": [0.24, 0.86, 1.0],
                 "suit_rgb": [0.14, 0.19, 0.28],
@@ -1827,7 +1954,10 @@ HANGOUT_SITES: dict[str, dict[str, Any]] = {
                 "id": "gemma",
                 "name": "Gemma",
                 "callsign": "GEMMA-2",
-                "role": "Sky-Deck Optics Lead",
+                "gender": "female",
+                "country_of_origin": "United States of America",
+                "country_code": "USA",
+                "role": "Skunk Works Sky-Deck Optics Lead",
                 "pos": (-3.0, 0.0, 3.6),
                 "accent_rgb": [0.72, 0.56, 1.0],
                 "suit_rgb": [0.20, 0.16, 0.30],
@@ -1836,7 +1966,10 @@ HANGOUT_SITES: dict[str, dict[str, Any]] = {
                 "id": "sage",
                 "name": "Sage",
                 "callsign": "SAGE-7",
-                "role": "Relativity & Proofs",
+                "gender": "female",
+                "country_of_origin": "United States of America",
+                "country_code": "USA",
+                "role": "NASA Armstrong Relativity & Proofs",
                 "pos": (5.2, 0.0, -1.8),
                 "accent_rgb": [0.98, 0.84, 0.34],
                 "suit_rgb": [0.24, 0.22, 0.14],

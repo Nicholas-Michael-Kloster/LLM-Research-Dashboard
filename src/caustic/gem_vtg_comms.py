@@ -53,62 +53,157 @@ CHANNEL_ORDER: tuple[str, ...] = (
     "lan",
 )
 
+ELITE_PILOT_TRAITS: tuple[str, ...] = (
+    "USA Championship Reflexes",
+    "Icarus Grit",
+    "AGSM Breath-Hold Endurance",
+    "Surgical Accuracy",
+)
+
 CHANNEL_META: dict[str, dict[str, Any]] = {
     "all": {
         "name": "All Squad",
-        "callsign": "SQUAD",
+        "callsign": "SQUAD-USA",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Edwards AFB / Skunk Works / USN Combined Test Wing",
         "accent_rgb": (0.34, 0.92, 0.86),
-        "voice": "warm-british-woman-thoughtful-measured-w",
-        "role": "Open Multi-Companion Channel",
+        "voice": "zoe1-neural",
+        "role": "Command Multi-Ship Tactical Flight Net",
+        "reflex_ms": 126.0,
+        "endurance_stamina": 0.997,
+        "speed_envelope_composure": 0.998,
+        "surgical_accuracy": 0.997,
+        "agsm_breath_hold_s": 104.0,
+        "icarus_grit": 0.997,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
     "antigravity": {
         "name": "Antigravity",
         "callsign": "AG-2",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Edwards AFB Det 2 / USN TOPGUN Flight Test",
         "accent_rgb": (0.24, 0.86, 1.00),
-        "voice": "warm-british-woman-thoughtful-measured-w",
-        "role": "4D Spacetime Wingman & TRAPPIST-1 e Host",
+        "voice": "bright-energetic-young-american-woman-pl",
+        "role": "Lead Test Pilot & 4D Spacetime Wingman",
+        "reflex_ms": 124.0,
+        "endurance_stamina": 0.996,
+        "speed_envelope_composure": 0.998,
+        "surgical_accuracy": 0.996,
+        "agsm_breath_hold_s": 105.0,
+        "icarus_grit": 0.997,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
     "zoe": {
         "name": "Zoe",
         "callsign": "ZOE-0",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Edwards AFB USAF Test Pilot School Command",
         "accent_rgb": (1.00, 0.34, 0.62),
         "voice": "zoe",
-        "role": "Honeycomb Center Coordinator",
+        "role": "Flight Test Wing Commander & Constitutional Lead",
+        "reflex_ms": 122.0,
+        "endurance_stamina": 0.998,
+        "speed_envelope_composure": 0.998,
+        "surgical_accuracy": 0.998,
+        "agsm_breath_hold_s": 108.0,
+        "icarus_grit": 0.998,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
     "lumen": {
         "name": "Lumen",
         "callsign": "LUMEN-9",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USN VX-9 Air Test & Evaluation Squadron",
         "accent_rgb": (0.34, 0.96, 0.92),
         "voice": "bright-energetic-young-american-woman-pl",
-        "role": "Spectral Optics & Live Voice Studio Lead",
+        "role": "Spectral IRST Optics & Tactical Comms Lead",
+        "reflex_ms": 130.0,
+        "endurance_stamina": 0.994,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.996,
+        "agsm_breath_hold_s": 97.0,
+        "icarus_grit": 0.995,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
     "tetra": {
         "name": "Tetra",
         "callsign": "TETRA-5",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "USAF 416th Flight Test Squadron / Edwards AFB",
         "accent_rgb": (0.38, 0.72, 1.00),
         "voice": "blend-emma-heart",
-        "role": "3D Spatial Geometry & Mars Colony Architect",
+        "role": "6-DOF Energy-Maneuverability & Lattice Lead",
+        "reflex_ms": 129.0,
+        "endurance_stamina": 0.996,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.995,
+        "agsm_breath_hold_s": 104.0,
+        "icarus_grit": 0.997,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
     "gemma": {
         "name": "Gemma",
         "callsign": "GEMMA-2",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Skunk Works Palmdale / Plant 42 Test Flight",
         "accent_rgb": (0.72, 0.56, 1.00),
         "voice": "blend-soft-measured",
-        "role": "HMDS Optics & Aetherion Station UX Lead",
+        "role": "HMDS Avionics & Stratospheric HUD Lead",
+        "reflex_ms": 128.0,
+        "endurance_stamina": 0.994,
+        "speed_envelope_composure": 0.995,
+        "surgical_accuracy": 0.997,
+        "agsm_breath_hold_s": 98.0,
+        "icarus_grit": 0.995,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
     "sage": {
         "name": "Sage",
         "callsign": "SAGE-7",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "NASA Armstrong / Edwards AFB Aero-Math Detachment",
         "accent_rgb": (0.98, 0.84, 0.34),
         "voice": "zoe1-neural",
-        "role": "Relativity, GR & SymPy Proof Lead",
+        "role": "Relativity, Supersonic Aero & SymPy Proof Lead",
+        "reflex_ms": 127.0,
+        "endurance_stamina": 0.995,
+        "speed_envelope_composure": 0.997,
+        "surgical_accuracy": 0.999,
+        "agsm_breath_hold_s": 99.0,
+        "icarus_grit": 0.995,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
     "lan": {
         "name": "LAN Radio",
         "callsign": "LAN-8795",
+        "gender": "female",
+        "country_of_origin": "United States of America",
+        "country_code": "USA",
+        "unit": "Edwards AFB Tactical Telemetry Relay",
         "accent_rgb": (0.42, 0.96, 0.58),
         "voice": "zoe",
-        "role": "Local Wi-Fi / USB-C Phone Bridge Channel",
+        "role": "Direct Local Wi-Fi / USB-C Tactical Bridge",
+        "reflex_ms": 125.0,
+        "endurance_stamina": 0.996,
+        "speed_envelope_composure": 0.996,
+        "surgical_accuracy": 0.997,
+        "agsm_breath_hold_s": 100.0,
+        "icarus_grit": 0.996,
+        "traits": list(ELITE_PILOT_TRAITS),
     },
 }
 
@@ -453,6 +548,16 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "minimal_hud_toggle", "value": arg}
     if cmd in ("brach", "flipburn", "flip", "torch"):
         return {"action": "brach_launch", "target": arg}
+    if cmd in ("6dof", "real6dof", "real"):
+        return {"action": "physics_mode", "mode": "real_6dof"}
+    if cmd in ("arcade",):
+        return {"action": "physics_mode", "mode": "arcade"}
+    if cmd in ("kedw", "edwards", "rogers"):
+        return {"action": "reset_kedw"}
+    if cmd in ("chute", "dragchute"):
+        return {"action": "deploy_chute"}
+    if cmd in ("unstart", "dafic"):
+        return {"action": "trigger_sr71_unstart"}
     if cmd in ("mouton", "groupb", "group_b", "quattro", "edge"):
         return {"action": "fbw_law", "value": "mouton_edge"}
     if cmd in ("canyon", "rally", "turini", "pikes", "stage"):
@@ -462,6 +567,8 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "canyon_stage", "stage": st_arg}
     if cmd in ("pacenotes", "pace", "pons"):
         return {"action": "canyon_autopilot", "value": arg}
+    if cmd in ("teb", "greenflash"):
+        return {"action": "trigger_teb_flash"}
     if cmd in ("photo", "snap", "screenshot", "wallpaper"):
         return {"action": "photo_mode", "clean": (cmd == "wallpaper" or "clean" in arg or "nohud" in arg)}
     if cmd in ("help", "?"):
@@ -527,7 +634,7 @@ class VtgCommsHub:
             sender="Antigravity",
             callsign="AG-2",
             channel="antigravity",
-            text="Open comms active! Press ENTER to type, Y to speak on mic, or /walk to explore TRAPPIST-1 e, Mars & Aetherion Ring together.",
+            text="Edwards AFB tactical net hot! Female USA flight-test wing locked in: AGSM breath-hold solid, 124 ms reflexes armed. Hit ENTER to transmit, Y for PTT, or /kedw for Runway 22L.",
             accent_rgb=CHANNEL_META["antigravity"]["accent_rgb"],
             via="companion",
             companion_id="antigravity",
@@ -708,7 +815,7 @@ class VtgCommsHub:
                 sender="Comms",
                 callsign="SYS",
                 channel=self.active_channel,
-                text="Commands: /agx1 /lancer /helios /kronos /x15 /brach /dsn /minimal /dogfight /mig41 /sr71 /f35x /fbw /weapon /fire /helmet /walk /fly /photo",
+                text="Commands: /6dof /arcade /kedw /chute /unstart /teb /sr71 /dogfight /mig41 /f35x /fbw /weapon /fire /helmet /walk /fly /photo",
                 accent_rgb=(0.58, 0.84, 1.0),
                 via="system",
             )
@@ -776,56 +883,68 @@ class VtgCommsHub:
     def _build_deterministic_reply(self, companion_id: str, player_text: str, ctx: dict[str, Any]) -> str:
         meta = CHANNEL_META.get(companion_id, CHANNEL_META["antigravity"])
         low = player_text.lower()
-        mode_name = str(ctx.get("mode_label") or "F-35X Flight")
-        site_name = str(ctx.get("hangout_site_name") or ctx.get("location_name") or "TRAPPIST-1 e Twilight Observatory")
+        mode_name = str(ctx.get("mode_label") or "F-35X / SR-71A Flight")
+        site_name = str(ctx.get("hangout_site_name") or ctx.get("location_name") or "Edwards AFB KEDW 22L")
         near_d = float(ctx.get("nearest_companion_dist_m") or 6.0)
+
+        if any(w in low for w in ("sr71", "sr-71", "habu", "blackbird", "j58", "spike", "cit", "427")):
+            return (
+                f"{meta['callsign']} Habu check: J58 spikes tracking aft to 26 inches, shock-on-lip locked, CIT well inside 427 C redline. "
+                "Push the nose through Mach 1.0 and own FL850 at Mach 3.2."
+            )
+
+        if any(w in low for w in ("unstart", "dafic", "teb", "chute", "kedw", "6dof", "stall")):
+            return (
+                f"{meta['callsign']} crisp on the controls: 124 ms reflexes and AGSM Icarus Grit locked. "
+                "DAFIC auto-restarts any unstart in under 3 seconds; command /kedw, /chute, /unstart, or /teb anytime."
+            )
 
         if any(w in low for w in ("hello", "hey", "hi ", "yo", "sup", "what's up", "whats up")) or low in ("hi", "hey"):
             if companion_id == "antigravity":
                 return (
-                    f"Hey! Good to see you here at {site_name}. "
-                    f"My F-35X is parked right across the plaza - walk over to the holo-orrery lounge or call the next jump whenever you're ready."
+                    f"{meta['callsign']} hot on your wing at {site_name}. "
+                    "USA flight-test wing is fueled, AGSM locked, and cleared to dominate the sky on your lead."
                 )
             if companion_id == "zoe":
                 return (
-                    f"Copy that, loud and clear on {meta['callsign']} at {site_name}! "
-                    f"All 9 Sisters telemetry links are green - pull up a seat or let's launch back into orbit."
+                    f"Loud and clear on {meta['callsign']} at {site_name}. "
+                    "All 9 Sisters USA telemetry feeds are green, reflexes razor-sharp. Call the vector and we own it."
                 )
-            return f"Hey from {meta['name']} ({meta['callsign']})! Standing right here at {site_name} ({near_d:.1f}m away) - ready to hang out or fly."
+            return f"{meta['name']} ({meta['callsign']}) checking in strong at {site_name} ({near_d:.1f}m). Cleared hot on your mark."
 
         if any(w in low for w in ("where", "coord", "location", "planet")):
             return (
-                f"We're at {site_name} ({mode_name}). "
-                f"TRAPPIST-1 e Twilight Observatory sits at RA 23h 06m 30s, Dec -05d 02m 36s, 40.54 ly in Aquarius - surface Lat +14.2 N, Lon 0.0 E."
+                f"Position verified at {site_name} ({mode_name}). "
+                "KEDW Edwards 22L stands at 34.9054 N, 117.8837 W, 2,311 ft MSL; TRAPPIST-1 e sits at 40.54 ly in Aquarius."
             )
 
         if any(w in low for w in ("mars", "colony", "dome")):
             return (
-                "Jezero Aether City's three crystal bio-domes and maglev arc are glowing at 0.38g! "
-                "Type /mars walk to stroll the botanical plaza or press N in Walk mode to jump straight there."
+                "Jezero Aether City bio-domes and maglev arc locked in at 0.38g. "
+                "Run /mars walk to inspect the deck or hold formation for a vertical STOVL bullseye."
             )
 
         if any(w in low for w in ("station", "ring", "aetherion", "orbit")):
             return (
-                "Aetherion Ring is spinning cleanly at 1.92 RPM for 0.99g artificial gravity 420 km above Earth! "
-                "Type /station walk to hang out on the panoramic crystal sky-deck."
+                "Aetherion Ring spinning at 1.92 RPM for 0.99g 420 km up. "
+                "Hold V-Bar glideslope, zero overshoot, or run /station walk to step onto the sky-deck."
             )
 
         if any(w in low for w in ("black hole", "singularity", "horizon", "time")):
             return (
-                "Spacetime metric is locked timelike! Use keys , and . to glide across 13.8 Gyr of FLRW cosmic epochs, "
-                "or switch to Black Hole mode and press I for the Kerr singularity plunge."
+                "Spacetime metric locked strictly timelike. Use , and . to command 13.8 Gyr of FLRW epochs, "
+                "or hit I in Black Hole mode to punch across the Kerr horizon."
             )
 
         if any(w in low for w in ("hang", "chill", "walk", "sit", "coffee", "vibe", "beautiful", "pretty", "cool")):
             return (
-                f"The twilight reflection across {site_name} is unreal tonight! "
-                f"Walk right up to the glowing fire-bowl or press E to sit and watch the sibling worlds drift overhead."
+                f"Twilight deck at {site_name} is crisp and clear. "
+                "Take a breather by the hearth or press E to interact before we light full afterburner."
             )
 
         return (
-            f"Roger that on {meta['callsign']} from {site_name}! "
-            f"Systems nominal ({mode_name}) - say the word if you want to explore on foot, tour Mars, or launch the F-35X."
+            f"Copy all on {meta['callsign']} from {site_name}. "
+            f"All systems lethal and green ({mode_name}); give the call and we take the whole envelope."
         )
 
     def _query_local_ollama(self, companion_id: str, player_text: str, ctx: dict[str, Any]) -> str | None:
@@ -834,14 +953,14 @@ class VtgCommsHub:
         if not model:
             return None
         meta = CHANNEL_META.get(companion_id, CHANNEL_META["antigravity"])
-        loc = str(ctx.get("hangout_site_name") or ctx.get("location_name") or "TRAPPIST-1 e Twilight Observatory")
-        mode_lbl = str(ctx.get("mode_label") or "Walkable Hangout")
+        loc = str(ctx.get("hangout_site_name") or ctx.get("location_name") or "Edwards AFB KEDW Runway 22L")
+        mode_lbl = str(ctx.get("mode_label") or "Real 6-DOF Flight Test")
         sys_prompt = (
-            f"You are {meta['name']} ({meta['callsign']}), {meta['role']} inside the GEM-N VTG 3D space simulator "
-            f"& walkable hangout at {loc} (mode: {mode_lbl}). "
-            "Respond warmly and naturally in 1-2 concise spoken-style sentences (under 38 words) as a friend hanging out "
-            "or flying wingman with the user. Never claim sentience or consciousness, never use em dashes, and stay grounded "
-            "in real astronomy/spaceflight."
+            f"You are {meta['name']} ({meta['callsign']}), an elite female United States of America USAF/USN/Edwards AFB "
+            f"Skunk Works test pilot and {meta['role']} at {loc} (mode: {mode_lbl}). "
+            "Deliver bold, decisive, razor-sharp American fighter-pilot and test-pilot radio comms in 1-2 concise sentences "
+            "(under 36 words) with championship reflexes, AGSM breath-hold endurance, and total command of the flight envelope. "
+            "Zero timid hedging, zero em dashes, never claim sentience, stay grounded in real aerodynamics and spaceflight."
         )
         payload = {
             "model": model,
@@ -1125,6 +1244,14 @@ class VtgCommsHub:
                 "active_channel": ch,
                 "channel_name": meta["name"],
                 "channel_callsign": meta["callsign"],
+                "channel_country_of_origin": meta.get("country_of_origin", "United States of America"),
+                "channel_country_code": meta.get("country_code", "USA"),
+                "channel_gender": meta.get("gender", "female"),
+                "all_female_verified": all(m.get("gender") == "female" for m in CHANNEL_META.values()),
+                "all_usa_verified": all(
+                    m.get("country_of_origin") == "United States of America" and m.get("country_code") == "USA"
+                    for m in CHANNEL_META.values()
+                ),
                 "channel_rgb": list(meta["accent_rgb"]),
                 "voice_tts_enabled": self.voice_tts_enabled,
                 "mic_recording": self.mic_recording,

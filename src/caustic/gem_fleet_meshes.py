@@ -1274,66 +1274,288 @@ def _build_mig41(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> 
 
 
 def _build_sr71(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
-    """8. Lockheed SR-71 Blackbird (32.74 m L x 16.94 m b): needle chined fuselage, GIANT mid-wing J58 nacelles + spikes, INWARD-canted tails!"""
-    # Ultra-long needle nose with unmistakable FULL-LENGTH RAZOR LATERAL CHINES (-16.37m to +16.37m!)
+    """8. Lockheed SR-71A Blackbird (32.74 m L x 16.94 m b x 5.64 m H): cobra chines, V-windscreen, RSO slits, ANS dome, KC-135Q, canted J58s + 13 deg spikes, -15 deg rudders, gear & stowed chute (0 missiles)."""
+    # 1. Full-length razor-chined fuselage (-16.355m nose cap -> -16.37m exact, to +16.37m slender beaver-tail fairing!)
     _loft_fuselage(mb, [
-        (-16.37, 0.03, 0.02, 0.02, 1.5, 2.2, -0.06, 0.96, 0.25),
-        (-13.40, 0.78, 0.42, 0.24, 1.4, 2.8, -0.04, 0.98, 0.25),
-        ( -9.80, 1.38, 0.76, 0.38, 1.4, 3.2, -0.02, 0.98, 0.25),  # Signature flaring cobra-hood nose chines!
-        ( -5.20, 1.68, 0.96, 0.48, 1.5, 3.4,  0.00, 0.96, 0.0),
-        (  0.00, 1.92, 1.02, 0.54, 1.6, 3.4,  0.00, 0.95, 0.5),
-        (  6.50, 2.02, 0.98, 0.52, 1.7, 3.4,  0.00, 0.94, 0.5),
-        ( 12.20, 1.62, 0.78, 0.42, 1.8, 3.0,  0.00, 0.90, 0.0),
-        ( 15.80, 0.52, 0.34, 0.20, 1.8, 2.4,  0.00, 0.85, 0.5),  # Slender aft tailcone between the giant J58s!
+        (-16.355, 0.025, 0.02, 0.02, 1.6, 2.2, -0.08, 0.96, 1.0),   # Stagnation needle nose tip
+        (-14.60,  0.42,  0.22, 0.14, 1.4, 2.6, -0.06, 0.98, 0.25),  # Dielectric pitot/nose radome
+        (-12.20,  0.98,  0.46, 0.24, 1.4, 3.0, -0.04, 0.98, 0.25),  # Signature flaring cobra-hood nose chines
+        ( -9.20,  1.56,  0.78, 0.38, 1.4, 3.2, -0.02, 0.98, 0.25),  # Max forward cobra-hood chine flare
+        ( -6.20,  1.62,  0.92, 0.46, 1.5, 3.4,  0.00, 0.96, 0.0),   # RSO / ANS station
+        ( -2.50,  1.76,  0.98, 0.52, 1.6, 3.4,  0.00, 0.95, 0.5),   # Dorsal KC-135Q slipway spine
+        (  2.00,  1.90,  0.96, 0.52, 1.7, 3.4,  0.00, 0.94, 0.5),
+        (  7.50,  1.88,  0.90, 0.50, 1.7, 3.4,  0.00, 0.92, 0.5),
+        ( 12.20,  1.48,  0.72, 0.40, 1.8, 3.0,  0.00, 0.88, 0.0),
+        ( 15.20,  0.58,  0.36, 0.22, 1.8, 2.4,  0.00, 0.84, 0.5),
+        ( 16.37,  0.16,  0.14, 0.10, 1.8, 2.2,  0.00, 0.75, 0.5),   # Slender beaver-tail aft ECM/drag-chute fairing
     ], n_ring=32)
 
-    # Slender double-delta Blackbird wing blending seamlessly from fuselage chines across the mid-wing J58 nacelles (span = 16.94 m -> 8.47 m!)
+    # Sawtooth dielectric RAM cheek wedges along forward cobra-hood chines (aux = 0.25 / 0.72)
+    for k in range(6):
+        z_f = -12.6 + k * 0.96
+        z_m = z_f + 0.48
+        z_b = z_f + 0.96
+        x_in = 0.88 + k * 0.115
+        x_out = x_in + 0.24
+        y_ch = -0.04 + k * 0.005
+        wedge_aux = 0.25 if (k % 2 == 0) else 0.72
+        for sgn in (1.0, -1.0):
+            p_f = np.array([x_in * sgn, y_ch, z_f], dtype=np.float64)
+            p_tip = np.array([x_out * sgn, y_ch - 0.01, z_m], dtype=np.float64)
+            p_b = np.array([x_in * sgn, y_ch, z_b], dtype=np.float64)
+            p_top = np.array([(x_in - 0.05) * sgn, y_ch + 0.045, z_m], dtype=np.float64)
+            p_bot = np.array([(x_in - 0.05) * sgn, y_ch - 0.045, z_m], dtype=np.float64)
+            nu = np.array([0.2 * sgn, 0.96, 0.0], dtype=np.float64)
+            nd = np.array([0.2 * sgn, -0.96, 0.0], dtype=np.float64)
+            uv0 = np.array([0.0, 0.0], dtype=np.float64)
+            if sgn > 0.0:
+                mb.add_tris(p_f, p_tip, p_top, nu, nu, nu, uv0, uv0, uv0, MAT_AIRFRAME, wedge_aux)
+                mb.add_tris(p_top, p_tip, p_b, nu, nu, nu, uv0, uv0, uv0, MAT_AIRFRAME, wedge_aux)
+                mb.add_tris(p_f, p_bot, p_tip, nd, nd, nd, uv0, uv0, uv0, MAT_AIRFRAME, wedge_aux)
+                mb.add_tris(p_bot, p_b, p_tip, nd, nd, nd, uv0, uv0, uv0, MAT_AIRFRAME, wedge_aux)
+            else:
+                mb.add_tris(p_f, p_top, p_tip, nu, nu, nu, uv0, uv0, uv0, MAT_AIRFRAME, wedge_aux)
+                mb.add_tris(p_top, p_b, p_tip, nu, nu, nu, uv0, uv0, uv0, MAT_AIRFRAME, wedge_aux)
+                mb.add_tris(p_f, p_tip, p_bot, nd, nd, nd, uv0, uv0, uv0, MAT_AIRFRAME, wedge_aux)
+                mb.add_tris(p_bot, p_tip, p_b, nd, nd, nd, uv0, uv0, uv0, MAT_AIRFRAME, wedge_aux)
+
+    # 2. Double-delta blending wing (span = 16.94 m -> 8.47 m) with conical-camber upturned outer wingtips
     _add_naca_wing(mb, [
         (1.65, -0.02, -3.50, 13.85, 0.036),
-        (4.25, -0.04,  1.20, 13.60, 0.034),  # Mid-wing J58 nacelle station
+        (4.25, -0.04,  1.20, 13.60, 0.034),
         (6.45, -0.02,  5.60, 13.10, 0.032),
-        (8.47,  0.14,  9.85, 13.40, 0.026),  # Iconic upturned ogee-curved outer wingtip!
+        (8.47,  0.18,  9.85, 13.40, 0.026),  # Conical-camber upturned outer wingtip
     ], mirror_x=True, aux=0.0, supersonic_diamond=True)
 
-    # UNMISTAKABLE GIANT MID-WING CYLINDRICAL J58 TURBORAMJET NACELLES + CONICAL TRANSLATING SHOCK-SPIKES!
+    # Corrugated beta-titanium wing panel stiffener ribs (geometric chordwise relief)
+    for rx, z0, z1 in ((2.35, 1.5, 11.8), (2.95, 2.2, 11.8), (5.35, 4.6, 11.6), (6.05, 5.8, 11.6)):
+        mb.add_box_oriented((rx, 0.14, 0.5 * (z0 + z1)), (0.045, 0.025, 0.5 * (z1 - z0)), MAT_AIRFRAME, 0.0, mirror_x=True)
+
+    # Distinct inboard & outboard elevons (aux = 0.75)
+    _add_naca_wing(mb, [
+        (1.85, -0.02, 12.90, 13.92, 0.024),
+        (3.25, -0.03, 12.82, 13.86, 0.022),
+    ], mirror_x=True, aux=0.75, n_chord=6, supersonic_diamond=True)
+    _add_naca_wing(mb, [
+        (5.28, -0.02, 12.40, 13.55, 0.022),
+        (7.75,  0.11, 12.35, 13.42, 0.018),
+    ], mirror_x=True, aux=0.75, n_chord=6, supersonic_diamond=True)
+
+    # 3. Pilot 4-pane V-shaped quartz windscreen + bow frame, stepped tandem RSO cockpit with twin narrow side-slits, ANS dome & KC-135Q
+    # Pilot cockpit interior (tub, seat, S1030 pressure helmet, HUD glass)
+    mb.add_box_oriented((0.0, 0.78, -9.25), (0.36, 0.08, 0.85), MAT_COCKPIT_INT, 0.0)
+    mb.add_box_oriented((0.0, 0.98, -8.80), (0.20, 0.22, 0.08), MAT_COCKPIT_INT, 0.4, rot_x_deg=-18.0)
+    mb.add_sphere((0.0, 1.06, -9.05), (0.14, 0.14, 0.15), MAT_COCKPIT_INT, 0.7, n_lat=6, n_lon=10)
+    mb.add_box_oriented((0.0, 1.02, -9.62), (0.13, 0.11, 0.015), MAT_COCKPIT_INT, 1.0, rot_x_deg=42.0)
+
+    # 4-pane V-shaped quartz Pilot windscreen + titanium bow frame
+    p_apex_b = np.array([0.0, 0.76, -10.75], dtype=np.float64)
+    p_apex_t = np.array([0.0, 1.24, -9.85], dtype=np.float64)
+    p_mid_bl = np.array([-0.30, 0.77, -10.30], dtype=np.float64)
+    p_mid_br = np.array([ 0.30, 0.77, -10.30], dtype=np.float64)
+    p_mid_tl = np.array([-0.26, 1.23, -9.62], dtype=np.float64)
+    p_mid_tr = np.array([ 0.26, 1.23, -9.62], dtype=np.float64)
+    p_out_bl = np.array([-0.52, 0.78, -9.75], dtype=np.float64)
+    p_out_br = np.array([ 0.52, 0.78, -9.75], dtype=np.float64)
+    p_out_tl = np.array([-0.44, 1.18, -9.25], dtype=np.float64)
+    p_out_tr = np.array([ 0.44, 1.18, -9.25], dtype=np.float64)
+    # 4 quartz windscreen panes (aux = 0.0)
+    glass.add_flat_quad(p_apex_b, p_mid_bl, p_mid_tl, p_apex_t, (0, 0), (1, 0), (1, 1), (0, 1), MAT_CANOPY, 0.0)
+    glass.add_flat_quad(p_apex_b, p_apex_t, p_mid_tr, p_mid_br, (0, 0), (0, 1), (1, 1), (1, 0), MAT_CANOPY, 0.0)
+    glass.add_flat_quad(p_mid_bl, p_out_bl, p_out_tl, p_mid_tl, (0, 0), (1, 0), (1, 1), (0, 1), MAT_CANOPY, 0.0)
+    glass.add_flat_quad(p_mid_br, p_mid_tr, p_out_tr, p_out_br, (0, 0), (0, 1), (1, 1), (1, 0), MAT_CANOPY, 0.0)
+    # Pilot aft canopy side quartz windows + solid titanium dorsal canopy crown & bow frame struts
+    p_aft_bl = np.array([-0.52, 0.78, -8.25], dtype=np.float64)
+    p_aft_br = np.array([ 0.52, 0.78, -8.25], dtype=np.float64)
+    p_aft_tl = np.array([-0.28, 1.22, -8.25], dtype=np.float64)
+    p_aft_tr = np.array([ 0.28, 1.22, -8.25], dtype=np.float64)
+    glass.add_flat_quad(p_out_bl, p_aft_bl, p_aft_tl, p_out_tl, (0, 0), (1, 0), (1, 1), (0, 1), MAT_CANOPY, 0.0)
+    glass.add_flat_quad(p_out_br, p_out_tr, p_aft_tr, p_aft_br, (0, 0), (0, 1), (1, 1), (1, 0), MAT_CANOPY, 0.0)
+    mb.add_flat_quad(p_apex_t, p_mid_tl, p_out_tl, p_apex_t, (0, 0), (1, 0), (1, 1), (0, 1), MAT_AIRFRAME, 0.5)
+    mb.add_flat_quad(p_apex_t, p_out_tr, p_mid_tr, p_apex_t, (0, 0), (1, 1), (1, 0), (0, 1), MAT_AIRFRAME, 0.5)
+    mb.add_flat_quad(p_out_tl, p_aft_tl, p_aft_tr, p_out_tr, (0, 0), (0, 1), (1, 1), (1, 0), MAT_AIRFRAME, 0.5)
+    # V-windscreen center splitter post & bow arch frame (MAT_CANOPY, aux = 1.0)
+    glass.add_box_oriented((0.0, 1.00, -10.30), (0.025, 0.025, 0.52), MAT_CANOPY, 1.0, rot_x_deg=-28.0)
+    glass.add_box_oriented((0.28, 1.00, -9.96), (0.022, 0.022, 0.42), MAT_CANOPY, 1.0, rot_x_deg=-32.0, mirror_x=True)
+    glass.add_box_oriented((0.0, 1.23, -9.72), (0.28, 0.025, 0.04), MAT_CANOPY, 1.0)
+
+    # Stepped tandem RSO cockpit fairing (-8.25 .. -5.55 m) + RSO interior + twin narrow side-slit windows
+    _loft_fuselage(mb, [
+        (-8.25, 0.52, 0.46, 0.04, 2.2, 2.0, 0.78, 0.0, 0.5),
+        (-7.60, 0.56, 0.52, 0.04, 2.2, 2.0, 0.78, 0.0, 0.5),
+        (-6.20, 0.54, 0.44, 0.04, 2.2, 2.0, 0.78, 0.0, 0.5),
+        (-5.55, 0.42, 0.24, 0.04, 2.0, 2.0, 0.78, 0.0, 0.5),
+    ], n_ring=16, cap_front=True, cap_back=True)
+    mb.add_box_oriented((0.0, 0.86, -6.95), (0.32, 0.06, 0.65), MAT_COCKPIT_INT, 0.0)
+    mb.add_box_oriented((0.0, 1.04, -6.60), (0.18, 0.18, 0.07), MAT_COCKPIT_INT, 0.4, rot_x_deg=-18.0)
+    mb.add_sphere((0.0, 1.12, -6.82), (0.13, 0.13, 0.14), MAT_COCKPIT_INT, 0.7, n_lat=6, n_lon=10)
+    for sgn in (1.0, -1.0):
+        # Narrow RSO side-slit quartz window + bezel frame
+        mb.add_box_oriented((0.50 * sgn, 1.04, -6.85), (0.04, 0.095, 0.62), MAT_CANOPY, 1.0)
+        glass.add_box_oriented((0.53 * sgn, 1.04, -6.85), (0.02, 0.065, 0.54), MAT_CANOPY, 0.0)
+
+    # Circular quartz NAS-14V2 ANS "R2-D2" optical dome (z = -4.65 m)
+    _loft_fuselage(mb, [
+        (-4.92, 0.26, 0.10, 0.02, 2.0, 2.0, 0.96, 0.0, 0.5),
+        (-4.65, 0.28, 0.12, 0.02, 2.0, 2.0, 0.96, 0.0, 0.5),
+        (-4.38, 0.26, 0.10, 0.02, 2.0, 2.0, 0.96, 0.0, 0.5),
+    ], n_ring=16, mat_id=MAT_NOZZLE_TI, cap_front=True, cap_back=True)
+    glass.add_sphere((0.0, 1.04, -4.65), (0.22, 0.14, 0.22), MAT_CANOPY, 0.85, n_lat=8, n_lon=16)
+
+    # Dorsal KC-135Q aerial refueling slipway receptacle (z = -2.65 m)
+    mb.add_box_oriented((0.0, 1.02, -2.65), (0.34, 0.07, 0.72), MAT_AIRFRAME, 0.5)
+    mb.add_box_oriented((0.0, 1.06, -2.55), (0.18, 0.04, 0.42), MAT_INTAKE_DARK, 0.5)
+
+    # 4. Mid-wing canted J58 nacelles (slight 1.2 deg inward toe-in) + 13 deg shock spikes (aux = 0.35) + struts + bypass + ejector petals
     nac_x = 4.25
     nac_y = 0.06
-    _loft_fuselage(mb, [
-        ( 0.40, 0.82, 0.82, 0.82, 2.0, 2.0, nac_y, 0.0, 0.5),   # Sharp circular inlet lip
-        ( 2.80, 0.98, 0.98, 0.98, 2.0, 2.0, nac_y, 0.0, 0.0),   # Forward bypass collar
-        ( 7.60, 1.02, 1.02, 1.02, 2.0, 2.0, nac_y, 0.0, 0.0),   # Main J58 cylindrical nacelle barrel
-        (12.20, 0.96, 0.96, 0.96, 2.0, 2.0, nac_y, 0.0, 0.0),   # Aft nacelle taper
-        (14.05, 0.86, 0.86, 0.86, 2.0, 2.0, nac_y, 0.0, 0.5),   # Ejector shroud interface
-    ], n_ring=24, x_offset=nac_x, mirror_x=True, cap_front=False, cap_back=False)
-
-    # Dark circular recessed annular intake throat behind each shock spike
     for sgn in (1.0, -1.0):
-        c_in = np.array([nac_x * sgn, nac_y, 0.65], dtype=np.float64)
+        # Slight inward toe-in at the forward lip (4.18m lip -> 4.26m aft)
+        n_stations = [
+            ( 0.40, 0.82, 0.82, 0.82, 2.0, 2.0, nac_y, 0.0, 1.0),   # Sharp thermal inlet lip
+            ( 0.65, 0.86, 0.86, 0.86, 2.0, 2.0, nac_y, 0.0, 0.0),
+            ( 1.90, 0.96, 0.96, 0.96, 2.0, 2.0, nac_y, 0.0, 0.55),  # Forward shock-trap bypass louvres
+            ( 3.20, 0.99, 0.99, 0.99, 2.0, 2.0, nac_y, 0.0, 0.55),
+            ( 7.60, 1.02, 1.02, 1.02, 2.0, 2.0, nac_y, 0.0, 0.0),   # Main J58 cylindrical barrel
+            (12.20, 0.96, 0.96, 0.96, 2.0, 2.0, nac_y, 0.0, 0.0),   # Aft nacelle taper
+            (13.45, 0.90, 0.90, 0.90, 2.0, 2.0, nac_y, 0.0, 0.55),  # Tertiary blow-in ejector ring
+            (14.05, 0.86, 0.86, 0.86, 2.0, 2.0, nac_y, 0.0, 0.55),
+        ]
+        n_ring_n = 24
+        M_n = len(n_stations)
+        grid_n = np.zeros((M_n, n_ring_n, 3), dtype=np.float64)
+        uvs_n = np.zeros((M_n, n_ring_n, 2), dtype=np.float64)
+        aux_n = np.zeros((M_n, n_ring_n), dtype=np.float32)
+        for ii, st in enumerate(n_stations):
+            zm, hw, th_v, bh, et, eb, cy, pinch, az = st
+            pts2d, _ = superellipse_chine_ring(n_ring_n, hw, th_v, bh, exp_top=et, exp_bot=eb, chine_y=cy, chine_pinch=pinch)
+            # Slight inward toe-in cant along nacelle length
+            cx_local = (4.18 + (zm - 0.40) / 13.65 * 0.10) * sgn
+            grid_n[ii, :, 0] = pts2d[:, 0] + cx_local
+            grid_n[ii, :, 1] = pts2d[:, 1]
+            grid_n[ii, :, 2] = zm
+            uvs_n[ii, :, 0] = np.linspace(0.0, 1.0, n_ring_n, endpoint=False)
+            uvs_n[ii, :, 1] = (zm - 0.40) / 13.65
+            aux_n[ii, :] = az
+        mb.add_grid_surface(grid_n, uvs_n, MAT_AIRFRAME, aux_n, closed_u=True, flip=True)
+
+        # Forward shock-trap bypass louvre slats around forward nacelle (z = 2.0 .. 3.1 m, aux = 0.55)
+        for li in range(3):
+            zl = 2.05 + li * 0.38
+            mb.add_box_oriented((4.20 * sgn, nac_y + 0.99, zl), (0.32, 0.035, 0.12), MAT_AIRFRAME, 0.55, rot_x_deg=-12.0)
+            mb.add_box_oriented((4.20 * sgn, nac_y - 0.99, zl), (0.32, 0.035, 0.12), MAT_AIRFRAME, 0.55, rot_x_deg=12.0)
+
+        # Dark annular compressor throat + 3 radial centerbody support struts inside inlet
+        cx_lip = 4.19 * sgn
+        c_in = np.array([cx_lip, nac_y, 0.85], dtype=np.float64)
         nf = np.array([0.0, 0.0, -1.0], dtype=np.float64)
         n_c = 18
         ths = np.linspace(0.0, 2.0 * math.pi, n_c, endpoint=False)
-        ring = np.array([[nac_x * sgn + 0.78 * math.cos(th), nac_y + 0.78 * math.sin(th), 0.65] for th in ths])
+        ring = np.array([[cx_lip + 0.79 * math.cos(th), nac_y + 0.79 * math.sin(th), 0.85] for th in ths])
         for j in range(n_c):
             jn = (j + 1) % n_c
             mb.add_tris(c_in, ring[jn], ring[j], nf, nf, nf, np.array([0.5, 0.0]), np.array([0.5, 0.0]), np.array([0.5, 0.0]), MAT_INTAKE_DARK, 1.0)
+        for sang_deg in (90.0, 210.0, 330.0):
+            sr = math.radians(sang_deg)
+            sx = cx_lip + 0.56 * math.cos(sr)
+            sy = nac_y + 0.56 * math.sin(sr)
+            mb.add_box_oriented((sx, sy, 0.92), (0.045, 0.24, 0.18), MAT_NOZZLE_TI, 0.4, rot_z_deg=sang_deg - 90.0)
 
-    # ICONIC POINTED CONICAL TRANSLATING INLET SHOCK-SPIKES PROTRUDING FAR AHEAD OF EACH J58 NACELLE!
+        # Tertiary blow-in ejector petals collar around aft shroud (z = 13.55 .. 14.25 m, MAT_NOZZLE_TI, aux = 0.55)
+        n_pet = 16
+        ths_e = np.linspace(0.0, 2.0 * math.pi, n_pet, endpoint=False)
+        eg = np.zeros((2, n_pet, 3), dtype=np.float64)
+        euv = np.zeros((2, n_pet, 2), dtype=np.float64)
+        for j, th in enumerate(ths_e):
+            ct_e, st_e = math.cos(th), math.sin(th)
+            rib = 1.0 + 0.04 * math.cos(th * n_pet)
+            eg[0, j] = [4.28 * sgn + 0.91 * rib * ct_e, nac_y + 0.91 * rib * st_e, 13.50]
+            eg[1, j] = [4.28 * sgn + 0.86 * rib * ct_e, nac_y + 0.86 * rib * st_e, 14.25]
+            euv[0, j] = [j / float(n_pet), 0.0]
+            euv[1, j] = [j / float(n_pet), 1.0]
+        mb.add_grid_surface(eg, euv, MAT_NOZZLE_TI, 0.55, closed_u=True, flip=True)
+
+    # Translating 26-inch conical shock spikes (13 deg half-angle, aux = 0.35 strictly!)
+    # tan(13 deg) = 0.230868 -> at dz = 2.60m, radius = 0.60m
     _loft_fuselage(mb, [
-        (-1.45, 0.02, 0.02, 0.02, 2.0, 2.0, nac_y, 0.0, 0.25),  # Razor Mach 3.2 shock-cone tip!
-        (-0.35, 0.34, 0.34, 0.34, 2.0, 2.0, nac_y, 0.0, 0.25),
-        ( 0.75, 0.64, 0.64, 0.64, 2.0, 2.0, nac_y, 0.0, 0.5),
-    ], n_ring=20, x_offset=nac_x, mirror_x=True, cap_front=True, cap_back=True)
+        (-2.05, 0.018, 0.018, 0.018, 2.0, 2.0, nac_y, 0.0, 0.35),
+        (-0.75, 0.315, 0.315, 0.315, 2.0, 2.0, nac_y, 0.0, 0.35),
+        ( 0.55, 0.615, 0.615, 0.615, 2.0, 2.0, nac_y, 0.0, 0.35),
+        ( 1.35, 0.420, 0.420, 0.420, 2.0, 2.0, nac_y, 0.0, 0.35),
+    ], n_ring=20, x_offset=4.19, mirror_x=True, cap_front=True, cap_back=True)
 
-    # UNMISTAKABLE TWIN INWARD-CANTED (-15 deg!) VERTICAL TAILS MOUNTED DIRECTLY ON TOP OF THE J58 NACELLES!
-    _add_naca_vertical_tail(mb, nac_x, nac_y + 0.94, 7.65, 13.45, 3.85, -15.0, 10.65, 13.75, mirror_x=True)
+    # 5. Twin -15 deg inward-canted all-moving vertical rudders + ventral strakes + aft ECM pods
+    _add_naca_vertical_tail(mb, 4.25, nac_y + 0.96, 7.65, 13.45, 3.25, -15.0, 10.65, 13.75, mirror_x=True)
+    _add_naca_vertical_tail(mb, 4.25, nac_y - 0.94, 9.20, 13.50, 0.46, 0.0, 10.40, 13.55, mirror_x=True, ventral=True, aux=0.5)
+    mb.add_box_oriented((4.25, nac_y + 1.04, 13.25), (0.12, 0.14, 0.95), MAT_AIRFRAME, 0.5, mirror_x=True)
 
-    # Flush tandem V-window Blackbird cockpit (Pilot + RSO!)
-    _add_canopy_and_cockpit(mb, glass, -10.80, -5.65, 0.62, 0.80, 0.64, tandem=True, framed=True, peak_t=0.32)
+    # 6. Deployable tricycle landing gear (aux = 0.44 strictly; bottom y = -1.48m -> total H = 5.64m exact!)
+    def _add_sr71_wheel_x(cx: float, cy: float, cz: float, rad: float, half_w: float) -> None:
+        n_w = 14
+        ths_w = np.linspace(0.0, 2.0 * math.pi, n_w, endpoint=False)
+        wg = np.zeros((3, n_w, 3), dtype=np.float64)
+        wuv = np.zeros((3, n_w, 2), dtype=np.float64)
+        xs = (cx - half_w, cx, cx + half_w)
+        rs = (rad * 0.88, rad, rad * 0.88)
+        for ii in range(3):
+            for jj, th in enumerate(ths_w):
+                wg[ii, jj] = [xs[ii], cy + rs[ii] * math.sin(th), cz + rs[ii] * math.cos(th)]
+                wuv[ii, jj] = [jj / float(n_w), ii * 0.5]
+        mb.add_grid_surface(wg, wuv, MAT_AIRFRAME, 0.44, closed_u=True, flip=False)
+        for side_x, n_sgn in ((cx - half_w, -1.0), (cx + half_w, 1.0)):
+            c_hub = np.array([side_x, cy, cz], dtype=np.float64)
+            nh = np.array([n_sgn, 0.0, 0.0], dtype=np.float64)
+            for jj in range(n_w):
+                jn = (jj + 1) % n_w
+                idx_s = 0 if n_sgn < 0.0 else 2
+                if n_sgn > 0.0:
+                    mb.add_tris(c_hub, wg[idx_s, jj], wg[idx_s, jn], nh, nh, nh, np.array([0.5, 0.5]), np.array([0.5, 0.5]), np.array([0.5, 0.5]), MAT_AIRFRAME, 0.44)
+                else:
+                    mb.add_tris(c_hub, wg[idx_s, jn], wg[idx_s, jj], nh, nh, nh, np.array([0.5, 0.5]), np.array([0.5, 0.5]), np.array([0.5, 0.5]), MAT_AIRFRAME, 0.44)
 
-    # Giant glowing violet-magenta J58 bleeder-bypass turboramjet exhausts mounted on the mid-wing nacelles!
-    _add_nozzle_and_plume(mb, plume, nac_x, nac_y, 13.95, 1.65, 0.82, style="round", mirror_x=True, plume_len=7.4, petals=20)
-    _add_nav_strobes_and_triad(mb, 8.48, 0.14, 11.60, 1.04, 2.00)
-    _add_vortex_ribbon(plume, 8.47, 0.14, 13.40, 6.2)
+    # Nose gear (z = -10.80m): oleo strut, torque arm, dual nose wheels, bay doors
+    mb.add_box_oriented((0.0, -0.78, -10.80), (0.065, 0.36, 0.065), MAT_AIRFRAME, 0.44)
+    mb.add_box_oriented((0.0, -1.16, -10.80), (0.28, 0.04, 0.04), MAT_AIRFRAME, 0.44)
+    _add_sr71_wheel_x(-0.20, -1.16, -10.80, 0.32, 0.085)
+    _add_sr71_wheel_x( 0.20, -1.16, -10.80, 0.32, 0.085)
+    mb.add_box_oriented((0.28, -0.46, -10.80), (0.03, 0.22, 0.48), MAT_AIRFRAME, 0.44, mirror_x=True)
+
+    # Twin main gear (x = +-2.40m, z = +3.60m): oleo struts, bogie beams, 3-wheel high-temp bogies, bay doors
+    for sgn in (1.0, -1.0):
+        gx = 2.40 * sgn
+        mb.add_box_oriented((gx, -0.74, 3.60), (0.085, 0.38, 0.085), MAT_AIRFRAME, 0.44)
+        mb.add_box_oriented((gx, -1.10, 3.60), (0.14, 0.065, 0.55), MAT_AIRFRAME, 0.44)
+        mb.add_box_oriented((2.78 * sgn, -0.34, 3.60), (0.035, 0.26, 0.68), MAT_AIRFRAME, 0.44)
+        for wz in (3.18, 3.60, 4.02):
+            _add_sr71_wheel_x(gx - 0.12 * sgn, -1.10, wz, 0.38, 0.08)
+            _add_sr71_wheel_x(gx + 0.12 * sgn, -1.10, wz, 0.38, 0.08)
+
+    # 7. Stowed 40-ft ribbon tail drag-chute & riser bridle (z in [15.50, 16.28] m <= +16.37m; aux = 0.64 strictly!)
+    # Unfolded/extruded aft along +Z strictly inside AIRCRAFT_MESH_VERT_GLSL when u_sr71_fx.w >= 0.02
+    n_cz = 8
+    n_cr = 16
+    c_grid = np.zeros((n_cz, n_cr, 3), dtype=np.float64)
+    c_uvs = np.zeros((n_cz, n_cr, 2), dtype=np.float64)
+    ths_c = np.linspace(0.0, 2.0 * math.pi, n_cr, endpoint=False)
+    for iz in range(n_cz):
+        ct_c = iz / float(n_cz - 1)
+        zm = 15.50 + ct_c * 0.78
+        if ct_c < 0.25:
+            r_base = 0.012
+        else:
+            t_can = (ct_c - 0.25) / 0.75
+            r_base = 0.025 + 0.095 * math.sin(0.55 * math.pi * t_can)
+        for jj, th in enumerate(ths_c):
+            lobe = 1.0 + (0.20 * math.cos(4.0 * th) if ct_c >= 0.25 else 0.0)
+            rr = r_base * lobe
+            c_grid[iz, jj] = [rr * math.cos(th), 0.04 + rr * math.sin(th), zm]
+            c_uvs[iz, jj] = [jj / float(n_cr), ct_c]
+    mb.add_grid_surface(c_grid, c_uvs, MAT_AIRFRAME, 0.64, closed_u=True, flip=True)
+
+    # 8. Giant J58 bleeder-bypass turboramjet nozzles + plumes & wingtip strobes/vortex ribbons (ZERO missiles!)
+    _add_nozzle_and_plume(mb, plume, 4.28, nac_y, 13.95, 1.65, 0.82, style="round", mirror_x=True, plume_len=7.4, petals=20)
+    _add_nav_strobes_and_triad(mb, 8.33, 0.18, 11.60, 1.04, 2.00)
+    _add_vortex_ribbon(plume, 8.47, 0.18, 13.40, 6.2)
 
 
 def _add_underwing_turbofan(

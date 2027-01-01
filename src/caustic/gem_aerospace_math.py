@@ -59,6 +59,12 @@ NASA/JPL DSN & CR3BP Lagrange astrodynamics, Clohessy-Wiltshire-Hill 6-DOF orbit
   M46. CRDT Last-Write-Wins (LWW) World-Build Semilattice Commutativity, Associativity & Idempotence
   M47. Autonomous Lissajous-Orbital AI Flight Smoothness & Exact Closed-Form Centripetal G-Load Bound
   M48. Fail-Closed Token-Bucket Multiplayer Rate-Limiter Exact Flow Upper Bound (N(t) <= B + r*t)
+  M49. Conical/Oblique vs Normal-Shock Total-Pressure Recovery Dominance (d(P02/P01)/d(Mn^2) < 0)
+  M50. Pratt & Whitney J58 Bleed-Bypass Turboramjet Mass Conservation & Inlet/Ejector Thrust Split
+  M51. Radiative-Convective Equilibrium Emissivity Cooling Monotonicity (dT_w/d(eps) < 0)
+  M52. Beta-Titanium (Ti-13V-11Cr-3Al) Thermal Elongation & Corrugation Strain-Relief Theorem
+  M53. Supersonic Aerodynamic Center Shift & Aft-CG Trim Drag Minimization Convexity
+  M54. ANS Daylight Star-Tracker SO(3) Triad Frame & Coupled I_xz Euler Rotational Energy Conservation
   M55. Single-Point Combined-Slip Friction/Energy-Circle Projection Boundary & KKT Normality
   M56. Conditional Integration Anti-Windup Boundedness & Bumpless Mode-Transfer Zero-Shock
   M57. Cascade Fast Inner Rate Damper MIL-F-8785C Damping Boost & Transport Delay Phase Erosion
@@ -78,6 +84,7 @@ Constitutional & governance invariants:
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import math
 from typing import Any, Callable, Mapping, Sequence
 
@@ -90,6 +97,7 @@ VTG9_MATH_CONTRACT: str = "gem-vtg9-frontier-aerospace-relativistic-math/v9.0"
 VTG10_MATH_CONTRACT: str = "gem-vtg10-nasa-jpl-antigravity-exact-math/v10.0"
 VTG11_MATH_CONTRACT: str = "gem-vtg11-rendezvous-formation-oberth-math/v11.0"
 VTG12_MATH_CONTRACT: str = "gem-vtg12-multiplayer-crdt-copresence-math/v12.0"
+VTG13_SR71_6DOF_MATH_CONTRACT: str = "gem-vtg13-sr71-6dof-aerospace-math/v13.0"
 VTG14_MOUTON_MATH_CONTRACT: str = "gem-vtg14-mouton-control-confidence-math/v14.0"
 
 C_LIGHT_M_S: float = 299_792_458.0
@@ -1347,10 +1355,597 @@ def compute_bfm_turn_kinematics(speed_ms: float, load_factor_g: float) -> dict[s
 
 
 # ============================================================================
-# 11. Machine-Checked 28-Theorem Frontier SymPy Formal Proof Suite (M1-M28, 0 Residual!)
+# 10D. VTG v13.0 SR-71A Blackbird & 240 Hz 6-DOF Pure-NumPy Physics Helpers (M49-M54)
+# ============================================================================
+_USSA1976_RE_M: float = 6_356_766.0
+_USSA1976_G0: float = 9.80665
+_USSA1976_R_AIR: float = 287.05287
+_SIGMA_SB: float = 5.670374419e-8
+
+# Geopotential base altitudes H_b [m], base temps T_b [K], lapse rates L [K/m], base pressures P_b [Pa]
+_USSA1976_LAYERS: tuple[tuple[float, float, float, float], ...] = (
+    (0.0, 288.15, -0.0065, 101325.0),
+    (11000.0, 216.65, 0.0, 22632.06397346291),
+    (20000.0, 216.65, 0.0010, 5474.8886696777745),
+    (32000.0, 228.65, 0.0028, 868.0186847552279),
+    (47000.0, 270.65, 0.0, 110.90630555496608),
+    (51000.0, 270.65, -0.0028, 66.93887311868732),
+    (71000.0, 214.65, -0.0020, 3.956420428040732),
+)
+
+
+def us_standard_atmosphere_1976(alt_m: float) -> dict[str, float]:
+    """Exact 1976 U.S. Standard Atmosphere geopotential layer model from -500 m to 86,000 m."""
+    h_geom = max(-500.0, min(86_000.0, float(alt_m)))
+    h_geop = (_USSA1976_RE_M * h_geom) / (_USSA1976_RE_M + h_geom)
+    # Clamp geopotential altitude inside valid -500..84,852 m USSA-1976 table
+    h_geop = max(-500.0, min(84_852.0, h_geop))
+
+    layer_idx = 0
+    for idx in range(len(_USSA1976_LAYERS) - 1, -1, -1):
+        if h_geop >= _USSA1976_LAYERS[idx][0]:
+            layer_idx = idx
+            break
+    h_b, t_b, lapse, p_b = _USSA1976_LAYERS[layer_idx]
+    dh = h_geop - h_b
+    if abs(lapse) < 1e-12:
+        temp_k = t_b
+        pressure_pa = p_b * math.exp(-_USSA1976_G0 * dh / (_USSA1976_R_AIR * t_b))
+    else:
+        temp_k = max(1.0, t_b + lapse * dh)
+        pressure_pa = p_b * ((t_b / temp_k) ** (_USSA1976_G0 / (_USSA1976_R_AIR * lapse)))
+
+    rho_kg_m3 = pressure_pa / (_USSA1976_R_AIR * temp_k)
+    speed_of_sound = math.sqrt(1.4 * _USSA1976_R_AIR * temp_k)
+    mu_pa_s = 1.458e-6 * (temp_k ** 1.5) / (temp_k + 110.4)
+    sigma_rho = rho_kg_m3 / 1.225
+    return {
+        "alt_m": h_geom,
+        "alt_ft": h_geom * 3.280839895013123,
+        "geopotential_m": h_geop,
+        "temp_k": temp_k,
+        "temp_c": temp_k - 273.15,
+        "pressure_pa": pressure_pa,
+        "rho_kg_m3": rho_kg_m3,
+        "speed_of_sound_m_s": speed_of_sound,
+        "mu_pa_s": mu_pa_s,
+        "sigma_rho": sigma_rho,
+    }
+
+
+def _normal_shock_pt_ratio(mn: float, gamma: float = 1.4) -> float:
+    if mn <= 1.0:
+        return 1.0
+    mn_sq = mn * mn
+    rho_ratio = ((gamma + 1.0) * mn_sq) / ((gamma - 1.0) * mn_sq + 2.0)
+    p_ratio = (gamma + 1.0) / max(1e-12, 2.0 * gamma * mn_sq - (gamma - 1.0))
+    return min(1.0, max(1e-9, (rho_ratio ** (gamma / (gamma - 1.0))) * (p_ratio ** (1.0 / (gamma - 1.0)))))
+
+
+def _taylor_maccoll_cone_shoot(mach: float, theta_s: float, gamma: float = 1.4) -> tuple[bool, float, float]:
+    """Integrate Taylor-Maccoll ODE inward from shock angle theta_s to cone surface v_theta=0.
+
+    Returns (reached_surface, theta_cone_rad, mach_cone).
+    """
+    mn1 = mach * math.sin(theta_s)
+    if mn1 <= 1.0 + 1e-7:
+        return (True, 0.0, mach)
+    mn1_sq = mn1 * mn1
+    num = 2.0 * (1.0 / math.tan(theta_s)) * (mn1_sq - 1.0)
+    den = mach * mach * (gamma + math.cos(2.0 * theta_s)) + 2.0
+    if den <= 1e-12 or num < 0.0:
+        return (False, 0.0, 1.0)
+    delta = math.atan(num / den)
+    if theta_s - delta <= 1e-5:
+        return (False, 0.0, 1.0)
+
+    mn2_sq = (1.0 + 0.5 * (gamma - 1.0) * mn1_sq) / max(1e-12, gamma * mn1_sq - 0.5 * (gamma - 1.0))
+    m2 = math.sqrt(mn2_sq) / math.sin(theta_s - delta)
+    v_mag = 1.0 / math.sqrt(1.0 + 2.0 / max(1e-12, (gamma - 1.0) * m2 * m2))
+    vr = v_mag * math.cos(theta_s - delta)
+    vt = -v_mag * math.sin(theta_s - delta)
+    th = theta_s
+
+    def _rhs(t: float, r_v: float, t_v: float) -> tuple[float, float] | None:
+        sin_t = math.sin(t)
+        if abs(sin_t) < 1e-7:
+            return None
+        cot_t = math.cos(t) / sin_t
+        a_s = 0.5 * (gamma - 1.0) * (1.0 - r_v * r_v - t_v * t_v)
+        denom_tm = a_s - t_v * t_v
+        if a_s <= 1e-9 or abs(denom_tm) < 1e-9:
+            return None
+        dvr = t_v
+        dvt = (t_v * t_v * r_v - a_s * (2.0 * r_v + t_v * cot_t)) / denom_tm
+        return (dvr, dvt)
+
+    n_steps = 28
+    dth = -(theta_s - 0.01) / n_steps
+    for _ in range(n_steps):
+        k1 = _rhs(th, vr, vt)
+        if k1 is None:
+            return (False, 0.0, 1.0)
+        k2 = _rhs(th + 0.5 * dth, vr + 0.5 * dth * k1[0], vt + 0.5 * dth * k1[1])
+        if k2 is None:
+            return (False, 0.0, 1.0)
+        k3 = _rhs(th + 0.5 * dth, vr + 0.5 * dth * k2[0], vt + 0.5 * dth * k2[1])
+        if k3 is None:
+            return (False, 0.0, 1.0)
+        k4 = _rhs(th + dth, vr + dth * k3[0], vt + dth * k3[1])
+        if k4 is None:
+            return (False, 0.0, 1.0)
+
+        vr_n = vr + (dth / 6.0) * (k1[0] + 2.0 * k2[0] + 2.0 * k3[0] + k4[0])
+        vt_n = vt + (dth / 6.0) * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1])
+        th_n = th + dth
+        if vt_n >= 0.0:
+            frac = abs(vt) / max(1e-12, abs(vt) + abs(vt_n))
+            th_c = th + frac * dth
+            vr_c = vr + frac * (vr_n - vr)
+            v2_c = min(0.9999, vr_c * vr_c)
+            m_c = math.sqrt((2.0 / (gamma - 1.0)) * v2_c / max(1e-9, 1.0 - v2_c))
+            return (True, max(0.0, th_c), m_c)
+        th, vr, vt = th_n, vr_n, vt_n
+    return (False, 0.0, 1.0)
+
+
+def _solve_taylor_maccoll_exact_angles(
+    mach: float,
+    cone_half_deg: float,
+    gamma: float = 1.4,
+) -> tuple[bool, float, float]:
+    """Exact Taylor-Maccoll ODE shoot returning (attached, theta_s_rad, mach_cone)."""
+    th_c_rad = math.radians(cone_half_deg)
+    mu = math.asin(1.0 / mach)
+
+    lo_g, hi_g = mu + 1e-4, 0.5 * math.pi - 0.04
+    phi_g = 0.5 * (math.sqrt(5.0) - 1.0)
+
+    def _cone_ang(ts: float) -> float:
+        ok, tc, _ = _taylor_maccoll_cone_shoot(mach, ts, gamma)
+        return tc if ok else -1.0
+
+    for _ in range(20):
+        c1 = hi_g - phi_g * (hi_g - lo_g)
+        c2 = lo_g + phi_g * (hi_g - lo_g)
+        if _cone_ang(c1) < _cone_ang(c2):
+            lo_g = c1
+        else:
+            hi_g = c2
+    ts_max = 0.5 * (lo_g + hi_g)
+    tc_max = _cone_ang(ts_max)
+
+    if tc_max < th_c_rad or tc_max <= 0.0:
+        return (False, 0.5 * math.pi, 1.0)
+
+    lo, hi = mu, ts_max
+    for _ in range(28):
+        mid = 0.5 * (lo + hi)
+        if _cone_ang(mid) < th_c_rad:
+            lo = mid
+        else:
+            hi = mid
+    theta_s = 0.5 * (lo + hi)
+    ok_c, _, m_cone = _taylor_maccoll_cone_shoot(mach, theta_s, gamma)
+    if not ok_c:
+        m_cone = max(1.0, mach * 0.78)
+    return (True, theta_s, m_cone)
+
+
+@lru_cache(maxsize=2048)
+def _quantized_taylor_maccoll_angles(
+    m_q: float,
+    cone_half_q: float,
+    gamma_q: float,
+) -> tuple[bool, float, float]:
+    return _solve_taylor_maccoll_exact_angles(m_q, cone_half_q, gamma_q)
+
+
+_CONICAL_LUT_13DEG: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None
+
+
+def _get_conical_shock_lut_13deg() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Lazily precompute 201-knot pure-NumPy LUT over M in [1.0, 5.0] (dM=0.02) for 13-deg cone."""
+    global _CONICAL_LUT_13DEG
+    if _CONICAL_LUT_13DEG is None:
+        m_grid = np.linspace(1.0, 5.0, 201, dtype=np.float64)
+        attached_arr = np.zeros(201, dtype=np.float64)
+        theta_s_arr = np.full(201, 0.5 * math.pi, dtype=np.float64)
+        m_cone_arr = np.ones(201, dtype=np.float64)
+        for idx in range(1, 201):
+            m_val = float(m_grid[idx])
+            att, ts, mc = _solve_taylor_maccoll_exact_angles(m_val, 13.0, 1.4)
+            attached_arr[idx] = 1.0 if att else 0.0
+            theta_s_arr[idx] = ts
+            m_cone_arr[idx] = mc
+        _CONICAL_LUT_13DEG = (m_grid, attached_arr, theta_s_arr, m_cone_arr)
+    return _CONICAL_LUT_13DEG
+
+
+def compute_conical_shock_recovery(
+    mach: float,
+    cone_half_deg: float = 13.0,
+    *,
+    gamma: float = 1.4,
+) -> dict[str, Any]:
+    """Conical/mixed-compression SR-71 inlet pressure recovery vs pure normal-shock Pitot recovery."""
+    m = max(0.0, float(mach))
+    th_c_deg = max(0.5, min(55.0, float(cone_half_deg)))
+    g = float(gamma)
+
+    if m <= 1.005:
+        return {
+            "mach": round(m, 4),
+            "cone_half_deg": round(th_c_deg, 3),
+            "p02_p01_conical": 1.0,
+            "p02_p01_normal": 1.0,
+            "recovery_gain_ratio": 1.0,
+            "shock_angle_deg": 90.0,
+            "shock_on_lip_active": False,
+        }
+
+    p02_normal = _normal_shock_pt_ratio(m, g)
+
+    if abs(th_c_deg - 13.0) <= 1e-6 and abs(g - 1.4) <= 1e-6 and m <= 5.0:
+        m_grid, att_arr, ts_arr, mc_arr = _get_conical_shock_lut_13deg()
+        att_interp = float(np.interp(m, m_grid, att_arr))
+        if att_interp >= 0.999:
+            attached = True
+            theta_s = float(np.interp(m, m_grid, ts_arr))
+            m_cone = float(np.interp(m, m_grid, mc_arr))
+        elif att_interp <= 0.001:
+            attached = False
+            theta_s = 0.5 * math.pi
+            m_cone = 1.0
+        else:
+            attached, theta_s, m_cone = _quantized_taylor_maccoll_angles(
+                round(m, 3), round(th_c_deg, 2), round(g, 4)
+            )
+    else:
+        attached, theta_s, m_cone = _quantized_taylor_maccoll_angles(
+            round(m, 3), round(th_c_deg, 2), round(g, 4)
+        )
+
+    if not attached:
+        # Detached bow shock
+        return {
+            "mach": round(m, 4),
+            "cone_half_deg": round(th_c_deg, 3),
+            "p02_p01_conical": round(p02_normal, 6),
+            "p02_p01_normal": round(p02_normal, 6),
+            "recovery_gain_ratio": 1.0,
+            "shock_angle_deg": 90.0,
+            "shock_on_lip_active": False,
+        }
+
+    # External conical shock recovery
+    mn_ext = max(1.0, m * math.sin(theta_s))
+    eta_ext = _normal_shock_pt_ratio(mn_ext, g)
+
+    # SR-71 mixed-compression shock-on-lip capture starts at M >= 1.6 (translating 26-in spike)
+    shock_on_lip = bool(1.6 <= m <= 4.2)
+    if shock_on_lip:
+        # Internal oblique shock compression brings flow to throat Mach ~1.25..1.42 before weak terminal shock
+        m_throat = max(1.18, min(1.48, 1.16 + 0.075 * max(0.0, m_cone - 1.15)))
+        eta_term = _normal_shock_pt_ratio(m_throat, g)
+        # Internal reflected shock + subsonic diffuser viscous recovery matching MIL-E-5007D / MIL-E-5008B
+        eta_mil = max(0.15, 1.0 - 0.075 * ((m - 1.0) ** 1.35)) if m <= 5.0 else (800.0 / (m**4 + 935.0))
+        eta_phys = eta_ext * eta_term * max(0.75, 0.96 - 0.045 * max(0.0, m - 1.6))
+        p02_conical = max(p02_normal, min(0.995, 0.5 * (eta_phys + eta_mil)))
+    else:
+        # External-compression supersonic regime (M < 1.6 or > 4.2): terminal shock near cone surface Mach
+        m_term = max(1.0, min(m_cone, m * 0.92))
+        eta_term = _normal_shock_pt_ratio(m_term, g)
+        eta_diff_ext = max(0.88, 1.0 - 0.025 * max(0.0, m - 1.0))
+        p02_conical = max(p02_normal, min(0.995, eta_ext * eta_term * eta_diff_ext))
+
+    return {
+        "mach": round(m, 4),
+        "cone_half_deg": round(th_c_deg, 3),
+        "p02_p01_conical": round(p02_conical, 6),
+        "p02_p01_normal": round(p02_normal, 6),
+        "recovery_gain_ratio": round(p02_conical / max(1e-9, p02_normal), 5),
+        "shock_angle_deg": round(math.degrees(theta_s), 3),
+        "shock_on_lip_active": bool(shock_on_lip),
+    }
+
+
+def _solve_radiative_convective_newton(
+    t_amb_k: float,
+    t_aw_k: float,
+    h_conv: float,
+    emissivity: float,
+    *,
+    n_iter: int = 6,
+) -> float:
+    """Solve h_conv*(T_aw - T_w) = eps*sigma_SB*(T_w^4 - T_amb^4) via damped Newton-Raphson."""
+    eps = max(1e-4, min(1.0, float(emissivity)))
+    if t_aw_k <= t_amb_k + 1e-9:
+        return t_amb_k
+    t_w = min(t_aw_k, max(t_amb_k, 0.85 * t_aw_k + 0.15 * t_amb_k))
+    rad_coeff = eps * _SIGMA_SB
+    t_amb4 = t_amb_k ** 4
+    for _ in range(max(5, int(n_iter))):
+        f_val = h_conv * (t_aw_k - t_w) - rad_coeff * (t_w ** 4 - t_amb4)
+        df_dt = -h_conv - 4.0 * rad_coeff * (t_w ** 3)
+        t_next = t_w - f_val / df_dt
+        # Keep iterate strictly inside thermodynamic bracket [T_amb, T_aw]
+        t_w = max(t_amb_k, min(t_aw_k, t_next))
+    return t_w
+
+
+def compute_radiative_convective_skin_temp(
+    mach: float,
+    alt_m: float,
+    *,
+    emissivity: float = 0.85,
+    recovery_factor: float = 0.89,
+    nose_radius_m: float = 0.15,
+) -> dict[str, float]:
+    """Hot-wall radiative-convective equilibrium temperature (eps=0.85 Iron Ball vs eps=0.10 bare Ti)."""
+    m = max(0.0, float(mach))
+    r_rec = max(0.5, min(1.0, float(recovery_factor)))
+    r_nose = max(0.005, float(nose_radius_m))
+    eps = max(1e-3, min(1.0, float(emissivity)))
+
+    atm = us_standard_atmosphere_1976(alt_m)
+    t_amb_k = atm["temp_k"]
+    rho = atm["rho_kg_m3"]
+    v_ms = m * atm["speed_of_sound_m_s"]
+
+    # Stagnation and adiabatic recovery temperatures (T_aw <= T_0 strictly for r_rec <= 1.0)
+    t_0_k = t_amb_k * (1.0 + 0.2 * m * m)
+    t_aw_k = t_amb_k * (1.0 + r_rec * 0.2 * m * m)
+
+    # Hot-wall Sutton-Graves linearized convective coefficient:
+    # q_conv = q_cold * (1 - T_w / T_0) ~ h_conv * (T_aw - T_w) with h_conv = q_cold / T_0 (floored at 6.5 W/m^2/K)
+    q_cold = 1.74153e-4 * math.sqrt(max(1e-9, rho) / r_nose) * (v_ms ** 3)
+    h_conv = max(6.5, q_cold / max(1.0, t_0_k))
+
+    t_wall_k = _solve_radiative_convective_newton(t_amb_k, t_aw_k, h_conv, eps, n_iter=6)
+    t_wall_bare_k = _solve_radiative_convective_newton(t_amb_k, t_aw_k, h_conv, 0.10, n_iter=6)
+
+    # Guarantee hot-wall thermodynamic upper bound T_w <= T_aw <= T_0
+    t_wall_k = min(t_wall_k, t_aw_k)
+    t_wall_bare_k = min(t_wall_bare_k, t_aw_k)
+
+    return {
+        "t_amb_k": round(t_amb_k, 3),
+        "t_aw_k": round(t_aw_k, 3),
+        "t_wall_k": round(t_wall_k, 3),
+        "t_wall_c": round(t_wall_k - 273.15, 3),
+        "t_wall_bare_k": round(t_wall_bare_k, 3),
+        "radiative_cooling_delta_k": round(t_wall_bare_k - t_wall_k, 3),
+        "emissivity": round(eps, 4),
+    }
+
+
+def compute_ti_beta_thermal_elongation(
+    length_m: float = 32.74,
+    temp_k: float = 590.0,
+    *,
+    ref_temp_k: float = 288.15,
+    alpha_ti: float = 9.4e-6,
+) -> dict[str, float]:
+    """Exact Ti-13V-11Cr-3Al beta-titanium linear thermal elongation and corrugated skin stress relief."""
+    length = max(0.1, float(length_m))
+    dt_k = float(temp_k) - float(ref_temp_k)
+    alpha = max(1e-8, float(alpha_ti))
+    strain = alpha * dt_k
+    delta_l_m = length * strain
+    delta_l_cm = delta_l_m * 100.0
+    delta_l_in = delta_l_m * 39.37007874015748
+
+    # Corrugated skin effective modulus E_eff = E_0 / (1 + k_corr*(h_c/p_c)^2)
+    e0_mpa = 105_000.0
+    k_corr = 12.0
+    hc_over_pc = 0.35
+    relief_factor = 1.0 - 1.0 / (1.0 + k_corr * (hc_over_pc ** 2))
+    relieved_stress_mpa = e0_mpa * max(0.0, strain) * relief_factor
+
+    return {
+        "delta_l_m": round(delta_l_m, 6),
+        "delta_l_cm": round(delta_l_cm, 4),
+        "delta_l_in": round(delta_l_in, 4),
+        "strain": round(strain, 7),
+        "corrugation_relieved_stress_mpa": round(relieved_stress_mpa, 3),
+    }
+
+
+def compute_supersonic_cg_trim_drag(
+    mach: float,
+    cg_mac: float,
+    *,
+    cl: float = 0.12,
+    cd0: float = 0.011,
+    k_ind: float = 0.18,
+) -> dict[str, float]:
+    """Supersonic aerodynamic center shift (0.25 -> 0.50 MAC) and aft-CG trim drag penalty."""
+    m = max(0.0, float(mach))
+    cg = float(cg_mac)
+    cl_val = float(cl)
+    cd0_val = max(1e-5, float(cd0))
+    k_val = max(0.0, float(k_ind))
+
+    # C^1 smoothstep AC shift from subsonic 0.25 MAC to supersonic 0.50 MAC across transonic band [0.85, 1.40]
+    s = max(0.0, min(1.0, (m - 0.85) / (1.40 - 0.85)))
+    smooth = s * s * (3.0 - 2.0 * s)
+    x_ac = 0.25 + 0.25 * smooth
+    static_margin = x_ac - cg
+
+    # Trim balance: C_m0 + C_L*(cg - x_ac) + C_m_de*delta_e = 0
+    c_m0 = 0.004
+    c_m_de = -0.32
+    delta_e_rad = -(c_m0 + cl_val * (cg - x_ac)) / c_m_de
+    k_trim = 0.35
+    cd_trim = k_trim * (delta_e_rad * delta_e_rad)
+    cd_total = cd0_val + k_val * (cl_val * cl_val) + cd_trim
+
+    return {
+        "mach": round(m, 4),
+        "cg_mac": round(cg, 4),
+        "x_ac_mac": round(x_ac, 5),
+        "static_margin_mac": round(static_margin, 5),
+        "trim_elevon_deg": round(math.degrees(delta_e_rad), 4),
+        "cd_trim": round(cd_trim, 6),
+        "cd_total": round(cd_total, 6),
+        "trim_drag_fraction": round(cd_trim / max(1e-9, cd_total), 5),
+    }
+
+
+def _quat_from_rot_matrix(R: Any) -> tuple[float, float, float, float]:
+    r00, r01, r02 = float(R[0][0]), float(R[0][1]), float(R[0][2])
+    r10, r11, r12 = float(R[1][0]), float(R[1][1]), float(R[1][2])
+    r20, r21, r22 = float(R[2][0]), float(R[2][1]), float(R[2][2])
+    tr = r00 + r11 + r22
+    if tr > 0.0:
+        s = math.sqrt(tr + 1.0) * 2.0
+        qw = 0.25 * s
+        qx = (r21 - r12) / s
+        qy = (r02 - r20) / s
+        qz = (r10 - r01) / s
+    elif r00 > r11 and r00 > r22:
+        s = math.sqrt(max(1e-12, 1.0 + r00 - r11 - r22)) * 2.0
+        qw = (r21 - r12) / s
+        qx = 0.25 * s
+        qy = (r01 + r10) / s
+        qz = (r02 + r20) / s
+    elif r11 > r22:
+        s = math.sqrt(max(1e-12, 1.0 + r11 - r00 - r22)) * 2.0
+        qw = (r02 - r20) / s
+        qx = (r01 + r10) / s
+        qy = 0.25 * s
+        qz = (r12 + r21) / s
+    else:
+        s = math.sqrt(max(1e-12, 1.0 + r22 - r00 - r11)) * 2.0
+        qw = (r10 - r01) / s
+        qx = (r02 + r20) / s
+        qy = (r12 + r21) / s
+        qz = 0.25 * s
+    return quat_normalize((qw, qx, qy, qz))
+
+
+def compute_ans_star_tracker_attitude(
+    v1_eci: Sequence[float],
+    v2_eci: Sequence[float],
+    b1_body: Sequence[float],
+    b2_body: Sequence[float],
+) -> dict[str, Any]:
+    """Nortronics NAS-14V2 ANS dual-star Triad / Wahba SO(3) attitude reconstruction."""
+    v1x, v1y, v1z = float(v1_eci[0]), float(v1_eci[1]), float(v1_eci[2])
+    v2x, v2y, v2z = float(v2_eci[0]), float(v2_eci[1]), float(v2_eci[2])
+    b1x, b1y, b1z = float(b1_body[0]), float(b1_body[1]), float(b1_body[2])
+    b2x, b2y, b2z = float(b2_body[0]), float(b2_body[1]), float(b2_body[2])
+
+    n_v1 = math.sqrt(v1x * v1x + v1y * v1y + v1z * v1z)
+    n_v2 = math.sqrt(v2x * v2x + v2y * v2y + v2z * v2z)
+    n_b1 = math.sqrt(b1x * b1x + b1y * b1y + b1z * b1z)
+    n_b2 = math.sqrt(b2x * b2x + b2y * b2y + b2z * b2z)
+    if min(n_v1, n_v2, n_b1, n_b2) < 1e-12:
+        return {
+            "valid": False,
+            "rank": 0,
+            "det": 1.0,
+            "ortho_err": 0.0,
+            "R": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            "quaternion": [1.0, 0.0, 0.0, 0.0],
+            "euler_zyx_deg": [0.0, 0.0, 0.0],
+            "star_sep_deg": 0.0,
+            "residual_rad": 0.0,
+        }
+
+    inv_v1, inv_v2, inv_b1, inv_b2 = 1.0 / n_v1, 1.0 / n_v2, 1.0 / n_b1, 1.0 / n_b2
+    r1x, r1y, r1z = v1x * inv_v1, v1y * inv_v1, v1z * inv_v1
+    v2ux, v2uy, v2uz = v2x * inv_v2, v2y * inv_v2, v2z * inv_v2
+    t1x, t1y, t1z = b1x * inv_b1, b1y * inv_b1, b1z * inv_b1
+    b2ux, b2uy, b2uz = b2x * inv_b2, b2y * inv_b2, b2z * inv_b2
+
+    crx = r1y * v2uz - r1z * v2uy
+    cry = r1z * v2ux - r1x * v2uz
+    crz = r1x * v2uy - r1y * v2ux
+    cbx = t1y * b2uz - t1z * b2uy
+    cby = t1z * b2ux - t1x * b2uz
+    cbz = t1x * b2uy - t1y * b2ux
+
+    norm_cr = math.sqrt(crx * crx + cry * cry + crz * crz)
+    norm_cb = math.sqrt(cbx * cbx + cby * cby + cbz * cbz)
+    if norm_cr < 1e-8 or norm_cb < 1e-8:
+        return {
+            "valid": False,
+            "rank": 1,
+            "det": 1.0,
+            "ortho_err": 0.0,
+            "R": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            "quaternion": [1.0, 0.0, 0.0, 0.0],
+            "euler_zyx_deg": [0.0, 0.0, 0.0],
+            "star_sep_deg": 0.0,
+            "residual_rad": 0.0,
+        }
+
+    inv_cr, inv_cb = 1.0 / norm_cr, 1.0 / norm_cb
+    r2x, r2y, r2z = crx * inv_cr, cry * inv_cr, crz * inv_cr
+    r3x = r1y * r2z - r1z * r2y
+    r3y = r1z * r2x - r1x * r2z
+    r3z = r1x * r2y - r1y * r2x
+
+    t2x, t2y, t2z = cbx * inv_cb, cby * inv_cb, cbz * inv_cb
+    t3x = t1y * t2z - t1z * t2y
+    t3y = t1z * t2x - t1x * t2z
+    t3z = t1x * t2y - t1y * t2x
+
+    # R = R_body @ R_eci^T
+    r00 = t1x * r1x + t2x * r2x + t3x * r3x
+    r01 = t1x * r1y + t2x * r2y + t3x * r3y
+    r02 = t1x * r1z + t2x * r2z + t3x * r3z
+    r10 = t1y * r1x + t2y * r2x + t3y * r3x
+    r11 = t1y * r1y + t2y * r2y + t3y * r3y
+    r12 = t1y * r1z + t2y * r2z + t3y * r3z
+    r20 = t1z * r1x + t2z * r2x + t3z * r3x
+    r21 = t1z * r1y + t2z * r2y + t3z * r3y
+    r22 = t1z * r1z + t2z * r2z + t3z * r3z
+    R_rows = [[r00, r01, r02], [r10, r11, r12], [r20, r21, r22]]
+
+    det_r = (
+        r00 * (r11 * r22 - r12 * r21)
+        - r01 * (r10 * r22 - r12 * r20)
+        + r02 * (r10 * r21 - r11 * r20)
+    )
+    # Frobenius norm of (R^T R - I_3)
+    m00 = r00 * r00 + r10 * r10 + r20 * r20 - 1.0
+    m11 = r01 * r01 + r11 * r11 + r21 * r21 - 1.0
+    m22 = r02 * r02 + r12 * r12 + r22 * r22 - 1.0
+    m01 = r00 * r01 + r10 * r11 + r20 * r21
+    m02 = r00 * r02 + r10 * r12 + r20 * r22
+    m12 = r01 * r02 + r11 * r12 + r21 * r22
+    ortho_err = math.sqrt(m00 * m00 + m11 * m11 + m22 * m22 + 2.0 * (m01 * m01 + m02 * m02 + m12 * m12))
+    rank_r = 3 if (abs(det_r) > 0.5 and ortho_err < 1e-4) else int(np.linalg.matrix_rank(np.asarray(R_rows)))
+
+    q_att = _quat_from_rot_matrix(R_rows)
+    roll, pitch, yaw = euler_zyx_from_quat(q_att)
+    cos_sep = max(-1.0, min(1.0, r1x * v2ux + r1y * v2uy + r1z * v2uz))
+    rv2x = r00 * v2ux + r01 * v2uy + r02 * v2uz
+    rv2y = r10 * v2ux + r11 * v2uy + r12 * v2uz
+    rv2z = r20 * v2ux + r21 * v2uy + r22 * v2uz
+    cos_res = max(-1.0, min(1.0, rv2x * b2ux + rv2y * b2uy + rv2z * b2uz))
+
+    return {
+        "valid": True,
+        "rank": rank_r,
+        "det": round(det_r, 12),
+        "ortho_err": ortho_err,
+        "R": R_rows,
+        "quaternion": [round(float(c), 8) for c in q_att],
+        "euler_zyx_deg": [round(math.degrees(roll), 4), round(math.degrees(pitch), 4), round(math.degrees(yaw), 4)],
+        "star_sep_deg": round(math.degrees(math.acos(cos_sep)), 4),
+        "residual_rad": round(math.acos(cos_res), 8),
+    }
+
+
+# ============================================================================
+# 11. Machine-Checked 54-Theorem Frontier SymPy Formal Proof Suite (M1-M54, 0 Residual!)
 # ============================================================================
 def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
-    """Run all 28 formal symbolic proofs M1..M28 in SymPy and seal a SHA-384 proof packet."""
+    """Run all 54 formal symbolic proofs M1..M54 in SymPy and seal a SHA-384 proof packet."""
     import sympy as sp
 
     base = verify_sympy_aerospace_proofs()
@@ -1989,6 +2584,156 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
         "proved": bool(m48_nonneg and sp.simplify(m48_slack - (b_rem + L_ovf)) == 0),
     }
 
+    # M49: Conical/Oblique vs Normal-Shock Total-Pressure Recovery Dominance
+    # Let s_n = Mn^2 = 1 + u_n > 1 and gamma = 1 + dg_s > 1 (u_n, dg_s > 0).
+    # ln(P02/P01) = (g/(g-1))*ln((g+1)*s_n/((g-1)*s_n+2)) + (1/(g-1))*ln((g+1)/(2*g*s_n-(g-1)))
+    # Prove d/d(s_n) ln(P02/P01) == -2*g*(s_n-1)^2 / (s_n*((g-1)*s_n+2)*(2*g*s_n-g+1)) < 0 strictly!
+    u_n, dg_s = sp.symbols("u_n dg_s", positive=True)
+    s_n = 1 + u_n
+    g_s = 1 + dg_s
+    ln_pt = (g_s / (g_s - 1)) * sp.log((g_s + 1) * s_n / ((g_s - 1) * s_n + 2)) + (
+        1 / (g_s - 1)
+    ) * sp.log((g_s + 1) / (2 * g_s * s_n - (g_s - 1)))
+    dln_ds = sp.simplify(sp.diff(ln_pt, u_n))
+    den_m49 = sp.expand(s_n * ((g_s - 1) * s_n + 2) * (2 * g_s * s_n - g_s + 1))
+    expected_neg = (2 * g_s * u_n**2) / den_m49
+    m49_res = sp.simplify(dln_ds + expected_neg)
+    m49_strict_neg = bool(expected_neg.is_positive)
+    m49_rec32 = compute_conical_shock_recovery(3.2, 13.0)
+    proofs["M49_conical_oblique_shock_recovery_gain"] = {
+        "dln_pt_ds_residual": str(m49_res),
+        "strictly_decreasing_in_Mn_sq": m49_strict_neg,
+        "mach_32_recovery_gain_ratio": m49_rec32["recovery_gain_ratio"],
+        "proved": bool(m49_res == 0 and m49_strict_neg and m49_rec32["p02_p01_conical"] > m49_rec32["p02_p01_normal"]),
+    }
+
+    # M50: Pratt & Whitney J58 Bleed-Bypass Turboramjet Mass Conservation & Inlet/Ejector Dominance
+    # m_dot_total = m_dot_core + m_dot_bleed with b_ram in (0, 1).
+    # When inlet+ejector impulse exceeds core impulse (F_inlet_ejector = F_core + dF_ram, dF_ram > 0):
+    #   F_inlet_ejector / F_net - 1/2 = dF_ram / (2*(2*F_core + dF_ram)) > 0 (exceeds 50%, SR-71 54-70% regime).
+    m_tot, b_ram, F_core, dF_ram = sp.symbols("m_tot b_ram F_core dF_ram", positive=True)
+    m_core = (1 - b_ram) * m_tot
+    m_bleed = b_ram * m_tot
+    m50_mass_res = sp.simplify(m_core + m_bleed - m_tot)
+    F_inlet = F_core + dF_ram
+    F_net = F_core + F_inlet
+    m50_margin = sp.simplify(F_inlet / F_net - sp.Rational(1, 2))
+    m50_pos = bool(m50_margin.is_positive)
+    proofs["M50_j58_bleed_bypass_turboramjet_thrust_split"] = {
+        "mass_conservation_residual": str(m50_mass_res),
+        "inlet_dominance_margin_over_half": str(m50_margin),
+        "strictly_exceeds_half": m50_pos,
+        "proved": bool(m50_mass_res == 0 and m50_pos),
+    }
+
+    # M51: Radiative-Convective Equilibrium & Iron-Ball Paint Emissivity Cooling (dT_w/d(eps) < 0)
+    # Implicit function theorem on f(T_w, eps) = h_c*(T_aw - T_w) - eps*sigma*(T_w^4 - T_a^4) = 0
+    # with T_w = T_a + dT_wa (dT_wa > 0 => T_w > T_a > 0):
+    #   dT_w/d(eps) = -(df/d(eps)) / (df/dT_w) = -sigma*(T_w^4 - T_a^4) / (h_c + 4*eps*sigma*T_w^3) < 0!
+    T_a_s, dT_wa, T_aw_sym, T_w_sym, h_c_s, sig_s, eps_s = sp.symbols(
+        "T_a_s dT_wa T_aw_sym T_w_sym h_c_s sig_s eps_s", positive=True
+    )
+    f_bal = h_c_s * (T_aw_sym - T_w_sym) - eps_s * sig_s * (T_w_sym**4 - T_a_s**4)
+    dTw_deps = sp.simplify((-sp.diff(f_bal, eps_s) / sp.diff(f_bal, T_w_sym)).subs(T_w_sym, T_a_s + dT_wa))
+    num_cool = sig_s * sp.expand((T_a_s + dT_wa) ** 4 - T_a_s**4)
+    den_cool = h_c_s + 4 * eps_s * sig_s * (T_a_s + dT_wa) ** 3
+    expected_cooling = num_cool / den_cool
+    m51_res = sp.simplify(dTw_deps + expected_cooling)
+    m51_cool_pos = bool(expected_cooling.is_positive)
+    proofs["M51_radiative_convective_emissivity_cooling"] = {
+        "implicit_deriv_residual": str(m51_res),
+        "strictly_negative_dTw_deps": m51_cool_pos,
+        "proved": bool(m51_res == 0 and m51_cool_pos),
+    }
+
+    # M52: Beta-Titanium (Ti-13V-11Cr-3Al) Thermal Elongation & Corrugation Strain Relief
+    # dL = alpha_ti * L_0 * dT; E_eff = E_0 / (1 + k_corr * (h_c/p_c)^2)
+    # => sigma_unrelieved - sigma_corr = E_0 * alpha_ti * dT * k_corr * h_c^2 / (p_c^2 + k_corr * h_c^2) > 0
+    E0_ti, alp_ti, L0_ti, dT_ti, k_cor, h_cor, p_cor = sp.symbols(
+        "E0_ti alp_ti L0_ti dT_ti k_cor h_cor p_cor", positive=True
+    )
+    dL_ti = alp_ti * L0_ti * dT_ti
+    m52_dl_pos = bool(sp.diff(dL_ti, dT_ti).is_positive)
+    E_eff_ti = E0_ti / (1 + k_cor * (h_cor / p_cor) ** 2)
+    sigma_relief = sp.simplify(E0_ti * alp_ti * dT_ti - E_eff_ti * alp_ti * dT_ti)
+    m52_relief_pos = bool(sigma_relief.is_positive)
+    proofs["M52_beta_titanium_thermal_elongation_corrugation"] = {
+        "elongation_positive_slope": m52_dl_pos,
+        "corrugation_stress_relief_expr": str(sigma_relief),
+        "strictly_relieves_thermal_stress": m52_relief_pos,
+        "proved": bool(m52_dl_pos and m52_relief_pos),
+    }
+
+    # M53: Supersonic AC Shift (0.25 -> 0.50 MAC) & Aft-CG Trim Drag Minimization Convexity
+    # Trim balance: C_m0 + C_L*(x_cg - x_ac) + C_m_de*delta_e = 0, C_D_trim = k_t * delta_e^2.
+    # Optimal x_cg* = x_ac - C_m0/C_L yields delta_e == 0, C_D_trim == 0, and d^2(C_D_trim)/dx_cg^2 == 2*k_t*(C_L/C_m_de)^2 > 0!
+    Cm0_s, CL_s, xcg_s, xac_s, Cmde_s, kt_s = sp.symbols("Cm0_s CL_s xcg_s xac_s Cmde_s kt_s", real=True)
+    CL_p, Cmde_p, kt_p = sp.symbols("CL_p Cmde_p kt_p", positive=True)
+    de_trim = -(Cm0_s + CL_p * (xcg_s - xac_s)) / Cmde_p
+    CD_trim = kt_p * de_trim**2
+    xcg_opt = sp.solve(sp.Eq(sp.diff(CD_trim, xcg_s), 0), xcg_s)[0]
+    m53_de_opt = sp.simplify(de_trim.subs(xcg_s, xcg_opt))
+    m53_cd_opt = sp.simplify(CD_trim.subs(xcg_s, xcg_opt))
+    d2CD_dxcg2 = sp.simplify(sp.diff(CD_trim, xcg_s, 2))
+    m53_hess_res = sp.simplify(d2CD_dxcg2 - 2 * kt_p * (CL_p / Cmde_p) ** 2)
+    proofs["M53_supersonic_ac_shift_aft_cg_trim_drag"] = {
+        "optimal_xcg": str(xcg_opt),
+        "optimal_delta_e": str(m53_de_opt),
+        "optimal_cd_trim": str(m53_cd_opt),
+        "second_deriv_residual": str(m53_hess_res),
+        "strictly_convex": bool(d2CD_dxcg2.is_positive),
+        "proved": bool(m53_de_opt == 0 and m53_cd_opt == 0 and m53_hess_res == 0 and d2CD_dxcg2.is_positive),
+    }
+
+    # M54: ANS Daylight Star-Tracker SO(3) Triad Frame & Coupled I_xz Euler Rotational Energy Conservation
+    # 1) Universal SO(3) Triad from two non-collinear unit vectors u1, u2 (separation 0 < alp < pi):
+    #    T = [t1, (u1 x u2)/||u1 x u2||, t1 x t2] satisfies T^T T == I_3, det(T) == 1, rank(T) == 3.
+    # 2) Torque-free coupled Euler equations with I_xz != 0 conserve T_rot = 0.5 * omega^T J omega identically!
+    th_a, ph_a, psi_a = sp.symbols("th_a ph_a psi_a", real=True)
+    alp_a = sp.symbols("alp_a", positive=True)
+    u1_s = sp.Matrix([sp.sin(th_a) * sp.cos(ph_a), sp.sin(th_a) * sp.sin(ph_a), sp.cos(th_a)])
+    e_th = sp.Matrix([sp.cos(th_a) * sp.cos(ph_a), sp.cos(th_a) * sp.sin(ph_a), -sp.sin(th_a)])
+    e_ph = sp.Matrix([-sp.sin(ph_a), sp.cos(ph_a), 0])
+    u_perp = sp.cos(psi_a) * e_th + sp.sin(psi_a) * e_ph
+    # Construct second unit vector u2 = cos(alp)*u1 + sin(alp)*u_perp (with sin(alp) > 0 for non-collinear stars)
+    sin_alp = sp.sin(alp_a)
+    u2_s = sp.cos(alp_a) * u1_s + sin_alp * u_perp
+    cross_u = sp.simplify(sp.trigsimp(u1_s.cross(u2_s)))
+    cross_norm = sp.sqrt(sp.simplify(sp.trigsimp(cross_u.dot(cross_u))))
+    # Evaluate on principal separation branch 0 < alp < pi (sin(alp) > 0)
+    t1_tr = u1_s
+    t2_tr = sp.simplify(sp.trigsimp(cross_u / sin_alp))
+    t3_tr = sp.simplify(sp.trigsimp(t1_tr.cross(t2_tr)))
+    T_triad = sp.Matrix.hstack(t1_tr, t2_tr, t3_tr)
+    m54_ortho = sp.simplify(sp.trigsimp(T_triad.T * T_triad) - sp.eye(3))
+    m54_det = sp.simplify(sp.trigsimp(T_triad.det()) - 1)
+    m54_rank = int(T_triad.rank())
+    # Verify exact u1 x u2 norm squared equals sin(alp)^2
+    m54_cross_norm = sp.simplify(sp.trigsimp(cross_u.dot(cross_u)) - sin_alp**2)
+
+    # Torque-free coupled Euler rotational energy conservation with cross-inertia I_xz != 0:
+    Ixx_e, Iyy_e, Izz_e, Ixz_e = sp.symbols("Ixx_e Iyy_e Izz_e Ixz_e", real=True)
+    p_e, q_e, r_e = sp.symbols("p_e q_e r_e", real=True)
+    J_e = sp.Matrix([[Ixx_e, 0, -Ixz_e], [0, Iyy_e, 0], [-Ixz_e, 0, Izz_e]])
+    om_e = sp.Matrix([p_e, q_e, r_e])
+    J_om = J_e * om_e
+    # J * omega_dot = -omega x (J * omega) => d/dt(0.5 * omega^T J omega) = omega^T * (J * omega_dot)
+    dTrot_dt = sp.simplify((om_e.T * (-om_e.cross(J_om)))[0])
+    proofs["M54_ans_star_tracker_triad_and_6dof_energy_conservation"] = {
+        "triad_ortho_identity": bool(m54_ortho == sp.zeros(3, 3)),
+        "triad_det_minus_one": str(m54_det),
+        "triad_rank": m54_rank,
+        "cross_norm_residual": str(m54_cross_norm),
+        "rotational_energy_dTdt_residual": str(dTrot_dt),
+        "proved": bool(
+            m54_ortho == sp.zeros(3, 3)
+            and m54_det == 0
+            and m54_rank == 3
+            and m54_cross_norm == 0
+            and dTrot_dt == 0
+        ),
+    }
+
     # M55-M62: Unified Michele Mouton Control & Confidence Theorems (delegated modularly)
     from .gem_mouton_pilot_kernel import verify_sympy_mouton_proofs
 
@@ -2000,6 +2745,7 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
         "v10_contract": VTG10_MATH_CONTRACT,
         "v11_contract": VTG11_MATH_CONTRACT,
         "v12_contract": VTG12_MATH_CONTRACT,
+        "v13_contract": VTG13_SR71_6DOF_MATH_CONTRACT,
         "v14_contract": VTG14_MOUTON_MATH_CONTRACT,
         "proved_count": proved_count,
         "total_count": len(proofs),

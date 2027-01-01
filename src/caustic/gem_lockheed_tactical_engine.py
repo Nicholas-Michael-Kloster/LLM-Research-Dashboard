@@ -34,12 +34,17 @@ from typing import Any, Mapping
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
 from .gem_aerospace_math import (
+    compute_conical_shock_recovery,
+    compute_radiative_convective_skin_temp,
     exact_bivariate_pk,
     exact_elliptical_cep50,
     gaussian_wasserstein2_sq,
     solve_oblique_shock_tbm,
     solve_pitch_lqr_stabilizer,
+    us_standard_atmosphere_1976,
 )
+from .gem_real_6dof_engine import Real6DofFlightEngine, build_aircraft_aero_config
+from .gem_sr71_blackbird import Sr71BlackbirdSystem
 from .gem_boeing_flight_engine import (
     BOEING_FBW_LAW_LABELS,
     BOEING_FBW_LAW_ORDER,
@@ -410,6 +415,15 @@ class LockheedFlyByWireController:
         self.sr71_heat_soak_k: float = 288.0
         self.lqr_gains: dict[str, Any] = solve_pitch_lqr_stabilizer()
         self.oblique_shock: dict[str, Any] = solve_oblique_shock_tbm(1.1, 12.0)
+        self.conical_recovery: dict[str, Any] = compute_conical_shock_recovery(1.1, 13.0)
+        self.physics_mode: str = "real_6dof"
+        self.sr71_inlet_status: str = "SUBSONIC_PITOT"
+        self.sr71_unstart_active: bool = False
+        self.sr71_cit_c: float = 15.0
+        self.sr71_cg_mac_pct: float = 20.5
+        self.real_alpha_deg: float | None = None
+        self.real_beta_deg: float | None = None
+        self.coffin_margin_mach: float | None = None
         self._p_filt: float = 0.0
         self._r_filt: float = 0.0
         self._y_filt: float = 0.0
@@ -499,6 +513,65 @@ class LockheedFlyByWireController:
             return self.set_law("cas_9g")
         return self.law_mode
 
+    def sync_with_real_6dof_and_sr71(
+        self,
+        sixdof_info: Mapping[str, Any] | None = None,
+        sr71_info: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Synchronize Lockheed FBW envelope telemetry with Real6DofFlightEngine & Sr71BlackbirdSystem."""
+        if isinstance(sixdof_info, Mapping):
+            self.physics_mode = str(sixdof_info.get("physics_mode", self.physics_mode))
+            if "alpha_deg" in sixdof_info:
+                self.real_alpha_deg = float(sixdof_info["alpha_deg"])
+            if "beta_deg" in sixdof_info:
+                self.real_beta_deg = float(sixdof_info["beta_deg"])
+            if "coffin_margin_mach" in sixdof_info:
+                self.coffin_margin_mach = float(sixdof_info["coffin_margin_mach"])
+        if isinstance(sr71_info, Mapping):
+            if "spike_left_in" in sr71_info:
+                self.inlet_spike_in = round(float(sr71_info["spike_left_in"]), 2)
+            if "nose_temp_k" in sr71_info:
+                self.sr71_heat_soak_k = round(float(sr71_info["nose_temp_k"]), 1)
+            if "inlet_status" in sr71_info:
+                self.sr71_inlet_status = str(sr71_info["inlet_status"])
+            if "unstart_active" in sr71_info:
+                self.sr71_unstart_active = bool(sr71_info["unstart_active"])
+            if "cit_c" in sr71_info:
+                self.sr71_cit_c = round(float(sr71_info["cit_c"]), 1)
+            if "cg_mac_pct" in sr71_info:
+                self.sr71_cg_mac_pct = round(float(sr71_info["cg_mac_pct"]), 2)
+        return self.snapshot()
+
+    def compute_lockheed_aero_envelope(
+        self,
+        aircraft_id: str = "sr71",
+        mach: float = 3.2,
+        alt_km: float = 25.908,
+    ) -> dict[str, Any]:
+        """Evaluate Lockheed BET + USSA-1976 + conical shock + thermal envelope."""
+        cfg = build_aircraft_aero_config(aircraft_id)
+        alt_m = max(0.0, float(alt_km) * 1000.0)
+        atm = us_standard_atmosphere_1976(alt_m)
+        m = max(0.0, float(mach))
+        v_tas = m * atm["speed_of_sound_m_s"]
+        q_bar = 0.5 * atm["rho_kg_m3"] * v_tas * v_tas
+        shock = compute_conical_shock_recovery(m, 13.0 if cfg.aircraft_id in ("sr71", "a12_oxcart") else 10.0)
+        therm = compute_radiative_convective_skin_temp(m, alt_m, emissivity=0.85)
+        return {
+            "aircraft_id": cfg.aircraft_id,
+            "name": cfg.name,
+            "wing_area_m2": cfg.wing_area_m2,
+            "n_bet_strips": len(cfg.strips),
+            "mach": round(m, 3),
+            "alt_km": round(alt_km, 3),
+            "q_bar_pa": round(q_bar, 1),
+            "p02_p01_conical": shock["p02_p01_conical"],
+            "shock_on_lip_active": shock["shock_on_lip_active"],
+            "nose_temp_k": therm["t_wall_k"],
+            "max_mach": cfg.max_mach,
+            "ceiling_km": cfg.ceiling_km,
+        }
+
     def filter_controls(
         self,
         dt: float,
@@ -514,6 +587,8 @@ class LockheedFlyByWireController:
         roll_rad: float = 0.0,
         gust_intensity: float = 0.0,
         engine_asym_frac: float = 0.0,
+        sr71_info: Mapping[str, Any] | None = None,
+        sixdof_info: Mapping[str, Any] | None = None,
     ) -> tuple[float, float, float]:
         dt_c = max(0.001, min(0.1, float(dt)))
         fbw = self._tp["fbw_control_system_a"]
@@ -530,6 +605,9 @@ class LockheedFlyByWireController:
         self.sr71_heat_soak_k = round(t_amb * (1.0 + 0.176 * m_sr * m_sr), 1)
         wedge_deg = 13.0 if aircraft_id == "sr71" else (11.0 if aircraft_id in ("mig41", "x51a") else 9.0)
         self.oblique_shock = solve_oblique_shock_tbm(m_sr, wedge_deg)
+        self.conical_recovery = compute_conical_shock_recovery(m_sr, wedge_deg)
+        if sixdof_info is not None or sr71_info is not None:
+            self.sync_with_real_6dof_and_sr71(sixdof_info, sr71_info)
 
         # Delegate live Skunk Works / US Navy / Boeing C-17 EBF STOL control laws!
         if self.law_mode in EXTENDED_FBW_LAW_ORDER:
@@ -717,7 +795,16 @@ class LockheedFlyByWireController:
             "lqr_k_q": self.lqr_gains["k_q"],
             "shock_beta_deg": self.oblique_shock["beta_deg"],
             "shock_p02_p01": self.oblique_shock["p02_p01"],
+            "conical_p02_p01": self.conical_recovery["p02_p01_conical"],
             "unstart_margin_deg": self.oblique_shock["unstart_margin_deg"],
+            "physics_mode": self.physics_mode,
+            "sr71_inlet_status": self.sr71_inlet_status,
+            "sr71_unstart_active": self.sr71_unstart_active,
+            "sr71_cit_c": self.sr71_cit_c,
+            "sr71_cg_mac_pct": self.sr71_cg_mac_pct,
+            "real_alpha_deg": self.real_alpha_deg,
+            "real_beta_deg": self.real_beta_deg,
+            "coffin_margin_mach": self.coffin_margin_mach,
             "boeing": bs,
             "extended": es,
             "mouton": self.mouton.snapshot(),
@@ -759,7 +846,32 @@ class LockheedPalantirTacticalEngine:
         self._tracks: list[dict[str, Any]] = []
         self._ontology_edges: list[dict[str, Any]] = []
         self._last_snap: dict[str, Any] = {}
+        self._aircraft_id: str = "mig41"
+        self._real_6dof: Real6DofFlightEngine | None = None
+        self._sr71: Sr71BlackbirdSystem | None = None
+        self._last_real_6dof_snap: dict[str, Any] | None = None
+        self._last_sr71_snap: dict[str, Any] | None = None
         self.step(0.016, shooter_mach=2.4, shooter_alt_km=18.0, aircraft_id="mig41")
+
+    def bind_real_flight_systems(
+        self,
+        *,
+        real_6dof: Real6DofFlightEngine | None = None,
+        sr71: Sr71BlackbirdSystem | None = None,
+    ) -> None:
+        """Wire live Real6DofFlightEngine and Sr71BlackbirdSystem instances for FBW & envelope sync."""
+        self._real_6dof = real_6dof
+        self._sr71 = sr71
+        if real_6dof is not None:
+            self._aircraft_id = str(getattr(real_6dof, "aircraft_id", self._aircraft_id) or self._aircraft_id).strip().lower()
+        six_s = real_6dof.to_hud_dict() if real_6dof is not None else None
+        sr_s = sr71.to_hud_dict() if sr71 is not None else None
+        if six_s is not None:
+            self._last_real_6dof_snap = six_s
+        if sr_s is not None:
+            self._last_sr71_snap = sr_s
+        if six_s is not None or sr_s is not None:
+            self.fbw.sync_with_real_6dof_and_sr71(six_s, sr_s)
 
     def toggle_overlay(self, active: bool | None = None) -> bool:
         self.analytics_overlay_on = (not self.analytics_overlay_on) if active is None else bool(active)
@@ -809,23 +921,30 @@ class LockheedPalantirTacticalEngine:
         return self.snapshot()
 
     def sync_weapon_to_aircraft(self, aircraft_id: str) -> None:
-        if aircraft_id == "mig41":
+        self._aircraft_id = str(aircraft_id or self._aircraft_id).strip().lower()
+        if self._aircraft_id == "mig41":
             self.weapon_id = "r37m_pakdp"
-        elif aircraft_id in ("f22a", "f35x", "ngad_f47"):
+        elif self._aircraft_id in ("f22a", "f35x", "ngad_f47"):
             self.weapon_id = "aim260_jatm"
-        elif aircraft_id == "f15ex":
+        elif self._aircraft_id == "f15ex":
             self.weapon_id = "gbu39_sdb"
-        elif aircraft_id == "fa18e":
+        elif self._aircraft_id == "fa18e":
             self.weapon_id = "slam_er"
-        elif aircraft_id == "mq28":
+        elif self._aircraft_id == "mq28":
             self.weapon_id = "gbu39_sdb"
-        elif aircraft_id == "f16v":
+        elif self._aircraft_id == "f16v":
             self.weapon_id = "aim120d"
-        elif aircraft_id in ("b747_8", "b787_9", "b777_9", "x37b", "x51a"):
+        elif self._aircraft_id in ("b747_8", "b787_9", "b777_9", "x37b", "x51a"):
             self.weapon_id = "slam_er"
 
     def fire_simulated_weapon(self) -> dict[str, Any]:
         """Launch a live 3D Augmented Proportional Navigation (APN) simulated interceptor."""
+        if self._aircraft_id in ("sr71", "a12_oxcart"):
+            return {
+                "ok": False,
+                "reason": "SR-71A Blackbird is an unarmed reconnaissance platform (0 air-to-air missiles).",
+                "shot": None,
+            }
         if not self._tracks:
             return {"ok": False, "reason": "no_tracks"}
         tgt = self._tracks[self.selected_track_idx % len(self._tracks)]
@@ -880,9 +999,22 @@ class LockheedPalantirTacticalEngine:
         shooter_alt_km: float = 12.0,
         aircraft_id: str = "f35x",
         copilot_enabled: bool = True,
+        real_6dof_snap: Mapping[str, Any] | None = None,
+        sr71_snap: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         dt_c = max(0.001, min(0.15, float(dt)))
         self.sim_time += dt_c
+        self._aircraft_id = str(aircraft_id or "f35x").strip().lower()
+        if real_6dof_snap is not None:
+            self._last_real_6dof_snap = dict(real_6dof_snap)
+        elif self._real_6dof is not None:
+            self._last_real_6dof_snap = self._real_6dof.to_hud_dict()
+        if sr71_snap is not None:
+            self._last_sr71_snap = dict(sr71_snap)
+        elif self._sr71 is not None:
+            self._last_sr71_snap = self._sr71.to_hud_dict()
+        if self._last_real_6dof_snap is not None or self._last_sr71_snap is not None:
+            self.fbw.sync_with_real_6dof_and_sr71(self._last_real_6dof_snap, self._last_sr71_snap)
         t = self.sim_time
         wspec = self._weapons[self.weapon_id]
 
@@ -1127,6 +1259,11 @@ class LockheedPalantirTacticalEngine:
                 "osiris_sample_g": self._arc["lockheed_space_missions"]["osiris_rex"]["sample_returned_g"],
                 "insight_quakes": self._arc["lockheed_space_missions"]["mars_insight"]["seis_marsquakes_logged"],
             },
+            "aero_envelope": self.fbw.compute_lockheed_aero_envelope(
+                aircraft_id=aircraft_id, mach=shooter_mach, alt_km=shooter_alt_km
+            ),
+            "real_6dof": self._last_real_6dof_snap,
+            "sr71_blackbird": self._last_sr71_snap,
             "unclassified_public_sources_only": True,
             "simulation_only": True,
             **constitutional_metadata(),
