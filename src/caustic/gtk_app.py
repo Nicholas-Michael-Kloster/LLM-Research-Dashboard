@@ -3435,6 +3435,58 @@ class CausticWindow(Gtk.ApplicationWindow):
                 sc.remove_class("gem-logo-drawer-open")
         return self.is_show_apps_open()
 
+    def _launch_standalone_vtg_cosmos(self) -> None:
+        """Launch or focus the standalone native OpenGL 4.6 GEM-N VTG Cosmos app without embedding inside Canvas."""
+        import shutil as _shutil
+
+        # If VTG Cosmos is already running, bring its native window to front cleanly
+        if _shutil.which("wmctrl"):
+            try:
+                chk = subprocess.run(
+                    ["wmctrl", "-lx"],
+                    capture_output=True,
+                    text=True,
+                    timeout=1.5,
+                    check=False,
+                )
+                for line in (chk.stdout or "").splitlines():
+                    if "com.nuclide.gem.vtg" in line.lower() or "gem-n vtg" in line.lower():
+                        wid = line.split()[0]
+                        subprocess.Popen(["wmctrl", "-ia", wid])
+                        self._set_research_status("Focused running GEM-N VTG Cosmos native window.")
+                        return
+            except Exception:
+                pass
+        vtg_bin = Path.home() / "bin" / "gem-vtg"
+        cmd = (
+            [
+                str(vtg_bin),
+                "--mode", "cockpit",
+                "--aircraft", "ag_seraph_x1",
+                "--custom-world", "starlight_sanctuary",
+                "--formation", "off",
+                "--phone-qr",
+                "--quality", "high",
+                "--phone-port", "8795",
+            ]
+            if vtg_bin.is_file() and os.access(vtg_bin, os.X_OK)
+            else [
+                sys.executable, "-m", "caustic.cli", "flight-sim",
+                "--mode", "cockpit",
+                "--aircraft", "ag_seraph_x1",
+                "--custom-world", "starlight_sanctuary",
+                "--formation", "off",
+                "--phone-qr",
+                "--quality", "high",
+                "--phone-port", "8795",
+            ]
+        )
+        try:
+            subprocess.Popen(cmd, start_new_session=True)
+            self._set_research_status("Launched GEM-N VTG Cosmos (standalone OpenGL 4.6 app · Starlight Sanctuary).")
+        except Exception as exc:
+            self._set_research_status(f"Unable to launch VTG Cosmos: {exc}")
+
     def activate_shell_app(self, app_id: str) -> None:
         """Open any dedicated full-panel app or launch Browser directly in its own native window."""
         aid = str(app_id or "canvas").strip()
@@ -3448,6 +3500,16 @@ class CausticWindow(Gtk.ApplicationWindow):
             if self.is_show_apps_open():
                 self.toggle_show_apps(False)
             self.open_browser_window(isolated_process=True)
+            if hasattr(self, "gem_canvas_view"):
+                self.gem_canvas_view.refresh()
+            return
+        if aid == "live_monitor":
+            if self.is_show_apps_open():
+                self.toggle_show_apps(False)
+            if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                self._set_research_status("VTG Cosmos standalone native OpenGL 4.6 app ready (/home/cowboy/bin/gem-vtg).")
+            else:
+                self._launch_standalone_vtg_cosmos()
             if hasattr(self, "gem_canvas_view"):
                 self.gem_canvas_view.refresh()
             return

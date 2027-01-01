@@ -1061,18 +1061,19 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
     ),
     GemAppSpec(
         id="live_monitor",
-        label="VTG Telemetry",
+        label="VTG Cosmos",
         page=2,
         accent="blue",
         category="app",
         keywords=(
-            "vtg", "visual", "telemetry", "graphics", "flight", "orbit", "earth",
+            "vtg", "cosmos", "game", "flight", "simulator", "visual", "telemetry", "graphics",
+            "orbit", "earth", "mars", "space", "docking", "multiplayer", "starlight",
             "globe", "radar", "beacons", "cpm", "core3", "silicon", "live",
             "monitor", "resources", "cpu", "ram", "disk", "network", "floppy",
             "vault", "thermal", "dri",
         ),
         cli_hint="gem-vtg",
-        description="VTG (Visual Telemetry Graphics) Baseline on GEM-N: GPU Planetary Flight Deck, Orbital 3D Earth, 12-Service Radar, 9-Sister Beacons, CP/M 2.2 CSPC & Live Panels.",
+        description="GEM-N VTG v12.0 3D Flight Simulator, CWH Orbital Docking, 41-Craft CAD Fleet & Shared Human+AI Cosmos (launches standalone native OpenGL 4.6 app).",
         supports_popout=True,
     ),
     GemAppSpec(
