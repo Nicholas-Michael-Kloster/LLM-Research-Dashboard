@@ -1547,8 +1547,8 @@ def test_vtg_v55_coastal_galleries_spatial_footsteps_and_mood_commands() -> None
 
     # 1. Verify VTG v5.5/v5.6/v5.7 GLSL shader features (FXAA 3.11 HDR AA, coastal foam, observatory galleries,
     #    airlock collar, floor bounce glow, horizon mist dissolve, zenith meridian, time-flow stardust)
-    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "exhBounce", "compBounce", "merRing", "VTG v5.7"):
-        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.7 hangout shader marker {marker}"
+    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "exhBounce", "compBounce", "merRing", "VTG v5.8"):
+        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.8 hangout shader marker {marker}"
     for marker in ("fxaaLuma", "edgeMask", "rgbA", "rgbB"):
         assert marker in POST_FRAG_GLSL, f"missing FXAA 3.11 marker {marker}"
     assert "vec3 skyBg = col;" in PLANETARY_FRAG_GLSL
@@ -1614,6 +1614,32 @@ def test_vtg_v57_midnight_clearcoat_footstep_ripples_horizon_and_gather_cli() ->
     san = _sanitize_comms_text("TRAPPIST-1 e\u2014twilight coast \u2013 ready!")
     assert "\u2014" not in san and "\u2013" not in san
     assert "TRAPPIST-1 e" in san
+
+
+def test_vtg_v58_holo_orrery_volumetric_godrays_and_orion_contrast() -> None:
+    import math
+    from caustic.gem_flight_sim import HANGOUT_FRAG_GLSL, PLANETARY_FRAG_GLSL
+    from caustic.gem_universe_f35_engine import WalkableHangoutSimulator
+
+    # 1. Living 3D orbiting mini-orrery inside projection cone + 3-step shadow-occluded volumetric god-rays
+    for marker in ("holoRings", "dStarO", "godRayAcc", "jtrG", "occG"):
+        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.8 hangout volumetric/orrery marker {marker}"
+    # 2. Balanced Orion Nebula Trapezium core contrast
+    assert "exp(-dot(p, p) * 46.0) * 1.38" in PLANETARY_FRAG_GLSL
+    assert "\u2014" not in HANGOUT_FRAG_GLSL
+    assert "\u2014" not in PLANETARY_FRAG_GLSL
+
+    # 3. Pairwise companion personal-space separation even right beside the Holo-Orrery!
+    hng = WalkableHangoutSimulator("trappist_1e_promenade")
+    hng.x, hng.z = 0.0, -3.6
+    hng.toggle_companion_gather(True)
+    for _ in range(90):
+        hng.step(0.05)
+    cpos = [c["pos"] for c in hng.snapshot()["companions"]]
+    for i in range(len(cpos)):
+        for j in range(i + 1, len(cpos)):
+            d = math.hypot(cpos[i][0] - cpos[j][0], cpos[i][2] - cpos[j][2])
+            assert d >= 1.50, f"companions {i} and {j} overlapped: d={d:.2f}m"
 
 
 

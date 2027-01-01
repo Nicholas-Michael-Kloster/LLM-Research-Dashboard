@@ -5691,13 +5691,13 @@ vec3 renderUniverseExplore(vec2 uv) {
             neb += dustOcc * (nCol * cloud * 0.42 + rimCol);
             dustOcc *= (1.0 - darkPillar * 0.58);
         }
-        // Central Trapezium OB Star Cluster with delicate crisp 6-point JWST diffraction spikes!
+        // Central Trapezium OB Star Cluster with balanced sapphire-white core so HMDS reticle stays razor-crisp!
         float rC = length(p);
         float aC = atan(p.y, p.x);
-        float spikes = pow(abs(cos(aC * 3.0)), 64.0) * exp(-rC * 7.5) * 1.45;
-        float coreG = exp(-dot(p, p) * 42.0) * 2.25 + exp(-dot(p, p) * 6.5) * 0.28;
-        float beam = exp(-abs(p.y - p.x * tan(u_time * 3.5)) * 32.0) * exp(-rC * 3.4) * 0.35;
-        col = col * (0.28 + 0.72 * dustOcc) + (neb + vec3(0.82, 0.92, 1.32) * (coreG + spikes + beam)) * (1.0 - cmbMode);
+        float spikes = pow(abs(cos(aC * 3.0)), 64.0) * exp(-rC * 7.8) * 1.15;
+        float coreG = exp(-dot(p, p) * 46.0) * 1.38 + exp(-dot(p, p) * 6.8) * 0.22;
+        float beam = exp(-abs(p.y - p.x * tan(u_time * 3.5)) * 32.0) * exp(-rC * 3.4) * 0.28;
+        col = col * (0.28 + 0.72 * dustOcc) + (neb + vec3(0.68, 0.84, 1.35) * (coreG + spikes + beam)) * (1.0 - cmbMode);
     }
 
     // D. ALIEN HABITABLE-ZONE EXOPLANET & RED-DWARF HOST STAR (visual_kind == 1)
@@ -5806,7 +5806,7 @@ uniform vec4  u_hng_meta;       // x=site_kind(0..2), y=speaking_idx, z=voice_lv
 uniform vec4  u_hng_comp[3];       // xyz=companion pos, w=companion yaw
 uniform vec4  u_hng_comp_col[3];   // rgb=companion accent, w=is_speaking(0/1)
 uniform vec4  u_hng_comp_anim;     // xyz=companion walk speed [0..1], w=wave_back(0/1)
-// In-Game GEM-N World Studio Live Uniforms (VTG v5.7)
+// In-Game GEM-N World Studio Live Uniforms (VTG v5.8)
 uniform vec4  u_studio_acc1;       // xyz=primary triad RGB, w=star_brilliance
 uniform vec4  u_studio_acc2;       // xyz=secondary triad RGB, w=time_flow_mult
 uniform vec4  u_studio_atmo;       // x=sun_elev_off, y=aurora_mult, z=haze_mult, w=floor_wetness
@@ -7183,9 +7183,11 @@ vec3 renderWalkableHangout(vec2 uv) {
         float dLine = length(toF - rd * tF);
         col += vec3(1.45, 0.72, 0.24) * exp(-dLine * 1.15) * 0.24 * fireFlicker;
     }
-    // Translucent Holographic Upward Projection Cone above Central Holo-Orrery + Floating Twilight Stardust Motes!
+    // Translucent Holographic Upward Projection Cone + Living 3D Orbiting Mini-Orrery System above Central Lounge!
+    float tFlow = (u_studio_exhaust.w > 0.5) ? clamp(u_studio_acc2.w, 0.0, 2.5) : 1.0;
+    float tPart = u_time * max(0.06, tFlow);
     {
-        vec3 holoBase = vec3(0.0, 1.55, 2.0);
+        vec3 holoBase = vec3(0.0, 1.88, 2.0);
         vec3 toH = holoBase - ro;
         float tH = dot(toH, rd);
         if (tH > 0.2 && tH < hitT) {
@@ -7198,11 +7200,38 @@ vec3 renderWalkableHangout(vec2 uv) {
                 float scanL = 0.65 + 0.35 * sin(dyH * 28.0 - u_time * 4.5);
                 col += mix(acc1, acc2, clamp(dyH / 2.2, 0.0, 1.0)) * shellH * scanL * 0.24;
             }
+            // Central luminous 3D holographic host star + corona hovering inside the projection beam!
+            float dStarO = length(toH - rd * tH);
+            vec3 hStarCol = (siteKind < 0.5) ? vec3(2.45, 0.88, 0.48) : ((siteKind < 1.5) ? vec3(2.40, 1.88, 1.12) : mix(acc1, vec3(1.5), 0.55) * 1.9);
+            col += hStarCol * (exp(-(dStarO * dStarO) / 0.011) * 1.25 + exp(-dStarO * 5.2) * 0.22);
+        }
+        // Horizontal tilted holographic orbital plane rings + 3 live orbiting 3D miniature planets!
+        if (abs(rd.y) > 0.025) {
+            float tOrr = (holoBase.y - ro.y) / rd.y;
+            if (tOrr > 0.2 && tOrr < hitT) {
+                vec3 pOrr = ro + rd * tOrr;
+                float rOrr = length(pOrr.xz - holoBase.xz);
+                float holoRings = exp(-abs(rOrr - 0.36) * 52.0) * 0.65
+                                + exp(-abs(rOrr - 0.58) * 52.0) * 0.85
+                                + exp(-abs(rOrr - 0.82) * 52.0) * 0.65;
+                col += mix(acc1, acc2, clamp((rOrr - 0.30) / 0.55, 0.0, 1.0)) * holoRings * 0.42;
+            }
+        }
+        for (int op = 0; op < 3; op++) {
+            float fop = float(op);
+            float oRad = 0.36 + fop * 0.23;
+            float oAng = tPart * (1.15 - fop * 0.28) + fop * 2.15;
+            vec3 oPos = holoBase + vec3(cos(oAng) * oRad, 0.05 * sin(oAng * 2.0 + fop), sin(oAng) * oRad);
+            vec3 toO = oPos - ro;
+            float tO = dot(toO, rd);
+            if (tO > 0.2 && tO < hitT) {
+                float dO = length(toO - rd * tO);
+                vec3 oCol = (op == 0) ? acc2 : ((op == 1) ? acc1 : vec3(0.75, 0.92, 1.35));
+                col += oCol * (exp(-(dO * dO) / 0.0028) * 1.65 + exp(-dO * 14.0) * 0.28);
+            }
         }
     }
     // 6 Animated Warm Convective Plasma Embers + Time-Flow Reactive Atmospheric Twilight Motes!
-    float tFlow = (u_studio_exhaust.w > 0.5) ? clamp(u_studio_acc2.w, 0.0, 2.5) : 1.0;
-    float tPart = u_time * max(0.06, tFlow);
     for (int em = 0; em < 6; em++) {
         float fem = float(em);
         float cyc = fract(tPart * (0.20 + 0.04 * fem) + fem * 0.173);
@@ -7249,9 +7278,22 @@ vec3 renderWalkableHangout(vec2 uv) {
         }
     }
     if (siteKind < 1.5) {
-        float sunBeam = pow(max(dot(rd, sunDir), 0.0), 10.0) * smoothstep(2.0, 32.0, hitT) * hazeCtrl;
-        vec3 beamCol = (siteKind < 0.5) ? mix(vec3(0.95, 0.46, 0.32), acc2, 0.18) : vec3(0.98, 0.68, 0.44);
-        col += beamCol * sunBeam * 0.14;
+        // 3-Step Interleaved-Gradient-Noise Shadow-Occluded Volumetric Crepuscular God-Rays (tight sun cone!)
+        float sunPhase = pow(max(dot(rd, sunDir), 0.0), 8.0);
+        if (sunPhase > 0.08 && hitT > 2.2) {
+            float jtrG = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            float tEndG = min(hitT, 24.0);
+            float godRayAcc = 0.0;
+            for (int gi = 0; gi < 3; gi++) {
+                float tG = mix(2.2, tEndG, (float(gi) + jtrG) * 0.3333);
+                vec3 pG = ro + rd * tG;
+                float occG = smoothstep(-0.15, 1.15, mapHangoutShadow(pG + sunDir * 0.85, siteKind));
+                godRayAcc += occG * exp(-max(0.0, pG.y) * 0.14);
+            }
+            godRayAcc *= 0.3333;
+            vec3 beamCol = (siteKind < 0.5) ? mix(vec3(1.05, 0.48, 0.34), acc2, 0.20) : vec3(1.02, 0.70, 0.44);
+            col += beamCol * sunPhase * godRayAcc * smoothstep(2.0, 14.0, hitT) * hazeCtrl * 0.26;
+        }
     }
 
     return col;
@@ -13472,7 +13514,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v5.7 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v5.8 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:

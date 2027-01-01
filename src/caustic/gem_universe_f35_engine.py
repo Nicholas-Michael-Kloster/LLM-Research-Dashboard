@@ -2085,10 +2085,10 @@ class WalkableHangoutSimulator:
             # Companion 0 (Antigravity) walks wingman on Follow-Me; all 3 companions form a hangout arc on Squad Gather!
             if self.companion_gather or (idx == 0 and self.companion_follow):
                 if self.companion_gather:
-                    offsets = ((2.35, 0.45), (-2.35, 0.85), (1.55, 2.75))
+                    offsets = ((3.10, 0.55), (-3.10, 0.75), (1.45, 2.40))
                     off_r, off_f = offsets[idx % 3]
                 else:
-                    off_r, off_f = 2.35, -0.65
+                    off_r, off_f = 2.45, -0.55
                 tx = self.x + rx * off_r + fx * off_f
                 tz = self.z + rz * off_r + fz * off_f
                 # Keep cleanly inside promenade & outside Holo-Orrery table
@@ -2097,10 +2097,22 @@ class WalkableHangoutSimulator:
                     tx *= 21.5 / max(1e-6, r_t)
                     tz *= 21.5 / max(1e-6, r_t)
                 dl_t = math.hypot(tx - lx, tz - lz)
-                if dl_t < 4.75:
+                if dl_t < 4.55:
                     ang_l = math.atan2(tx - lx, tz - lz) if dl_t > 1e-4 else math.pi
-                    tx = lx + math.sin(ang_l) * 4.75
-                    tz = lz + math.cos(ang_l) * 4.75
+                    tx = lx + math.sin(ang_l) * 4.55
+                    tz = lz + math.cos(ang_l) * 4.55
+                # Pairwise personal-space separation (>=1.85m) so gathered companions never overlap shoulders!
+                for prev_idx in range(idx):
+                    p_cid = str(spec["companions"][prev_idx]["id"])
+                    pp = self.companion_pos.get(p_cid)
+                    if pp is not None:
+                        s_dx = tx - float(pp[0])
+                        s_dz = tz - float(pp[2])
+                        s_d = math.hypot(s_dx, s_dz)
+                        if s_d < 1.85:
+                            s_ang = math.atan2(s_dx, s_dz) if s_d > 1e-4 else (idx * 2.1)
+                            tx = float(pp[0]) + math.sin(s_ang) * 1.85
+                            tz = float(pp[2]) + math.cos(s_ang) * 1.85
             else:
                 tx, tz = home_x, home_z
 
