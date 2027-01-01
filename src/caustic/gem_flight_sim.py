@@ -96,6 +96,7 @@ from .gem_rendezvous_formation_engine import (
 )
 from .gem_vtg_station_meshes import build_v11_mesh, is_v11_station_or_carrier_mesh
 from .gem_multiplayer_engine import MultiplayerJoinClient, SharedCosmosMultiplayerHub
+from .gem_skymesh import SkyMeshNode
 from .gem_mouton_pilot_kernel import CANYON_STAGE_ORDER, MoutonCanyonStageEngine
 from .gem_f35_hmds_hud import draw_f35_hmds_hud, draw_unified_cosmos_hud_strip
 from .gem_fleet_meshes import VERTEX_STRIDE_FLOATS, build_aircraft_mesh
@@ -3157,6 +3158,7 @@ class GemFlightSimulatorView:
             on_world_switch=self._on_mp_world_switch,
             on_chat_message=self._on_mp_chat_message,
         )
+        self._skymesh = SkyMeshNode(mp_hub=self._mp_hub, mode="lan"); self._skymesh.start()
         self._mp_snap: dict[str, Any] = self._mp_hub.snapshot()
         self._mp_join_client: MultiplayerJoinClient | None = None
         self._canyon_stage = MoutonCanyonStageEngine(stage_id=initial_canyon_stage, autopilot=True)
@@ -3395,6 +3397,11 @@ class GemFlightSimulatorView:
         self._phone_btn.set_tooltip_text("Show QR code to fly or chat in VTG from any smartphone (Key: K)")
         self._phone_btn.connect("clicked", lambda *_: self.toggle_phone_qr())
         bar.pack_end(self._phone_btn, False, False, 0)
+        self._mesh_btn = Gtk.Button(label="Mesh: LAN")
+        self._mesh_btn.set_relief(Gtk.ReliefStyle.NONE); self._mesh_btn.set_can_focus(False)
+        self._mesh_btn.get_style_context().add_class("gem-flt-chip")
+        self._mesh_btn.set_tooltip_text("Toggle GEM-N SkyMesh Decentralized P2P Mode (LAN <-> Opt-In Global Swarm; /mesh, /join)")
+        self._mesh_btn.connect("clicked", lambda *_: self.toggle_skymesh_mode()); bar.pack_end(self._mesh_btn, False, False, 0)
 
         self._audio_btn = Gtk.Button(label="Audio: ON" if self._audio_enabled else "Audio: OFF")
         self._audio_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -5525,6 +5532,9 @@ class GemFlightSimulatorView:
                 msg_s = str(cmd.get("text") or "").strip()
                 if msg_s:
                     self._mp_hub.post_chat({"sender": "Nick", "callsign": "HOST-1", "kind": "human", "text": msg_s})
+            elif act == "skymesh_cmd":
+                self._comms_hub.post_system_notice(self._skymesh.handle_slash_command(cmd, mp_hub=self._mp_hub))
+                if hasattr(self, "_mesh_btn"): self._mesh_btn.set_label(f"Mesh: {self._skymesh.mode.upper()}")
             elif act == "canyon_stage":
                 st_arg = str(cmd.get("stage") or "").strip()
                 if st_arg:
@@ -6510,6 +6520,12 @@ class GemFlightSimulatorView:
             return False
         self._GLib.idle_add(_apply)
 
+    def toggle_skymesh_mode(self) -> dict[str, Any]:
+        res = self._skymesh.toggle_mode()
+        if hasattr(self, "_mesh_btn"): self._mesh_btn.set_label(f"Mesh: {self._skymesh.mode.upper()}")
+        self._comms_hub.post_system_notice(self._skymesh.handle_slash_command({"sub": "status"}, mp_hub=self._mp_hub))
+        return res
+
     def switch_or_create_custom_world(self, world_name_or_id: str) -> dict[str, Any]:
         res = self._mp_hub.switch_or_create_world({"world_id": world_name_or_id, "name": world_name_or_id, "creator": "Nick & Zoe"})
         self._mp_snap = self._mp_hub.snapshot()
@@ -6897,6 +6913,8 @@ class GemFlightSimulatorView:
 
     def _on_destroy(self, *_args: Any) -> None:
         self._disposed = True
+        try: self._skymesh.stop()
+        except Exception: pass
         try:
             self._comms_hub.close()
         except Exception:
@@ -6905,6 +6923,8 @@ class GemFlightSimulatorView:
 
     def stop(self) -> None:
         self._disposed = True
+        try: self._skymesh.stop()
+        except Exception: pass
         try:
             self._comms_hub.close()
         except Exception:
@@ -8158,7 +8178,8 @@ class GemFlightSimulatorView:
         """Pass 1A-Fast: Dedicated zero-register-spill photorealistic Earth / KEDW / FL850 shader."""
         s, ue = self._c_state, self._gl_u_earth
         GL.glUseProgram(self._gl_prog_earth)
-        for k, v in (("u_terrain_tex", 0), ("u_cloud_tex", 2), ("u_star_tex", 4), ("u_cpm_ready", int(self._cpm_textures_uploaded)), ("u_star_ready", int(self._star_tex_uploaded)), ("u_cam_mode", 0), ("u_time_mode", int(self._time_mode)), ("u_terrain_steps", int(qcfg["terrain_steps"])), ("u_cloud_steps", int(qcfg["cloud_steps"])), ("u_shadows", int(qcfg["shadows"])), ("u_ao", int(qcfg["ao"])), ("u_vtg_focus_idx", int(self._vtg_focus_idx))):
+        _fidx = (VTG_BEACON_ORDER.index(self._vtg_focus_beacon) - 1) if self._vtg_focus_beacon in VTG_BEACON_ORDER and self._vtg_focus_beacon != "all" else -1
+        for k, v in (("u_terrain_tex", 0), ("u_cloud_tex", 2), ("u_star_tex", 4), ("u_cpm_ready", int(self._cpm_textures_uploaded)), ("u_star_ready", int(self._star_tex_uploaded)), ("u_cam_mode", 0), ("u_time_mode", int(self._time_mode)), ("u_terrain_steps", int(qcfg["terrain_steps"])), ("u_cloud_steps", int(qcfg["cloud_steps"])), ("u_shadows", int(qcfg["shadows"])), ("u_ao", int(qcfg["ao"])), ("u_vtg_focus_idx", _fidx)):
             if ue.get(k, -1) >= 0: GL.glUniform1i(ue[k], v)
         GL.glUniform2f(ue["u_res"], float(draw_w), float(draw_h))
         GL.glUniform1f(ue["u_time"], float(s.sim_time))

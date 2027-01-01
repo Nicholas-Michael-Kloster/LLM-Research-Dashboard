@@ -5792,6 +5792,26 @@ def build_parser() -> argparse.ArgumentParser:
     st_sr71.add_argument("--report", action="store_true", help="Print SR-71A Blackbird propulsion, thermal, ANS & crew report.")
     st_sr71.add_argument("--json", action="store_true")
 
+    st_sm = sub.add_parser(
+        "skymesh",
+        help="GEM-N SkyMesh self-strengthening decentralized P2P mesh (status|serve|probe|proofs|join|worlds).",
+    )
+    st_sm.add_argument(
+        "action",
+        nargs="?",
+        default="status",
+        choices=["status", "serve", "probe", "proofs", "join", "worlds"],
+        help="SkyMesh action.",
+    )
+    st_sm.add_argument("--mode", default="lan", choices=["off", "lan", "global"], help="Mesh mode (default: lan).")
+    st_sm.add_argument("--bind", default="0.0.0.0", help="UDP bind host.")
+    st_sm.add_argument("--port", type=int, default=47895, help="UDP port (0 = ephemeral).")
+    st_sm.add_argument("--target", default="", help="Peer host:port or gem-skymesh:// URI for join/probe.")
+    st_sm.add_argument("--callsign", default="SEED-1", help="Node callsign.")
+    st_sm.add_argument("--relay", action="store_true", help="Opt in to volunteer bounded NAT-relay forwarding.")
+    st_sm.add_argument("--duration", type=float, default=0.0, help="Seconds to serve in headless seed mode (0 = until Ctrl+C).")
+    st_sm.add_argument("--json", action="store_true")
+
     st_hlx = sub.add_parser(
         "helix",
         help="Run zero-token Unified Trillion Helix Performance Braiding (THPB) x Bio-Helix probe.",
@@ -11207,6 +11227,79 @@ def cmd_sr71(args: argparse.Namespace) -> int:
     return 0 if payload.get("ok", True) else 1
 
 
+def cmd_skymesh(args: argparse.Namespace) -> int:
+    """GEM-N SkyMesh self-strengthening decentralized P2P multiplayer mesh CLI."""
+    from .gem_skymesh import SkyMeshNode, verify_sympy_skymesh_proofs
+
+    act = str(getattr(args, "action", "status") or "status").strip().lower()
+    as_json = bool(getattr(args, "json", False))
+
+    if act == "proofs":
+        rep = verify_sympy_skymesh_proofs()
+        if as_json:
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"GEM-N SkyMesh SymPy Proofs: {rep['proved_count']}/{rep['total_count']} PROVED | "
+                f"contract={rep['contract']} | sha384={rep['sha384'][:16]}"
+            )
+        return 0 if rep.get("all_proved") else 1
+
+    node = SkyMeshNode(
+        mode=str(getattr(args, "mode", "lan") or "lan"),
+        bind_host=str(getattr(args, "bind", "0.0.0.0") or "0.0.0.0"),
+        port=int(getattr(args, "port", 47895)),
+        callsign=str(getattr(args, "callsign", "SEED-1") or "SEED-1"),
+        relay_opt_in=bool(getattr(args, "relay", False)),
+        enable_multicast=(act in ("serve", "probe")),
+    )
+    try:
+        st = node.start()
+        if act == "join" or (act == "probe" and getattr(args, "target", "")):
+            tgt = str(getattr(args, "target", "") or "").strip()
+            if tgt:
+                node.connect_uri(tgt)
+            deadline = time.monotonic() + (1.2 if act == "probe" else 0.8)
+            while time.monotonic() < deadline:
+                node.poll()
+                time.sleep(0.04)
+            st = node.status()
+        elif act == "serve":
+            dur = float(getattr(args, "duration", 0.0) or 0.0)
+            if not as_json:
+                print(
+                    f"GEM-N SkyMesh Seed Node LIVE [{st['mode'].upper()}] port :{st['port']} | "
+                    f"relay={'ON' if node.relay_opt_in else 'OFF'} | invite={st['invite_uri']}"
+                )
+            t0 = time.monotonic()
+            try:
+                while dur <= 0.0 or (time.monotonic() - t0) < dur:
+                    node.poll()
+                    time.sleep(0.05)
+            except KeyboardInterrupt:
+                pass
+            st = node.status()
+        elif act == "worlds":
+            st = {"ok": True, "node_id": node.node_id[:16], "worlds": node.swarm.list_worlds()}
+        else:
+            node.poll()
+            st = node.status()
+
+        if as_json:
+            print(json.dumps(st, indent=2, ensure_ascii=True))
+        elif act == "worlds":
+            print(f"SkyMesh Worlds ({len(st['worlds'])}): {st['worlds']}")
+        else:
+            print(
+                f"GEM-N SkyMesh [{st['mode'].upper()}] {st['tier']} | peers={st['peer_count']} | "
+                f"strength={st['mesh_strength_score']}/100 | avail={st['availability_pct']:.3f}% | "
+                f"speedup={st['swarm_speedup_x']}x | invite={st['invite_uri']}"
+            )
+        return 0
+    finally:
+        node.stop()
+
+
 def main_gem_flight(argv: Sequence[str] | None = None) -> int:
     """Direct entrypoint for `gem-flight` launching the GPU Planetary Flight Simulator."""
     raw = list(argv) if argv is not None else sys.argv[1:]
@@ -11432,6 +11525,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "computer": cmd_computer,
         "flight-sim": cmd_flight_sim,
         "sr71": cmd_sr71,
+        "skymesh": cmd_skymesh,
         "helix": cmd_helix,
         "bio-helix": cmd_bio_helix,
     }[args.cmd](args)

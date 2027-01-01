@@ -2022,6 +2022,7 @@ class VtgPhoneControllerServer:
         on_client_change: Callable[[int], None] | None = None,
         get_telemetry: Callable[[], Mapping[str, Any]] | None = None,
         multiplayer_hub: Any = None,
+        skymesh_node: Any = None,
     ) -> None:
         self._bind_host = str(bind_host)
         self._preferred_port = int(preferred_port)
@@ -2029,6 +2030,7 @@ class VtgPhoneControllerServer:
         self._on_client_change = on_client_change
         self._get_telemetry = get_telemetry
         self._mp_hub = multiplayer_hub
+        self._skymesh = skymesh_node
 
         self._token: str = secrets.token_urlsafe(12)
         self._lan_ip: str = detect_lan_ipv4()
@@ -2625,6 +2627,67 @@ class VtgPhoneControllerServer:
                         res_mp = {"ok": False, "error": "unknown_mp_endpoint"}
                     code_s = "200 OK" if res_mp.get("ok") else ("429 Too Many Requests" if res_mp.get("error") == "rate_limited" else "400 Bad Request")
                     out = json.dumps(res_mp, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, code_s, out, content_type="application/json")
+                    return
+
+            # 3D. VTG v15.0 Fail-Closed GEM-N SkyMesh Self-Strengthening P2P Mesh API (/api/mesh/*)
+            if path.startswith("/api/mesh/"):
+                if not self._token_ok(q_tok):
+                    self._send_http(conn, "403 Forbidden", b'{"ok":false,"error":"forbidden"}', content_type="application/json")
+                    return
+                sm = self._skymesh if self._skymesh is not None else getattr(self._mp_hub, "skymesh", None)
+                if sm is None:
+                    self._send_http(conn, "503 Service Unavailable", b'{"ok":false,"error":"skymesh_disabled"}', content_type="application/json")
+                    return
+                if method == "GET" and path == "/api/mesh/status":
+                    out = json.dumps({"ok": True, "mesh": sm.status()}, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, "200 OK", out, content_type="application/json")
+                    return
+                if method == "GET" and path == "/api/mesh/peers":
+                    peers = sm.dht.all_peers()
+                    out = json.dumps({"ok": True, "peer_count": len(peers), "peers": peers}, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, "200 OK", out, content_type="application/json")
+                    return
+                if method == "GET" and path == "/api/mesh/worlds":
+                    out = json.dumps({"ok": True, "worlds": sm.swarm.list_worlds()}, ensure_ascii=True).encode("utf-8")
+                    self._send_http(conn, "200 OK", out, content_type="application/json")
+                    return
+                if method == "POST":
+                    clen = min(16384, max(0, int(headers.get("content-length") or 0)))
+                    body_b = bytearray(rest)
+                    while len(body_b) < clen:
+                        ch = conn.recv(min(4096, clen - len(body_b)))
+                        if not ch:
+                            break
+                        body_b.extend(ch)
+                    try:
+                        msg = json.loads(bytes(body_b[:clen]).decode("utf-8", errors="replace"))
+                        if not isinstance(msg, Mapping):
+                            msg = {}
+                    except Exception:
+                        msg = {}
+                    if path == "/api/mesh/connect":
+                        tgt = str(msg.get("target") or msg.get("uri") or "")
+                        if not tgt and msg.get("host"):
+                            tgt = f"{msg['host']}:{int(msg.get('port') or 47895)}"
+                        res_m = sm.connect_uri(tgt)
+                    elif path == "/api/mesh/mode":
+                        res_m = sm.set_mode(str(msg.get("mode") or "lan"))
+                    elif path == "/api/mesh/seed":
+                        if msg.get("content_id"):
+                            res_m = sm.request_world(str(msg["content_id"]))
+                        elif isinstance(msg.get("world"), Mapping):
+                            res_m = sm.publish_and_announce_world(msg["world"])
+                        elif self._mp_hub is not None:
+                            wid = str(msg.get("world_id") or self._mp_hub.active_world_id)
+                            wobj = getattr(self._mp_hub, "_worlds", {}).get(wid)
+                            res_m = sm.publish_and_announce_world(wobj) if wobj else {"ok": False, "error": "world_not_found"}
+                        else:
+                            res_m = {"ok": False, "error": "missing_world"}
+                    else:
+                        res_m = {"ok": False, "error": "unknown_mesh_endpoint"}
+                    code_s = "200 OK" if res_m.get("ok") else "400 Bad Request"
+                    out = json.dumps(res_m, ensure_ascii=True).encode("utf-8")
                     self._send_http(conn, code_s, out, content_type="application/json")
                     return
 

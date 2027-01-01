@@ -522,6 +522,14 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "mp_friends", "value": "sisters"}
     if cmd in ("say", "broadcast", "mp"):
         return {"action": "mp_say", "text": arg}
+    if cmd in ("mesh", "skymesh", "p2p"):
+        return {"action": "skymesh_cmd", "sub": "mode", "arg": arg or "status"}
+    if cmd in ("join", "dial", "connect"):
+        return {"action": "skymesh_cmd", "sub": "join", "arg": arg}
+    if cmd in ("peers", "swarm"):
+        return {"action": "skymesh_cmd", "sub": "peers", "arg": arg}
+    if cmd in ("shareworld", "seedworld", "seed"):
+        return {"action": "skymesh_cmd", "sub": "shareworld", "arg": arg}
     if cmd in ("4dmars", "mars4d"):
         return {"action": "mars_4d_chain"}
     if cmd in ("dogfight", "bfm", "wvr", "bandits"):

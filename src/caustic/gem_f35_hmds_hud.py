@@ -2275,13 +2275,14 @@ def draw_f35_hmds_hud(
             _draw_obsidian_panel(tx - pw * 0.5, ty - 18.0, pw, 18.0, r=6.0, alpha=0.72, triad_top=False, accent_border=tcol, border_alpha=0.55)
             _txt(tx, ty - 6.0, lbl, 6.7, FROST if is_h else tcol, 0.96, bold=True, align="center")
 
-    # VTG v12.0 Shared Human + AI Multiplayer Commons & Custom World Status Pill (Bottom-Left above Formation Pill!)
+    # VTG v12.0 + v15.0 Shared Human + AI Multiplayer Commons & SkyMesh P2P Status Pill (Bottom-Left)
     if mp_info and not minimal_hud and w >= 960 and cam_mode != 13 and not (dogfight_info and dogfight_info.get("active")):
         mpd = dict(mp_info)
-        mp_w = 278.0
-        mp_h = 44.0
+        smd = mpd.get("skymesh") if isinstance(mpd.get("skymesh"), Mapping) else None
+        mp_w = 308.0 if smd else 278.0
+        mp_h = 58.0 if smd else 44.0
         mp_x = 18.0
-        mp_y = h - 278.0
+        mp_y = h - (292.0 if smd else 278.0)
         if sd_panel_bottom_y > 0.0:
             if formation_info and formation_info.get("active"):
                 mp_y = max(sd_panel_bottom_y + 8.0, h - mfd_h - mp_h - 74.0)
@@ -2301,12 +2302,28 @@ def draw_f35_hmds_hud(
         )
         _txt(
             mp_x + 11.0,
-            mp_y + 33.0,
-            f"{int(mpd.get('human_count', 0))} HUMANS · {int(mpd.get('ai_count', 0))} AI FRIENDS · /play/ · SHIFT+W WORLD",
-            6.6,
+            mp_y + 32.0,
+            f"{int(mpd.get('human_count', 0))} HUMANS · {int(mpd.get('ai_count', 0))} AI FRIENDS · /play/ · SHIFT+W",
+            6.5,
             FROST,
             0.90,
         )
+        if smd:
+            _sm_mode = str(smd.get("mode", "lan")).upper()
+            _sm_n = int(smd.get("peer_count", 1))
+            _sm_str = float(smd.get("mesh_strength_score", 0.0))
+            _sm_av = float(smd.get("availability_pct", 65.0))
+            _sm_sec = str(smd.get("sector_xy", "0,0"))
+            _sm_col = ROSE if _sm_mode == "GLOBAL" else CYAN
+            _txt(
+                mp_x + 11.0,
+                mp_y + 47.0,
+                f"SKYMESH {_sm_mode} · {_sm_n}P · STR {_sm_str:.0f}/100 · AVAIL {_sm_av:.1f}% · SEC {_sm_sec}",
+                6.3,
+                _sm_col,
+                0.94,
+                bold=True,
+            )
 
     # VTG v14.0 Michele Mouton Edge-of-Envelope Traction/Energy Circle + Fabrizia Pons Pace-Note HUD Card
     _fbw_law_now = str(((tac.get("fbw") or {}).get("law_mode")) or "") if tac else ""

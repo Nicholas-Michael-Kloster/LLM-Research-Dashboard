@@ -471,6 +471,7 @@ class SharedCosmosMultiplayerHub:
     ) -> None:
         self._lock = threading.RLock()
         self._limiter = TokenBucketLimiter()
+        self.skymesh: Any = None
         self._worlds_dir = worlds_dir or (Path.home() / ".local" / "share" / "gem-vtg" / "worlds")
         self._on_world_prop = on_world_prop
         self._on_world_switch = on_world_switch
@@ -725,6 +726,11 @@ class SharedCosmosMultiplayerHub:
                 self._on_world_prop(dict(rec))
             except Exception:
                 pass
+        if self.skymesh is not None and not str(peer_ip).startswith("skymesh:"):
+            try:
+                self.skymesh.send_crdt_build(dict(rec))
+            except Exception:
+                pass
         return {"ok": True, "build": rec, "total_builds": len(self._builds)}
 
     def switch_or_create_world(self, req: Mapping[str, Any], *, peer_ip: str = "127.0.0.1") -> dict[str, Any]:
@@ -914,6 +920,11 @@ class SharedCosmosMultiplayerHub:
 
     def step(self, dt: float) -> dict[str, Any]:
         """Advance smooth M47 Lissajous 3D flight for autonomous AI friends & prune stale remote peers."""
+        if self.skymesh is not None:
+            try:
+                self.skymesh.poll(max_packets=32)
+            except Exception:
+                pass
         dt_c = max(0.001, min(0.10, float(dt)))
         with self._lock:
             self._sim_time += dt_c
@@ -1080,6 +1091,7 @@ class SharedCosmosMultiplayerHub:
                 ],
                 "builds": list(self._builds.values()),
                 "chat": list(self._chat[-14:]),
+                "skymesh": (self.skymesh.hud_summary() if self.skymesh is not None else None),
                 "unclassified_public_sources_only": True,
                 "simulation_only": True,
                 **constitutional_metadata(),
