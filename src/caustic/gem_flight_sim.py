@@ -2052,6 +2052,7 @@ vec3 renderFlightDeck(vec2 uv) {
 
         float fog = 1.0 - exp(-tWater * 0.0145);
         col = mix(col, mix(skyHorizon, skyZenith, 0.26), clamp(fog, 0.0, 0.96));
+        col = mix(col, skyCol, smoothstep(maxDist * 0.64, maxDist * 0.98, tWater));
     } else if (hitTerrain) {
         sceneT = t;
         vec3 pos = ro + rd * t;
@@ -2108,6 +2109,7 @@ vec3 renderFlightDeck(vec2 uv) {
         float valleyMist = exp(-max(0.0, pos.y) * 1.40) * (1.0 - exp(-t * 0.030)) * 0.44;
         vec3 fogCol = mix(skyHorizon, skyZenith, 0.24) + sunCol * pow(max(dot(rd, sunDir), 0.0), 8.0) * 0.20;
         col = mix(col, fogCol, clamp(fog + valleyMist, 0.0, 0.97));
+        col = mix(col, skyCol, smoothstep(maxDist * 0.64, maxDist * 0.98, t));
     }
 
     vec4 clouds = raymarchClouds(ro, rd, sceneT, sunDir, sunCol, mix(skyHorizon, skyZenith, 0.45));
@@ -2404,9 +2406,12 @@ vec3 renderMarsLaunch(vec2 uv) {
             float oceanGlint = D_GGX(max(dot(waterN, Hw), 0.0), 0.14) * V_SmithGGX_Hammon(max(dot(waterN, -rd), 0.01), NoL, 0.14)
                              * coast * (1.0 - spaceFac * 0.8) * 0.82;
 
-            // Warm Raptor exhaust illumination on the Boca Chica concrete launch pad directly underneath!
+            // Warm Raptor exhaust illumination + delicate Boca Chica surf foam right along the shoreline!
             float padGlow = exp(-dot(pos.xz, pos.xz) * 0.18) * throttle * (1.0 - smoothstep(1.2, 4.5, altKm));
-            vec3 surf = albedo * sunCol * NoL * 0.85 + sunCol * oceanGlint + vec3(2.25, 1.10, 0.36) * padGlow * 1.65;
+            float surfLine = exp(-abs(coast - 0.50) * 14.0) * (0.45 + 0.55 * lowWave) * (1.0 - smoothstep(2.0, 10.0, altKm));
+            vec3 surf = albedo * sunCol * NoL * 0.85 + sunCol * oceanGlint
+                      + vec3(0.86, 0.90, 0.95) * surfLine * 0.34
+                      + vec3(2.25, 1.10, 0.36) * padGlow * 1.65;
 
             // Distant coastal cumulus clouds only at high altitude (zero giant blurry clouds under the pad!)
             float hiCloudMix = smoothstep(2.5, 16.0, altKm);
@@ -2417,10 +2422,11 @@ vec3 renderMarsLaunch(vec2 uv) {
                 surf = mix(surf, vec3(0.95, 0.94, 0.92) * (NoL * 1.12 + 0.14), cMask * 0.68);
             }
 
-            // Atmospheric coastal horizon haze smoothly melting Gulf into golden-sapphire sky
-            float horFog = 1.0 - exp(-tHit * mix(0.012, 0.002, spaceFac));
-            vec3 limbCol = mix(skyHor * 0.92, vec3(0.14, 0.54, 1.00) * 1.45, spaceFac);
-            surf = mix(surf, limbCol, clamp(horFog * 0.82 + pow(1.0 - max(dot(N, -rd), 0.0), 4.0) * 0.52, 0.0, 0.94));
+            // Seamless atmospheric coastal horizon haze dissolving Gulf cleanly into skyDay / orbital limb
+            float horFog = 1.0 - exp(-tHit * mix(0.014, 0.0022, spaceFac));
+            float grazing = pow(1.0 - max(dot(N, -rd), 0.0), 3.6);
+            vec3 limbCol = mix(skyDay, vec3(0.14, 0.54, 1.00) * 1.45, spaceFac);
+            surf = mix(surf, limbCol, clamp(horFog * 0.86 + grazing * 0.62, 0.0, 0.99));
             col = surf;
         }
     } else {
@@ -5800,7 +5806,7 @@ uniform vec4  u_hng_meta;       // x=site_kind(0..2), y=speaking_idx, z=voice_lv
 uniform vec4  u_hng_comp[3];       // xyz=companion pos, w=companion yaw
 uniform vec4  u_hng_comp_col[3];   // rgb=companion accent, w=is_speaking(0/1)
 uniform vec4  u_hng_comp_anim;     // xyz=companion walk speed [0..1], w=wave_back(0/1)
-// In-Game GEM-N World Studio Live Uniforms (VTG v5.6)
+// In-Game GEM-N World Studio Live Uniforms (VTG v5.7)
 uniform vec4  u_studio_acc1;       // xyz=primary triad RGB, w=star_brilliance
 uniform vec4  u_studio_acc2;       // xyz=secondary triad RGB, w=time_flow_mult
 uniform vec4  u_studio_atmo;       // x=sun_elev_off, y=aurora_mult, z=haze_mult, w=floor_wetness
@@ -5898,7 +5904,8 @@ vec3 sampleStarSky(vec3 rd) {
     if (h1 > 0.86) {
         vec2 jit = (vec2(hash12(c1 + 17.3), hash12(c1 + 41.7)) - 0.5) * 0.58;
         float d1 = length(f1 - jit);
-        float br = pow((h1 - 0.86) / 0.14, 3.2) * 2.2;
+        float twink = 0.86 + 0.14 * sin(u_time * (1.8 + 2.4 * hash12(c1 + 5.7)) + h1 * 62.8);
+        float br = pow((h1 - 0.86) / 0.14, 3.2) * 2.2 * twink;
         float core = exp(-d1 * d1 * 180.0);
         vec3 sCol = mix(vec3(0.68, 0.82, 1.0), vec3(1.0, 0.82, 0.64), hash12(c1 + 91.1));
         col += sCol * core * br;
@@ -6993,11 +7000,19 @@ vec3 renderWalkableHangout(vec2 uv) {
                 for (int ci = 0; ci < 3; ci++) {
                     float dC = length(pH.xz - u_hng_comp[ci].xz);
                     float spk = u_hng_comp_col[ci].w;
+                    float cSpdF = (ci == 0) ? u_hng_comp_anim.x : ((ci == 1) ? u_hng_comp_anim.y : u_hng_comp_anim.z);
                     float ringRad = 0.76 + spk * 0.22 * sin(u_time * 8.0);
                     float halo = smoothstep(0.12, 0.015, abs(dC - ringRad));
+                    // Living Companion Optical Footstep Ripples across wet basalt when walking over!
+                    float cStepRip = 0.0;
+                    if (cSpdF > 0.06) {
+                        float cCyc = fract(u_time * (0.95 + cSpdF * 1.05) + float(ci) * 0.31);
+                        float cRad = 0.42 + cCyc * (0.68 + 0.52 * cSpdF);
+                        cStepRip = smoothstep(0.08, 0.01, abs(dC - cRad)) * (1.0 - cCyc) * clamp(cSpdF, 0.0, 1.0) * 0.62;
+                    }
                     // Soft colored EVA floor bounce glow onto wet obsidian tiles beneath each companion!
                     float compBounce = exp(-dC * dC * 0.38) * (0.16 + 0.35 * wetMask * fresF) * (1.0 + 0.85 * spk);
-                    surf += u_hng_comp_col[ci].rgb * (halo * (0.35 + 1.55 * spk * max(0.4, u_hng_meta.z)) + compBounce * 0.38);
+                    surf += u_hng_comp_col[ci].rgb * (halo * (0.35 + 1.55 * spk * max(0.4, u_hng_meta.z)) + cStepRip + compBounce * 0.38);
                 }
                 col = surf;
             }
@@ -7083,7 +7098,9 @@ vec3 renderWalkableHangout(vec2 uv) {
                         : ((cCode < 1.5) ? vec3(0.28, 0.32, 0.42)
                         : ((cCode < 2.5) ? vec3(0.36, 0.82, 1.35) : vec3(1.32, 0.48, 0.92)));
                 float spC = D_GGX(ndh, 0.06) * V_SmithGGX_Hammon(ndv, ndl, 0.06) * ndl;
-                col = mix(cT * 0.14, reflEnv * cT, clamp(0.28 + 0.72 * fres, 0.0, 0.96)) + cT * 1.55 * spC;
+                float ccCanopy = D_GGX(ndh, 0.030) * V_SmithGGX_Hammon(ndv, ndl, 0.030) * ndl;
+                col = mix(cT * 0.14, reflEnv * cT, clamp(0.28 + 0.72 * fres, 0.0, 0.96))
+                    + cT * 1.45 * spC + vec3(1.15, 1.22, 1.38) * ccCanopy * 0.65;
             } else if (hitMat < 49.0) {
                 // Parked F-35X Customizable Idling Plasma Vector Nozzle Core!
                 vec3 eRgb = (u_studio_exhaust.w > 0.5) ? u_studio_exhaust.xyz : vec3(0.28, 0.82, 2.85);
@@ -7123,8 +7140,9 @@ vec3 renderWalkableHangout(vec2 uv) {
                     vec3 vT = (vCode < 0.5) ? vec3(0.45, 0.82, 1.35)
                             : ((vCode < 1.5) ? vec3(1.35, 1.05, 0.55)
                             : ((vCode < 2.5) ? vec3(0.22, 0.26, 0.34) : vec3(1.35, 0.52, 0.92)));
+                    float ccVisor = D_GGX(ndh, 0.034) * V_SmithGGX_Hammon(ndv, ndl, 0.034) * ndl;
                     col = mix(vT * 0.22, reflEnv * vT, clamp(0.35 + 0.65 * fres, 0.0, 0.96))
-                        + vT * 1.55 * pow(ndh, 96.0);
+                        + vT * 1.45 * pow(ndh, 96.0) + mix(acc1, vec3(1.25), 0.65) * ccVisor * 0.58;
                 } else {
                     col = mix(acc1, acc2, smoothstep(1.22, 1.50, pH.y)) * 2.15;
                 }
@@ -7142,8 +7160,9 @@ vec3 renderWalkableHangout(vec2 uv) {
                     col = suitBase * (skyAmb * 0.72 + vec3(1.18, 0.96, 0.84) * ndl * sh + fireCol * fireLit * 1.15) * ao
                         + vec3(1.0, 0.96, 0.92) * spC * 0.90 + reflEnv * fres * 0.35 + acc * fres * (0.40 + 0.95 * spk);
                 } else if (hitMat < 65.5) {
+                    float ccCompV = D_GGX(ndh, 0.034) * V_SmithGGX_Hammon(ndv, ndl, 0.034) * ndl;
                     col = mix(acc * 0.22, reflEnv * 0.85 + acc * 0.55, clamp(0.32 + 0.68 * fres, 0.0, 0.95))
-                        + vec3(1.5, 1.5, 1.6) * pow(ndh, 96.0);
+                        + vec3(1.45, 1.48, 1.60) * pow(ndh, 96.0) + mix(acc, vec3(1.30), 0.58) * ccCompV * 0.55;
                 } else {
                     col = acc * (1.85 + 2.4 * spk * max(0.35, u_hng_meta.z));
                 }
@@ -9449,6 +9468,14 @@ class GemFlightSimulatorView:
         self._follow_btn.connect("clicked", lambda *_: self.toggle_hangout_follow())
         self._ctx_hangout.pack_start(self._follow_btn, False, False, 0)
 
+        self._gather_btn = Gtk.Button(label="Squad (F8)")
+        self._gather_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._gather_btn.set_can_focus(False)
+        self._gather_btn.get_style_context().add_class("gem-flt-chip")
+        self._gather_btn.set_tooltip_text("Gather all 3 companions into a live semi-circular hangout arc beside you (Key: F8 / /gather)")
+        self._gather_btn.connect("clicked", lambda *_: self.toggle_hangout_gather())
+        self._ctx_hangout.pack_start(self._gather_btn, False, False, 0)
+
         # 2B. Solar & Mars Context Group (Modes 4..8)
         self._ctx_solar = _make_ctx_group()
         self._solar_dest_btns: dict[str, Any] = {}
@@ -10303,6 +10330,15 @@ class GemFlightSimulatorView:
             else:
                 ctx.remove_class("gem-flt-chip-active")
                 btn.set_label("Follow (F7)")
+        gbtn = getattr(self, "_gather_btn", None)
+        if gbtn is not None:
+            gctx = gbtn.get_style_context()
+            if self._hangout_sim.companion_gather:
+                gctx.add_class("gem-flt-chip-active")
+                gbtn.set_label("Squad: ON")
+            else:
+                gctx.remove_class("gem-flt-chip-active")
+                gbtn.set_label("Squad (F8)")
         self._audio.synth.trigger_event("copilot_comms")
         self._comms_hub.post_system_notice(
             "Antigravity (AG-2) walking beside you in wingman formation (F7 or /follow to toggle)."
@@ -10322,12 +10358,26 @@ class GemFlightSimulatorView:
         btn = getattr(self, "_follow_btn", None)
         if btn is not None:
             ctx = btn.get_style_context()
-            if on or self._hangout_sim.companion_follow:
+            if self._hangout_sim.companion_follow:
                 ctx.add_class("gem-flt-chip-active")
-                btn.set_label("Squad: ON" if on else "Follow: ON")
+                btn.set_label("Follow: ON")
             else:
                 ctx.remove_class("gem-flt-chip-active")
                 btn.set_label("Follow (F7)")
+        gbtn = getattr(self, "_gather_btn", None)
+        if gbtn is not None:
+            gctx = gbtn.get_style_context()
+            if on:
+                gctx.add_class("gem-flt-chip-active")
+                gbtn.set_label("Squad: ON")
+            else:
+                gctx.remove_class("gem-flt-chip-active")
+                gbtn.set_label("Squad (F8)")
+        self._comms_hub.post_system_notice(
+            "All 3 companions gathering into semi-circular hangout formation beside you (F8 or /gather to release)."
+            if on
+            else "Squad returning to promenade observatory stations."
+        )
         self._audio.synth.trigger_event("studio_preset" if on else "copilot_comms")
         self._gl_area.queue_render()
         self._invalidate_hud(full=True)
@@ -12287,6 +12337,9 @@ class GemFlightSimulatorView:
         if kv == Gdk.KEY_F7:
             self.toggle_hangout_follow()
             return True
+        if kv == Gdk.KEY_F8:
+            self.toggle_hangout_gather()
+            return True
         if kv == Gdk.KEY_F12:
             shift_held = bool(int(getattr(ev, "state", 0)) & int(Gdk.ModifierType.SHIFT_MASK))
             self.capture_photo_mode(hide_hud=shift_held)
@@ -13394,6 +13447,7 @@ def launch_gem_flight_simulator(
     f35_chase: bool = True,
     cinematic_tour: bool = False,
     companion_follow: bool = False,
+    companion_gather: bool = False,
     studio_preset: str = "",
     enable_voice_tts: bool = True,
     width: int = 1600,
@@ -13418,7 +13472,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v5.6 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v5.7 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
@@ -13458,6 +13512,8 @@ def launch_gem_flight_simulator(
         view.toggle_hangout_tour(True)
     if companion_follow and mode == "hangout_walk":
         view.toggle_hangout_follow(True)
+    if companion_gather and mode == "hangout_walk":
+        view.toggle_hangout_gather(True)
 
     win.add(view.widget)
 

@@ -1545,10 +1545,10 @@ def test_vtg_v55_coastal_galleries_spatial_footsteps_and_mood_commands() -> None
     from caustic.gem_vtg_comms import parse_comms_slash_command
     from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
 
-    # 1. Verify VTG v5.5/v5.6 GLSL shader features (FXAA 3.11 HDR AA, coastal foam, observatory galleries,
+    # 1. Verify VTG v5.5/v5.6/v5.7 GLSL shader features (FXAA 3.11 HDR AA, coastal foam, observatory galleries,
     #    airlock collar, floor bounce glow, horizon mist dissolve, zenith meridian, time-flow stardust)
-    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "exhBounce", "compBounce", "merRing", "VTG v5.6"):
-        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.6 hangout shader marker {marker}"
+    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "exhBounce", "compBounce", "merRing", "VTG v5.7"):
+        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.7 hangout shader marker {marker}"
     for marker in ("fxaaLuma", "edgeMask", "rgbA", "rgbB"):
         assert marker in POST_FRAG_GLSL, f"missing FXAA 3.11 marker {marker}"
     assert "vec3 skyBg = col;" in PLANETARY_FRAG_GLSL
@@ -1590,6 +1590,31 @@ def test_vtg_v55_coastal_galleries_spatial_footsteps_and_mood_commands() -> None
     assert "toggle_gather" in _ALLOWED_PHONE_ACTIONS
     html_p = render_phone_controller_html("testtok56")
     assert "toggle_gather" in html_p and "solar_toggle_cern" in html_p
+
+
+def test_vtg_v57_midnight_clearcoat_footstep_ripples_horizon_and_gather_cli() -> None:
+    from caustic.cli import build_parser
+    from caustic.gem_flight_sim import HANGOUT_FRAG_GLSL, PLANETARY_FRAG_GLSL
+    from caustic.gem_vtg_comms import _sanitize_comms_text
+
+    # 1. VTG v5.7 Midnight Masterpiece optical shader markers
+    for marker in ("cStepRip", "ccCanopy", "ccVisor", "ccCompV", "twink"):
+        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.7 hangout optical marker {marker}"
+    for marker in ("surfLine", "smoothstep(maxDist * 0.64, maxDist * 0.98, tWater)", "smoothstep(maxDist * 0.64, maxDist * 0.98, t)"):
+        assert marker in PLANETARY_FRAG_GLSL, f"missing VTG v5.7 planetary seamless horizon/surf marker {marker}"
+
+    # 2. CLI --gather flag & default parsing
+    p = build_parser()
+    ns = p.parse_args(["flight-sim", "--mode", "hangout_walk", "--gather", "--tour", "--preset", "midnight_obsidian"])
+    assert ns.gather is True
+    assert ns.tour is True
+    assert ns.preset == "midnight_obsidian"
+
+    # 3. Comms text sanitizer removes U+2014 em dashes and U+2013 en dashes cleanly
+    san = _sanitize_comms_text("TRAPPIST-1 e\u2014twilight coast \u2013 ready!")
+    assert "\u2014" not in san and "\u2013" not in san
+    assert "TRAPPIST-1 e" in san
+
 
 
 
