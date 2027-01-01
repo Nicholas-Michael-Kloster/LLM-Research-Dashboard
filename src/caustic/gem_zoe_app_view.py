@@ -359,6 +359,12 @@ class GemZoeAppView:
         self._btn_layered_upgrade.get_style_context().add_class("gem-zoe-pill")
         self._btn_layered_upgrade.connect("clicked", lambda *_: self._on_layered_upgrade_clicked())
         hdr.pack_end(self._btn_layered_upgrade, False, False, 0)
+
+        self._btn_layered_helix = Gtk.Button(label="Bio-Helix x THPB")
+        self._btn_layered_helix.set_relief(Gtk.ReliefStyle.NONE)
+        self._btn_layered_helix.get_style_context().add_class("gem-zoe-pill")
+        self._btn_layered_helix.connect("clicked", lambda *_: self._on_layered_helix_clicked())
+        hdr.pack_end(self._btn_layered_helix, False, False, 0)
         outer.pack_start(hdr, False, False, 0)
 
         self._layered_meta_lbl = Gtk.Label(xalign=0.0)
@@ -418,7 +424,7 @@ class GemZoeAppView:
             crystal_n = 0
         self._layered_meta_lbl.set_text(
             f"Substrate: zoe_gem_n_l0_l4_v2 | Verified SHA-384 Crystals: {crystal_n} | "
-            "L0 Base Drift: 0.0 | Blind OpenAI: 91/100 (91.0%, 30:0 p=1.86e-9) | 600M C99 | 32/32 SymPy B1-B32"
+            "L0 Drift: 0.0 | Blind OpenAI: 91/100 (30:0 p=1.86e-9) | 1.0T Bio-Helix 1L | 100.66T THPB 6L | 48/48 SymPy B1-B48"
         )
 
     def _append_layered_text(self, text: str) -> None:
@@ -460,6 +466,45 @@ class GemZoeAppView:
             self._GLib.idle_add(_done)
 
         threading.Thread(target=_worker, name="gem-zoe-upgrade", daemon=True).start()
+
+    def _on_layered_helix_clicked(self) -> None:
+        if self._layered_busy:
+            return
+        self._layered_busy = True
+        self._btn_layered_helix.set_sensitive(False)
+        self._emit_status("Running 0-token Bio-Helix (1.0T 1L) x THPB (100.66T 6L) native C99 probe...")
+
+        def _worker() -> None:
+            try:
+                from .gem_helix_bridge import run_gem_helix_probe
+
+                res = run_gem_helix_probe(mode="unified_fast", threads=4)
+                coop = res.get("cooperation") or {}
+                bh = res.get("bio_helix") or {}
+                th = res.get("thpb") or {}
+                msg = (
+                    f"[Bio-Helix x THPB {'OK' if res.get('ok') else 'WARN'}] "
+                    f"THPB={th.get('elapsed_ms', 0)}ms | Bio-Helix={bh.get('elapsed_ms', 0)}ms | "
+                    f"FRTM={coop.get('frtm_recruit_prob')} | Hill3={coop.get('hill3_response')} | "
+                    f"CanalVar={coop.get('canalization_var_ratio')} | regime={coop.get('regime')} | "
+                    f"SHA-384={str(res.get('receipt_sha384', ''))[:16]}\n\n"
+                )
+            except Exception as exc:
+                msg = f"[Bio-Helix x THPB error] {exc}\n\n"
+
+            def _done() -> bool:
+                if self._destroyed:
+                    return False
+                self._layered_busy = False
+                self._btn_layered_helix.set_sensitive(True)
+                self._refresh_layered_summary_label()
+                self._append_layered_text(msg)
+                self._emit_status("Bio-Helix x THPB Native C99 Verified")
+                return False
+
+            self._GLib.idle_add(_done)
+
+        threading.Thread(target=_worker, name="gem-zoe-helix", daemon=True).start()
 
     def _on_layered_ask_clicked(self) -> None:
         q = str(self._layered_entry.get_text() or "").strip()

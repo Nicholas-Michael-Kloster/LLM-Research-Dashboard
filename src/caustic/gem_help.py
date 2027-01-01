@@ -2193,6 +2193,53 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
         ),
         see_also=("atari-blitter-hw", "gemdos-pexec-argv", "xhdi-unixmode-desktopinf", "creative-and-kernel-studios"),
     ),
+    HelpTopic(
+        id="trillion-helix-bio-helix",
+        category_id="diagnostics",
+        title="Trillion Helix Performance Braiding (THPB) x Bio-Helix",
+        summary="Unified Cycles 25-27: 100.66T 6-layer braided Monarch-CSK4 (F19) and 1.0T spliced Radix-8 cooperative Bio-Helix in 1 layer (F20, B1-B48).",
+        topic_type="concept",
+        launch_app_id="zoe",
+        lead=(
+            "Explains how GEM and Zoe unify Trillion Helix Performance Braiding (THPB) and "
+            "Bio-Helix into a zero-cloud-token freestanding C99 AVX-512F + SymPy B1-B48 substrate "
+            "that fits inside 500.25 MiB of resident RAM with strict L0 germline immutability."
+        ),
+        aliases=(
+            "helix", "thpb", "bio-helix", "bio helix", "braiding", "radix-8", "monarch",
+            "kronecker", "bonabeau", "frtm", "hill", "lateral inhibition", "canalization",
+            "f19", "f20", "b37", "b48", "100t", "10t", "1t", "splicing", "drosophila",
+        ),
+        sections=(
+            HelpSection(
+                heading="Unified Architecture (Cycles 25-27)",
+                table=HelpTable(
+                    headers=("Cycle / Engine", "Virtual Capacity", "Key Invariant & Measured Proof"),
+                    rows=(
+                        ("Cycle 25 Kronecker-CSK4", "1B -> 1T -> 10T params (16B XMM)", "B37-B40: 10.0T live ops in 48.82s (0.205 TParams/s), 0.000e+00 scalar parity"),
+                        ("Cycle 26 THPB (Braided)", "16.78T 1L -> 100.66T 6L", "B41-B44 & F19 closure: 91.55% -> 0.000e+00 cross-block error; T=sqrt(d) universal"),
+                        ("Cycle 27 Bio-Helix (1L)", "1,000^4 = 1.0T experts in 1 layer", "B45-B48 & F20: 500.25 MiB RAM, 512 KiB L2, 128x FLOP cut, 10.07T ops in 21.84s"),
+                    ),
+                ),
+            ),
+            HelpSection(
+                heading="Biomimetic Cooperative Control (0 Cloud Tokens)",
+                bullets=(
+                    "Alternative-Splicing Radix-8 Butterfly (Drosophila Dscam1): selects 4 exon modules from 4 x 1,000 = 4,000 pools to instantiate 1,000^4 = 1.0 Trillion distinct 4096-wide orthogonal experts inside ONE layer.",
+                    "Bonabeau FRTM + Hill Cooperativity (n_H=3): recruits quaternary helper ensembles with exact inflection s* = 2^(-1/3) K and Lipschitz constant L_H = 2^(4/3)/(3K) so feedback gain stays strictly bounded below G_crit = 1/L_H.",
+                    "Divisive Lateral Inhibition & Genetic Canalization: suppresses duplicate clones via positive cosine penalty and cuts independent variance to 1/m (0.25 at m=4; 0.3333 under single-helper knockout).",
+                    "Counterexample F20 Honesty: flags correlated peer collapse (rho -> 1 destroys the 1/m variance gain) and supercritical Hill chatter (G * L_H >= 1) automatically.",
+                    "Run from CLI via `gem-dashboard helix --json`, `gem-dashboard bio-helix --mode cooperation --json`, or MCP tool `gem_helix_probe`.",
+                ),
+            ),
+        ),
+        see_also=(
+            "distributional-geometry-overview",
+            "halbwachs-synchronous-controller",
+            "mcp-server-and-cross-platform",
+            "cli-command-reference",
+        ),
+    ),
 )
 
 # ---------------------------------------------------------------------------

@@ -4981,7 +4981,100 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument("--screenshot", default="", help="Capture composite GPU + Glass-Cockpit HUD PNG to path and exit.")
     st_flt.add_argument("--delay-ms", type=int, default=1500, help="Delay before --screenshot capture.")
     st_flt.add_argument("--json", action="store_true")
+
+    st_hlx = sub.add_parser(
+        "helix",
+        help="Run zero-token Unified Trillion Helix Performance Braiding (THPB) x Bio-Helix probe.",
+    )
+    st_hlx.add_argument(
+        "--mode",
+        default="unified_fast",
+        choices=["status", "cooperation", "thpb", "bio_helix", "unified_fast", "unified_full"],
+        help="Unified Helix execution mode.",
+    )
+    st_hlx.add_argument("--status", action="store_true", help="Shortcut for --mode status.")
+    st_hlx.add_argument("--layers", type=int, default=1, help="THPB braided layers (1..6).")
+    st_hlx.add_argument("--e-stage", type=int, default=100, help="Experts per stage (2..1000).")
+    st_hlx.add_argument("--sweep", type=int, default=256, help="Sweep expert count.")
+    st_hlx.add_argument("--threads", type=int, default=4, help="POSIX worker threads (1..8).")
+    st_hlx.add_argument("--skip-oracle", action="store_true", help="Skip dense reference oracle.")
+    st_hlx.add_argument("--json", action="store_true")
+
+    st_bh = sub.add_parser(
+        "bio-helix",
+        help="Run zero-token Bio-Helix (1,000^4 = 1.0T spliced Radix-8 experts in 1 layer) or FRTM/Hill cooperation gate.",
+    )
+    st_bh.add_argument(
+        "--mode",
+        default="bio_helix",
+        choices=["bio_helix", "cooperation", "status", "unified_fast", "unified_full"],
+        help="Bio-Helix execution mode.",
+    )
+    st_bh.add_argument("--e-stage", type=int, default=1000, help="Exon variants per stage (2..1000).")
+    st_bh.add_argument("--sweep", type=int, default=256, help="Sweep expert count.")
+    st_bh.add_argument("--threads", type=int, default=4, help="POSIX worker threads (1..8).")
+    st_bh.add_argument("--skip-oracle", action="store_true", help="Skip dense reference oracle.")
+    st_bh.add_argument("--stimulus", type=float, default=12.0, help="Bonabeau FRTM stimulus S.")
+    st_bh.add_argument("--theta", type=float, default=2.0, help="Bonabeau FRTM threshold theta.")
+    st_bh.add_argument("--hill-s", type=float, default=0.90, help="Hill cooperativity input s.")
+    st_bh.add_argument("--hill-k", type=float, default=0.50, help="Hill half-saturation K.")
+    st_bh.add_argument("--error-corr-rho", type=float, default=0.0, help="Peer error correlation rho (F20 check).")
+    st_bh.add_argument("--loop-gain", type=float, default=0.50, help="Feedback loop gain G (F20 chatter check).")
+    st_bh.add_argument("--json", action="store_true")
     return ap
+
+
+def cmd_helix(args: argparse.Namespace) -> int:
+    from .gem_helix_bridge import run_gem_helix_probe
+
+    mode = "status" if getattr(args, "status", False) else str(getattr(args, "mode", "unified_fast"))
+    res = run_gem_helix_probe(
+        mode=mode,
+        layers=int(getattr(args, "layers", 1)),
+        e_stage=int(getattr(args, "e_stage", 100)),
+        sweep=int(getattr(args, "sweep", 256)),
+        threads=int(getattr(args, "threads", 4)),
+        skip_oracle=bool(getattr(args, "skip_oracle", False)),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+    else:
+        print(
+            f"[GEM Helix] mode={mode} ok={res.get('ok')} "
+            f"arch='{res.get('architecture_name', 'THPB x Bio-Helix')}' "
+            f"sha384={str(res.get('receipt_sha384', ''))[:16]}"
+        )
+    return 0 if res.get("ok") else 1
+
+
+def cmd_bio_helix(args: argparse.Namespace) -> int:
+    from .gem_helix_bridge import run_gem_helix_probe
+
+    mode = str(getattr(args, "mode", "bio_helix"))
+    coop_kwargs = {
+        "stimulus": float(getattr(args, "stimulus", 12.0)),
+        "theta": float(getattr(args, "theta", 2.0)),
+        "hill_s": float(getattr(args, "hill_s", 0.90)),
+        "hill_k": float(getattr(args, "hill_k", 0.50)),
+        "error_corr_rho": float(getattr(args, "error_corr_rho", 0.0)),
+        "loop_gain": float(getattr(args, "loop_gain", 0.50)),
+    }
+    res = run_gem_helix_probe(
+        mode=mode,
+        e_stage=int(getattr(args, "e_stage", 1000)),
+        sweep=int(getattr(args, "sweep", 256)),
+        threads=int(getattr(args, "threads", 4)),
+        skip_oracle=bool(getattr(args, "skip_oracle", False)),
+        cooperation_kwargs=coop_kwargs,
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+    else:
+        print(
+            f"[GEM Bio-Helix] mode={mode} ok={res.get('ok')} "
+            f"regime={res.get('regime', res.get('cooperation', {}).get('regime', 'VERIFIED'))}"
+        )
+    return 0 if res.get("ok") else 1
 
 
 def cmd_systat(args: argparse.Namespace) -> int:
@@ -10308,6 +10401,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "sanctuary": cmd_sanctuary,
         "computer": cmd_computer,
         "flight-sim": cmd_flight_sim,
+        "helix": cmd_helix,
+        "bio-helix": cmd_bio_helix,
     }[args.cmd](args)
 
 

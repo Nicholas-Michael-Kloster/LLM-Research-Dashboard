@@ -1,0 +1,26 @@
+# Standalone Makefile for Trillion Helix Performance Braiding (THPB) + Bio-Helix C99 Kernels
+# Kept isolated from native/c99/Makefile to preserve concurrent worktree modularity.
+
+CC ?= gcc
+AVX512_ISA_FLAGS ?= -mavx512f -mfma -msse4.2
+LDFLAGS ?= -lm
+CACHE_DIR ?= $(HOME)/.cache/zoe_edge
+
+.PHONY: all scale10t ltb biohelix
+
+all: scale10t ltb biohelix
+
+scale10t:
+	mkdir -p $(CACHE_DIR)
+	$(CC) -O3 -std=c99 -Wall -Wextra -Werror -pthread $(AVX512_ISA_FLAGS) -I. zoe_10t_kronecker_moe.c test_zoe_10t_kronecker_moe.c $(LDFLAGS) -o $(CACHE_DIR)/zoe_10t_engine
+	$(CC) -O3 -std=c99 -Wall -Wextra -Werror -pthread -I. zoe_10t_kronecker_moe.c test_zoe_10t_kronecker_moe.c $(LDFLAGS) -o $(CACHE_DIR)/zoe_10t_engine_scalar
+
+ltb:
+	mkdir -p $(CACHE_DIR)
+	$(CC) -O3 -std=c99 -Wall -Wextra -Werror -pthread $(AVX512_ISA_FLAGS) -I. zoe_ltb_braided_moe.c test_zoe_ltb_braided_moe.c $(LDFLAGS) -o $(CACHE_DIR)/zoe_ltb_engine
+	$(CC) -O3 -std=c99 -Wall -Wextra -Werror -pthread -I. zoe_ltb_braided_moe.c test_zoe_ltb_braided_moe.c $(LDFLAGS) -o $(CACHE_DIR)/zoe_ltb_engine_scalar
+
+biohelix:
+	mkdir -p $(CACHE_DIR)
+	$(CC) -O3 -std=c99 -Wall -Wextra -Werror -pthread $(AVX512_ISA_FLAGS) -I. zoe_bio_helix.c test_zoe_bio_helix.c $(LDFLAGS) -o $(CACHE_DIR)/zoe_bio_helix
+	$(CC) -O3 -std=c99 -Wall -Wextra -Werror -pthread -I. zoe_bio_helix.c test_zoe_bio_helix.c $(LDFLAGS) -o $(CACHE_DIR)/zoe_bio_helix_scalar

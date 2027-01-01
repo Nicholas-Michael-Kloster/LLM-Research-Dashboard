@@ -585,6 +585,27 @@ def _tool_gem_computer_inbox(args: Mapping[str, Any]) -> dict[str, Any]:
     return {"live_wallpaper": False, **k.dispatch_verb(verb, params)}
 
 
+def _tool_gem_helix_probe(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_helix_bridge import run_gem_helix_probe
+
+    mode = str(args.get("mode") or "status").strip().lower()
+    layers = int(args.get("layers", 1))
+    e_stage = int(args.get("e_stage", 8 if mode == "unified_fast" else 100))
+    sweep = int(args.get("sweep", 256))
+    threads = int(args.get("threads", 4))
+    skip_oracle = bool(args.get("skip_oracle", False))
+    coop_kwargs = args.get("cooperation") if isinstance(args.get("cooperation"), Mapping) else None
+    return run_gem_helix_probe(
+        mode=mode,
+        layers=layers,
+        e_stage=e_stage,
+        sweep=sweep,
+        threads=threads,
+        skip_oracle=skip_oracle,
+        cooperation_kwargs=dict(coop_kwargs) if coop_kwargs else None,
+    )
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -969,6 +990,31 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_computer_inbox,
+    },
+    {
+        "name": "gem_helix_probe",
+        "description": "Zero-cloud-token Unified Trillion Helix Performance Braiding (THPB, 16.78T 1L / 100.66T 6L, F19) x Bio-Helix (1,000^4 = 1.0T spliced Radix-8 experts in 1 layer, Bonabeau FRTM, Hill n_H=3, Divisive Lateral Inhibition, F20) native C99 & cooperation probe.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": "string",
+                    "enum": ["status", "cooperation", "thpb", "bio_helix", "unified_fast", "unified_full"],
+                    "default": "status",
+                },
+                "layers": {"type": "integer", "minimum": 1, "maximum": 6, "default": 1},
+                "e_stage": {"type": "integer", "minimum": 2, "maximum": 1000, "default": 100},
+                "sweep": {"type": "integer", "minimum": 16, "maximum": 100000, "default": 256},
+                "threads": {"type": "integer", "minimum": 1, "maximum": 8, "default": 4},
+                "skip_oracle": {"type": "boolean", "default": False},
+                "cooperation": {
+                    "type": "object",
+                    "description": "Optional Bonabeau FRTM / Hill n_H=3 / Lateral Inhibition / F20 parameters.",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_helix_probe,
     },
 ]
 

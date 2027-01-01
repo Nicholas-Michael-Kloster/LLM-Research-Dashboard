@@ -511,6 +511,22 @@ def read_local_ai_runtime(*, timeout: float = 0.22) -> dict[str, Any]:
     if isinstance(eco, dict) and eco.get("ok"):
         zoe_arch = str(eco.get("architecture") or "Nuclide 4-Layer Stack")
 
+    helix_ready = False
+    helix_arch = "Trillion Helix Performance Braiding x Bio-Helix"
+    hlx = _http_get_json("http://127.0.0.1:8770/api/zoe/helix/unified/status", timeout=timeout)
+    if isinstance(hlx, dict) and hlx.get("ok"):
+        helix_ready = bool(hlx.get("all_engines_ready", True))
+        helix_arch = str(hlx.get("architecture_name") or helix_arch)
+    else:
+        try:
+            from .gem_helix_bridge import build_gem_helix_status
+
+            st = build_gem_helix_status()
+            helix_ready = bool(st.get("all_engines_ready", False))
+            helix_arch = str(st.get("architecture_name") or helix_arch)
+        except Exception:
+            helix_ready = False
+
     active_label = (
         ollama_models[0]
         if ollama_models
@@ -525,6 +541,8 @@ def read_local_ai_runtime(*, timeout: float = 0.22) -> dict[str, Any]:
         "qwen25_online": qwen25_ok,
         "qwen25_model": qwen25_model,
         "zoe_architecture": zoe_arch,
+        "helix_unified_ready": helix_ready,
+        "helix_architecture": helix_arch,
     }
 
 
