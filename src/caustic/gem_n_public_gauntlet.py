@@ -538,17 +538,77 @@ def build_humaneval_prompt(prompt_text: str, *, repair_feedback: str = "") -> st
 
 
 def assemble_humaneval_program(prompt_text: str, entry_point: str, response_text: str) -> str:
-    """Safely assemble a runnable Python module from a HumanEval prompt + model response."""
+    """Safely assemble a runnable Python module from a HumanEval prompt + model response.
+
+    Zero-oracle AST-preserving invariants:
+      1. Preserves ALL prompt preamble statements prior to `def <entry_point>(` (imports,
+         constants, AND helper functions such as `encode_cyclic`, `poly`, `is_palindrome`,
+         deduplicating any helper already re-defined by the model).
+      2. Handles both closed and truncated/unclosed markdown fences and strips stray bare
+         `python` / `py` header lines that otherwise cause `NameError: name 'python'`.
+    """
     text = str(response_text or "")
     fenced = re.findall(r"```(?:python|py)?\s*\n(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
-    code = fenced[-1].strip() if fenced else text.strip()
 
-    # Keep top-level imports from prompt_text (e.g. `from typing import List, Tuple`)
-    header_imports = [
-        ln for ln in prompt_text.splitlines()
-        if ln.startswith("import ") or ln.startswith("from ")
-    ]
-    header_block = "\n".join(header_imports) + ("\n\n" if header_imports else "")
+    def _clean_block(raw: str) -> str:
+        s = raw.strip()
+        s = re.sub(r"^```(?:python|py)?\s*\n?", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\n?```\s*$", "", s)
+        s = re.sub(r"^(?:python|py)\s*\n", "", s, flags=re.IGNORECASE)
+        return s.strip()
+
+    code = ""
+    if fenced:
+        # Prefer the last fenced block that parses cleanly and defines entry_point
+        def_pat = re.compile(rf"(?m)^def\s+{re.escape(entry_point)}\s*\(")
+        for blk in reversed(fenced):
+            cand = _clean_block(blk)
+            if def_pat.search(cand):
+                try:
+                    ast.parse(cand)
+                    code = cand
+                    break
+                except SyntaxError:
+                    if not code:
+                        code = cand
+        if not code:
+            code = _clean_block(fenced[-1])
+    else:
+        # Handle unclosed opening fence ```python\n...
+        m_open = re.search(r"```(?:python|py)?\s*\n(.*)", text, flags=re.DOTALL | re.IGNORECASE)
+        code = _clean_block(m_open.group(1) if m_open else text)
+
+    # Extract full prompt preamble BEFORE `def <entry_point>(` (imports + helper functions!)
+    entry_m = re.search(rf"(?m)^def\s+{re.escape(entry_point)}\s*\(", prompt_text)
+    raw_preamble = prompt_text[: entry_m.start()].rstrip() if entry_m else ""
+    if raw_preamble:
+        # Deduplicate any helper `def <name>(` already re-defined in `code`
+        code_defs = set(re.findall(r"(?m)^def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", code))
+        if code_defs:
+            try:
+                p_tree = ast.parse(raw_preamble)
+                p_lines = raw_preamble.splitlines()
+                kept_chunks: list[str] = []
+                for node in p_tree.body:
+                    if isinstance(node, ast.FunctionDef) and node.name in code_defs:
+                        continue
+                    seg = "\n".join(p_lines[node.lineno - 1 : node.end_lineno])
+                    kept_chunks.append(seg)
+                header_block = ("\n\n".join(kept_chunks) + "\n\n") if kept_chunks else ""
+            except SyntaxError:
+                header_imports = [
+                    ln for ln in prompt_text.splitlines()
+                    if ln.startswith("import ") or ln.startswith("from ")
+                ]
+                header_block = "\n".join(header_imports) + ("\n\n" if header_imports else "")
+        else:
+            header_block = raw_preamble + "\n\n"
+    else:
+        header_imports = [
+            ln for ln in prompt_text.splitlines()
+            if ln.startswith("import ") or ln.startswith("from ")
+        ]
+        header_block = "\n".join(header_imports) + ("\n\n" if header_imports else "")
 
     if re.search(rf"(?m)^def\s+{re.escape(entry_point)}\s*\(", code):
         return f"{header_block}{code}\n"

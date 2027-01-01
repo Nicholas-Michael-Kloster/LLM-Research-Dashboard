@@ -97,6 +97,7 @@ class ResumableWaveCache:
         self._records: dict[str, dict[str, Any]] = {}
         self.cache_hits = 0
         self.live_calls = 0
+        self._last_model_tag = ""
         self._load()
 
     def _load(self) -> None:
@@ -134,13 +135,40 @@ class ResumableWaveCache:
         if self.inner_query_fn is not None:
             res = dict(self.inner_query_fn(model_tag, prompt, tag_id, num_predict))
         else:
-            res = query_ollama_warm(
-                model_tag,
-                prompt,
-                num_predict=num_predict,
-                temperature=0.0,
-                ollama_base=self.ollama_base,
-            )
+            if self._last_model_tag and self._last_model_tag != str(model_tag):
+                try:
+                    import urllib.request as _ureq
+                    _ev_body = json.dumps({"model": self._last_model_tag, "keep_alive": 0}).encode("utf-8")
+                    _ev_req = _ureq.Request(
+                        f"{self.ollama_base.rstrip('/')}/api/generate",
+                        data=_ev_body,
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with _ureq.urlopen(_ev_req, timeout=15.0):
+                        pass
+                except Exception:
+                    pass
+            self._last_model_tag = str(model_tag)
+            last_exc: Exception | None = None
+            res = {}
+            for _attempt in range(2):
+                try:
+                    res = query_ollama_warm(
+                        model_tag,
+                        prompt,
+                        num_predict=num_predict,
+                        temperature=0.0,
+                        timeout=300.0,
+                        ollama_base=self.ollama_base,
+                    )
+                    last_exc = None
+                    break
+                except (TimeoutError, OSError) as exc:
+                    last_exc = exc
+                    time.sleep(2.0)
+            if last_exc is not None:
+                raise last_exc
         self.live_calls += 1
         entry = {
             "key": key,

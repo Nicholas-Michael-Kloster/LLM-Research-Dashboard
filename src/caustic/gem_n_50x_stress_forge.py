@@ -920,17 +920,18 @@ def render_cycle13_vdi_4backends(
         eng.vsf_color(hnd, 1 if mono else 4)
         eng.v_bar(hnd, 16, 12, width - 16, 46)
         eng.vst_color(hnd, 0)
-        eng.v_gtext(hnd, 24, 34, f"NUCLIDE RESEARCH ||| GEM-N SCALE-TO-BREAK FORGE (UP TO {rmax['n_instances']} OS PIDS / {rmax['total_c99_gem_n_cells']} CELLS)")
+        eng.v_gtext(hnd, 24, 34, f"NUCLIDE RESEARCH ||| GEM-N SCALE-TO-BREAK FORGE (UP TO {rmax.get('n_instances', 0)} OS PIDS / {rmax.get('total_c99_gem_n_cells', 0)} CELLS)")
 
         eng.vsl_color(hnd, ink)
         eng.v_pline(hnd, [(16, 54), (width - 16, 54)])
         eng.vst_color(hnd, ink)
+        acc_curve = rmax.get("global_accuracy_curve") or [0]
         eng.v_gtext(
             hnd,
             22,
             72,
-            f"MAX LIVE: {rmax['n_instances']} PIDS ({rmax['total_c99_gem_n_cells']} CELLS) | "
-            f"ACC: {rmax['global_accuracy_curve'][-1]}/{rmax['global_total_items']} | V->0 | "
+            f"MAX LIVE: {rmax.get('n_instances', 0)} PIDS ({rmax.get('total_c99_gem_n_cells', 0)} CELLS) | "
+            f"ACC: {acc_curve[-1]}/{rmax.get('global_total_items', 0)} | V->0 | "
             f"PEAK FDs: {rmax.get('peak_conductor_fds', 0)} (O(1)) | L0 DRIFT: 0.0",
         )
 
@@ -946,7 +947,7 @@ def render_cycle13_vdi_4backends(
         left_lines = [
             f"WALL 1: C99 AES 8-SLOT OVERFLOW",
             f"  NAIVE: {w1['naive_registered']}/50 OK (FAILS AT SESSION #{w1['first_failure_session']})",
-            f"  FIXED: {rmax['aes_multiplexed']['ipc_verified']}/{rmax['n_instances']} IPC ({rmax['aes_multiplexed']['waves_executed']} MP/M WAVES)",
+            f"  FIXED: {(rmax.get('aes_multiplexed') or {}).get('ipc_verified', 0)}/{rmax.get('n_instances', 0)} IPC ({(rmax.get('aes_multiplexed') or {}).get('waves_executed', 0)} MP/M WAVES)",
             f"WALL 2: 50-PID SHARED LEDGER RACE",
             f"  NAIVE: {w2['lost_writes']}/{w2['expected_writes']} LOST WRITES, {w2['corrupted_read_exits']} CORRUPT",
             f"  FIXED: 0 LOST, 0 CORRUPT (O(1) F16 BUS)",
@@ -954,7 +955,7 @@ def render_cycle13_vdi_4backends(
             f"  NAIVE: {w3['naive_total_ram_mib']} MiB -> OOM AT INST #{w3['first_oom_instance']}",
             f"  FIXED: {w3['fixed_shared_l0_plus_l1_cpw_mib']:.1f} MiB ({w3['ram_reduction_factor']}x LESS)",
             f"WALL 4-5: CAUSAL LOOP & RAM WATCHDOG",
-            f"  FIXED: {rmax['n_instances']}/{rmax['n_instances']} PRE-DAG | {rmax['mem_after_mib']} MiB FREE",
+            f"  FIXED: {rmax.get('n_instances', 0)}/{rmax.get('n_instances', 0)} PRE-DAG | {rmax.get('mem_after_mib', 0)} MiB FREE",
             f"WALL 6: POSIX EMFILE (ulimit -n={w6.get('rlimit_nofile_soft', 1024)})",
             f"  NAIVE: {w6.get('naive_fds_required', 1048)} FDs -> CRASH #{w6.get('first_emfile_instance', 495)} | FIX: {rmax.get('peak_conductor_fds', 12)} FDs",
         ]

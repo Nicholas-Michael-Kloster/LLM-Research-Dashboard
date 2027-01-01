@@ -804,7 +804,17 @@ def run_cycle15_adversarial_gauntlet(
         iid = it["id"]
         vz = gsm_zoe_pot[iid]["pred"]
         vq = gsm_qwen_pot[iid]["pred"]
-        if vz is not None and vq is not None and numeric_close(vz, vq, tol=1e-4):
+        # Blind Degenerate-Boundary Wake Rule (Counterexample gsm8k_0043):
+        # Never SLEEP_CALM when both tiny models agree on <= 0.0 (common shared zero-collapse bug).
+        if (
+            vz is not None
+            and vq is not None
+            and math.isfinite(float(vz))
+            and math.isfinite(float(vq))
+            and float(vz) > 0.0
+            and float(vq) > 0.0
+            and numeric_close(vz, vq, tol=1e-4)
+        ):
             gsm_fast_agree_ids.add(iid)
         else:
             gsm_wake_ids.append(iid)

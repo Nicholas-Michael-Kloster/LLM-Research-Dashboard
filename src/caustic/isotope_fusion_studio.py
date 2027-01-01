@@ -2235,11 +2235,20 @@ def build_partner_modelfile(
     repeat_penalty: float = 1.07,
     num_ctx: int = 2048,
     stop_tokens: Sequence[str] = (),
+    chat_template: str = "",
 ) -> str:
-    """Build a deterministic Ollama Modelfile for a fused model or Lab Partner."""
+    """Build a deterministic Ollama Modelfile for a fused model or Lab Partner.
+
+    Preserves native architecture chat templates (`chat_template`) when creating from
+    raw local GGUF blobs so Ollama does not silently fall back to raw completion
+    `TEMPLATE {{ .Prompt }}` (Counterexample F18: Template-Strip Distribution Shift).
+    """
     lines: list[str] = [f"FROM {Path(gguf_path)}"]
     if mmproj_path and Path(mmproj_path).is_file():
         lines.append(f"FROM {Path(mmproj_path)}")
+    clean_tpl = str(chat_template or "").replace('"""', "'''").strip()
+    if clean_tpl:
+        lines.append(f'TEMPLATE """{clean_tpl}"""')
     clean_sys = str(system_prompt or "").replace('"""', "'''").replace("\u2014", "-").strip()
     if clean_sys:
         lines.append(f'SYSTEM """{clean_sys}"""')

@@ -187,6 +187,13 @@ def harvest_zero_label_dk_discordant_corpus(
     prompt_idx = _build_blind_prompt_index(root)
 
     ledger_paths: list[tuple[str, Path]] = []
+    # Prioritize fresh Cycle 17 full-PoT shard ledgers first so real executable AST traces take precedence
+    for p in sorted(root.glob("cycle17_full*/shard_*/GEM_N_CRYSTAL_LEDGER.json")):
+        ledger_paths.append((f"c17_{p.parent.name}", p))
+    for p in sorted(root.glob("cycle17_full*/GEM_N_CRYSTAL_LEDGER.json")):
+        ledger_paths.append((p.parent.name, p))
+    for p in sorted(root.glob("cycle15_unseen_off*/GEM_N_CRYSTAL_LEDGER.json")):
+        ledger_paths.append((p.parent.name, p))
     for label, rel in (
         ("cycle12_blind_gauntlet", "public_gauntlet/GEM_N_CRYSTAL_LEDGER.json"),
         ("master_zoe_crystals", "GEM_N_CRYSTAL_LEDGER.json"),
@@ -194,12 +201,6 @@ def harvest_zero_label_dk_discordant_corpus(
         p = root / rel
         if p.is_file():
             ledger_paths.append((label, p))
-    for p in sorted(root.glob("cycle15_unseen_off*/GEM_N_CRYSTAL_LEDGER.json")):
-        ledger_paths.append((p.parent.name, p))
-    for p in sorted(root.glob("cycle17_full*/GEM_N_CRYSTAL_LEDGER.json")):
-        ledger_paths.append((p.parent.name, p))
-    for p in sorted(root.glob("cycle17_full*/shard_*/GEM_N_CRYSTAL_LEDGER.json")):
-        ledger_paths.append((f"c17_{p.parent.name}", p))
     for p in sorted((root / "dance_9proc" / "sisters").glob("*/GEM_N_CRYSTAL_LEDGER.json")) if (root / "dance_9proc" / "sisters").is_dir() else []:
         ledger_paths.append((f"dance9_{p.parent.name}", p))
 
@@ -378,18 +379,40 @@ def evaluate_cycle18_lever2_before_after(
     def _ask(tag: str, prompt: str, tag_id: str, num_predict: int = 220) -> dict[str, Any]:
         if query_fn is not None:
             return query_fn(tag, prompt, tag_id, num_predict)
-        return query_ollama_warm(tag, prompt, num_predict=num_predict, temperature=0.0, ollama_base=ollama_base)
+        last_exc: Exception | None = None
+        for _attempt in range(2):
+            try:
+                return query_ollama_warm(
+                    tag,
+                    prompt,
+                    num_predict=num_predict,
+                    temperature=0.0,
+                    timeout=240.0,
+                    ollama_base=ollama_base,
+                )
+            except (TimeoutError, OSError) as exc:
+                last_exc = exc
+                time.sleep(2.0)
+        assert last_exc is not None
+        raise last_exc
+
+    # Wave-batched evaluation: run all `before_tag` queries first, then all `after_tag` queries
+    # to avoid thrashing Ollama model slots while preserving deterministic temperature=0.0 parity.
+    gsm_prompts = [(it, build_gsm8k_pot_prompt(str(it["question"]))) for it in gsm_items]
+    he_prompts = [(it, build_humaneval_prompt(str(it["prompt"]))) for it in he_items]
+
+    gsm_before_res = [_ask(before_tag, p_txt, f"c18_before_gsm:{it['id']}", 210) for it, p_txt in gsm_prompts]
+    he_before_res = [_ask(before_tag, p_txt, f"c18_before_he:{it['id']}", 240) for it, p_txt in he_prompts]
+    gsm_after_res = [_ask(after_tag, p_txt, f"c18_after_gsm:{it['id']}", 210) for it, p_txt in gsm_prompts]
+    he_after_res = [_ask(after_tag, p_txt, f"c18_after_he:{it['id']}", 240) for it, p_txt in he_prompts]
 
     rows: list[dict[str, Any]] = []
     b_pass = a_pass = b01 = b10 = 0
     g_b = g_a = h_b = h_a = 0
 
-    for it in gsm_items:
+    for (it, _p_txt), rb, ra in zip(gsm_prompts, gsm_before_res, gsm_after_res):
         iid = str(it["id"])
         gold = float(it["gold_num"])
-        p_txt = build_gsm8k_pot_prompt(str(it["question"]))
-        rb = _ask(before_tag, p_txt, f"c18_before_gsm:{iid}", 210)
-        ra = _ask(after_tag, p_txt, f"c18_after_gsm:{iid}", 210)
         exb = execute_pot_gsm8k_sandbox(str(rb.get("response") or ""))
         exa = execute_pot_gsm8k_sandbox(str(ra.get("response") or ""))
         ok_b = bool(exb.get("ok")) and numeric_close(exb.get("value"), gold, tol=1e-4)
@@ -402,12 +425,9 @@ def evaluate_cycle18_lever2_before_after(
         b10 += int(ok_b and (not ok_a))
         rows.append({"id": iid, "domain": "math", "before_ok": ok_b, "after_ok": ok_a, "before_val": exb.get("value"), "after_val": exa.get("value"), "gold": gold})
 
-    for it in he_items:
+    for (it, _p_txt), rb, ra in zip(he_prompts, he_before_res, he_after_res):
         iid = str(it["id"])
         ep = str(it["entry_point"])
-        p_txt = build_humaneval_prompt(str(it["prompt"]))
-        rb = _ask(before_tag, p_txt, f"c18_before_he:{iid}", 240)
-        ra = _ask(after_tag, p_txt, f"c18_after_he:{iid}", 240)
         pb = assemble_humaneval_program(str(it["prompt"]), ep, str(rb.get("response") or ""))
         pa = assemble_humaneval_program(str(it["prompt"]), ep, str(ra.get("response") or ""))
         ok_b = bool(score_humaneval_official_blind(pb, str(it["test"]), ep)["passed"])
@@ -685,6 +705,7 @@ def run_cycle18_lever2_selfplay_lora(
     eval_offset: int = 50,
     eval_n_gsm8k: int = 10,
     eval_n_humaneval: int = 10,
+    reject_f17_shortcuts: bool = True,
     run_unseen_eval: bool = True,
     register_ollama: bool = True,
     dry_run_harvest_only: bool = False,
@@ -707,6 +728,7 @@ def run_cycle18_lever2_selfplay_lora(
         exclude_ids=auto_excl,
         min_d_k=0.01,
         include_lever3_ambiguous=bool(enable_lever3_epistemic),
+        reject_f17_shortcuts=bool(reject_f17_shortcuts),
     )
     result: dict[str, Any] = {
         "contract": LEVER2_SELFPLAY_CONTRACT,

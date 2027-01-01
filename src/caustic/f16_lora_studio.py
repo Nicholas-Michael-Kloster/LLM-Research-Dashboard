@@ -966,6 +966,42 @@ def run_f16_lora_pipeline(
         )
 
     # Step 4: Build Modelfile & optional Ollama registration
+    # Counterexample F18 guard: creating an Ollama model from a raw local GGUF without
+    # an explicit TEMPLATE silently drops ChatML/Gemma/Llama3/Phi3 formatting to raw
+    # `TEMPLATE {{ .Prompt }}`, injecting O(1) prompt-format D_JS drift (~0.88 bits).
+    _CHATML_TPL = (
+        "{{- if .System }}<|im_start|>system\n{{ .System }}<|im_end|>\n{{ end }}"
+        "{{- if .Prompt }}<|im_start|>user\n{{ .Prompt }}<|im_end|>\n{{ end }}"
+        "<|im_start|>assistant\n{{ .Response }}{{ if .Response }}<|im_end|>{{ end }}"
+    )
+    _GEMMA_TPL = (
+        "{{- if .System }}<start_of_turn>user\n{{ .System }}\n\n{{ .Prompt }}<end_of_turn>\n"
+        "<start_of_turn>model\n{{- else }}<start_of_turn>user\n{{ .Prompt }}<end_of_turn>\n"
+        "<start_of_turn>model\n{{ end }}{{ .Response }}{{ if .Response }}<end_of_turn>{{ end }}"
+    )
+    _LLAMA3_TPL = (
+        "{{- if .System }}<|start_header_id|>system<|end_header_id|>\n\n{{ .System }}<|eot_id|>{{ end }}"
+        "{{- if .Prompt }}<|start_header_id|>user<|end_header_id|>\n\n{{ .Prompt }}<|eot_id|>{{ end }}"
+        "<|start_header_id|>assistant<|end_header_id|>\n\n{{ .Response }}{{ if .Response }}<|eot_id|>{{ end }}"
+    )
+    _PHI3_TPL = (
+        "{{- if .System }}<|system|>\n{{ .System }}<|end|>\n{{ end }}"
+        "{{- if .Prompt }}<|user|>\n{{ .Prompt }}<|end|>\n{{ end }}"
+        "<|assistant|>\n{{ .Response }}{{ if .Response }}<|end|>{{ end }}"
+    )
+    _ARCH_TEMPLATES: dict[str, str] = {
+        "qwen2": _CHATML_TPL,
+        "qwen3": _CHATML_TPL,
+        "qwen2.5": _CHATML_TPL,
+        "gemma": _GEMMA_TPL,
+        "gemma2": _GEMMA_TPL,
+        "gemma3": _GEMMA_TPL,
+        "llama": _LLAMA3_TPL,
+        "phi3": _PHI3_TPL,
+    }
+    arch_low = arch.lower().strip()
+    native_chat_tpl = _ARCH_TEMPLATES.get(arch_low, "")
+
     base_tag = str(ollama_base_name or f"gem-lora-{partner_id}").strip().lower()
     latest_tag = f"{base_tag}:latest"
     v_tag = f"{base_tag}:f16-lora"
@@ -974,6 +1010,8 @@ def run_f16_lora_pipeline(
         if bk.get("arch") == arch:
             stop_tokens = list(bk.get("stop_tokens") or [])
             break
+    if arch_low in ("qwen2", "qwen3", "qwen2.5") and "<|im_end|>" not in stop_tokens:
+        stop_tokens.append("<|im_end|>")
 
     mf_text = build_partner_modelfile(
         out_gguf,
@@ -985,6 +1023,7 @@ def run_f16_lora_pipeline(
         repeat_penalty=repeat_penalty,
         num_ctx=num_ctx,
         stop_tokens=stop_tokens,
+        chat_template=native_chat_tpl,
     )
     mf_path = pdir / f"Modelfile.{partner_id}_f16_lora"
     mf_path.write_text(mf_text, encoding="utf-8")

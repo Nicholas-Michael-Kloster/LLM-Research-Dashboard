@@ -243,7 +243,7 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 32 and data["total"] == 32
+    assert data["all_proved"] is True and data["passed"] == data["total"] and data["total"] >= 36
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -1782,13 +1782,13 @@ def test_cycle23_32b_half_cacheline_mach_v5_e2e(tmp_path: Path) -> None:
         out_dir=tmp_path / "hw",
         ladder=[50_000, 2_000_000_000],  # 2B * 32B = 64 GB -> guaranteed GUARDED_BEFORE_OOM
         threads=2,
-        reserve_mib=2048,
+        reserve_mib=256,
     )
     rep_lut = run_cycle23_c99_mach_v5_32b(
         out_dir=tmp_path / "lut",
         ladder=[50_000],
         threads=2,
-        reserve_mib=2048,
+        reserve_mib=256,
         enable_sse42=False,
     )
 
@@ -1821,6 +1821,117 @@ def test_cycle23_32b_half_cacheline_mach_v5_e2e(tmp_path: Path) -> None:
     assert Path(rep_hw["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
     assert Path(rep_hw["vdi_4backends"]["metafile_gem"]["path"]).is_file()
     assert Path(rep_hw["report_path"]).is_file()
+
+
+def test_cycle24_16b_quarter_cacheline_mach_v6_e2e(tmp_path: Path) -> None:
+    """Verify Cycle 24 16B Quarter-L1-Cache-Line / 1-XMM-Reg Mach v6 (HW 2x crc32q == LUT == Oracle + Swap Detect)."""
+    from caustic.gem_n_mach_v6_16b_cycle24 import run_cycle24_c99_mach_v6_16b
+
+    rep_hw = run_cycle24_c99_mach_v6_16b(
+        out_dir=tmp_path / "hw",
+        ladder=[50_000, 4_000_000_000],  # 4B * 16B = 64 GB -> guaranteed GUARDED_BEFORE_OOM
+        threads=2,
+        reserve_mib=256,
+    )
+    rep_lut = run_cycle24_c99_mach_v6_16b(
+        out_dir=tmp_path / "lut",
+        ladder=[50_000],
+        threads=2,
+        reserve_mib=256,
+        enable_sse42=False,
+    )
+
+    assert rep_hw["xmm_tower_bytes"] == 16
+    assert rep_hw["compression_vs_cycle14"] == 158.5
+    assert rep_hw["compression_vs_cycle23"] == 2.0
+    assert rep_hw["ram_compression_vs_python"] == 3604480.0
+    assert rep_hw["max_live_sessions_passed"] == 50_000
+    assert rep_hw["max_live_c99_cells_passed"] == 400_000
+    assert rep_hw["max_cell_steps_executed"] == 1_200_000
+    assert rep_hw["all_halbwachs_pre_verified"] is True
+    assert rep_hw["all_aes_ipc_verified"] is True
+    assert rep_hw["all_oracle_parity_verified"] is True
+    assert rep_hw["all_swap_detect_verified"] is True
+    assert rep_hw["all_simultaneous_live_ok"] is True
+    assert rep_hw["all_crc32c_nonzero"] is True
+    assert rep_hw["oom_guarded_rungs"] == [4_000_000_000]
+    assert rep_hw["l0_base_djs_drift"] == 0.0
+
+    # Bit-exact CRC-32C + Lyapunov parity between HW SSE4.2 2x crc32q and portable ISO C99 LUT
+    r_hw = rep_hw["rungs"][0]
+    r_lut = rep_lut["rungs"][0]
+    assert r_hw["cpm_catalog_xor_crc"] == r_lut["cpm_catalog_xor_crc"]
+    assert r_hw["v_r0_sum"] == r_lut["v_r0_sum"]
+    assert r_hw["v_r2_sum"] == r_lut["v_r2_sum"]
+    assert r_hw["oracle_parity_verified"] == r_hw["oracle_parity_expected"] == 128
+    assert r_hw["swap_detect_verified"] == 128
+
+    # Verify all 4 C99 VDI 3.1 backends (0 <ellipse>)
+    assert rep_hw["vdi_4backends"]["svg_vector"]["ellipse_count"] == 0
+    assert Path(rep_hw["vdi_4backends"]["argb32_png"]["path"]).is_file()
+    assert Path(rep_hw["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
+    assert Path(rep_hw["vdi_4backends"]["metafile_gem"]["path"]).is_file()
+    assert Path(rep_hw["report_path"]).is_file()
+
+
+def test_humaneval_assembler_preserves_helpers_and_strips_bare_lang_tags() -> None:
+    """Verify zero-oracle AST fixes for HumanEval/38 helper stripping & HumanEval/46 bare 'python' line."""
+    from caustic.gem_n_public_gauntlet import assemble_humaneval_program
+
+    # 1. HumanEval/38 pattern: helper `encode_cyclic` MUST survive when model emits `def decode_cyclic`
+    prompt_38 = (
+        "def encode_cyclic(s: str):\n"
+        "    groups = [s[(3 * i):min((3 * i + 3), len(s))] for i in range((len(s) + 2) // 3)]\n"
+        "    groups = [(g[1:] + g[0]) if len(g) == 3 else g for g in groups]\n"
+        "    return ''.join(groups)\n\n"
+        "def decode_cyclic(s: str):\n"
+        "    \"\"\"returns decoded string\"\"\"\n"
+    )
+    resp_38 = "```python\ndef decode_cyclic(s: str):\n    return encode_cyclic(encode_cyclic(s))\n```"
+    prog_38 = assemble_humaneval_program(prompt_38, "decode_cyclic", resp_38)
+    ns_38: dict[str, object] = {}
+    exec(compile(prog_38, "<he38>", "exec"), ns_38)
+    assert ns_38["decode_cyclic"](ns_38["encode_cyclic"]("abcdefg")) == "abcdefg"  # type: ignore[operator]
+
+    # 2. HumanEval/46 pattern: bare leading `python\n` or unclosed ```python fence MUST be stripped
+    prompt_46 = "def fib4(n: int):\n    \"\"\"fib4\"\"\"\n"
+    resp_46 = "python\ndef fib4(n: int):\n    a = [0, 0, 2, 0]\n    for _ in range(4, n + 1):\n        a.append(sum(a[-4:]))\n    return a[n]\n"
+    prog_46 = assemble_humaneval_program(prompt_46, "fib4", resp_46)
+    ns_46: dict[str, object] = {}
+    exec(compile(prog_46, "<he46>", "exec"), ns_46)
+    assert ns_46["fib4"](5) == 4  # type: ignore[operator]
+
+    # 3. Unclosed opening ```python fence
+    resp_unclosed = "```python\ndef fib4(n: int):\n    return 4 if n == 5 else 0\n"
+    prog_u = assemble_humaneval_program(prompt_46, "fib4", resp_unclosed)
+    ns_u: dict[str, object] = {}
+    exec(compile(prog_u, "<he46u>", "exec"), ns_u)
+    assert ns_u["fib4"](5) == 4  # type: ignore[operator]
+
+
+def test_f18_modelfile_preserves_native_chat_template(tmp_path: Path) -> None:
+    """Verify Counterexample F18 fix: build_partner_modelfile preserves native ChatML TEMPLATE."""
+    from caustic.isotope_fusion_studio import build_partner_modelfile
+
+    chatml_tpl = (
+        "{{- if .System }}<|im_start|>system\n{{ .System }}<|im_end|>\n{{ end }}"
+        "{{- if .Prompt }}<|im_start|>user\n{{ .Prompt }}<|im_end|>\n{{ end }}"
+        "<|im_start|>assistant\n{{ .Response }}{{ if .Response }}<|im_end|>{{ end }}"
+    )
+    mf = build_partner_modelfile(
+        tmp_path / "model.gguf",
+        system_prompt="You are Qwen, created by Alibaba Cloud. You are a helpful assistant.",
+        temperature=0.0,
+        num_ctx=4096,
+        stop_tokens=["<|im_end|>"],
+        chat_template=chatml_tpl,
+    )
+    assert 'TEMPLATE """' in mf
+    assert "<|im_start|>user" in mf
+    assert "<|im_start|>assistant" in mf
+    assert 'PARAMETER stop "<|im_end|>"' in mf
+    assert "\u2014" not in mf
+
 
 
 
