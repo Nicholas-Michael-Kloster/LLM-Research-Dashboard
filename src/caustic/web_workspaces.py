@@ -27,6 +27,12 @@ from typing import Any, Mapping, Sequence
 
 from zoe_mode.engine import canonical_sha384
 
+from .browser_privacy import (
+    BrowserPrivacyPolicy,
+    PrivacyTier,
+    apply_policy_to_web_context,
+    apply_policy_to_website_data_manager,
+)
 from .events import CausticSession
 from .gem_browser_control import CONSTITUTIONAL_INVARIANTS
 from .web_compiler import (
@@ -162,12 +168,42 @@ def get_petal_spec(petal_id: str | None) -> dict[str, Any]:
 class HoneycombPetalManager:
     """Manages isolated cookie jars, storage dirs, WebKit contexts, and Merkle stores for the 9 Sisters."""
 
-    def __init__(self, root: Path | None = None, *, persistent: bool = True) -> None:
+    def __init__(
+        self,
+        root: Path | None = None,
+        *,
+        persistent: bool = True,
+        privacy_policy: BrowserPrivacyPolicy | None = None,
+    ) -> None:
         self.root = Path(root) if root is not None else default_petals_root()
         self.persistent = bool(persistent)
+        self.privacy_policy: BrowserPrivacyPolicy = (
+            privacy_policy
+            if privacy_policy is not None
+            else BrowserPrivacyPolicy.for_tier(PrivacyTier.HARDENED)
+        )
         self._merkle_cache: dict[str, MerkleWebStore] = {}
         self._webkit_contexts: dict[str, Any] = {}
         self._active_petal: str = "zoe"
+
+    def set_privacy_policy(
+        self,
+        policy: BrowserPrivacyPolicy,
+        wk_mod: Any | None = None,
+    ) -> None:
+        """Propagate a live privacy tier update across all 9-Sister Honeycomb Petal WebContexts."""
+        prev_ephemeral = bool(self.privacy_policy.ephemeral_ram_only)
+        self.privacy_policy = policy
+        if prev_ephemeral != bool(policy.ephemeral_ram_only):
+            # Force fresh ephemeral or persistent WebContext allocation on next tab open.
+            self._webkit_contexts.clear()
+            return
+        if wk_mod is not None:
+            for pid, pair in list(self._webkit_contexts.items()):
+                ctx = pair[0] if isinstance(pair, tuple) else pair
+                apply_policy_to_web_context(ctx, wk_mod, policy)
+                mode_tag = "ephemeral" if (policy.ephemeral_ram_only or not self.persistent) else "isolated"
+                self._webkit_contexts[pid] = (ctx, f"petal:{pid}:{mode_tag}:{policy.tier.value}")
 
     @property
     def active_petal(self) -> str:
@@ -229,19 +265,28 @@ class HoneycombPetalManager:
             self._merkle_cache[pid] = store
         return store
 
-    def get_webkit_context(self, wk_mod: Any, petal_id: str) -> tuple[Any, str]:
-        """Return an isolated WebKit2.WebContext bound strictly to this Sister's petal directory."""
+    def get_webkit_context(
+        self,
+        wk_mod: Any,
+        petal_id: str,
+        *,
+        privacy_policy: BrowserPrivacyPolicy | None = None,
+    ) -> tuple[Any, str]:
+        """Return an isolated WebKit2.WebContext inheriting the active BrowserPrivacyPolicy."""
         pid = normalize_petal_id(petal_id)
+        pol = privacy_policy if privacy_policy is not None else self.privacy_policy
         cached = self._webkit_contexts.get(pid)
         if cached is not None:
+            apply_policy_to_web_context(cached[0], wk_mod, pol)
             return cached
-        if self.persistent and hasattr(wk_mod, "WebsiteDataManager"):
+        if self.persistent and not pol.ephemeral_ram_only and hasattr(wk_mod, "WebsiteDataManager"):
             dirs = self.ensure_petal_dirs(pid)
             try:
                 wdm = wk_mod.WebsiteDataManager(
                     base_data_directory=str(dirs["data"]),
                     base_cache_directory=str(dirs["cache"]),
                 )
+                apply_policy_to_website_data_manager(wdm, wk_mod, pol)
                 ctx = wk_mod.WebContext.new_with_website_data_manager(wdm)
                 cm = ctx.get_cookie_manager()
                 if cm is not None and hasattr(cm, "set_persistent_storage"):
@@ -249,13 +294,15 @@ class HoneycombPetalManager:
                         str(dirs["cookies"]),
                         wk_mod.CookiePersistentStorage.SQLITE,
                     )
-                pair = (ctx, f"petal:{pid}:isolated")
+                apply_policy_to_web_context(ctx, wk_mod, pol)
+                pair = (ctx, f"petal:{pid}:isolated:{pol.tier.value}")
                 self._webkit_contexts[pid] = pair
                 return pair
             except Exception:
                 pass
         ctx = wk_mod.WebContext.new_ephemeral()
-        pair = (ctx, f"petal:{pid}:ephemeral")
+        apply_policy_to_web_context(ctx, wk_mod, pol)
+        pair = (ctx, f"petal:{pid}:ephemeral:{pol.tier.value}")
         self._webkit_contexts[pid] = pair
         return pair
 

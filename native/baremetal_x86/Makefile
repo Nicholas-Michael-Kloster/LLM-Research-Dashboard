@@ -34,7 +34,10 @@ DRI_SRCS := \
 	$(C99_DIR)/dri_ai_intuitive.c \
 	$(C99_DIR)/dri_lcb_8b6b.c \
 	$(C99_DIR)/dri_gem_vdi.c \
-	$(C99_DIR)/dri_gem_aes.c
+	$(C99_DIR)/dri_gem_aes.c \
+	$(C99_DIR)/dri_atari_blitter.c \
+	$(C99_DIR)/dri_gemdos_exec.c \
+	$(C99_DIR)/dri_xhdi_unix.c
 
 LOCAL_SRCS := freestanding_rt.c mpm_bridge.c kmain.c
 

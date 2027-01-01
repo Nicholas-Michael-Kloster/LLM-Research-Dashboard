@@ -30,8 +30,40 @@ from .app_and_fontware import (
     decode_wks,
     decompress_7e63,
     is_stage2_memory_packed,
+    match_desktop_inf_action,
     parse_codeview_overlay,
     parse_plink86,
+)
+from .atari_formats import (
+    ASSIGN_SYS_DEVICE_DPI,
+    ATARI_1987_FONT_CREATORS,
+    ATARI_1987_FONT_DEVICES,
+    ATARI_1987_FONT_TYPESTYLES,
+    ATARI_ST_CHARSET,
+    CONSTITUTIONAL_INVARIANTS as ATARI_CONSTITUTIONAL_INVARIANTS,
+    DEGAS_RES_SPECS,
+    DRI_MEMPROT_MODES,
+    DRI_PRG_MAGIC,
+    PF_FASTLOAD,
+    PF_TTRAMLOAD,
+    PF_TTRAMMEM,
+    AssignSysConfig,
+    AtariWorksDoc,
+    DegasImage,
+    DriExecutable,
+    DriPrgHeader,
+    DriSymbol,
+    classify_gdos_device_band,
+    decode_atari_st_bytes,
+    decode_atari_works_stw,
+    decode_degas,
+    decode_dri_prg,
+    degas_to_png,
+    degas_to_rgba,
+    encode_degas,
+    parse_assign_sys,
+    parse_atari_font_filename,
+    relocate_dri_prg,
 )
 from .artline_charsets import (
     ARTLINE_CHARSETS,
@@ -99,6 +131,10 @@ from .artline_outlines import (
     decode_syf_bytes,
     decode_syf_library,
 )
+from .interchange import (
+    decode_gem_img_pixels,
+    decode_gem_img_rgba,
+)
 from .atelier_tablet import (
     PROFILES as TABLET_PROFILES,
     Rect,
@@ -147,7 +183,10 @@ from .rasters_and_fonts import (
     decode_gem_img,
     decode_gem_pat,
     decode_gem_rsc,
+    decode_rsrc_obfix,
+    encode_gem_font,
     encode_gem_img_rle,
+    export_cleanroom_charset_vga_pack,
     render_bar_chart_img,
 )
 from .studio_bridge import (
@@ -176,6 +215,9 @@ SUPPORTED_GEM_FORMAT_FAMILIES: tuple[str, ...] = (
     "GEM_DTP (.WID/.GWD/.STL/publishr.msg)",
     "GEM_1STWORD (.DOC 0x1F) & CONFIG (.INF/.ATM/.PRE)",
     "PLINK86 / CODEVIEW_NB00 / MEMORY$ (16-bit MZ)",
+    "ATARI_ST_DEGAS (.PI1-.PI3/.PC1-.PC3)",
+    "ATARI_ST_DRI_PRG (0x601A .PRG/.TOS/.TTP/.ACC)",
+    "ATARI_WORKS (.STW v1.0) & GDOS (ASSIGN.SYS)",
 )
 
 
@@ -199,6 +241,8 @@ def decode_gem_artifact(data: bytes, filename_hint: str = "") -> dict[str, Any]:
         return decode_csd(data)
     if data[:8] in (b"CCPA002\x00", b"CCPTK001", b"CCPICN00") or data[:10] == b"CCPRSC001\x00":
         return decode_artline_ccp(data)
+    if data[:2] == b"\x60\x1a" and len(data) >= 28:
+        return decode_dri_prg(data).to_dict()
     if data[:2] == b"MZ":
         plink = parse_plink86(data)
         if plink is not None:
@@ -244,6 +288,12 @@ def decode_gem_artifact(data: bytes, filename_hint: str = "") -> dict[str, Any]:
         return decode_gwd_or_stl(data, f"GEM_DTP_{ext[1:].upper()}")
     if ext in (".doc", ".fax", ".let", ".mem") and data[:1] == b"\x1f":
         return decode_1stword(data)
+    if ext in (".pi1", ".pi2", ".pi3", ".pc1", ".pc2", ".pc3"):
+        return decode_degas(data).to_dict()
+    if ext == ".stw" and data[:2] == b"10":
+        return decode_atari_works_stw(data).to_dict()
+    if name == "assign.sys":
+        return parse_assign_sys(data).to_dict()
     if ext == ".inf":
         return decode_desktop_inf(data)
     if ext == ".atm":
@@ -257,14 +307,32 @@ def decode_gem_artifact(data: bytes, filename_hint: str = "") -> dict[str, Any]:
 
 __all__ = [
     "AES_OPCODES",
+    "ASSIGN_SYS_DEVICE_DPI",
+    "ATARI_1987_FONT_CREATORS",
+    "ATARI_1987_FONT_DEVICES",
+    "ATARI_1987_FONT_TYPESTYLES",
+    "ATARI_CONSTITUTIONAL_INVARIANTS",
+    "ATARI_ST_CHARSET",
+    "DEGAS_RES_SPECS",
+    "DRI_MEMPROT_MODES",
+    "DRI_PRG_MAGIC",
     "ESCAPE_SUBOPCODES",
     "GDP_SUBOPCODES",
     "PALETTE",
+    "PF_FASTLOAD",
+    "PF_TTRAMLOAD",
+    "PF_TTRAMMEM",
     "PTK_11_VS_31_ABI",
     "SUPPORTED_GEM_FORMAT_FAMILIES",
     "TABLET_PROFILES",
     "VDI_META_OPCODES",
     "VDI_OPCODES",
+    "AssignSysConfig",
+    "AtariWorksDoc",
+    "DegasImage",
+    "DriExecutable",
+    "DriPrgHeader",
+    "DriSymbol",
     "GemRsc",
     "Pt2BarChartItem",
     "Pt2SlideSpec",
@@ -275,20 +343,27 @@ __all__ = [
     "axis_lines",
     "build_cern_architecture_vector_plates",
     "clamp_resolution",
+    "classify_gdos_device_band",
     "compile_cern_img_charts",
     "compile_gem_rsc",
     "compile_pt2_deck",
     "decode_1stword",
     "decode_artline_ccp",
+    "decode_atari_st_bytes",
+    "decode_atari_works_stw",
     "decode_atm",
     "decode_bco",
     "decode_bez",
     "decode_csd",
+    "decode_degas",
     "decode_desktop_inf",
+    "decode_dri_prg",
     "decode_gem_artifact",
     "decode_gem_font",
     "decode_gem_icn",
     "decode_gem_img",
+    "decode_gem_img_pixels",
+    "decode_gem_img_rgba",
     "decode_gem_metafile",
     "decode_gem_pat",
     "decode_gem_rsc",
@@ -298,14 +373,20 @@ __all__ = [
     "decode_map",
     "decode_postscript_pre",
     "decode_publishr_msg",
+    "decode_rsrc_obfix",
     "decode_wch",
     "decode_wid",
     "decode_wks",
     "decompress_7e63",
+    "degas_to_png",
+    "degas_to_rgba",
+    "encode_degas",
+    "encode_gem_font",
     "encode_gem_img_rle",
     "encode_pt2_ptp_manifest",
     "encode_pt2_pts_slide",
     "export_artline_gem_formats",
+    "export_cleanroom_charset_vga_pack",
     "export_firstword_1stdoc",
     "export_graph_gem_and_img",
     "export_publisher_gem_formats",
@@ -315,13 +396,17 @@ __all__ = [
     "import_gem_into_draw_shapes",
     "is_stage2_memory_packed",
     "map_point",
+    "match_desktop_inf_action",
     "meta_record",
+    "parse_assign_sys",
+    "parse_atari_font_filename",
     "parse_codeview_overlay",
     "parse_plink86",
     "parse_pt2_ptp_manifest",
     "postscript",
     "read_gem",
     "read_gem_document",
+    "relocate_dri_prg",
     "render_bar_chart_img",
     "shape_bounds",
     "snap_line",

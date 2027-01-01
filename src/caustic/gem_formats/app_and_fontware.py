@@ -12,9 +12,12 @@ Covers:
 from __future__ import annotations
 
 import collections
+import fnmatch
 import re
 import struct
 from typing import Any
+
+from .atari_formats import ATARI_ST_CHARSET, decode_atari_st_bytes
 
 # ---------------------------------------------------------------------------
 # Official DRI PTK 1.1 (1985) vs GEM/3 PTK 3.1 (1989) Ground-Truth ABI Tables
@@ -408,22 +411,144 @@ def decode_gwd_or_stl(data: bytes, fmt_name: str) -> dict[str, Any]:
     }
 
 
+_FIRSTWORD_RULER_KINDS: dict[str, str] = {
+    "0": "page_format",
+    "1": "header",
+    "2": "footer",
+    "9": "tab_ruler",
+}
+
+_FIRSTWORD_STYLE_BITS: tuple[tuple[int, str], ...] = (
+    (0x01, "bold"),
+    (0x02, "light"),
+    (0x04, "italic"),
+    (0x08, "underline"),
+    (0x10, "superscript"),
+    (0x20, "subscript"),
+)
+
+
 def decode_1stword(data: bytes) -> dict[str, Any]:
+    """Decode a GEM 1st Word / 1st Word Plus `.DOC` file with rulers, tabs, style runs, and Atari ST charset."""
     if not data or data[0] != 0x1F:
         raise ValueError("not a GEM 1st Word Plus document (expected 0x1F ruler prefix)")
-    lines = data.split(b"\r\n")
-    rulers = [ln[1:].decode("ascii", "replace") for ln in lines if ln.startswith(b"\x1f")]
-    plain_lines = [
-        re.sub(r"[\x00-\x1f]", "", ln.decode("ascii", "replace")).strip()
-        for ln in lines
-        if not ln.startswith(b"\x1f")
-    ]
-    plain_lines = [ln for ln in plain_lines if ln]
+
+    raw_lines = data.split(b"\r\n") if b"\r\n" in data else data.split(b"\n")
+    rulers_raw: list[str] = []
+    rulers_parsed: list[dict[str, Any]] = []
+    tab_stops: list[int] = []
+    body_lines: list[bytes] = []
+
+    for ln in raw_lines:
+        if ln.startswith(b"\x1f"):
+            content_b = ln[1:]
+            content_s = decode_atari_st_bytes(content_b)
+            rulers_raw.append(content_s)
+            code = content_s[:1]
+            kind = _FIRSTWORD_RULER_KINDS.get(code, "ruler")
+            entry: dict[str, Any] = {"code": code, "kind": kind, "raw": content_s}
+            if code == "9":
+                # 1st Word tab ruler: \x1f9[....\x7f....\x7f...]0
+                bracket_start = content_b.find(b"[")
+                bracket_end = content_b.rfind(b"]")
+                if bracket_start != -1 and bracket_end > bracket_start:
+                    span = content_b[bracket_start + 1 : bracket_end]
+                    stops = [idx for idx, b in enumerate(span) if b in (0x7F, ord("T"), ord("!"))]
+                    entry["tab_stops"] = stops
+                    tab_stops.extend(stops)
+            rulers_parsed.append(entry)
+        else:
+            body_lines.append(ln)
+
+    body = b"\r\n".join(body_lines)
+    # Rejoin conditional soft hyphens (\x19\r\n or \x19\n -> "")
+    soft_crlf = body.count(b"\x19\r\n")
+    body = body.replace(b"\x19\r\n", b"")
+    soft_lf = body.count(b"\x19\n")
+    body = body.replace(b"\x19\n", b"")
+    soft_hyphens_joined = soft_crlf + soft_lf
+
+    clean_chars: list[str] = []
+    style_runs: list[dict[str, Any]] = []
+    cur_style = 0
+    run_start = 0
+    run_buf: list[str] = []
+    tbl = ATARI_ST_CHARSET
+
+    def _style_flags(mask: int) -> list[str]:
+        return [name for bit, name in _FIRSTWORD_STYLE_BITS if mask & bit]
+
+    def _flush_run() -> None:
+        if run_buf:
+            style_runs.append(
+                {
+                    "start": run_start,
+                    "end": len(clean_chars),
+                    "mask": cur_style,
+                    "styles": _style_flags(cur_style),
+                    "text": "".join(run_buf),
+                }
+            )
+            run_buf.clear()
+
+    pos = 0
+    blen = len(body)
+    while pos < blen:
+        b = body[pos]
+        if b == 0x1B and pos + 1 < blen:
+            next_b = body[pos + 1]
+            new_style = next_b & 0x3F
+            if new_style != cur_style:
+                _flush_run()
+                cur_style = new_style
+                run_start = len(clean_chars)
+            pos += 2
+            continue
+        if b in (0x1E, 0x18, 0x1C):
+            ch = " "
+            clean_chars.append(ch)
+            run_buf.append(ch)
+            pos += 1
+            continue
+        if b == 0x19:
+            pos += 1
+            continue
+        if b == 0x0D:
+            if pos + 1 < blen and body[pos + 1] == 0x0A:
+                pos += 1
+                continue
+            ch = "\n"
+            clean_chars.append(ch)
+            run_buf.append(ch)
+            pos += 1
+            continue
+        if b in (0x0A, 0x09):
+            ch = chr(b)
+            clean_chars.append(ch)
+            run_buf.append(ch)
+            pos += 1
+            continue
+        if b < 0x20:
+            pos += 1
+            continue
+        ch = tbl[b]
+        clean_chars.append(ch)
+        run_buf.append(ch)
+        pos += 1
+    _flush_run()
+
+    clean_text = "".join(clean_chars)
+    plain_lines = [ln.strip() for ln in clean_text.splitlines() if ln.strip()]
     return {
         "format": "GEM_1STWORD_DOC",
         "size": len(data),
-        "ruler_count": len(rulers),
-        "first_ruler": rulers[0][:64] if rulers else "",
+        "ruler_count": len(rulers_raw),
+        "first_ruler": rulers_raw[0][:64] if rulers_raw else "",
+        "rulers": rulers_parsed,
+        "tab_stops": tab_stops,
+        "style_runs": style_runs,
+        "clean_text": clean_text,
+        "soft_hyphens_joined": soft_hyphens_joined,
         "esc_attribute_codes": data.count(b"\x1b"),
         "soft_space_codes": data.count(b"\x1e"),
         "text_line_count": len(plain_lines),
@@ -431,25 +556,304 @@ def decode_1stword(data: bytes) -> dict[str, Any]:
     }
 
 
-def decode_desktop_inf(data: bytes) -> dict[str, Any]:
-    text = data.decode("ascii", "replace")
+_DESKTOP_SORT_MODES: dict[int, str] = {
+    0: "name",
+    1: "date",
+    2: "size",
+    3: "type",
+}
+
+_DESKTOP_RES_MODES: dict[int, str] = {
+    1: "low",
+    2: "medium",
+    3: "high",
+}
+
+_DESKTOP_ICON_TYPES: dict[int, str] = {
+    0: "disk_drive",
+    1: "folder",
+    2: "trash",
+    3: "executable",
+    4: "document",
+}
+
+
+def _parse_hex_byte(tok: str, default: int = 0) -> int:
+    try:
+        return int(tok, 16) & 0xFF
+    except ValueError:
+        return default
+
+
+def decode_desktop_inf(data: bytes | str) -> dict[str, Any]:
+    """Decode a TOS 1.x / GEM `DESKTOP.INF` configuration with full `#a/#b/#c/#d/#E/#W/#M/#T/#F/#D/#G/#P` grammar."""
+    if isinstance(data, (bytes, bytearray)):
+        raw_bytes = bytes(data)
+        text = decode_atari_st_bytes(raw_bytes)
+    else:
+        text = str(data)
+        raw_bytes = text.encode("ascii", "replace")
+
     tags: collections.Counter[str] = collections.Counter()
-    windows = 0
-    apps: list[str] = []
-    for ln in text.splitlines():
-        if ln.startswith("#") and len(ln) >= 2:
-            tags[ln[:2]] += 1
-            if ln.startswith("#W"):
-                windows += 1
-            elif ln.startswith(("#G", "#F", "#P", "#Y")):
-                apps.append(ln.strip()[:64])
+    apps_raw: list[str] = []
+    rs232_config = ""
+    printer_config = ""
+    color_palette_raw = ""
+    palette_rgb: list[tuple[int, int, int]] = []
+    keyboard_config = ""
+    reserved_d = ""
+    preferences: dict[str, Any] = {}
+    windows: list[dict[str, Any]] = []
+    drives: list[dict[str, Any]] = []
+    trash_icons: list[dict[str, Any]] = []
+    file_rules: list[dict[str, Any]] = []
+    icon_z_order = 0
+
+    for raw_ln in text.splitlines():
+        ln = raw_ln.rstrip("\r\n")
+        if not ln.startswith("#") or len(ln) < 2:
+            continue
+        tag = ln[:2]
+        rest = ln[2:]
+        tags[tag] += 1
+
+        if tag == "#a":
+            rs232_config = rest.strip()
+        elif tag == "#b":
+            printer_config = rest.strip()
+        elif tag == "#c":
+            color_palette_raw = rest.strip()
+            if len(color_palette_raw) >= 48:
+                palette_rgb = []
+                for i in range(16):
+                    trip = color_palette_raw[i * 3 : i * 3 + 3]
+                    if trip.isdigit():
+                        palette_rgb.append(
+                            (
+                                min(7, int(trip[0])) * 255 // 7,
+                                min(7, int(trip[1])) * 255 // 7,
+                                min(7, int(trip[2])) * 255 // 7,
+                            )
+                        )
+                keyboard_config = color_palette_raw[48:]
+        elif tag == "#d":
+            reserved_d = rest
+        elif tag == "#E":
+            toks = rest.split()
+            b1 = _parse_hex_byte(toks[0], 0) if len(toks) >= 1 else 0
+            b2 = _parse_hex_byte(toks[1], 0) if len(toks) >= 2 else 0
+            dclick = b1 & 0x07
+            sort_bits = (b1 >> 5) & 0x03
+            preferences = {
+                "raw_pref_byte": b1,
+                "raw_res_byte": b2,
+                "view_mode": "text" if (b1 & 0x80) else "icons",
+                "sort_mode": _DESKTOP_SORT_MODES[sort_bits],
+                "confirm_deletes": bool(b1 & 0x10),
+                "confirm_copies": bool(b1 & 0x08),
+                "dclick_rate": dclick,
+                "dclick_mouse_disabled_hazard": dclick in (5, 6, 7),
+                "resolution_code": b2,
+                "resolution": _DESKTOP_RES_MODES.get(b2, f"0x{b2:02x}"),
+            }
+        elif tag == "#W":
+            parts = rest.strip().split(None, 7)
+            if len(parts) >= 7:
+                vals = [_parse_hex_byte(p) for p in parts[:7]]
+                tail = parts[7] if len(parts) > 7 else ""
+                path = tail.split("@", 1)[0].strip()
+                open_flag = vals[6]
+                is_open = (open_flag not in (0x00, 0xFF)) and bool(path)
+                windows.append(
+                    {
+                        "index": len(windows),
+                        "hslide": vals[0],
+                        "vslide": vals[1],
+                        "x": vals[2],
+                        "y": vals[3],
+                        "w": vals[4],
+                        "h": vals[5],
+                        "open_flag": open_flag,
+                        "is_open": is_open,
+                        "path": path,
+                    }
+                )
+        elif tag == "#M":
+            parts = rest.strip().split(None, 5)
+            if len(parts) >= 5:
+                col, row, icon_id, flags_b = [_parse_hex_byte(p) for p in parts[:4]]
+                drive = parts[4]
+                tail = parts[5] if len(parts) > 5 else ""
+                at_parts = tail.split("@")
+                label = at_parts[0].strip() if at_parts else ""
+                drives.append(
+                    {
+                        "col": col,
+                        "row": row,
+                        "icon_id": icon_id,
+                        "icon_type": _DESKTOP_ICON_TYPES.get(icon_id, f"icon_{icon_id}"),
+                        "flags": flags_b,
+                        "drive": drive,
+                        "label": label,
+                        "z_order": icon_z_order,
+                    }
+                )
+                icon_z_order += 1
+        elif tag == "#T":
+            parts = rest.strip().split(None, 4)
+            if len(parts) >= 4:
+                col, row, icon_id, flags_b = [_parse_hex_byte(p) for p in parts[:4]]
+                tail = parts[4] if len(parts) > 4 else ""
+                label = tail.split("@", 1)[0].strip()
+                trash_icons.append(
+                    {
+                        "col": col,
+                        "row": row,
+                        "icon_id": icon_id,
+                        "icon_type": _DESKTOP_ICON_TYPES.get(icon_id, f"icon_{icon_id}"),
+                        "flags": flags_b,
+                        "label": label,
+                        "z_order": icon_z_order,
+                    }
+                )
+                icon_z_order += 1
+        elif tag in ("#F", "#D", "#G", "#P", "#Y"):
+            if tag in ("#G", "#F", "#P", "#Y"):
+                apps_raw.append(ln.strip()[:64])
+            # Format: #<tag> <icon_app> <icon_doc>   <field1>@ <field2>@
+            m = re.match(r"^\s*([0-9A-Fa-f]{1,2})\s+([0-9A-Fa-f]{1,2})\s*(.*)$", rest)
+            if m:
+                icon_app = _parse_hex_byte(m.group(1), 0xFF)
+                icon_doc = _parse_hex_byte(m.group(2), 0xFF)
+                tail = m.group(3)
+                at_parts = tail.split("@")
+                field1 = at_parts[0].strip() if len(at_parts) >= 1 else ""
+                field2 = at_parts[1].strip() if len(at_parts) >= 2 else ""
+                file_rules.append(
+                    {
+                        "index": len(file_rules),
+                        "tag": tag,
+                        "icon_app": icon_app,
+                        "icon_doc": icon_doc,
+                        "app_or_exec": field1,
+                        "pattern": field2,
+                    }
+                )
+
+    open_indices = [w["index"] for w in windows if w["is_open"]]
+    active_window_index = open_indices[-1] if open_indices else None
+
     return {
         "format": "GEM_DESKTOP_INF",
-        "size": len(data),
+        "size": len(raw_bytes),
         "tag_counts": dict(tags),
-        "window_entries": windows,
-        "registered_apps": apps[:12],
+        "window_entries": len(windows),
+        "registered_apps": apps_raw[:12],
+        "rs232_config": rs232_config,
+        "printer_config": printer_config,
+        "color_palette_raw": color_palette_raw,
+        "palette_rgb": palette_rgb,
+        "keyboard_config": keyboard_config,
+        "reserved_d": reserved_d,
+        "preferences": preferences,
+        "dclick_mouse_disabled_hazard": bool(preferences.get("dclick_mouse_disabled_hazard", False)),
+        "windows": windows,
+        "active_window_index": active_window_index,
+        "drives": drives,
+        "trash_icons": trash_icons,
+        "file_rules": file_rules,
     }
+
+
+def _tos_wildcard_match(name: str, pattern: str) -> bool:
+    """Case-insensitive Atari TOS / GEMDOS 8.3 wildcard match (`*.*` matches extensionless names too)."""
+    n_u = name.upper()
+    p_u = pattern.upper()
+    if p_u in ("*", "*.*"):
+        return bool(n_u)
+    if "." in p_u:
+        p_stem, p_ext = p_u.split(".", 1)
+        if "." in n_u:
+            n_stem, n_ext = n_u.split(".", 1)
+        else:
+            n_stem, n_ext = n_u, ""
+        return fnmatch.fnmatchcase(n_stem, p_stem) and fnmatch.fnmatchcase(n_ext, p_ext)
+    return fnmatch.fnmatchcase(n_u, p_u)
+
+
+def match_desktop_inf_action(
+    parsed: dict[str, Any],
+    filename: str,
+    *,
+    is_directory: bool = False,
+) -> dict[str, Any] | None:
+    """Match a double-clicked filename against `DESKTOP.INF` `#F/#D/#G/#P` rules in reverse (bottom-to-top) order."""
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1].upper()
+    rules = list(parsed.get("file_rules") or ())
+    for rule in reversed(rules):
+        tag = str(rule.get("tag", ""))
+        app_or_exec = str(rule.get("app_or_exec", "")).strip()
+        pattern = str(rule.get("pattern", "")).strip()
+
+        if tag == "#D":
+            if not is_directory:
+                continue
+            pat = pattern if pattern else "*.*"
+            if _tos_wildcard_match(base, pat):
+                return {
+                    "matched": True,
+                    "rule_index": rule["index"],
+                    "tag": tag,
+                    "action": "open_folder",
+                    "executable": None,
+                    "argument": filename,
+                    "pattern": pattern,
+                    "is_gem": False,
+                    "takes_parameters": False,
+                }
+            continue
+
+        if is_directory:
+            continue
+
+        if pattern:
+            if _tos_wildcard_match(base, pattern):
+                if app_or_exec:
+                    return {
+                        "matched": True,
+                        "rule_index": rule["index"],
+                        "tag": tag,
+                        "action": "launch_with_arg",
+                        "executable": app_or_exec,
+                        "argument": filename,
+                        "pattern": pattern,
+                        "is_gem": tag in ("#G", "#Y"),
+                        "takes_parameters": tag == "#P",
+                    }
+                return {
+                    "matched": True,
+                    "rule_index": rule["index"],
+                    "tag": tag,
+                    "action": "show_print_cancel",
+                    "executable": None,
+                    "argument": filename,
+                    "pattern": pattern,
+                    "is_gem": False,
+                    "takes_parameters": False,
+                }
+        elif app_or_exec and _tos_wildcard_match(base, app_or_exec):
+            return {
+                "matched": True,
+                "rule_index": rule["index"],
+                "tag": tag,
+                "action": "execute",
+                "executable": filename,
+                "argument": None,
+                "pattern": app_or_exec,
+                "is_gem": tag in ("#G", "#Y"),
+                "takes_parameters": tag == "#P",
+            }
+    return None
 
 
 def decode_atm(data: bytes) -> dict[str, Any]:

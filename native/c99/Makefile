@@ -23,16 +23,22 @@ FREESTANDING_SHARED_FLAGS := $(SHARED_FLAGS) -ffreestanding -nostdlib -fno-stack
 BUILD_DIR := /tmp/gem_foundry_build
 
 # Strict zero-libc freestanding cores (nm -u MUST equal 0) and their .text ceilings (bytes)
-STRICT_CORES := gem_reactor dri_unified_ring dri_cb80_bcd dri_gem_vdi_opt dri_scan_raster gem_vdi dri_gem_storage
-CEIL_gem_reactor      := 10240
-CEIL_dri_unified_ring := 4096
-CEIL_dri_cb80_bcd     := 8192
-CEIL_dri_gem_vdi_opt  := 12288
-CEIL_dri_scan_raster  := 8192
-CEIL_gem_vdi          := 81920
-CEIL_dri_gem_storage  := 16384
+STRICT_CORES := gem_reactor dri_unified_ring dri_cb80_bcd dri_gem_vdi_opt dri_scan_raster gem_vdi gem_vdi_charset_fonts gem_gsx_metacog dri_atari_blitter dri_gemdos_exec dri_xhdi_unix dri_gem_storage gem_cpm_mpm_brain
+CEIL_gem_reactor       := 10240
+CEIL_dri_unified_ring  := 4096
+CEIL_dri_cb80_bcd      := 8192
+CEIL_dri_gem_vdi_opt   := 12288
+CEIL_dri_scan_raster   := 8192
+CEIL_gem_vdi           := 81920
+CEIL_gem_vdi_charset_fonts := 24576
+CEIL_gem_gsx_metacog   := 16384
+CEIL_dri_atari_blitter := 16384
+CEIL_dri_gemdos_exec   := 24576
+CEIL_dri_xhdi_unix     := 16384
+CEIL_dri_gem_storage   := 16384
+CEIL_gem_cpm_mpm_brain := 24576
 
-.PHONY: all verify verify-reactor verify-vdi verify-aes verify-storage verify-strict shared clean list-cores
+.PHONY: all verify verify-reactor verify-vdi verify-charset-fonts verify-aes verify-gsx-metacog verify-crawlycrypt verify-storage verify-cpm-mpm-brain verify-strict shared clean list-cores
 
 all: verify
 
@@ -78,10 +84,32 @@ verify-vdi: $(BUILD_DIR)
 	@$(CC) $(ASAN_FLAGS) -pedantic gem_vdi.c test_gem_vdi_fsm_nvdi_metacog.c -lm -o $(BUILD_DIR)/test_gem_vdi_fsm_nvdi_metacog
 	@$(BUILD_DIR)/test_gem_vdi_fsm_nvdi_metacog
 
+verify-charset-fonts: $(BUILD_DIR)
+	@echo "[GATE] gem_vdi_charset_fonts.c (freestanding + nm -u == 0 + ceiling <= $(CEIL_gem_vdi_charset_fonts) B + ASan/UBSan)"
+	@$(CC) $(FREESTANDING_FLAGS) -Wpedantic -c gem_vdi_charset_fonts.c -o $(BUILD_DIR)/gem_vdi_charset_fonts.o
+	@sz=$$(size $(BUILD_DIR)/gem_vdi_charset_fonts.o | awk 'NR==2{print $$1}'); \
+	 un=$$(nm -u $(BUILD_DIR)/gem_vdi_charset_fonts.o | wc -l); \
+	 echo "  text=$${sz}B / $(CEIL_gem_vdi_charset_fonts)B | undef=$${un}"; \
+	 test "$${un}" -eq 0 || { echo "FAIL: gem_vdi_charset_fonts has $${un} undefined symbols"; nm -u $(BUILD_DIR)/gem_vdi_charset_fonts.o; exit 1; }; \
+	 test "$${sz}" -le "$(CEIL_gem_vdi_charset_fonts)" || { echo "FAIL: gem_vdi_charset_fonts .text $${sz}B exceeds $(CEIL_gem_vdi_charset_fonts)B"; exit 1; }
+	@$(CC) $(ASAN_FLAGS) -Wpedantic gem_vdi.c gem_vdi_charset_fonts.c test_gem_vdi_charset_fonts.c -o $(BUILD_DIR)/test_gem_vdi_charset_fonts
+	@$(BUILD_DIR)/test_gem_vdi_charset_fonts
+
 verify-aes: $(BUILD_DIR)
 	@echo "[GATE] dri_gem_aes.c + dri_gem_vdi.c (C99 strict + ASan/UBSan)"
 	@$(CC) $(ASAN_FLAGS) dri_gem_aes.c dri_gem_vdi.c test_dri_gem_aes_vdi.c -o $(BUILD_DIR)/test_dri_gem_aes_vdi
 	@$(BUILD_DIR)/test_dri_gem_aes_vdi
+
+verify-gsx-metacog: $(BUILD_DIR)
+	@echo "[GATE] gem_gsx_metacog.c (freestanding + nm -u == 0 + ceiling <= $(CEIL_gem_gsx_metacog) B + ASan/UBSan)"
+	@$(CC) $(FREESTANDING_FLAGS) -Wpedantic -c gem_gsx_metacog.c -o $(BUILD_DIR)/gem_gsx_metacog.o
+	@sz=$$(size $(BUILD_DIR)/gem_gsx_metacog.o | awk 'NR==2{print $$1}'); \
+	 un=$$(nm -u $(BUILD_DIR)/gem_gsx_metacog.o | wc -l); \
+	 echo "  text=$${sz}B / $(CEIL_gem_gsx_metacog)B | undef=$${un}"; \
+	 test "$${un}" -eq 0 || { echo "FAIL: gem_gsx_metacog has $${un} undefined symbols"; nm -u $(BUILD_DIR)/gem_gsx_metacog.o; exit 1; }; \
+	 test "$${sz}" -le "$(CEIL_gem_gsx_metacog)" || { echo "FAIL: gem_gsx_metacog .text $${sz}B exceeds $(CEIL_gem_gsx_metacog)B"; exit 1; }
+	@$(CC) $(ASAN_FLAGS) -Wpedantic gem_gsx_metacog.c gem_vdi.c test_gem_gsx_metacog.c -o $(BUILD_DIR)/test_gem_gsx_metacog
+	@$(BUILD_DIR)/test_gem_gsx_metacog
 
 libgem_vdi.so: gem_vdi.c gem_vdi.h gem_vdi_tables.h
 	@$(CC) $(FREESTANDING_SHARED_FLAGS) gem_vdi.c -o libgem_vdi.so
@@ -90,12 +118,48 @@ libgem_vdi.so: gem_vdi.c gem_vdi.h gem_vdi_tables.h
 	 test "$${un}" -eq 0 || { echo "FAIL: libgem_vdi.so has $${un} undefined symbols"; nm -u libgem_vdi.so; exit 1; }; \
 	 test "$${bss}" -eq 0 || { echo "FAIL: libgem_vdi.so has bss=$${bss}"; size libgem_vdi.so; exit 1; }
 
+libgem_vdi_charset_fonts.so: gem_vdi_charset_fonts.c gem_vdi_charset_fonts.h gem_vdi.h
+	@$(CC) $(FREESTANDING_SHARED_FLAGS) gem_vdi_charset_fonts.c -o libgem_vdi_charset_fonts.so
+	@un=$$(nm -u libgem_vdi_charset_fonts.so | wc -l); bss=$$(size libgem_vdi_charset_fonts.so | awk 'NR==2{print $$3}'); \
+	 echo "[OK] libgem_vdi_charset_fonts.so: $$(size libgem_vdi_charset_fonts.so | awk 'NR==2{printf "text=%sB data=%sB bss=%sB", $$1, $$2, $$3}') | undef=$${un}"; \
+	 test "$${un}" -eq 0 || { echo "FAIL: libgem_vdi_charset_fonts.so has $${un} undefined symbols"; nm -u libgem_vdi_charset_fonts.so; exit 1; }; \
+	 test "$${bss}" -eq 0 || { echo "FAIL: libgem_vdi_charset_fonts.so has bss=$${bss}"; size libgem_vdi_charset_fonts.so; exit 1; }
+
 libdri_gem_storage.so: dri_gem_storage.c dri_gem_storage.h
 	@$(CC) $(FREESTANDING_SHARED_FLAGS) dri_gem_storage.c -o libdri_gem_storage.so
 	@un=$$(nm -u libdri_gem_storage.so | wc -l); bss=$$(size libdri_gem_storage.so | awk 'NR==2{print $$3}'); \
 	 echo "[OK] libdri_gem_storage.so: $$(size libdri_gem_storage.so | awk 'NR==2{printf "text=%sB data=%sB bss=%sB", $$1, $$2, $$3}') | undef=$${un}"; \
 	 test "$${un}" -eq 0 || { echo "FAIL: libdri_gem_storage.so has $${un} undefined symbols"; nm -u libdri_gem_storage.so; exit 1; }; \
 	 test "$${bss}" -eq 0 || { echo "FAIL: libdri_gem_storage.so has bss=$${bss}"; size libdri_gem_storage.so; exit 1; }
+
+libgem_cpm_mpm_brain.so: gem_cpm_mpm_brain.c gem_cpm_mpm_brain.h gem_vdi.h
+	@$(CC) $(FREESTANDING_SHARED_FLAGS) gem_cpm_mpm_brain.c -o libgem_cpm_mpm_brain.so
+	@un=$$(nm -u libgem_cpm_mpm_brain.so | wc -l); bss=$$(size libgem_cpm_mpm_brain.so | awk 'NR==2{print $$3}'); \
+	 echo "[OK] libgem_cpm_mpm_brain.so: $$(size libgem_cpm_mpm_brain.so | awk 'NR==2{printf "text=%sB data=%sB bss=%sB", $$1, $$2, $$3}') | undef=$${un}"; \
+	 test "$${un}" -eq 0 || { echo "FAIL: libgem_cpm_mpm_brain.so has $${un} undefined symbols"; nm -u libgem_cpm_mpm_brain.so; exit 1; }; \
+	 test "$${bss}" -eq 0 || { echo "FAIL: libgem_cpm_mpm_brain.so has bss=$${bss}"; size libgem_cpm_mpm_brain.so; exit 1; }
+
+shared: libgem_vdi.so libgem_vdi_charset_fonts.so libdri_gem_storage.so libgem_cpm_mpm_brain.so
+	@$(CC) $(SHARED_FLAGS) gem_reactor.c -o libgem_reactor.so
+	@$(CC) $(SHARED_FLAGS) gem_gsx_metacog.c -o libgem_gsx_metacog.so
+	@$(CC) $(SHARED_FLAGS) dri_gem_aes.c dri_gem_vdi.c -o libdri_gem_aes.so
+	@$(CC) $(SHARED_FLAGS) dri_unified_ring.c -o libdri_unified_ring.so
+	@$(CC) $(SHARED_FLAGS) dri_aes_vdi_core.c -o libdri_aes_vdi_core.so
+	@$(CC) $(SHARED_FLAGS) dri_gem_vdi_opt.c -o libdri_gem_vdi_opt.so
+	@$(CC) $(SHARED_FLAGS) dri_ai_intuitive.c -o libdri_ai_intuitive.so
+	@$(CC) $(SHARED_FLAGS) dri_cern_primitives.c -o libdri_cern_primitives.so
+	@$(CC) $(SHARED_FLAGS) dri_access_btree.c -o libdri_access_btree.so
+	@$(CC) $(SHARED_FLAGS) dri_lume_dsp.c -o libdri_lume_dsp.so -lm
+	@$(CC) $(SHARED_FLAGS) dri_scan_raster.c -o libdri_scan_raster.so
+	@$(CC) $(SHARED_FLAGS) dri_atari_blitter.c -o libdri_atari_blitter.so
+	@$(CC) $(SHARED_FLAGS) dri_gemdos_exec.c -o libdri_gemdos_exec.so
+	@$(CC) $(SHARED_FLAGS) dri_xhdi_unix.c -o libdri_xhdi_unix.so
+	@echo "[OK] Built optimized zero-PLT shared C99 libraries"
+
+verify-crawlycrypt: $(BUILD_DIR)
+	@echo "[GATE] Crawly Crypt Atari ST cores (dri_atari_blitter + dri_gemdos_exec + dri_xhdi_unix + dri_gem_aes ProGEM/Errata ASan/UBSan)"
+	@$(CC) $(ASAN_FLAGS) dri_atari_blitter.c dri_gemdos_exec.c dri_xhdi_unix.c dri_gem_aes.c dri_gem_vdi.c test_dri_crawlycrypt.c -o $(BUILD_DIR)/test_dri_crawlycrypt
+	@$(BUILD_DIR)/test_dri_crawlycrypt
 
 verify-storage: $(BUILD_DIR) libdri_gem_storage.so
 	@echo "[GATE] dri_gem_storage.c (freestanding + nm -u == 0 + bss == 0 + ceiling <= $(CEIL_dri_gem_storage) B + ASan/UBSan)"
@@ -108,20 +172,18 @@ verify-storage: $(BUILD_DIR) libdri_gem_storage.so
 	@$(CC) $(ASAN_FLAGS) -Wpedantic dri_gem_storage.c test_dri_gem_storage.c -o $(BUILD_DIR)/test_dri_gem_storage
 	@$(BUILD_DIR)/test_dri_gem_storage
 
-shared: libgem_vdi.so libdri_gem_storage.so
-	@$(CC) $(SHARED_FLAGS) gem_reactor.c -o libgem_reactor.so
-	@$(CC) $(SHARED_FLAGS) dri_gem_aes.c dri_gem_vdi.c -o libdri_gem_aes.so
-	@$(CC) $(SHARED_FLAGS) dri_unified_ring.c -o libdri_unified_ring.so
-	@$(CC) $(SHARED_FLAGS) dri_aes_vdi_core.c -o libdri_aes_vdi_core.so
-	@$(CC) $(SHARED_FLAGS) dri_gem_vdi_opt.c -o libdri_gem_vdi_opt.so
-	@$(CC) $(SHARED_FLAGS) dri_ai_intuitive.c -o libdri_ai_intuitive.so
-	@$(CC) $(SHARED_FLAGS) dri_cern_primitives.c -o libdri_cern_primitives.so
-	@$(CC) $(SHARED_FLAGS) dri_access_btree.c -o libdri_access_btree.so
-	@$(CC) $(SHARED_FLAGS) dri_lume_dsp.c -o libdri_lume_dsp.so -lm
-	@$(CC) $(SHARED_FLAGS) dri_scan_raster.c -o libdri_scan_raster.so
-	@echo "[OK] Built optimized zero-PLT shared C99 libraries"
+verify-cpm-mpm-brain: $(BUILD_DIR) libgem_cpm_mpm_brain.so
+	@echo "[GATE] gem_cpm_mpm_brain.c (freestanding + nm -u == 0 + bss == 0 + ceiling <= $(CEIL_gem_cpm_mpm_brain) B + ASan/UBSan)"
+	@$(CC) $(FREESTANDING_FLAGS) -Wpedantic -c gem_cpm_mpm_brain.c -o $(BUILD_DIR)/gem_cpm_mpm_brain.o
+	@sz=$$(size $(BUILD_DIR)/gem_cpm_mpm_brain.o | awk 'NR==2{print $$1}'); \
+	 un=$$(nm -u $(BUILD_DIR)/gem_cpm_mpm_brain.o | wc -l); \
+	 echo "  text=$${sz}B / $(CEIL_gem_cpm_mpm_brain)B | undef=$${un}"; \
+	 test "$${un}" -eq 0 || { echo "FAIL: gem_cpm_mpm_brain has $${un} undefined symbols"; nm -u $(BUILD_DIR)/gem_cpm_mpm_brain.o; exit 1; }; \
+	 test "$${sz}" -le "$(CEIL_gem_cpm_mpm_brain)" || { echo "FAIL: gem_cpm_mpm_brain .text $${sz}B exceeds $(CEIL_gem_cpm_mpm_brain)B"; exit 1; }
+	@$(CC) $(ASAN_FLAGS) -Wpedantic gem_cpm_mpm_brain.c gem_vdi.c test_gem_cpm_mpm_brain.c -o $(BUILD_DIR)/test_gem_cpm_mpm_brain
+	@$(BUILD_DIR)/test_gem_cpm_mpm_brain
 
-verify: verify-strict verify-reactor verify-vdi verify-aes verify-storage shared
+verify: verify-strict verify-reactor verify-vdi verify-charset-fonts verify-aes verify-gsx-metacog verify-crawlycrypt verify-storage verify-cpm-mpm-brain shared
 	@echo "[PASS] All Silicon-Down Distillation C99 gates succeeded."
 
 clean:

@@ -15,10 +15,12 @@ from __future__ import annotations
 import concurrent.futures
 import hashlib
 import html as _html
+import http.client
 import ipaddress
 import json
 import math
 import re
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -402,14 +404,84 @@ def resolve_structured_api_urls(url: str) -> list[tuple[str, str]]:
     return out
 
 
+def _build_socks_opener(proxy_uri: str) -> urllib.request.OpenerDirector:
+    """Build a thread-safe urllib opener routing connections through PySocks with remote DNS (rdns=True)."""
+    import socks
+
+    parsed = urllib.parse.urlparse(proxy_uri)
+    scheme = (parsed.scheme or "").lower()
+    p_host = parsed.hostname or "127.0.0.1"
+    p_port = int(parsed.port or 9050)
+    p_user = urllib.parse.unquote(parsed.username) if parsed.username else None
+    p_pass = urllib.parse.unquote(parsed.password) if parsed.password else None
+
+    if scheme in ("socks5h", "socks5"):
+        proxy_type = socks.SOCKS5
+        rdns = True
+    elif scheme == "socks4a":
+        proxy_type = socks.SOCKS4
+        rdns = True
+    else:
+        raise ValueError(f"Unsupported SOCKS scheme: {scheme!r}")
+
+    ssl_ctx = ssl.create_default_context()
+
+    class _SocksHTTPConnection(http.client.HTTPConnection):
+        def connect(self) -> None:
+            sock = socks.socksocket()
+            sock.settimeout(self.timeout)
+            sock.set_proxy(proxy_type, p_host, p_port, rdns=rdns, username=p_user, password=p_pass)
+            sock.connect((self.host, self.port))
+            self.sock = sock
+
+    class _SocksHTTPSConnection(http.client.HTTPSConnection):
+        def __init__(self, host: str, port: int | None = None, **kwargs: Any) -> None:
+            kwargs.setdefault("context", ssl_ctx)
+            super().__init__(host, port=port, **kwargs)
+
+        def connect(self) -> None:
+            sock = socks.socksocket()
+            sock.settimeout(self.timeout)
+            sock.set_proxy(proxy_type, p_host, p_port, rdns=rdns, username=p_user, password=p_pass)
+            sock.connect((self.host, self.port))
+            self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+    class _SocksHTTPHandler(urllib.request.HTTPHandler):
+        def http_open(self, req: urllib.request.Request) -> Any:
+            return self.do_open(_SocksHTTPConnection, req)
+
+    class _SocksHTTPSHandler(urllib.request.HTTPSHandler):
+        def https_open(self, req: urllib.request.Request) -> Any:
+            return self.do_open(_SocksHTTPSConnection, req)
+
+    return urllib.request.build_opener(
+        _SocksHTTPHandler(),
+        _SocksHTTPSHandler(context=ssl_ctx),
+        urllib.request.HTTPRedirectHandler(),
+    )
+
+
 def fetch_url_headless(
     url: str,
     *,
     timeout_s: float = 10.0,
     max_bytes: int = 1_500_000,
     opener: Any | None = None,
+    proxy_uri: str | None = None,
+    https_only: bool = True,
+    fail_closed: bool = False,
+    strip_user_agent: bool = False,
 ) -> dict[str, Any]:
-    """Strictly 0-cookie, GET-only read-plane HTTP fetch with bounded size and zero auth bypass."""
+    """Strictly 0-cookie, GET-only read-plane HTTP fetch with HTTPS-Only and fail-closed SOCKS5h/HTTP proxy routing."""
+    from .browser_privacy import (
+        BrowserPrivacyPolicy,
+        PrivacyTier,
+        check_https_upgrade,
+        check_proxy_killswitch,
+        is_loopback_or_internal_url,
+        validate_proxy_uri,
+    )
+
     clean_url = str(url or "").strip()
     parsed = urllib.parse.urlparse(clean_url)
     if parsed.scheme.lower() not in ("http", "https"):
@@ -421,23 +493,117 @@ def fetch_url_headless(
             "content_type": "",
             "body": "",
             "human_gate_required": False,
+            "killswitch_tripped": False,
             "error": f"Unsupported scheme for Read Plane: {parsed.scheme!r}",
         }
 
-    req = urllib.request.Request(
-        clean_url,
-        method="GET",
-        headers={
+    try:
+        clean_proxy, _, _ = validate_proxy_uri(proxy_uri)
+    except ValueError as exc:
+        return {
+            "ok": False,
+            "url": clean_url,
+            "final_url": clean_url,
+            "status": 0,
+            "content_type": "",
+            "body": "",
+            "bytes": 0,
+            "truncated": False,
+            "latency_ms": 0.0,
+            "human_gate_required": False,
+            "killswitch_tripped": bool(fail_closed),
+            "error": str(exc),
+        }
+
+    is_loopback = is_loopback_or_internal_url(clean_url)
+    eff_policy = BrowserPrivacyPolicy(
+        tier=PrivacyTier.ENCRYPTED_TOR if clean_proxy else PrivacyTier.HARDENED,
+        https_only=bool(https_only),
+        proxy_uri=clean_proxy,
+        fail_closed=bool(fail_closed),
+    )
+
+    # Enforce HTTPS-Only upgrade on non-loopback HTTP URLs.
+    up = check_https_upgrade(clean_url, eff_policy)
+    if up["upgrade"]:
+        clean_url = str(up["upgraded_url"])
+
+    # Enforce fail-closed kill-switch BEFORE opening any external socket (zero clearnet fallback).
+    if not is_loopback and (clean_proxy or fail_closed):
+        ks = check_proxy_killswitch(eff_policy, target_url=clean_url)
+        if not ks["allowed"]:
+            return {
+                "ok": False,
+                "url": clean_url,
+                "final_url": clean_url,
+                "status": 0,
+                "content_type": "",
+                "body": "",
+                "bytes": 0,
+                "truncated": False,
+                "latency_ms": 0.0,
+                "human_gate_required": False,
+                "killswitch_tripped": True,
+                "route": ks["route"],
+                "error": ks["reason"],
+            }
+
+    if strip_user_agent:
+        headers = {
+            "User-Agent": "Mozilla/5.0",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.5",
+        }
+    else:
+        headers = {
             "User-Agent": "GEMWebCompiler/2.6 (+https://www.nuclide-research.com; 0-cookie read-plane)",
             "Accept": "application/json, application/atom+xml, text/html;q=0.9, text/plain;q=0.8",
-        },
-    )
-    # Build a fresh opener with zero HTTPCookieProcessor so Read Plane never leaks or stores cookies.
-    op = opener if opener is not None else urllib.request.build_opener(
-        urllib.request.HTTPHandler(),
-        urllib.request.HTTPSHandler(),
-        urllib.request.HTTPRedirectHandler(),
-    )
+        }
+
+    req = urllib.request.Request(clean_url, method="GET", headers=headers)
+
+    # Build a fresh 0-cookie opener bound strictly to the requested proxy (never leaking cookies or clearnet sockets).
+    if opener is not None:
+        op = opener
+        route_used = clean_proxy or "custom_opener"
+    elif clean_proxy and not is_loopback:
+        p_scheme = (urllib.parse.urlparse(clean_proxy).scheme or "").lower()
+        if p_scheme in ("socks5h", "socks5", "socks4a"):
+            try:
+                op = _build_socks_opener(clean_proxy)
+                route_used = clean_proxy
+            except Exception as exc:
+                return {
+                    "ok": False,
+                    "url": clean_url,
+                    "final_url": clean_url,
+                    "status": 0,
+                    "content_type": "",
+                    "body": "",
+                    "bytes": 0,
+                    "truncated": False,
+                    "latency_ms": 0.0,
+                    "human_gate_required": False,
+                    "killswitch_tripped": bool(fail_closed),
+                    "route": clean_proxy,
+                    "error": f"SOCKS proxy handler unavailable: {exc}",
+                }
+        else:
+            op = urllib.request.build_opener(
+                urllib.request.ProxyHandler({"http": clean_proxy, "https": clean_proxy}),
+                urllib.request.HTTPHandler(),
+                urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+                urllib.request.HTTPRedirectHandler(),
+            )
+            route_used = clean_proxy
+    else:
+        op = urllib.request.build_opener(
+            urllib.request.HTTPHandler(),
+            urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+            urllib.request.HTTPRedirectHandler(),
+        )
+        route_used = "loopback_bypass" if is_loopback else "direct"
+
     t0 = time.perf_counter()
     try:
         with op.open(req, timeout=float(timeout_s)) as resp:
@@ -460,6 +626,8 @@ def fetch_url_headless(
                 "truncated": truncated,
                 "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                 "human_gate_required": False,
+                "killswitch_tripped": False,
+                "route": route_used,
             }
     except urllib.error.HTTPError as exc:
         status = int(getattr(exc, "code", 0) or 0)
@@ -475,6 +643,8 @@ def fetch_url_headless(
             "truncated": False,
             "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             "human_gate_required": human_gate,
+            "killswitch_tripped": False,
+            "route": route_used,
             "error": (
                 f"HTTP {status}: Human Gate Required (authenticated/rate-limited origin; zero bypass)."
                 if human_gate
@@ -493,6 +663,8 @@ def fetch_url_headless(
             "truncated": False,
             "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             "human_gate_required": False,
+            "killswitch_tripped": False,
+            "route": route_used,
             "error": str(exc)[:240],
         }
 
@@ -1337,13 +1509,30 @@ def compile_url_headless(
     timeout_s: float = 10.0,
     fetcher: Callable[[str], dict[str, Any]] | None = None,
     include_structured_apis: bool = True,
+    proxy_uri: str | None = None,
+    https_only: bool = True,
+    fail_closed: bool = False,
+    strip_user_agent: bool = False,
 ) -> dict[str, Any]:
     """Fetch a URL on the 0-cookie Read Plane, pull wire APIs, compile, diff in Merkle store, and log."""
-    fetch_fn = fetcher if fetcher is not None else (lambda u: fetch_url_headless(u, timeout_s=timeout_s))
+    fetch_fn = (
+        fetcher
+        if fetcher is not None
+        else (
+            lambda u: fetch_url_headless(
+                u,
+                timeout_s=timeout_s,
+                proxy_uri=proxy_uri,
+                https_only=https_only,
+                fail_closed=fail_closed,
+                strip_user_agent=strip_user_agent,
+            )
+        )
+    )
     primary = fetch_fn(url)
     api_payloads: list[dict[str, Any]] = []
 
-    if include_structured_apis:
+    if include_structured_apis and not primary.get("killswitch_tripped"):
         for api_name, api_url in resolve_structured_api_urls(url):
             api_res = fetch_fn(api_url)
             if not api_res.get("ok"):
@@ -1365,6 +1554,8 @@ def compile_url_headless(
             "url": url,
             "http_status": int(primary.get("status") or 0),
             "human_gate_required": bool(primary.get("human_gate_required")),
+            "killswitch_tripped": bool(primary.get("killswitch_tripped")),
+            "route": str(primary.get("route") or (proxy_uri or "direct")),
             "error": str(primary.get("error") or "Read-plane fetch failed."),
         }
 
@@ -1558,6 +1749,10 @@ def run_wavefront(
     max_nodes: int = 6,
     timeout_s: float = 10.0,
     fetcher: Callable[[str], dict[str, Any]] | None = None,
+    proxy_uri: str | None = None,
+    https_only: bool = True,
+    fail_closed: bool = False,
+    strip_user_agent: bool = False,
 ) -> dict[str, Any]:
     """Execute a bounded 0-cookie parallel wavefront halted by A_tau / Phi_4 convergence."""
     t0 = time.perf_counter()
@@ -1594,6 +1789,10 @@ def run_wavefront(
                     store=active_store,
                     timeout_s=timeout_s,
                     fetcher=fetcher,
+                    proxy_uri=proxy_uri,
+                    https_only=https_only,
+                    fail_closed=fail_closed,
+                    strip_user_agent=strip_user_agent,
                 ): u
                 for u in urls
             }

@@ -205,7 +205,7 @@ def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
 
 
 class BrowserPrefs:
-    """Lightweight non-secret UI preferences persisted per isolated browser profile."""
+    """Lightweight non-secret UI and privacy preferences persisted per isolated browser profile."""
 
     def __init__(self, path: Path | None = None, *, persistent: bool = True) -> None:
         self.path = path
@@ -213,6 +213,10 @@ class BrowserPrefs:
         self.data: dict[str, Any] = {
             "show_bookmarks_bar": True,
             "search_engine": "duckduckgo",
+            "privacy_tier": "hardened",
+            "proxy_uri": "",
+            "https_only": True,
+            "disable_webrtc": True,
         }
         if self.persistent and self.path is not None and self.path.is_file():
             try:
@@ -223,6 +227,27 @@ class BrowserPrefs:
                     eng = str(loaded.get("search_engine") or "").strip().lower()
                     if eng in SEARCH_ENGINES:
                         self.data["search_engine"] = eng
+                    raw_tier = str(loaded.get("privacy_tier") or "").strip().lower()
+                    if raw_tier:
+                        try:
+                            from .browser_privacy import normalize_privacy_tier
+
+                            self.data["privacy_tier"] = normalize_privacy_tier(raw_tier).value
+                        except Exception:
+                            pass
+                    raw_proxy = str(loaded.get("proxy_uri") or "").strip()
+                    if raw_proxy:
+                        try:
+                            from .browser_privacy import validate_proxy_uri
+
+                            clean_p, _, _ = validate_proxy_uri(raw_proxy)
+                            self.data["proxy_uri"] = clean_p or ""
+                        except Exception:
+                            pass
+                    if isinstance(loaded.get("https_only"), bool):
+                        self.data["https_only"] = loaded["https_only"]
+                    if isinstance(loaded.get("disable_webrtc"), bool):
+                        self.data["disable_webrtc"] = loaded["disable_webrtc"]
             except Exception:
                 pass
 
@@ -247,6 +272,47 @@ class BrowserPrefs:
             self.data["search_engine"] = eng
             self.save()
 
+    @property
+    def privacy_tier(self) -> str:
+        return str(self.data.get("privacy_tier") or "hardened")
+
+    @privacy_tier.setter
+    def privacy_tier(self, val: str) -> None:
+        from .browser_privacy import normalize_privacy_tier
+
+        self.data["privacy_tier"] = normalize_privacy_tier(val).value
+        self.save()
+
+    @property
+    def proxy_uri(self) -> str:
+        return str(self.data.get("proxy_uri") or "")
+
+    @proxy_uri.setter
+    def proxy_uri(self, val: str | None) -> None:
+        from .browser_privacy import validate_proxy_uri
+
+        clean_p, _, _ = validate_proxy_uri(val)
+        self.data["proxy_uri"] = clean_p or ""
+        self.save()
+
+    @property
+    def https_only(self) -> bool:
+        return bool(self.data.get("https_only", True))
+
+    @https_only.setter
+    def https_only(self, val: bool) -> None:
+        self.data["https_only"] = bool(val)
+        self.save()
+
+    @property
+    def disable_webrtc(self) -> bool:
+        return bool(self.data.get("disable_webrtc", True))
+
+    @disable_webrtc.setter
+    def disable_webrtc(self, val: bool) -> None:
+        self.data["disable_webrtc"] = bool(val)
+        self.save()
+
     def save(self) -> None:
         if self.persistent and self.path is not None:
             try:
@@ -256,28 +322,147 @@ class BrowserPrefs:
 
 
 class HistoryStore:
-    """Bounded local non-secret browsing history store for omnibox autocomplete & Ctrl+H."""
+    """Bounded local non-secret browsing history store with optional .nuclide.seal v1 at-rest encryption."""
 
-    def __init__(self, path: Path | None = None, *, persistent: bool = True, max_items: int = 400) -> None:
+    def __init__(
+        self,
+        path: Path | None = None,
+        *,
+        persistent: bool = True,
+        max_items: int = 400,
+        vault_passphrase_provider: Callable[[], str | None] | None = None,
+        seal_at_rest: bool = False,
+    ) -> None:
         self.path = path
         self.persistent = bool(persistent and path is not None)
         self.max_items = max(20, int(max_items))
+        self.vault_passphrase_provider = vault_passphrase_provider
+        self.seal_at_rest = bool(seal_at_rest)
         self._items: list[dict[str, Any]] = []
         self._lock = threading.Lock()
-        if self.persistent and self.path is not None and self.path.is_file():
+        if self.persistent and self.path is not None:
+            self._load_initial()
+
+    @property
+    def sealed_path(self) -> Path | None:
+        if self.path is None:
+            return None
+        return Path(f"{self.path}.nuclide.seal")
+
+    def _get_passphrase(self) -> str | None:
+        if self.vault_passphrase_provider is None:
+            return None
+        try:
+            pw = self.vault_passphrase_provider()
+            return str(pw) if pw else None
+        except Exception:
+            return None
+
+    def _ingest_raw_dict(self, raw: Any) -> None:
+        if isinstance(raw, dict) and isinstance(raw.get("items"), list):
+            for it in raw["items"][: self.max_items]:
+                if isinstance(it, dict) and str(it.get("url") or "").startswith(("http://", "https://")):
+                    self._items.append({
+                        "url": str(it["url"])[:500],
+                        "title": str(it.get("title") or it["url"])[:140],
+                        "visited_at": float(it.get("visited_at") or 0.0),
+                        "visits": int(it.get("visits") or 1),
+                    })
+
+    def _load_initial(self) -> None:
+        if self.path is None:
+            return
+        sp = self.sealed_path
+        pw = self._get_passphrase()
+        if sp is not None and sp.is_file() and pw:
             try:
-                raw = json.loads(self.path.read_text(encoding="utf-8"))
-                if isinstance(raw, dict) and isinstance(raw.get("items"), list):
-                    for it in raw["items"][: self.max_items]:
-                        if isinstance(it, dict) and str(it.get("url") or "").startswith(("http://", "https://")):
-                            self._items.append({
-                                "url": str(it["url"])[:500],
-                                "title": str(it.get("title") or it["url"])[:140],
-                                "visited_at": float(it.get("visited_at") or 0.0),
-                                "visits": int(it.get("visits") or 1),
-                            })
+                from .browser_privacy import unseal_browser_artifact
+
+                raw_bytes, _hdr = unseal_browser_artifact(sp, pw)
+                self._ingest_raw_dict(json.loads(raw_bytes.decode("utf-8")))
+                return
             except Exception:
                 pass
+        if self.path.is_file():
+            try:
+                self._ingest_raw_dict(json.loads(self.path.read_text(encoding="utf-8")))
+            except Exception:
+                pass
+
+    def _persist_snapshot(self, snapshot: list[dict[str, Any]]) -> None:
+        if not self.persistent or self.path is None:
+            return
+        pw = self._get_passphrase() if self.seal_at_rest else None
+        if self.seal_at_rest and pw and self.sealed_path is not None:
+            try:
+                from .browser_privacy import seal_browser_artifact
+
+                raw_bytes = (
+                    json.dumps({"items": snapshot}, indent=2, ensure_ascii=True) + "\n"
+                ).encode("utf-8")
+                seal_browser_artifact(
+                    raw_bytes,
+                    self.sealed_path,
+                    pw,
+                    receipt_path=Path(f"{self.sealed_path}.receipt.json"),
+                    filename=self.path.name,
+                    mime="application/json",
+                )
+                if self.path.is_file() and not self.path.is_symlink():
+                    try:
+                        self.path.unlink()
+                    except OSError:
+                        pass
+                return
+            except Exception:
+                pass
+        try:
+            _atomic_write_json(self.path, {"items": snapshot})
+        except Exception:
+            pass
+
+    def lock_to_vault(self, passphrase: str, *, remove_plaintext: bool = True) -> dict[str, Any]:
+        """Seal current history snapshot into history.json.nuclide.seal (0600) and unlink plaintext."""
+        if self.path is None or self.sealed_path is None:
+            return {"ok": False, "error": "HistoryStore has no disk path (ephemeral mode)."}
+        from .browser_privacy import seal_browser_artifact
+
+        with self._lock:
+            snapshot = list(self._items)
+        raw_bytes = (json.dumps({"items": snapshot}, indent=2, ensure_ascii=True) + "\n").encode("utf-8")
+        res = seal_browser_artifact(
+            raw_bytes,
+            self.sealed_path,
+            passphrase,
+            receipt_path=Path(f"{self.sealed_path}.receipt.json"),
+            filename=self.path.name,
+            mime="application/json",
+        )
+        self.seal_at_rest = True
+        self.vault_passphrase_provider = lambda p=passphrase: p
+        if remove_plaintext and self.path.is_file() and not self.path.is_symlink():
+            try:
+                self.path.unlink()
+                res["removed_plaintext"] = True
+            except OSError:
+                res["removed_plaintext"] = False
+        return res
+
+    def unlock_from_vault(self, passphrase: str) -> dict[str, Any]:
+        """Decrypt history.json.nuclide.seal into RAM and bind passphrase for subsequent saves."""
+        if self.sealed_path is None or not self.sealed_path.is_file():
+            return {"ok": False, "error": "No .nuclide.seal history envelope found."}
+        from .browser_privacy import unseal_browser_artifact
+
+        raw_bytes, header = unseal_browser_artifact(self.sealed_path, passphrase)
+        loaded = json.loads(raw_bytes.decode("utf-8"))
+        with self._lock:
+            self._items.clear()
+            self._ingest_raw_dict(loaded)
+            count = len(self._items)
+        self.seal_at_rest = True
+        self.vault_passphrase_provider = lambda p=passphrase: p
+        return {"ok": True, "item_count": count, "header": header}
 
     def record(self, url: str, title: str = "") -> None:
         clean_url = (url or "").strip()
@@ -310,11 +495,7 @@ class HistoryStore:
             })
             self._items = self._items[: self.max_items]
             snapshot = list(self._items)
-        if self.persistent and self.path is not None:
-            try:
-                _atomic_write_json(self.path, {"items": snapshot})
-            except Exception:
-                pass
+        self._persist_snapshot(snapshot)
 
     def list_recent(self, *, query: str = "", limit: int = 50) -> list[dict[str, Any]]:
         q = (query or "").strip().lower()
@@ -330,11 +511,7 @@ class HistoryStore:
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
-        if self.persistent and self.path is not None:
-            try:
-                _atomic_write_json(self.path, {"items": []})
-            except Exception:
-                pass
+        self._persist_snapshot([])
 
 
 class TrackingPulseDispatcher:

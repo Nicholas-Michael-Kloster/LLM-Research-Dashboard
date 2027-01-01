@@ -41,7 +41,11 @@
 #include "dri_flexos_net_v86.h"
 #include "dri_gem_aes.h"
 #include "dri_gem_vdi.h"
+#include "dri_atari_blitter.h"
+#include "dri_gemdos_exec.h"
+#include "dri_xhdi_unix.h"
 #include "dri_sid_debug.h"
+#include "gem_gpu_abi.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -90,6 +94,8 @@ static dri_spsc_ring_t          g_spsc;
 static gem_mpm_bist_t           g_mpm_bist;
 static dri_vdi_ctx_t            g_gem_vdi;
 static dri_aes_ctx_t            g_gem_aes;
+static gem_gpu_bar0_t           g_gem_gpu_bar0;
+static uint32_t                 g_gem_gpu_bist_ok = 0u;
 
 /* Appendix G static const .RSH cockpit object tree in .rodata (zero heap, 96 B) */
 static const dri_gem_obj_t k_cockpit_rsh[4] = {
@@ -1018,7 +1024,8 @@ static void handle_command(char *line) {
         io_puts("COMMANDS: HELP | VER | BIST | PROCS | AIJSON | PREEMPT | HALT\n");
         io_puts("  COMMS MIC|SUBMIT|TRANSCRIPT|SPEAK|DONE|PREEMPT | BAND14 <msg>\n");
         io_puts("  VPIN DEAD|LIVE | GATE SHARP|SPLIT|FLAT | INTUIT SHARP|SPLIT\n");
-        io_puts("  TAINT ATTACK|TRUSTED | CAM DEMO | KVDMA | STARS\n");
+        io_puts("  TAINT ATTACK|TRUSTED | CAM DEMO | KVDMA | STARS | GEMUI | META\n");
+        io_puts("  GPU | GPU BAR0 | GPU BIST | GPU HEX\n");
     } else if (strcmp(cmd, "VER") == 0) {
 #ifdef GEM_CORE47_PUBLIC
         io_puts("Nuclide Research ||| GEM Core-47 (C47) Bare-Metal Safety Kernel ABI ");
@@ -1234,6 +1241,118 @@ static void handle_command(char *line) {
         } else {
             io_puts("META: ERR\n");
         }
+    } else if (strcmp(cmd, "GPU") == 0 || strcmp(cmd, "GPU BAR0") == 0) {
+        io_puts("GPU_BAR0: magic="); io_put_hex(g_gem_gpu_bar0.magic);
+        io_puts(" abi=");           io_put_hex(g_gem_gpu_bar0.abi_version);
+        io_puts(" cmask=");         io_put_hex(g_gem_gpu_bar0.constitutional_mask);
+        io_puts(" ring=");          io_put_u32(g_gem_gpu_bar0.head);
+        io_puts("/");               io_put_u32(g_gem_gpu_bar0.tail);
+        io_puts(" cmds=");          io_put_u32(g_gem_gpu_bar0.cmds_submitted);
+        io_puts(" bist=");          io_put_u32(g_gem_gpu_bist_ok);
+        io_puts(" guard=");         io_put_u32(g_gem_gpu_bar0.clip_guard_en);
+        io_puts(" crc=");           io_put_hex(g_gem_gpu_bar0.ring_crc32);
+        io_puts("\n");
+    } else if (strcmp(cmd, "GPU BIST") == 0) {
+        uint32_t passed = gem_gpu_run_bar0_bist(&g_gem_gpu_bar0);
+        g_gem_gpu_bist_ok = (passed == 7u) ? 1u : 0u;
+        io_puts("GPU_BIST: ");
+        io_puts(g_gem_gpu_bist_ok ? "PASS " : "FAIL ");
+        io_put_u32(passed);
+        io_puts("/7 crc=");
+        io_put_hex(g_gem_gpu_bar0.ring_crc32);
+        io_puts("\n");
+    } else if (strcmp(cmd, "GPU HEX") == 0) {
+        static const char gpu_hex_tbl[] = "0123456789ABCDEF";
+        uint32_t n_slots = gem_gpu_pack_ring0_demo(&g_gem_gpu_bar0);
+        uint32_t si, bi;
+        for (si = 0u; si < n_slots; ++si) {
+            const uint8_t *raw = (const uint8_t *)&g_gem_gpu_bar0.ring[si];
+            com1_puts("GPU_RING_HEX:");
+            for (bi = 0u; bi < sizeof(gem_gpu_cmd_slot_t); ++bi) {
+                char pair[3];
+                pair[0] = gpu_hex_tbl[(raw[bi] >> 4) & 0x0Fu];
+                pair[1] = gpu_hex_tbl[raw[bi] & 0x0Fu];
+                pair[2] = '\0';
+                com1_puts(pair);
+            }
+            com1_puts("\n");
+        }
+        io_puts("GPU_HEX_DONE: slots=");
+        io_put_u32(n_slots);
+        io_puts(" crc=");
+        io_put_hex(g_gem_gpu_bar0.ring_crc32);
+        io_puts("\n");
+    } else if (strcmp(cmd, "XBRA") == 0) {
+        uint32_t ids[4];
+        uint16_t cnt = 0u;
+        int32_t r1 = dri_xbra_install(&g_gem_aes, 0u, DRI_COOKIE_TAG('N','U','C','L'), (uintptr_t)0x00101000u);
+        int32_t r2 = dri_xbra_walk(&g_gem_aes, 0u, ids, 4u, &cnt);
+        int32_t r3 = dri_xbra_unlink(&g_gem_aes, 0u, DRI_COOKIE_TAG('N','U','C','L'));
+        io_puts("XBRA: inst="); io_put_u32((r1 == DRI_AES_OK) ? 1u : 0u);
+        io_puts(" walk="); io_put_u32(cnt);
+        io_puts(" unlink="); io_put_u32((r2 == DRI_AES_OK && r3 == DRI_AES_OK) ? 1u : 0u);
+        io_puts("\n");
+    } else if (strcmp(cmd, "COOKIE") == 0) {
+        uint32_t cpu_v = 0u, nucl_v = 0u, xhdi_v = 0u;
+        (void)dri_cookie_set(&g_gem_aes, DRI_XHDI_COOKIE_ID, DRI_XHDI_MAGIC);
+        (void)dri_cookie_get(&g_gem_aes, DRI_COOKIE_TAG('_','C','P','U'), &cpu_v);
+        (void)dri_cookie_get(&g_gem_aes, DRI_COOKIE_TAG('N','U','C','L'), &nucl_v);
+        (void)dri_cookie_get(&g_gem_aes, DRI_XHDI_COOKIE_ID, &xhdi_v);
+        io_puts("COOKIE: _CPU="); io_put_hex(cpu_v);
+        io_puts(" NUCL="); io_put_hex(nucl_v);
+        io_puts(" XHDI="); io_put_hex(xhdi_v);
+        io_puts("\n");
+    } else if (strcmp(cmd, "BLIT") == 0) {
+        static dri_blitter_t s_blt;
+        static uint8_t s_ram[256];
+        uint32_t bi;
+        for (bi = 0u; bi < 256u; ++bi) s_ram[bi] = 0u;
+        s_ram[0] = 0xABu; s_ram[1] = 0xCDu;
+        (void)dri_blitter_init(&s_blt);
+        (void)dri_blitter_write_u16(&s_blt, DRI_BLIT_REG_SRC_XINC, 2u);
+        (void)dri_blitter_write_u16(&s_blt, DRI_BLIT_REG_SRC_YINC, 2u);
+        (void)dri_blitter_write_u32(&s_blt, DRI_BLIT_REG_SRC_ADDR, 0u);
+        (void)dri_blitter_write_u16(&s_blt, DRI_BLIT_REG_DST_XINC, 2u);
+        (void)dri_blitter_write_u16(&s_blt, DRI_BLIT_REG_DST_YINC, 2u);
+        (void)dri_blitter_write_u32(&s_blt, DRI_BLIT_REG_DST_ADDR, 64u);
+        (void)dri_blitter_write_u16(&s_blt, DRI_BLIT_REG_X_COUNT, 2u);
+        (void)dri_blitter_write_u16(&s_blt, DRI_BLIT_REG_Y_COUNT, 1u);
+        (void)dri_blitter_write_u8(&s_blt, DRI_BLIT_REG_HOP, DRI_BLIT_HOP_SOURCE);
+        (void)dri_blitter_write_u8(&s_blt, DRI_BLIT_REG_OP, 3u);
+        (void)dri_blitter_write_u8(&s_blt, DRI_BLIT_REG_SKEW, (uint8_t)(DRI_BLIT_SKEW_NFSR | 4u));
+        (void)dri_blitter_write_u8(&s_blt, DRI_BLIT_REG_LINE_CTRL, (uint8_t)(DRI_BLIT_LINE_BUSY | DRI_BLIT_LINE_HOG));
+        (void)dri_blitter_run(&s_blt, s_ram, 256u, 64u);
+        io_puts("BLIT: writes="); io_put_u32(s_blt.dst_writes);
+        io_puts(" rmw="); io_put_u32(s_blt.dst_rmw_reads);
+        io_puts(" w0="); io_put_hex(((uint32_t)s_ram[64] << 8) | (uint32_t)s_ram[65]);
+        io_puts("\n");
+    } else if (strcmp(cmd, "PEXEC") == 0) {
+        static dri_gemdos_ctx_t s_gd;
+        static uint8_t s_tail[128], s_env[128];
+        uint32_t elen = 0u, offs[4];
+        uint16_t pid = 0u, argc = 0u;
+        uint8_t uargv = 0u, dhaz = 0u;
+        const char *av[1] = { "ring0" };
+        (void)dri_gemdos_init(&s_gd, 32768u);
+        (void)dri_argv_pack("C:\\R0.TTP", av, 1u, NULL, 0u, s_tail, s_env, 128u, &elen);
+        (void)dri_gemdos_pexec(&s_gd, DRI_PE_LOAD, "C:\\R0.TTP", s_tail, s_env, 0u, &pid);
+        (void)dri_argv_parse(s_tail, s_env, elen, 0x1080u, 0x1000u, offs, 4u, &argc, &uargv, &dhaz);
+        io_puts("PEXEC: bp="); io_put_u32((uint32_t)sizeof(dri_basepage_t));
+        io_puts(" pid="); io_put_u32(pid);
+        io_puts(" argv="); io_put_u32(uargv);
+        io_puts(" argc="); io_put_u32(argc);
+        io_puts("\n");
+    } else if (strcmp(cmd, "DESKINF") == 0) {
+        static dri_dinf_t s_dinf;
+        static const char k_dinf[] = "#E FB 03\n#F FF 04   @ *.*@\n#G 03 04   1ST_WORD.PRG@ *.DOC@\n";
+        int16_t ridx = -1;
+        char app[32];
+        app[0] = '\0';
+        (void)dri_dinf_parse(&s_dinf, k_dinf, sizeof(k_dinf) - 1u);
+        (void)dri_dinf_match_file(&s_dinf, "MC680001.DOC", &ridx, app, sizeof(app));
+        io_puts("DESKINF: rules="); io_put_u32(s_dinf.rule_count);
+        io_puts(" match="); io_puts(app);
+        io_puts("\n");
     } else if (strcmp(cmd, "HALT") == 0) {
         io_puts_attr("GEM-FlexOS: clean halt requested.\n", ATTR_PINK);
         emit_ai_json("HALT_RECEIPT:");
@@ -1287,6 +1406,8 @@ void gem_flexos_kmain(uint32_t boot_magic) {
             g_gem_ui_orects = pieces;
             g_gem_ui_bist_ok = (pieces == 4u) ? 1u : 0u;
         }
+        gem_gpu_bar0_init(&g_gem_gpu_bar0, 640u, 480u);
+        g_gem_gpu_bist_ok = (gem_gpu_run_bar0_bist(&g_gem_gpu_bar0) == 7u) ? 1u : 0u;
     }
     vga_render_cockpit();
 

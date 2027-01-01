@@ -22,6 +22,26 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .browser_privacy import (
+    JS_STRIP_HYPERLINK_PING,
+    BrowserPrivacyPolicy,
+    PrivacyTier,
+    apply_policy_to_web_context,
+    apply_policy_to_website_data_manager,
+    apply_policy_to_webview_settings,
+    build_gem_privacy_html,
+    build_https_upgrade_failed_html,
+    build_killswitch_blocked_html,
+    build_zero_js_reader_html,
+    check_https_upgrade,
+    check_proxy_killswitch,
+    evaluate_privacy_posture,
+    normalize_privacy_tier,
+    resolve_vault_passphrase_from_env,
+    run_zero_js_local_ai_reader,
+    seal_profile_artifacts,
+    unseal_profile_artifacts,
+)
 from .browser_ux import (
     BrowserPrefs,
     HistoryStore,
@@ -84,6 +104,7 @@ GEM_SESSION_URI = "gem://session"
 GEM_OS_URI = "gem://os"
 GEM_MERKLE_URI = "gem://merkle"
 GEM_OREILLY_URI = "gem://oreilly"
+GEM_PRIVACY_URI = "gem://privacy"
 _INTERNAL_BASE = "http://gem.local/"
 
 _DOM_TAINT_PATTERNS: tuple[tuple[str, str, str], ...] = (
@@ -139,11 +160,10 @@ _JS_EXTRACT_DOM = """
 """
 
 _RESEARCH_PORTALS: tuple[tuple[str, str, str], ...] = (
-    ("Nuclide Research", "https://www.nuclide-research.com/", "Primary GEM & Operational Metacognition portal"),
     ("Hugging Face Hub", "https://huggingface.co/models", "Inspect open-weight checkpoints & model cards"),
     ("DuckDuckGo", "https://duckduckgo.com/", "Privacy-first web search"),
     ("arXiv cs.LG", "https://arxiv.org/list/cs.LG/recent", "Recent machine learning preprints"),
-    ("GitHub", "https://github.com/Nicholas-Michael-Kloster", "Nuclide Research repositories"),
+    ("GitHub", "https://github.com/Nicholas-Michael-Kloster", "GEM repositories"),
     ("Ollama Library", "https://ollama.com/library", "Local GGUF & open-weight model catalog"),
 )
 
@@ -521,6 +541,48 @@ notebook.gem-browser-tabs > header {
   font-family: monospace;
   font-size: 11.5px;
 }
+.gem-url-cluster {
+  padding: 0;
+}
+.gem-browser-bar button.gem-shield-btn,
+.gem-browser-bar button.gem-reader-btn {
+  padding: 2px 5px;
+  min-height: 24px;
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 99px;
+}
+.gem-browser-bar button.gem-shield-hardened {
+  background-color: #14223d;
+  border-color: #2563eb;
+  color: #bfdbfe;
+}
+.gem-browser-bar button.gem-shield-tor {
+  background-color: #2d1424;
+  border-color: #ec4899;
+  color: #fbcfe8;
+}
+.gem-browser-bar button.gem-shield-ram {
+  background-color: #0f2c1f;
+  border-color: #22c55e;
+  color: #bbf7d0;
+}
+.gem-browser-bar button.gem-shield-std {
+  background-color: #181c26;
+  border-color: #475569;
+  color: #cbd5e1;
+}
+.gem-browser-bar button.gem-reader-btn {
+  background-color: #161b2a;
+  border-color: #334155;
+  color: #93c5fd;
+}
+.gem-browser-bar button.gem-reader-btn:hover {
+  background-color: #1e293b;
+  border-color: #3b82f6;
+  color: #f8fafc;
+}
 """
 
 
@@ -813,6 +875,7 @@ def build_gem_home_html(
       <a href="http://gem.local/os">gem://os</a>
       <a href="http://gem.local/merkle">gem://merkle</a>
       <a href="http://gem.local/oreilly">gem://oreilly</a>
+      <a href="http://gem.local/privacy">gem://privacy</a>
     </div>
   </details>
 </div>
@@ -976,6 +1039,11 @@ def open_gem_browser(
     bookmarks_path: Path | None = None,
     window_title: str | None = None,
     app_id: str | None = None,
+    privacy_tier: str | PrivacyTier | None = None,
+    proxy_uri: str | None = None,
+    https_only: bool | None = None,
+    vault_passphrase_env: str | None = None,
+    profile_dir: Path | None = None,
 ) -> Any:
     """Create and display the Machine-Native Tri-Plane GEM Browser (Blue | Black | Pink)."""
     import gi
@@ -1038,11 +1106,22 @@ def open_gem_browser(
     vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
     win.add(vbox)
 
-    # Dedicated isolated GEM profile (zero personal Brave/Chrome cookies) or 0-cookie throwaway
+    # Resolve 5-Layer BrowserPrivacyPolicy (default: HARDENED; ZERO_TRACE_RAM forces 0 disk bytes)
+    requested_tier = normalize_privacy_tier(privacy_tier)
+    vault_env_pw = resolve_vault_passphrase_from_env(vault_passphrase_env)
+    active_policy = BrowserPrivacyPolicy.for_tier(
+        requested_tier,
+        proxy_uri=proxy_uri,
+        https_only=https_only,
+        vault_encrypted_at_rest=bool(vault_env_pw and requested_tier != PrivacyTier.ZERO_TRACE_RAM),
+    )
+    eff_persistent = bool(persistent_profile and not active_policy.ephemeral_ram_only)
+
+    # Dedicated isolated GEM profile (zero personal Brave/Chrome cookies) or 0-cookie / Zero-Trace RAM
     profile_mode = "isolated-gem"
     prof_dir: Path | None = None
-    if persistent_profile and hasattr(wk_mod, "WebsiteDataManager"):
-        prof_dir = default_webkit_profile_dir()
+    if eff_persistent and hasattr(wk_mod, "WebsiteDataManager"):
+        prof_dir = Path(profile_dir) if profile_dir is not None else default_webkit_profile_dir()
         data_dir = prof_dir / "data"
         cache_dir = prof_dir / "cache"
         data_dir.mkdir(parents=True, exist_ok=True)
@@ -1052,6 +1131,7 @@ def open_gem_browser(
                 base_data_directory=str(data_dir),
                 base_cache_directory=str(cache_dir),
             )
+            apply_policy_to_website_data_manager(wdm, wk_mod, active_policy)
             ctx = wk_mod.WebContext.new_with_website_data_manager(wdm)
             cm = ctx.get_cookie_manager()
             if cm is not None and hasattr(cm, "set_persistent_storage"):
@@ -1059,26 +1139,44 @@ def open_gem_browser(
                     str(prof_dir / "cookies.sqlite"),
                     wk_mod.CookiePersistentStorage.SQLITE,
                 )
+            apply_policy_to_web_context(ctx, wk_mod, active_policy)
         except Exception:
             ctx = wk_mod.WebContext.new_ephemeral()
+            apply_policy_to_web_context(ctx, wk_mod, active_policy)
             profile_mode = "ephemeral-0cookie"
     else:
         ctx = wk_mod.WebContext.new_ephemeral()
-        profile_mode = "ephemeral-0cookie"
+        apply_policy_to_web_context(ctx, wk_mod, active_policy)
+        profile_mode = "zero-trace-ram" if active_policy.ephemeral_ram_only else "ephemeral-0cookie"
     try:
         if hasattr(wk_mod, "CacheModel") and hasattr(ctx, "set_cache_model"):
             ctx.set_cache_model(wk_mod.CacheModel.WEB_BROWSER)
     except Exception:
         pass
 
+    vault_state: dict[str, Any] = {
+        "passphrase": vault_env_pw,
+        "unlocked": bool(vault_env_pw),
+    }
+
+    def _vault_pw_provider() -> str | None:
+        return vault_state.get("passphrase")
+
     prefs = BrowserPrefs(
-        (prof_dir / "browser_prefs.json") if prof_dir is not None else None,
+        (prof_dir / "browser_prefs.json") if (prof_dir is not None and eff_persistent) else None,
         persistent=bool(profile_mode == "isolated-gem"),
     )
     history_store = HistoryStore(
-        (prof_dir / "history.json") if prof_dir is not None else None,
+        (prof_dir / "history.json") if (prof_dir is not None and eff_persistent) else None,
         persistent=bool(profile_mode == "isolated-gem"),
+        vault_passphrase_provider=_vault_pw_provider if vault_env_pw else None,
+        seal_at_rest=bool(vault_env_pw and eff_persistent),
     )
+    policy_state: dict[str, Any] = {
+        "policy": active_policy,
+        "active_ctx": ctx,
+        "upgraded_from_http": {},
+    }
     pulse_dispatcher = TrackingPulseDispatcher()
     closed_tabs: list[tuple[str, str]] = []
     downloads_log: list[dict[str, Any]] = []
@@ -1152,8 +1250,29 @@ def open_gem_browser(
     b_home.set_tooltip_text("Home")
 
     url_entry = Gtk.Entry()
-    url_entry.set_width_chars(10)
+    url_entry.set_width_chars(3)
     url_entry.set_placeholder_text("Search or enter URL")
+
+    b_privacy_shield = Gtk.Button(label=active_policy.badge_label)
+    b_privacy_shield.set_can_focus(False)
+    b_privacy_shield.get_style_context().add_class("gem-shield-btn")
+    b_privacy_shield.set_tooltip_text(
+        "5-Layer Privacy Shield (left-click: open gem://privacy audit; right-click: 1-click tier switch)"
+    )
+
+    b_zerojs_reader = Gtk.Button(label="0-JS")
+    b_zerojs_reader.set_can_focus(False)
+    b_zerojs_reader.get_style_context().add_class("gem-reader-btn")
+    b_zerojs_reader.set_tooltip_text(
+        "0-JS Local-AI Reader: fetch active URL over active SOCKS5h/Tor proxy with zero JavaScript, "
+        "zero cookies, zero WebRTC, and summarize strictly via local Ollama (127.0.0.1:11434)"
+    )
+
+    url_cluster = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
+    url_cluster.get_style_context().add_class("gem-url-cluster")
+    url_cluster.pack_start(b_privacy_shield, False, False, 0)
+    url_cluster.pack_start(url_entry, True, True, 0)
+    url_cluster.pack_start(b_zerojs_reader, False, False, 0)
     # Local Omnibox Autocomplete (Bookmarks + History + Portals + gem:// routes; 0 network calls)
     omnibox_store = Gtk.ListStore(str, str)
     omnibox_comp = Gtk.EntryCompletion()
@@ -1389,16 +1508,17 @@ def open_gem_browser(
         if merkle_store is not None
         else (
             MerkleWebStore()
-            if persistent_profile
+            if eff_persistent
             else MerkleWebStore(session.session_dir / "web_merkle")
         )
     )
     petal_mgr = HoneycombPetalManager(
-        root=None if persistent_profile else (session.session_dir / "web_petals"),
-        persistent=bool(persistent_profile),
+        root=None if eff_persistent else (session.session_dir / "web_petals"),
+        persistent=bool(eff_persistent),
+        privacy_policy=active_policy,
     )
     macro_store = AuditMacroStore(
-        None if persistent_profile else (session.session_dir / "web_macros")
+        None if eff_persistent else (session.session_dir / "web_macros")
     )
     macro_rec = AuditMacroRecorder()
     engine_state: dict[str, Any] = {
@@ -1727,6 +1847,7 @@ def open_gem_browser(
                 omnibox_store.append([purl, f"{pname}  ({format_domain_subtitle(purl)})"])
         for virt_u, virt_lbl in (
             (GEM_HOME_URI, "Browser Home"),
+            (GEM_PRIVACY_URI, "5-Layer Privacy Audit"),
             (GEM_SESSION_URI, "Live $GEM_SESSION Ledger"),
             (GEM_OS_URI, "GEM Local OS Hub"),
             (GEM_MERKLE_URI, "SHA-384 Merkle Web Cache"),
@@ -2078,7 +2199,259 @@ def open_gem_browser(
 
         threading.Thread(target=_probe_and_render, daemon=True).start()
 
+    def _style_privacy_shield(pol: BrowserPrivacyPolicy) -> None:
+        sc = b_privacy_shield.get_style_context()
+        for cls in ("gem-shield-hardened", "gem-shield-tor", "gem-shield-ram", "gem-shield-std"):
+            sc.remove_class(cls)
+        if pol.tier == PrivacyTier.ENCRYPTED_TOR:
+            sc.add_class("gem-shield-tor")
+        elif pol.tier == PrivacyTier.ZERO_TRACE_RAM:
+            sc.add_class("gem-shield-ram")
+        elif pol.tier == PrivacyTier.STANDARD:
+            sc.add_class("gem-shield-std")
+        else:
+            sc.add_class("gem-shield-hardened")
+        b_privacy_shield.set_label(pol.badge_label)
+
+    _style_privacy_shield(active_policy)
+
+    def _set_privacy_tier(
+        new_tier: str | PrivacyTier,
+        *,
+        custom_proxy_uri: str | None = None,
+        https_only_override: bool | None = None,
+    ) -> BrowserPrivacyPolicy:
+        cur_pol: BrowserPrivacyPolicy = policy_state["policy"]
+        eff_proxy = custom_proxy_uri if custom_proxy_uri is not None else (
+            cur_pol.proxy_uri if normalize_privacy_tier(new_tier) == cur_pol.tier else None
+        )
+        new_pol = BrowserPrivacyPolicy.for_tier(
+            new_tier,
+            proxy_uri=eff_proxy,
+            https_only=https_only_override,
+            vault_encrypted_at_rest=bool(vault_state.get("unlocked") and normalize_privacy_tier(new_tier) != PrivacyTier.ZERO_TRACE_RAM),
+            ollama_base_url=cur_pol.ollama_base_url,
+        )
+        policy_state["policy"] = new_pol
+        if new_pol.ephemeral_ram_only:
+            eph_ctx = wk_mod.WebContext.new_ephemeral()
+            apply_policy_to_web_context(eph_ctx, wk_mod, new_pol)
+            _attach_download_handler(eph_ctx)
+            policy_state["active_ctx"] = eph_ctx
+            history_store.persistent = False
+            prefs.persistent = False
+        else:
+            apply_policy_to_web_context(ctx, wk_mod, new_pol)
+            policy_state["active_ctx"] = ctx
+            if profile_mode == "isolated-gem":
+                prefs.persistent = True
+                history_store.persistent = True
+                try:
+                    prefs.privacy_tier = new_pol.tier.value
+                    prefs.proxy_uri = new_pol.proxy_uri or ""
+                    prefs.https_only = new_pol.https_only
+                    prefs.disable_webrtc = not new_pol.enable_webrtc
+                except Exception:
+                    pass
+        petal_mgr.set_privacy_policy(new_pol, wk_mod)
+        for t_item in tabs:
+            try:
+                apply_policy_to_webview_settings(t_item["webview"].get_settings(), new_pol)
+            except Exception:
+                pass
+        _style_privacy_shield(new_pol)
+        status_lbl.set_text(
+            f"Privacy tier switched -> {new_pol.badge_label} "
+            f"(HTTPS-Only={new_pol.https_only}, WebRTC={new_pol.enable_webrtc}, proxy={new_pol.proxy_uri or 'direct'})"
+        )
+        return new_pol
+
+    def _prompt_vault_passphrase(dialog_title: str) -> str | None:
+        if vault_state.get("passphrase"):
+            return str(vault_state["passphrase"])
+        dlg = Gtk.Dialog(title=dialog_title, transient_for=win, flags=Gtk.DialogFlags.MODAL)
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OK, Gtk.ResponseType.OK)
+        dlg.set_default_response(Gtk.ResponseType.OK)
+        box = dlg.get_content_area()
+        box.set_spacing(8)
+        box.set_border_width(12)
+        lbl = Gtk.Label(
+            label="Enter .nuclide.seal v1 vault passphrase (minimum 12 characters; PBKDF2-HMAC-SHA-384 600,000 iterations):",
+            xalign=0,
+        )
+        lbl.set_line_wrap(True)
+        ent = Gtk.Entry()
+        ent.set_visibility(False)
+        ent.set_activates_default(True)
+        box.pack_start(lbl, False, False, 0)
+        box.pack_start(ent, False, False, 0)
+        dlg.show_all()
+        resp = dlg.run()
+        pw = ent.get_text() if resp == Gtk.ResponseType.OK else ""
+        dlg.destroy()
+        return pw if pw else None
+
+    def _load_privacy_page(wv: Any, tab: dict[str, Any], *, status_message: str = "") -> None:
+        cur_pol: BrowserPrivacyPolicy = policy_state["policy"]
+        tab["display_url"] = GEM_PRIVACY_URI
+        tab["title"] = "Privacy Audit"
+        tab["lbl"].set_text("Privacy Audit")
+        posture = evaluate_privacy_posture(
+            cur_pol,
+            profile_dir=prof_dir,
+            probe_network=True,
+        )
+        wv.load_html(
+            build_gem_privacy_html(
+                posture,
+                vault_unlocked=bool(vault_state.get("unlocked")),
+                status_message=status_message,
+            ),
+            _INTERNAL_BASE,
+        )
+        status_lbl.set_text(
+            f"Privacy Audit ({posture['badge_label']}): {posture['protected_layers']}/{posture['total_layers']} layers protected"
+        )
+        _sync_chrome()
+
+    def _vault_lock_ui(wv: Any, tab: dict[str, Any]) -> None:
+        if prof_dir is None or policy_state["policy"].ephemeral_ram_only:
+            _load_privacy_page(
+                wv,
+                tab,
+                status_message="Zero-Trace RAM or ephemeral session is active: zero profile files exist on disk to seal.",
+            )
+            return
+        pw = _prompt_vault_passphrase("Lock Browser Profile (.nuclide.seal v1)")
+        if not pw:
+            return
+        try:
+            history_store.lock_to_vault(pw, remove_plaintext=True)
+            res = seal_profile_artifacts(prof_dir, pw, remove_plaintext=True)
+            vault_state["passphrase"] = pw
+            vault_state["unlocked"] = True
+            policy_state["policy"] = policy_state["policy"].with_vault_encrypted(True)
+            msg = f"Sealed {res.get('sealed_count', 0)} profile artifact(s) into .nuclide.seal v1 (0600, AES-256-GCM)."
+        except Exception as exc:
+            msg = f"Vault lock failed: {exc}"
+        _load_privacy_page(wv, tab, status_message=msg)
+
+    def _vault_unlock_ui(wv: Any, tab: dict[str, Any]) -> None:
+        if prof_dir is None or policy_state["policy"].ephemeral_ram_only:
+            _load_privacy_page(
+                wv,
+                tab,
+                status_message="Zero-Trace RAM or ephemeral session has no on-disk vault to unlock.",
+            )
+            return
+        pw = _prompt_vault_passphrase("Unlock Browser Profile (.nuclide.seal v1)")
+        if not pw:
+            return
+        try:
+            res = unseal_profile_artifacts(prof_dir, pw)
+            if history_store.sealed_path is not None and history_store.sealed_path.is_file():
+                history_store.unlock_from_vault(pw)
+            vault_state["passphrase"] = pw
+            vault_state["unlocked"] = True
+            policy_state["policy"] = policy_state["policy"].with_vault_encrypted(True)
+            msg = f"Unlocked {res.get('unsealed_count', 0)} .nuclide.seal v1 artifact(s) into active session."
+        except Exception as exc:
+            msg = f"Vault unlock failed (wrong passphrase or tamper detected): {exc}"
+        _load_privacy_page(wv, tab, status_message=msg)
+
+    def _run_zero_js_reader_ui(target_url: str | None = None) -> None:
+        tab = _active_tab()
+        if tab is None:
+            return
+        wv = tab["webview"]
+        cur_url = str(target_url or tab.get("display_url") or "")
+        if not cur_url.startswith(("http://", "https://")):
+            status_lbl.set_text("0-JS Local-AI Reader requires an http(s) URL (navigate to a web page first).")
+            return
+        pol_snap: BrowserPrivacyPolicy = policy_state["policy"]
+        status_lbl.set_text(
+            f"0-JS Local-AI Reader fetching {cur_url} via {pol_snap.proxy_uri or 'direct'} (0 JS, local Ollama)..."
+        )
+
+        def _worker() -> None:
+            res = run_zero_js_local_ai_reader(cur_url, pol_snap)
+
+            def _apply() -> bool:
+                if not engine_state["alive"]:
+                    return False
+                if res.get("killswitch_tripped"):
+                    tab["title"] = "Kill-Switch Active"
+                    tab["lbl"].set_text("Kill-Switch")
+                    wv.load_html(
+                        build_killswitch_blocked_html(cur_url, str(res.get("error") or ""), pol_snap.proxy_uri),
+                        _INTERNAL_BASE,
+                    )
+                    status_lbl.set_text(str(res.get("error") or "Fail-closed kill-switch active."))
+                    _sync_chrome()
+                    return False
+                tab["title"] = f"[0-JS] {res.get('title') or cur_url}"
+                tab["lbl"].set_text(f"0-JS: {str(res.get('title') or cur_url)[:20]}")
+                tab["display_url"] = cur_url
+                wv.load_html(build_zero_js_reader_html(res), _INTERNAL_BASE)
+                status_lbl.set_text(
+                    f"0-JS Local-AI Reader complete ({res.get('ai_model')}, route={res.get('route')}, 0 JS executed)"
+                )
+                _sync_chrome()
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _show_privacy_tier_popover(*_: Any) -> None:
+        pop = Gtk.Popover()
+        pop.set_relative_to(b_privacy_shield)
+        pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        pbox.set_border_width(8)
+        hdr = Gtk.Label(label="5-Layer Privacy Tier", xalign=0)
+        hdr.get_style_context().add_class("gem-plane-meta")
+        pbox.pack_start(hdr, False, False, 0)
+        for lbl_t, tier_id in (
+            ("HARDENED (Default: HTTPS-Only, WebRTC off, ITP on)", PrivacyTier.HARDENED),
+            ("ENCRYPTED_TOR (socks5h://127.0.0.1:9050 + Kill-Switch)", PrivacyTier.ENCRYPTED_TOR),
+            ("ZERO_TRACE_RAM (Ephemeral RAM, 0 bytes on disk)", PrivacyTier.ZERO_TRACE_RAM),
+            ("STANDARD (Isolated profile, WebRTC permitted)", PrivacyTier.STANDARD),
+        ):
+            btn_t = Gtk.Button(label=lbl_t)
+            if btn_t.get_child() is not None and hasattr(btn_t.get_child(), "set_xalign"):
+                btn_t.get_child().set_xalign(0.0)
+            btn_t.connect(
+                "clicked",
+                lambda _b, tid=tier_id: (
+                    pop.popdown(),
+                    _set_privacy_tier(tid),
+                    _load_privacy_page(_active_webview(), _active_tab())
+                    if (_active_tab() or {}).get("display_url") == GEM_PRIVACY_URI
+                    else None,
+                ),
+            )
+            pbox.pack_start(btn_t, False, False, 0)
+        pbox.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        b_open_audit = Gtk.Button(label="Open 5-Layer Privacy Audit (gem://privacy)")
+        if b_open_audit.get_child() is not None and hasattr(b_open_audit.get_child(), "set_xalign"):
+            b_open_audit.get_child().set_xalign(0.0)
+        b_open_audit.connect("clicked", lambda *_: (pop.popdown(), _navigate_tab(_active_tab(), GEM_PRIVACY_URI)))
+        pbox.pack_start(b_open_audit, False, False, 0)
+        pbox.show_all()
+        pop.add(pbox)
+        pop.popup()
+
+    b_privacy_shield.connect("clicked", lambda *_: _navigate_tab(_active_tab(), GEM_PRIVACY_URI))
+    b_privacy_shield.connect(
+        "button-press-event",
+        lambda _b, ev: (_show_privacy_tier_popover(), True)[1] if ev.button == 3 else False,
+    )
+    b_zerojs_reader.connect("clicked", lambda *_: _run_zero_js_reader_ui())
+
     def _load_virtual_page(wv: Any, tab: dict[str, Any], uri: str) -> None:
+        if uri == GEM_PRIVACY_URI:
+            _load_privacy_page(wv, tab)
+            return
         if uri == GEM_SESSION_URI:
             tab["display_url"] = GEM_SESSION_URI
             tab["title"] = "$GEM_SESSION"
@@ -2140,7 +2513,18 @@ def open_gem_browser(
         status_lbl.set_text(f"Running 0-cookie parallel Wavefront ({len(seed_list)} seed(s))...")
 
         def _worker() -> None:
-            res = run_wavefront(seed_list, session=session, store=m_store, expand_linked=expand_linked, max_nodes=6)
+            pol_snap: BrowserPrivacyPolicy = policy_state["policy"]
+            res = run_wavefront(
+                seed_list,
+                session=session,
+                store=m_store,
+                expand_linked=expand_linked,
+                max_nodes=6,
+                proxy_uri=pol_snap.proxy_uri,
+                https_only=pol_snap.https_only,
+                fail_closed=pol_snap.fail_closed,
+                strip_user_agent=(pol_snap.tier in (PrivacyTier.ENCRYPTED_TOR, PrivacyTier.ZERO_TRACE_RAM)),
+            )
 
             def _apply() -> bool:
                 if not engine_state["alive"]:
@@ -2171,7 +2555,16 @@ def open_gem_browser(
         status_lbl.set_text(f"Compiling {cur_url} on 0-cookie Read Plane...")
 
         def _worker() -> None:
-            res = compile_url_headless(cur_url, session=session, store=m_store)
+            pol_snap: BrowserPrivacyPolicy = policy_state["policy"]
+            res = compile_url_headless(
+                cur_url,
+                session=session,
+                store=m_store,
+                proxy_uri=pol_snap.proxy_uri,
+                https_only=pol_snap.https_only,
+                fail_closed=pol_snap.fail_closed,
+                strip_user_agent=(pol_snap.tier in (PrivacyTier.ENCRYPTED_TOR, PrivacyTier.ZERO_TRACE_RAM)),
+            )
 
             def _apply() -> bool:
                 if not engine_state["alive"]:
@@ -2207,12 +2600,13 @@ def open_gem_browser(
         if target == GEM_HOME_URI:
             _load_home(wv, tab)
             return
-        if target in (GEM_SESSION_URI, GEM_OS_URI, GEM_MERKLE_URI, GEM_OREILLY_URI):
+        if target in (GEM_SESSION_URI, GEM_OS_URI, GEM_MERKLE_URI, GEM_OREILLY_URI, GEM_PRIVACY_URI):
             _load_virtual_page(wv, tab, target)
             return
         if target == "gem://start-gateway":
             _start_gateway_and_open(wv, tab)
             return
+        cur_pol: BrowserPrivacyPolicy = policy_state["policy"]
         if target.startswith(("http://", "https://", "ws://", "wss://")):
             try:
                 from .gem_defense_security import AirGapBlockedError, assert_url_allowed_under_airgap, build_airgap_blocked_html
@@ -2227,6 +2621,21 @@ def open_gem_browser(
                 wv.load_html(build_airgap_blocked_html(target, str(exc)), _INTERNAL_BASE)
                 _sync_chrome()
                 return
+        if target.startswith(("http://", "https://")):
+            ks = check_proxy_killswitch(cur_pol, target_url=target)
+            if not ks["allowed"]:
+                tab["display_url"] = target
+                tab["title"] = "Kill-Switch Active"
+                tab["lbl"].set_text("Kill-Switch")
+                url_entry.set_text(target)
+                status_lbl.set_text(str(ks["reason"]))
+                wv.load_html(build_killswitch_blocked_html(target, ks["reason"], cur_pol.proxy_uri), _INTERNAL_BASE)
+                _sync_chrome()
+                return
+            up = check_https_upgrade(target, cur_pol)
+            if up["upgrade"]:
+                policy_state["upgraded_from_http"][str(up["upgraded_url"])] = target
+                target = str(up["upgraded_url"])
         tab["display_url"] = target
         url_entry.set_text(target)
         status_lbl.set_text(f"Loading {target}...")
@@ -2234,7 +2643,14 @@ def open_gem_browser(
         wv.grab_focus()
 
     def _emit(ev: dict[str, Any]) -> dict[str, Any]:
-        stored = session.append(ev)
+        payload = dict(ev)
+        if policy_state["policy"].redact_session_urls:
+            for key in ("url", "excerpt", "prompt"):
+                if key in payload and payload[key]:
+                    payload[key] = "[REDACTED_ZERO_TRACE_RAM]"
+            if "message" in payload and isinstance(payload["message"], str):
+                payload["message"] = "[ZERO_TRACE_RAM] Event metadata redacted."
+        stored = session.append(payload)
         if on_event is not None:
             try:
                 on_event(stored)
@@ -2399,7 +2815,6 @@ def open_gem_browser(
         wv.set_background_color(dark_bg)
         settings = wv.get_settings()
         settings.set_enable_javascript(True)
-        settings.set_enable_webgl(True)
         for setter, val in (
             ("set_enable_developer_extras", True),
             ("set_enable_smooth_scrolling", True),
@@ -2407,9 +2822,8 @@ def open_gem_browser(
             ("set_enable_media", True),
             ("set_enable_media_stream", True),
             ("set_enable_mediasource", True),
-            ("set_enable_webrtc", True),
-            ("set_enable_html5_local_storage", True),
-            ("set_enable_html5_database", True),
+            ("set_enable_html5_local_storage", not policy_state["policy"].ephemeral_ram_only),
+            ("set_enable_html5_database", not policy_state["policy"].ephemeral_ram_only),
             ("set_enable_page_cache", True),
             ("set_enable_write_console_messages_to_stdout", False),
             ("set_enable_back_forward_navigation_gestures", True),
@@ -2422,6 +2836,7 @@ def open_gem_browser(
                     getattr(settings, setter)(val)
                 except Exception:
                     pass
+        apply_policy_to_webview_settings(settings, policy_state["policy"])
         try:
             if hasattr(wk_mod, "HardwareAccelerationPolicy") and hasattr(settings, "set_hardware_acceleration_policy"):
                 settings.set_hardware_acceleration_policy(wk_mod.HardwareAccelerationPolicy.ON_DEMAND)
@@ -2440,9 +2855,9 @@ def open_gem_browser(
         if related_view is not None and hasattr(wk_mod.WebView, "new_with_related_view"):
             wv = wk_mod.WebView.new_with_related_view(related_view)
         elif pid == "zoe":
-            wv = wk_mod.WebView.new_with_context(ctx)
+            wv = wk_mod.WebView.new_with_context(policy_state["active_ctx"])
         else:
-            p_ctx, _p_mode = petal_mgr.get_webkit_context(wk_mod, pid)
+            p_ctx, _p_mode = petal_mgr.get_webkit_context(wk_mod, pid, privacy_policy=policy_state["policy"])
             _attach_download_handler(p_ctx)
             wv = wk_mod.WebView.new_with_context(p_ctx)
         _configure_webview(wv)
@@ -2669,6 +3084,55 @@ def open_gem_browser(
                     decision.ignore()
                     GLib.idle_add(_load_virtual_page, wv, tab, GEM_OREILLY_URI)
                     return True
+                if parsed.path == "/privacy":
+                    decision.ignore()
+                    GLib.idle_add(_load_privacy_page, wv, tab)
+                    return True
+                if parsed.path == "/privacy/set":
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    tier_q = (qs.get("tier") or ["hardened"])[0]
+                    proxy_q = (qs.get("proxy") or [""])[0] or None
+                    decision.ignore()
+
+                    def _apply_tier_from_page() -> bool:
+                        try:
+                            new_p = _set_privacy_tier(tier_q, custom_proxy_uri=proxy_q)
+                            _load_privacy_page(wv, tab, status_message=f"Switched active privacy tier to {new_p.badge_label}.")
+                        except Exception as exc:
+                            _load_privacy_page(wv, tab, status_message=f"Privacy tier update failed: {exc}")
+                        return False
+
+                    GLib.idle_add(_apply_tier_from_page)
+                    return True
+                if parsed.path == "/privacy/allow-http":
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    orig_u = (qs.get("u") or [""])[0]
+                    decision.ignore()
+
+                    def _allow_http_once() -> bool:
+                        host = (urllib.parse.urlparse(orig_u).hostname or "").lower()
+                        if host:
+                            policy_state["policy"] = policy_state["policy"].with_https_exception(host)
+                        if orig_u.startswith("http://"):
+                            _navigate_tab(tab, orig_u)
+                        return False
+
+                    GLib.idle_add(_allow_http_once)
+                    return True
+                if parsed.path == "/privacy/vault-lock":
+                    decision.ignore()
+                    GLib.idle_add(_vault_lock_ui, wv, tab)
+                    return True
+                if parsed.path == "/privacy/vault-unlock":
+                    decision.ignore()
+                    GLib.idle_add(_vault_unlock_ui, wv, tab)
+                    return True
+                if parsed.path == "/privacy/reader":
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    ru = (qs.get("u") or [""])[0]
+                    decision.ignore()
+                    GLib.idle_add(_run_zero_js_reader_ui, ru or None)
+                    return True
                 if parsed.path == "/start-gateway":
                     decision.ignore()
                     GLib.idle_add(_start_gateway_and_open, wv, tab)
@@ -2683,7 +3147,7 @@ def open_gem_browser(
                     decision.ignore()
                     GLib.idle_add(_navigate_tab, tab, u)
                     return True
-            # Enforce Air-Gap / SCIF Mode BEFORE any non-loopback network navigation
+            # Enforce Air-Gap / SCIF Mode + Fail-Closed Proxy Kill-Switch + HTTPS-Only BEFORE any non-loopback network navigation
             if uri.startswith(("http://", "https://", "ws://", "wss://")):
                 try:
                     from .gem_defense_security import AirGapBlockedError, assert_url_allowed_under_airgap, build_airgap_blocked_html
@@ -2702,6 +3166,30 @@ def open_gem_browser(
                         return False
 
                     GLib.idle_add(_show_ag)
+                    return True
+            if uri.startswith(("http://", "https://")):
+                cur_pol: BrowserPrivacyPolicy = policy_state["policy"]
+                ks = check_proxy_killswitch(cur_pol, target_url=uri)
+                if not ks["allowed"]:
+                    decision.ignore()
+
+                    def _show_ks(u: str = uri, rsn: str = str(ks["reason"]), p_uri: str | None = cur_pol.proxy_uri) -> bool:
+                        tab["display_url"] = u
+                        tab["title"] = "Kill-Switch Active"
+                        tab["lbl"].set_text("Kill-Switch")
+                        status_lbl.set_text(rsn)
+                        wv.load_html(build_killswitch_blocked_html(u, rsn, p_uri), _INTERNAL_BASE)
+                        _sync_chrome()
+                        return False
+
+                    GLib.idle_add(_show_ks)
+                    return True
+                up = check_https_upgrade(uri, cur_pol)
+                if up["upgrade"]:
+                    decision.ignore()
+                    upgraded = str(up["upgraded_url"])
+                    policy_state["upgraded_from_http"][upgraded] = uri
+                    GLib.idle_add(_navigate_tab, tab, upgraded)
                     return True
             # Middle-click or Ctrl+Click on any http(s) link opens in a new tab (Shift switches immediately)
             if (
@@ -2767,7 +3255,12 @@ def open_gem_browser(
                     tab["pill"].set_tooltip_text(f"{title}\n{tab['display_url']}" if title else str(tab["display_url"]))
                 if not raw_uri.startswith(_INTERNAL_BASE) and raw_uri != "about:blank":
                     status_lbl.set_text(f"Loaded {raw_uri}")
-                    if raw_uri.startswith(("http://", "https://")):
+                    if raw_uri.startswith(("http://", "https://")) and not policy_state["policy"].enable_hyperlink_auditing:
+                        try:
+                            _eval_js_async(wv, JS_STRIP_HYPERLINK_PING, lambda *_: None)
+                        except Exception:
+                            pass
+                    if raw_uri.startswith(("http://", "https://")) and not policy_state["policy"].ephemeral_ram_only:
                         history_store.record(raw_uri, title)
                         _refresh_omnibox_model()
                     if auto_nav.get_active() and _active_tab() is tab:
@@ -2796,13 +3289,16 @@ def open_gem_browser(
                                 visible_text_override=str(doc.get("visible_text") or ""),
                                 hidden_nodes_override=doc.get("hidden_nodes") or [],
                             )
-                            store_for_petal = (
-                                m_store
-                                if tab.get("petal", "zoe") == "zoe"
-                                else petal_mgr.merkle_store_for(tab.get("petal", "zoe"))
-                            )
-                            rec = store_for_petal.record_and_diff(compiled)
-                            compiled["merkle"] = rec["diff"]
+                            if not policy_state["policy"].ephemeral_ram_only:
+                                store_for_petal = (
+                                    m_store
+                                    if tab.get("petal", "zoe") == "zoe"
+                                    else petal_mgr.merkle_store_for(tab.get("petal", "zoe"))
+                                )
+                                rec = store_for_petal.record_and_diff(compiled)
+                                compiled["merkle"] = rec["diff"]
+                            else:
+                                compiled["merkle"] = {"status": "ZERO_TRACE_RAM", "changed": False, "summary": "RAM-only session (not persisted to disk)."}
                             compiled["petal"] = tab.get("petal", "zoe")
                             if (compiled.get("taint") or {}).get("risk") in ("WARN", "CRIT"):
                                 _emit({
@@ -2870,6 +3366,16 @@ def open_gem_browser(
             if code in (302, 102) or "cancelled" in msg.lower() or "interrupted by policy" in msg.lower():
                 return True
             if failing_uri.startswith(_INTERNAL_BASE):
+                return True
+            orig_http = policy_state["upgraded_from_http"].pop(failing_uri, None)
+            if orig_http:
+                tab["title"] = "HTTPS-Only Blocked"
+                tab["lbl"].set_text("HTTPS-Only")
+                tab["display_url"] = failing_uri
+                status_lbl.set_text(f"HTTPS-Only upgrade failed for {failing_uri}: {msg}")
+                wv.load_html(build_https_upgrade_failed_html(orig_http, failing_uri, msg), _INTERNAL_BASE)
+                if _active_tab() is tab:
+                    _sync_chrome()
                 return True
             tab["title"] = "Connection Failed"
             tab["lbl"].set_text("Connection Failed")
@@ -3131,6 +3637,7 @@ def open_gem_browser(
 
     for lbl, target_url in (
         ("Browser Home (gem://home)", GEM_HOME_URI),
+        ("5-Layer Privacy Audit (gem://privacy)", GEM_PRIVACY_URI),
         ("GEM O'Reilly Dojo (gem://oreilly)", GEM_OREILLY_URI),
         ("Live $GEM_SESSION Ledger (gem://session)", GEM_SESSION_URI),
         ("GEM Local OS Hub (gem://os)", GEM_OS_URI),
@@ -3139,7 +3646,6 @@ def open_gem_browser(
         ("Ollama Local Tags (:11434)", "http://127.0.0.1:11434/api/tags"),
         ("Zoe X-Ray (:8080/xray)", "http://127.0.0.1:8080/xray"),
         ("Zoe Frontier OS (:8780)", "http://127.0.0.1:8780/"),
-        ("Nuclide Research Portal", "https://www.nuclide-research.com/"),
         ("Cloudflare Dashboard", "https://dash.cloudflare.com/"),
         ("Hugging Face Models", "https://huggingface.co/models"),
         ("DuckDuckGo Search", "https://duckduckgo.com/"),
@@ -4222,6 +4728,12 @@ def open_gem_browser(
     menu_new_tab = _menu_btn("New Tab  (Ctrl+T)", lambda: _create_tab(GEM_HOME_URI, switch_to=True, focus_url=True))
     menu_reopen_tab = _menu_btn("Reopen Closed Tab  (Ctrl+Shift+T)", _reopen_closed_tab)
     menu_new_ephem = _menu_btn("New Private Window (0 Cookies)", _open_throwaway_window)
+    menu_privacy_audit = _menu_btn("5-Layer Privacy Audit (gem://privacy)", lambda: _navigate_tab(_active_tab(), GEM_PRIVACY_URI))
+    menu_zerojs_reader = _menu_btn(
+        "0-JS Local-AI Reader (Active Page)",
+        lambda: _run_zero_js_reader_ui(),
+        "Fetch active URL over active SOCKS5h/Tor proxy with zero JS and summarize via local Ollama",
+    )
     menu_find = _menu_btn("Find in Page  (Ctrl+F)", _open_find_bar)
     menu_history = _menu_btn("History  (Ctrl+H)", _open_history_popover)
     menu_downloads = _menu_btn("Downloads  (Ctrl+J)", _open_downloads_popover)
@@ -4286,6 +4798,8 @@ def open_gem_browser(
     menu_box.pack_start(menu_new_tab, False, False, 0)
     menu_box.pack_start(menu_reopen_tab, False, False, 0)
     menu_box.pack_start(menu_new_ephem, False, False, 0)
+    menu_box.pack_start(menu_privacy_audit, False, False, 0)
+    menu_box.pack_start(menu_zerojs_reader, False, False, 0)
     menu_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
     menu_box.pack_start(zoom_row, False, False, 0)
     menu_box.pack_start(menu_find, False, False, 0)
@@ -4309,13 +4823,13 @@ def open_gem_browser(
     menu_pop.add(menu_box)
     b_menu.set_popover(menu_pop)
 
-    # Primary navigation bar: 8 clean controls only (zero visual clutter)
+    # Primary navigation bar: 8 clean controls only (url_cluster houses Shield pill + URL entry + 0-JS AI Reader)
     for w, exp in (
         (b_back, False),
         (b_fwd, False),
         (b_rel, False),
         (b_home, False),
-        (url_entry, True),
+        (url_cluster, True),
         (b_star, False),
         (b_new_tab, False),
         (b_menu, False),
@@ -4588,9 +5102,18 @@ def open_gem_browser(
                         "url": _display_uri(wv.get_uri() if wv else None),
                         "profile_mode": profile_mode,
                         "persistent_profile": bool(profile_mode == "isolated-gem"),
+                        "privacy_tier": policy_state["policy"].tier.value,
+                        "privacy_badge": policy_state["policy"].badge_label,
                     }
                 )
             return _run_on_main_sync(_do_status, timeout_s=5.0)
+
+        if action == "privacy_audit":
+            return evaluate_privacy_posture(
+                policy_state["policy"],
+                profile_dir=prof_dir,
+                probe_network=not bool(params.get("no_probe", False)),
+            )
 
         if action == "tabs":
             def _do_tabs(finish: Callable[[dict[str, Any]], None]) -> None:
@@ -5423,6 +5946,13 @@ def open_gem_browser(
     win.gateway_toggle = b_gw_wire  # type: ignore[attr-defined]
     win.run_wavefront_ui = _run_wavefront_ui  # type: ignore[attr-defined]
     win.seal_proof_ui = _seal_proof_ui  # type: ignore[attr-defined]
+    win.privacy_shield_button = b_privacy_shield  # type: ignore[attr-defined]
+    win.zerojs_reader_button = b_zerojs_reader  # type: ignore[attr-defined]
+    win.get_privacy_policy = lambda: policy_state["policy"]  # type: ignore[attr-defined]
+    win.set_privacy_tier = _set_privacy_tier  # type: ignore[attr-defined]
+    win.run_zero_js_reader_ui = _run_zero_js_reader_ui  # type: ignore[attr-defined]
+    win.open_privacy_audit = lambda: _navigate_tab(_active_tab(), GEM_PRIVACY_URI)  # type: ignore[attr-defined]
+    win.webkit_context = ctx  # type: ignore[attr-defined]
 
     _create_tab(initial_url or GEM_HOME_URI, switch_to=True)
     if ctl_server is not None:
@@ -5462,6 +5992,11 @@ def launch_standalone_browser_app(
     app_id: str | None = None,
     app_name: str = "Browser",
     window_title: str | None = None,
+    privacy_tier: str | PrivacyTier | None = None,
+    proxy_uri: str | None = None,
+    https_only: bool | None = None,
+    vault_passphrase_env: str | None = None,
+    profile_dir: Path | None = None,
 ) -> int:
     """Run GEM Web Engine as a dedicated GTK Application so GNOME Wayland shows its dock icon."""
     import signal
@@ -5497,6 +6032,11 @@ def launch_standalone_browser_app(
             control_port=control_port,
             window_title=window_title,
             app_id=resolved_app_id,
+            privacy_tier=privacy_tier,
+            proxy_uri=proxy_uri,
+            https_only=https_only,
+            vault_passphrase_env=vault_passphrase_env,
+            profile_dir=profile_dir,
         )
         holder["win"] = win
 

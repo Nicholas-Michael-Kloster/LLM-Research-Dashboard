@@ -2268,7 +2268,7 @@ def build_helios_twin_frame(
     tau: float = 0.12,
 ) -> CernHciFrame:
     """Generate physics-corrected 13.6 TeV HELIOS crossing with exact analytic Larmor geometry."""
-    crossing = max(0, int(index))
+    crossing = max(0, min(255, int(index)))
     b_field = max(0.1, min(8.0, float(field_t)))
     clean_tau = round(max(0.01, min(0.95, float(tau))), 4)
     clean_seed = int(seed) & 0xFFFFFFFF
@@ -2624,7 +2624,7 @@ def export_hci_frame_to_pts(
 
     slide = Pt2SlideSpec(
         slide_id=f"{idx + 1:02d}/{max(1, int(fdict.get('total_frames', 1))):02d}",
-        kicker=f"NUCLIDE RESEARCH ||| CERN HCI ({mode})",
+        kicker=f"GEM · CERN HCI ({mode})",
         title=_clean_text(fdict.get("title") or "CERN HCI DETECTOR FRAME", 42).upper(),
         subtitle=_clean_text(fdict.get("subtitle") or "", 78),
         metrics=(
@@ -2637,7 +2637,7 @@ def export_hci_frame_to_pts(
         bars=tuple(bars),
         accent_color=7 if fdict.get("trigger_accepted") else 2,
         bg_color=11,
-        footer=f"Nuclide Research ||| CERN HCI VDI v400 | SHA-384 {receipt[:16]} (Advisory Only)",
+        footer=f"GEM · CERN HCI VDI v400 | SHA-384 {receipt[:16]} (Advisory Only)",
     )
 
     pts_bytes = encode_pt2_pts_slide(slide, dedup_attrs=True)

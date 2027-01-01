@@ -2544,3 +2544,222 @@ int32_t dri_aes_rsrc_rcfix(dri_aes_ctx_t *ctx, const dri_gem_obj_t *rsh_objs, ui
     }
     return DRI_AES_OK;
 }
+
+/* =========================================================================
+ * Tim Oren Professional GEM (Parts 1-15) & Atari Compendium Errata #1
+ * ========================================================================= */
+
+typedef struct {
+    int16_t     mx;
+    int16_t     my;
+    int16_t     root_obj;
+    int16_t     hit_obj;
+    dri_grect_t hit_rect;
+    dri_grect_t br_rect;
+    uint8_t     togl;
+} oren_hot_walk_t;
+
+static int32_t grect_contains_pt(const dri_grect_t *r, int16_t x, int16_t y) {
+    return (x >= r->g_x && y >= r->g_y &&
+            x < (int16_t)(r->g_x + r->g_w) &&
+            y < (int16_t)(r->g_y + r->g_h)) ? 1 : 0;
+}
+
+static int32_t grect_overlaps(const dri_grect_t *a, const dri_grect_t *b) {
+    return (a->g_x < (int16_t)(b->g_x + b->g_w) &&
+            (int16_t)(a->g_x + a->g_w) > b->g_x &&
+            a->g_y < (int16_t)(b->g_y + b->g_h) &&
+            (int16_t)(a->g_y + a->g_h) > b->g_y) ? 1 : 0;
+}
+
+/* Split br_rect horizontally around obstacle while keeping (mx,my) inside */
+static int32_t oren_break_x(oren_hot_walk_t *st, const dri_grect_t *ob) {
+    int16_t ob_x1 = ob->g_x;
+    int16_t ob_x2 = (int16_t)(ob->g_x + ob->g_w);
+    if (st->mx < ob_x1) {
+        int16_t nw = (int16_t)(ob_x1 - st->br_rect.g_x);
+        if (nw < st->br_rect.g_w) st->br_rect.g_w = nw;
+        return 1;
+    }
+    if (st->mx >= ob_x2) {
+        int16_t br_x2 = (int16_t)(st->br_rect.g_x + st->br_rect.g_w);
+        if (ob_x2 > st->br_rect.g_x) {
+            st->br_rect.g_x = ob_x2;
+            st->br_rect.g_w = (int16_t)(br_x2 - ob_x2);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+/* Split br_rect vertically around obstacle (FIXES forms.13 line-557 pxy[1]->pxy[2] bug!) */
+static int32_t oren_break_y(oren_hot_walk_t *st, const dri_grect_t *ob) {
+    int16_t ob_y1 = ob->g_y;
+    int16_t ob_y2 = (int16_t)(ob->g_y + ob->g_h);
+    if (st->my < ob_y1) {
+        int16_t nh = (int16_t)(ob_y1 - st->br_rect.g_y);
+        if (nh < st->br_rect.g_h) st->br_rect.g_h = nh;
+        return 1;
+    }
+    if (st->my >= ob_y2) {
+        int16_t br_y2 = (int16_t)(st->br_rect.g_y + st->br_rect.g_h);
+        if (ob_y2 > st->br_rect.g_y) {
+            st->br_rect.g_y = ob_y2;
+            st->br_rect.g_h = (int16_t)(br_y2 - ob_y2);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static int32_t oren_hot_cb(const dri_aes_ctx_t *ctx, int16_t obj,
+                           int16_t abs_x, int16_t abs_y, int16_t depth, void *ud) {
+    oren_hot_walk_t *st = (oren_hot_walk_t *)ud;
+    const dri_gem_obj_t *o = &ctx->objs[obj];
+    dri_grect_t ob_r;
+    (void)depth;
+    if ((o->ob_flags & DRI_OF_HIDETREE) != 0u) return 0; /* prune hidden subtree */
+    ob_r.g_x = abs_x;
+    ob_r.g_y = abs_y;
+    ob_r.g_w = o->ob_width;
+    ob_r.g_h = o->ob_height;
+
+    if (obj != st->root_obj &&
+        (o->ob_flags & DRI_OF_SELECTABLE) != 0u &&
+        (o->ob_state & DRI_OS_DISABLED) == 0u) {
+        if (grect_contains_pt(&ob_r, st->mx, st->my)) {
+            st->hit_obj  = obj;
+            st->hit_rect = ob_r;
+        } else if (grect_overlaps(&st->br_rect, &ob_r)) {
+            /* Alternate X/Y shrinks to keep neutral rectangle near-square */
+            if (st->togl) {
+                if (!oren_break_x(st, &ob_r)) (void)oren_break_y(st, &ob_r);
+            } else {
+                if (!oren_break_y(st, &ob_r)) (void)oren_break_x(st, &ob_r);
+            }
+            st->togl ^= 1u;
+        }
+    }
+    return 1;
+}
+
+int32_t dri_aes_form_hot(const dri_aes_ctx_t *ctx, int16_t root_obj,
+                         int16_t mx, int16_t my, dri_form_hot_t *out_hot) {
+    oren_hot_walk_t st;
+    int16_t rx = 0, ry = 0;
+    dri_grect_t root_r;
+
+    if (!ctx || !out_hot || root_obj < 0 || (uint16_t)root_obj >= ctx->obj_count) {
+        return DRI_AES_ERR_INVAL;
+    }
+    if (dri_aes_objc_offset(ctx, root_obj, &rx, &ry) != DRI_AES_OK) {
+        return DRI_AES_ERR_INVAL;
+    }
+    root_r.g_x = rx;
+    root_r.g_y = ry;
+    root_r.g_w = ctx->objs[root_obj].ob_width;
+    root_r.g_h = ctx->objs[root_obj].ob_height;
+
+    out_hot->hot_obj = DRI_AES_NIL;
+    out_hot->pad0    = 0u;
+    if (!grect_contains_pt(&root_r, mx, my)) {
+        out_hot->m1_exit  = 0u; /* Wait for mouse to enter ROOT */
+        out_hot->hot_rect = root_r;
+        return DRI_AES_OK;
+    }
+
+    st.mx       = mx;
+    st.my       = my;
+    st.root_obj = root_obj;
+    st.hit_obj  = DRI_AES_NIL;
+    st.hit_rect = root_r;
+    st.br_rect  = root_r;
+    st.togl     = 0u;
+
+    (void)dri_aes_map_tree_const(ctx, root_obj, DRI_AES_NIL, 16, oren_hot_cb, &st);
+    out_hot->m1_exit = 1u; /* Wait for mouse to exit hot object or neutral rect */
+    if (st.hit_obj != DRI_AES_NIL) {
+        out_hot->hot_obj  = st.hit_obj;
+        out_hot->hot_rect = st.hit_rect;
+    } else {
+        out_hot->hot_obj  = DRI_AES_NIL;
+        out_hot->hot_rect = st.br_rect;
+    }
+    return DRI_AES_OK;
+}
+
+/* Tim Oren gemdos.15: PC-DOS form_error translation (tos_err <= -50 verbatim!) */
+int32_t dri_aes_dos_error(int32_t tos_err) {
+    if (tos_err > -50 && tos_err < 0) {
+        return -(tos_err + 31);
+    }
+    return tos_err;
+}
+
+/* Tim Oren vditext.10: word-aligned screen coordinate (fixes windows.2 n/4 - 1 bug) */
+int16_t dri_aes_align_x(int16_t x) {
+    uint16_t u = (uint16_t)x;
+    u = (uint16_t)((u & 0xFFF0u) + ((u & 0x0008u) ? 0x0010u : 0u));
+    return (int16_t)u;
+}
+
+/* Tim Oren hooks.11 get_colrwd(): decode packed G_BOX/G_BOXCHAR ob_spec word */
+void dri_aes_decode_colrwd(uint32_t ob_spec, dri_oren_colrwd_t *out_cw) {
+    uint16_t lo;
+    uint8_t  pat;
+    int8_t   bw;
+    if (!out_cw) return;
+    lo = (uint16_t)(ob_spec & 0xFFFFu);
+    out_cw->bgc  = (uint8_t)(lo & 0x0Fu);
+    pat          = (uint8_t)((lo >> 4) & 0x07u);
+    out_cw->chc  = (uint8_t)((lo >> 8) & 0x0Fu);
+    out_cw->bdc  = (uint8_t)((lo >> 12) & 0x0Fu);
+    out_cw->pad0[0] = 0u;
+    out_cw->pad0[1] = 0u;
+
+    if (pat == 0u) {
+        out_cw->fill_interior = 0u; /* hollow */
+        out_cw->fill_style    = 0u;
+    } else if (pat == 7u) {
+        out_cw->fill_interior = 1u; /* solid */
+        out_cw->fill_style    = 7u;
+    } else {
+        out_cw->fill_interior = ((lo & 0x0080u) != 0u) ? 3u : 2u; /* hatch vs pattern */
+        out_cw->fill_style    = pat;
+    }
+
+    bw = (int8_t)((ob_spec >> 16) & 0xFFu);
+    if (bw > 0 && (bw & 1) == 0) bw = (int8_t)(bw - 1);
+    if (bw < 0 && ((-bw) & 1) == 0) bw = (int8_t)(bw + 1);
+    out_cw->border_width = bw;
+}
+
+/* Compendium Errata #1: Atari ST form_alert enforces max 30 chars/line (not 40) */
+int32_t dri_aes_parse_form_alert_st(int32_t def_button, const char *spec, dri_form_alert_t *out) {
+    int32_t rc = dri_aes_parse_form_alert(def_button, spec, out);
+    uint8_t i;
+    if (rc != DRI_AES_OK) return rc;
+    for (i = 0u; i < out->line_count; ++i) {
+        size_t len = 0u;
+        while (len < 41u && out->lines[i][len] != '\0') len++;
+        if (len > 30u) return DRI_AES_ERR_INVAL;
+    }
+    return DRI_AES_OK;
+}
+
+/* Compendium Errata #1: menu_popup returning 5th MENU field mn_keystate */
+int32_t dri_aes_menu_popup_ex(dri_aes_ctx_t *ctx, const dri_aes_menu_ex_t *in_menu,
+                              int16_t xpos, int16_t ypos, int16_t click_obj,
+                              dri_aes_menu_ex_t *out_menu) {
+    int16_t sel = DRI_AES_NIL;
+    int32_t rc;
+    if (!ctx || !in_menu || !out_menu) return DRI_AES_ERR_INVAL;
+    rc = dri_aes_menu_popup(ctx, in_menu->mn_tree_root, xpos, ypos, click_obj, &sel);
+    if (rc != DRI_AES_OK) return rc;
+    out_menu->mn_tree_root = in_menu->mn_tree_root;
+    out_menu->mn_menu      = in_menu->mn_menu;
+    out_menu->mn_item      = sel;
+    out_menu->mn_scroll    = in_menu->mn_scroll;
+    out_menu->mn_keystate  = ctx->kbd_state;
+    return DRI_AES_OK;
+}

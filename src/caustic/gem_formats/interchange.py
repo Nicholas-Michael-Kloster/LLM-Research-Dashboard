@@ -83,14 +83,40 @@ def _normalize_canvas_doc(doc: dict[str, Any]) -> tuple[int, int, list[dict[str,
 # ---------------------------------------------------------------------------
 
 
+def _parse_ximg_palette(data: bytes, hwords: int, planes: int) -> tuple[bool, int | None, list[tuple[int, int, int]] | None]:
+    """Parse optional XIMG extended header (`b'XIMG'` + `col_model == 0` RGB1000 palette)."""
+    if hwords < 11 or len(data) < 22 or data[16:20] != b"XIMG":
+        return (False, None, None)
+    col_model = struct.unpack_from(">H", data, 20)[0]
+    palette_rgb: list[tuple[int, int, int]] | None = None
+    if col_model == 0 and 1 <= planes <= 8:
+        n_colors = 1 << planes
+        needed = 22 + 6 * n_colors
+        hdr_bytes = hwords * 2
+        if needed <= hdr_bytes and needed <= len(data):
+            palette_rgb = []
+            for idx in range(n_colors):
+                r1000, g1000, b1000 = struct.unpack_from(">3H", data, 22 + idx * 6)
+                palette_rgb.append(
+                    (
+                        min(255, max(0, r1000 * 255 // 1000)),
+                        min(255, max(0, g1000 * 255 // 1000)),
+                        min(255, max(0, b1000 * 255 // 1000)),
+                    )
+                )
+    return (True, col_model, palette_rgb)
+
+
 def decode_gem_img_pixels(data: bytes) -> dict[str, Any]:
-    """Decode big-endian GEM `.IMG` RLE bitplanes into a 2D indexed pixel grid (`height x width`)."""
+    """Decode big-endian GEM `.IMG` / `.XIMG` RLE bitplanes into a 2D indexed pixel grid (`height x width`)."""
     meta = decode_gem_img(data)
     w, h = int(meta["dimensions"][0]), int(meta["dimensions"][1])
     planes = int(meta["planes"])
     pat_len = int(meta["pattern_len"])
-    start = int(meta["header_words"]) * 2
+    hwords = int(meta["header_words"])
+    start = hwords * 2
     row_bytes = (w + 7) // 8
+    is_ximg, ximg_col_model, palette_rgb = _parse_ximg_palette(data, hwords, planes)
 
     plane_rows: list[list[bytes]] = [[] for _ in range(planes)]
     pos = start
@@ -160,8 +186,72 @@ def decode_gem_img_pixels(data: bytes) -> dict[str, Any]:
         "height": h,
         "planes": planes,
         "grayscale_flag": bool(meta.get("grayscale_flag", False)),
+        "is_ximg": is_ximg,
+        "ximg_color_model": ximg_col_model,
+        "palette_rgb": palette_rgb,
         "pixels": pixels,
         "meta": meta,
+    }
+
+
+def decode_gem_img_rgba(data: bytes) -> dict[str, Any]:
+    """Decode GEM `.IMG` or `.XIMG` (with optional RGB1000 palette) into packed 8-bit RGBA bytes."""
+    dec = decode_gem_img_pixels(data)
+    w, h, planes = dec["width"], dec["height"], dec["planes"]
+    pixels = dec["pixels"]
+    pal = dec["palette_rgb"]
+    grayscale = bool(dec.get("grayscale_flag", False))
+
+    rgba = bytearray(w * h * 4)
+    p = 0
+    if pal:
+        n_pal = len(pal)
+        for row in pixels:
+            for idx in row:
+                r, g, b = pal[idx % n_pal]
+                rgba[p] = r
+                rgba[p + 1] = g
+                rgba[p + 2] = b
+                rgba[p + 3] = 255
+                p += 4
+    elif planes == 1:
+        for row in pixels:
+            for idx in row:
+                v = 0 if (idx & 1) else 255
+                rgba[p] = v
+                rgba[p + 1] = v
+                rgba[p + 2] = v
+                rgba[p + 3] = 255
+                p += 4
+    elif grayscale:
+        denom = max(1, (1 << planes) - 1)
+        for row in pixels:
+            for idx in row:
+                v = max(0, min(255, 255 - (idx * 255 // denom)))
+                rgba[p] = v
+                rgba[p + 1] = v
+                rgba[p + 2] = v
+                rgba[p + 3] = 255
+                p += 4
+    else:
+        for row in pixels:
+            for idx in row:
+                r, g, b = _PALETTE_RGB[idx & 15]
+                rgba[p] = r
+                rgba[p + 1] = g
+                rgba[p + 2] = b
+                rgba[p + 3] = 255
+                p += 4
+
+    return {
+        "width": w,
+        "height": h,
+        "planes": planes,
+        "is_ximg": dec["is_ximg"],
+        "ximg_color_model": dec["ximg_color_model"],
+        "palette_rgb": pal,
+        "rgba": bytes(rgba),
+        "meta": dec["meta"],
     }
 
 
@@ -1128,6 +1218,7 @@ __all__ = [
     "RASTER_FORMATS",
     "VECTOR_FORMATS",
     "decode_gem_img_pixels",
+    "decode_gem_img_rgba",
     "dxf_to_gem",
     "eps_to_gem",
     "gem_to_dxf",

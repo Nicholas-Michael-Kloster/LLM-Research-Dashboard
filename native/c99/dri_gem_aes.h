@@ -683,6 +683,60 @@ int32_t  dri_aes_appl_search(dri_aes_ctx_t *ctx, int16_t mode, char out_name[9],
                              int16_t *out_type, int16_t *out_ap_id);
 int32_t  dri_aes_rsrc_rcfix(dri_aes_ctx_t *ctx, const dri_gem_obj_t *rsh_objs, uint16_t count);
 
+/* --- Tim Oren Professional GEM (Parts 1-15) & Atari Compendium Errata #1 --- */
+
+/* Tim Oren forms.13 maximal-empty-rectangle hot-spot result (fixes line-557 break_y bug) */
+typedef struct {
+    int16_t     hot_obj;     /* SELECTABLE object under cursor, or DRI_AES_NIL */
+    uint8_t     m1_exit;     /* 0 = wait enter ROOT (outside), 1 = wait exit hot_rect */
+    uint8_t     pad0;
+    dri_grect_t hot_rect;    /* object rect or maximal empty rectangle around (mx, my) */
+} dri_form_hot_t;
+
+/* Tim Oren hooks.11 color word decoded from G_BOX/G_BOXCHAR ob_spec */
+typedef struct {
+    uint8_t bgc;             /* bits 3:0 */
+    uint8_t fill_interior;   /* 0=hollow, 1=solid, 2=pattern, 3=hatch */
+    uint8_t fill_style;      /* 0..7 */
+    uint8_t chc;             /* bits 11:8 (reused as selected bgc) */
+    uint8_t bdc;             /* bits 15:12 */
+    int8_t  border_width;    /* signed byte forced odd when non-zero */
+    uint8_t pad0[2];
+} dri_oren_colrwd_t;
+
+/* Atari Compendium Errata #1: FSMC cookie GDOS_INFO struct */
+#define DRI_FSMC_TYPE_FSM    DRI_COOKIE_TAG('_','F','S','M')
+#define DRI_FSMC_TYPE_FNT    DRI_COOKIE_TAG('_','F','N','T')
+#define DRI_FSMC_TYPE_SPD    DRI_COOKIE_TAG('_','S','P','D')
+#define DRI_FSMC_QUAL_DEF    (-1)
+#define DRI_FSMC_QUAL_DRAFT  0
+#define DRI_FSMC_QUAL_FINAL  1
+
+typedef struct {
+    uint32_t gdos_type;      /* '_FSM', '_FNT', or '_SPD' */
+    uint16_t gdos_version;   /* hi=major, lo=minor */
+    int16_t  gdos_quality;   /* 0xFFFF default, 0 draft, 1 final */
+} dri_fsmc_gdos_info_t;
+
+/* Atari Compendium Errata #1: MENU struct with 5th field mn_keystate */
+typedef struct {
+    int16_t  mn_tree_root;
+    int16_t  mn_menu;
+    int16_t  mn_item;
+    int16_t  mn_scroll;
+    uint16_t mn_keystate;
+} dri_aes_menu_ex_t;
+
+int32_t  dri_aes_form_hot(const dri_aes_ctx_t *ctx, int16_t root_obj,
+                          int16_t mx, int16_t my, dri_form_hot_t *out_hot);
+int32_t  dri_aes_dos_error(int32_t tos_err);
+int16_t  dri_aes_align_x(int16_t x);
+void     dri_aes_decode_colrwd(uint32_t ob_spec, dri_oren_colrwd_t *out_cw);
+int32_t  dri_aes_parse_form_alert_st(int32_t def_button, const char *spec, dri_form_alert_t *out);
+int32_t  dri_aes_menu_popup_ex(dri_aes_ctx_t *ctx, const dri_aes_menu_ex_t *in_menu,
+                               int16_t xpos, int16_t ypos, int16_t click_obj,
+                               dri_aes_menu_ex_t *out_menu);
+
 #ifdef __cplusplus
 }
 #endif
