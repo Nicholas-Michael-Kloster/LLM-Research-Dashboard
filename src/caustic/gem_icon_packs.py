@@ -2492,6 +2492,27 @@ def _draw_presentation_glyph(
         _rounded_rect(cr, cx - w * 0.11, cy - w * 0.03, w * 0.22, w * 0.12, max(1.0, s * 0.03))
         cr.fill()
 
+    elif app_id == "gutenberg_library":
+        # Open book + Lume voice waves + Zoe apex star
+        cr.set_line_width(max(1.6, s * 0.052))
+        cr.set_source_rgb(*ink)
+        cr.move_to(cx, p + w * 0.80)
+        cr.line_to(p + w * 0.16, p + w * 0.72)
+        cr.line_to(p + w * 0.18, p + w * 0.36)
+        cr.line_to(cx, p + w * 0.44)
+        cr.line_to(p + w * 0.82, p + w * 0.36)
+        cr.line_to(p + w * 0.84, p + w * 0.72)
+        cr.close_path()
+        cr.stroke()
+        cr.move_to(cx, p + w * 0.44)
+        cr.line_to(cx, p + w * 0.80)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, p + w * 0.40, w * 0.15, -math.pi * 0.78, -math.pi * 0.22)
+        cr.stroke()
+        cr.arc(cx, p + w * 0.16, max(1.5, w * 0.055), 0, math.tau)
+        cr.fill()
+
     elif app_id == "huggingface":
         # Geometric Hugging Face emblem (smiling ring + welcoming hands)
         cr.set_line_width(max(1.5, s * 0.046))
@@ -3559,6 +3580,25 @@ def _draw_optical_glyph(
         cr.fill()
         _rounded_rect(cr, cx - w * 0.11, cy - w * 0.04, w * 0.22, w * 0.12, max(1.0, s * 0.03))
         cr.fill()
+    elif app_id == "gutenberg_library":
+        cr.set_line_width(max(1.6, s * 0.055))
+        cr.set_source_rgb(*fg)
+        cr.move_to(cx, cy + w * 0.28)
+        cr.line_to(cx - w * 0.30, cy + w * 0.20)
+        cr.line_to(cx - w * 0.28, cy - w * 0.12)
+        cr.line_to(cx, cy - w * 0.04)
+        cr.line_to(cx + w * 0.28, cy - w * 0.12)
+        cr.line_to(cx + w * 0.30, cy + w * 0.20)
+        cr.close_path()
+        cr.stroke()
+        cr.move_to(cx, cy - w * 0.04)
+        cr.line_to(cx, cy + w * 0.28)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(cx, cy - w * 0.08, w * 0.16, -math.pi * 0.78, -math.pi * 0.22)
+        cr.stroke()
+        cr.arc(cx, cy - w * 0.28, max(1.5, w * 0.055), 0, math.tau)
+        cr.fill()
     elif app_id in ("apple_app_store", "graphene_app_store", "tiktok", "x_com", "instagram", "doordash", "ebay", "white_house", "profiles"):
         cr.set_source_rgb(*rim)
         cr.arc(cx, cy, w * 0.34, 0, math.tau)
@@ -3778,6 +3818,8 @@ BUILTIN_APP_ICON_FILES: dict[str, Path] = {
     "everyome": _ICONS_DIR / "everyome-app-icon.png",
     "oreilly_learn": _ICONS_DIR / "gem-oreilly-app-icon.png",
     "gem_oreilly": _ICONS_DIR / "gem-oreilly-app-icon.png",
+    "gutenberg_library": _ICONS_DIR / "gem-gutenberg-app-icon.png",
+    "gutenberg": _ICONS_DIR / "gem-gutenberg-app-icon.png",
     "research_partner": _ICONS_DIR / "sanctuary-app-icon.png",
     **BUILTIN_BRAND_ICON_FILES,
 }

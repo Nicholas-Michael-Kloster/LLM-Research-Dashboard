@@ -10,6 +10,7 @@ from typing import Any
 APP_ID = "com.nuclide.gem"
 BROWSER_APP_ID = "com.nuclide.gem.browser"
 OREILLY_APP_ID = "com.nuclide.gem.oreilly"
+GUTENBERG_APP_ID = "com.nuclide.gem.gutenberg"
 CAPTURE_APP_ID = "com.nuclide.gem.capture"
 HELP_APP_ID = "com.nuclide.gem.help"
 ICON_SIZES = (24, 32, 48, 64, 128, 256)
@@ -30,6 +31,14 @@ def default_browser_exec() -> str:
 def default_oreilly_exec() -> str:
     exe = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
     return f"{exe} oreilly-window"
+
+
+def default_gutenberg_exec() -> str:
+    exe = shutil.which("gem-gutenberg") or str(Path.home() / "bin" / "gem-gutenberg")
+    if Path(exe).exists():
+        return exe
+    dash = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
+    return f"{dash} gutenberg-window"
 
 
 def default_capture_exec() -> str:
@@ -101,6 +110,12 @@ def _render_oreilly_png(size: int, dst: Path) -> None:
     render_gem_oreilly_icon_png(size, dst)
 
 
+def _render_gutenberg_png(size: int, dst: Path) -> None:
+    from .gem_gutenberg import render_gem_gutenberg_icon_png
+
+    render_gem_gutenberg_icon_png(size, dst)
+
+
 def _render_capture_png(size: int, dst: Path) -> None:
     from .capture_icon import render_gem_capture_icon_png
 
@@ -161,6 +176,23 @@ def oreilly_desktop_entry_text(exec_cmd: str | None = None) -> str:
         "StartupNotify=true\n"
         f"StartupWMClass={OREILLY_APP_ID}\n"
         "Categories=Education;Development;Science;Security;\n"
+    )
+
+
+def gutenberg_desktop_entry_text(exec_cmd: str | None = None) -> str:
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=GEM Gutenberg Library\n"
+        "GenericName=Public-Domain Books with Lume Voice & Zoe Reader\n"
+        "Comment=Project Gutenberg 75,000+ public-domain books narrated natively by Lume with Zoe reading aloud to listeners or studying for herself\n"
+        "Keywords=GEM;Gutenberg;Books;Library;Audiobook;Lume;Zoe;Voice;Reading;\n"
+        f"Exec={exec_cmd or default_gutenberg_exec()}\n"
+        f"Icon={GUTENBERG_APP_ID}\n"
+        "Terminal=false\n"
+        "StartupNotify=true\n"
+        f"StartupWMClass={GUTENBERG_APP_ID}\n"
+        "Categories=Education;Literature;AudioVideo;Utility;\n"
     )
 
 
@@ -245,6 +277,17 @@ def install_desktop_integration(
     help_desktop = apps / f"{HELP_APP_ID}.desktop"
     help_desktop.write_text(help_desktop_entry_text(), encoding="utf-8")
 
+    # 6. GEM Gutenberg Library icon + desktop entry (com.nuclide.gem.gutenberg)
+    gut_svg_dst = hicolor / "scalable" / "apps" / f"{GUTENBERG_APP_ID}.svg"
+    shutil.copyfile(ICONS_DIR / "gem-gutenberg-icon.svg", gut_svg_dst)
+    gut_pngs: list[str] = []
+    for s in ICON_SIZES:
+        dst = hicolor / f"{s}x{s}" / "apps" / f"{GUTENBERG_APP_ID}.png"
+        _render_gutenberg_png(s, dst)
+        gut_pngs.append(str(dst))
+    gut_desktop = apps / f"{GUTENBERG_APP_ID}.desktop"
+    gut_desktop.write_text(gutenberg_desktop_entry_text(), encoding="utf-8")
+
     legacy = apps / LEGACY_DESKTOP
     removed = legacy.exists()
     if removed:
@@ -282,6 +325,12 @@ def install_desktop_integration(
             "desktop_file": str(help_desktop),
             "svg_icon": str(help_svg_dst),
             "png_icons": help_pngs,
+        },
+        "gutenberg": {
+            "app_id": GUTENBERG_APP_ID,
+            "desktop_file": str(gut_desktop),
+            "svg_icon": str(gut_svg_dst),
+            "png_icons": gut_pngs,
         },
         "removed_legacy": removed,
         "cache_updated": {"icons": icon_ok, "desktop_db": db_ok},

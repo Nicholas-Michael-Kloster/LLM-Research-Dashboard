@@ -936,6 +936,236 @@ def cmd_oreilly(args: argparse.Namespace) -> int:
     return _emit_out({"ok": False, "error": f"Unsupported oreilly action: {act!r}"})
 
 
+def cmd_gutenberg_window(args: argparse.Namespace) -> int:
+    """Launch standalone GEM Gutenberg Library native GTK3 window with Lume voice and Zoe reader."""
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk
+
+    from .gem_gutenberg import GUTENBERG_APP_ID
+    from .gem_gutenberg_app_view import GUTENBERG_APP_CSS, GemGutenbergAppView
+    from .lume_accessibility import LumeAccessibilityEngine
+
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+        sys.stdout.write(json.dumps({"ok": True, "skipped": True, "app_id": GUTENBERG_APP_ID}) + "\n")
+        return 0
+
+    screen = Gdk.Screen.get_default()
+    if screen is not None:
+        prov = Gtk.CssProvider()
+        prov.load_from_data(GUTENBERG_APP_CSS.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
+
+    app = Gtk.Application(application_id=GUTENBERG_APP_ID)
+
+    def _on_activate(_app: Any) -> None:
+        win = Gtk.ApplicationWindow(application=app, title="GEM Gutenberg Library · Lume & Zoe")
+        win.set_default_size(1180, 780)
+        lume_eng = LumeAccessibilityEngine()
+        lib_dir = getattr(args, "library_dir", "") or None
+        view = GemGutenbergAppView(lume_engine=lume_eng, library_dir=lib_dir)
+        book_id = getattr(args, "book", None)
+        if book_id:
+            try:
+                view.open_book(book_id, allow_download=True, switch_to_reader=True)
+            except Exception:
+                pass
+        win.add(view.widget)
+        win.show_all()
+        win.present()
+
+    app.connect("activate", _on_activate)
+    return int(app.run([]))
+
+
+def cmd_gutenberg(args: argparse.Namespace) -> int:
+    """GEM Gutenberg Library CLI: search 75,000+ classics, read via Lume native voice, and run Zoe self-study."""
+    from .gem_gutenberg import (
+        GutenbergLibraryStore,
+        GutenbergNarrationController,
+        ZoeBookCompanion,
+        ZoeReadingJournal,
+        gutenberg_library_status,
+        search_gutenberg_catalog,
+    )
+    from .lume_accessibility import LumeAccessibilityEngine
+
+    act = str(args.gutenberg_action or "status").strip().lower()
+    as_json = bool(getattr(args, "json", False))
+    rest = list(getattr(args, "targets", []) or [])
+    lib_dir = Path(args.library_dir).expanduser() if getattr(args, "library_dir", "") else None
+
+    def _emit(payload: dict[str, Any], lines: list[str] | None = None) -> int:
+        if as_json or lines is None:
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=True, default=str) + "\n")
+        else:
+            sys.stdout.write("\n".join(lines) + "\n")
+        return 0 if payload.get("ok", True) else 1
+
+    if act == "app":
+        return cmd_gutenberg_window(args)
+
+    store = GutenbergLibraryStore(lib_dir)
+    journal = ZoeReadingJournal(store.root / "zoe_reading_journal.json")
+
+    if act == "status":
+        st = gutenberg_library_status(store.root)
+        st["ok"] = True
+        j = st["journal"]
+        lines = [
+            f"GEM Gutenberg Library ({st['library_dir']})",
+            f"  Curated Classics: {st['curated_classics_count']} | Local Cached Books: {st['local_books_count']}",
+            f"  Zoe Queue:        {st['zoe_queue']} | Last Audience: {st['last_audience']}",
+            f"  Zoe Journal:      {j['total_entries']} entries ({j['self_study_entries']} self-study, {j['listener_entries']} listener) | SHA-384={'OK' if j['integrity_ok'] else 'TAMPER'}",
+        ]
+        return _emit(st, lines)
+
+    if act == "search":
+        q = " ".join(rest).strip()
+        res = search_gutenberg_catalog(
+            q,
+            topic=str(getattr(args, "topic", "") or ""),
+            limit=int(getattr(args, "limit", 12) or 12),
+            offline_only=bool(getattr(args, "offline", False)),
+        )
+        lines = [f"Project Gutenberg Search ({res.get('source')} · {res.get('count')} shown / {res.get('total')} total):"]
+        for b in res.get("results") or []:
+            lines.append(f"  PG #{int(b['id']):<6d} | {str(b['title'])[:48]:<48s} | {', '.join(b.get('authors') or [])[:28]}")
+        return _emit(res, lines)
+
+    if act == "download":
+        if not rest:
+            return _emit({"ok": False, "error": "Usage: gem-gutenberg download <book_id>"})
+        rec = store.ensure_book(rest[0], allow_download=not bool(getattr(args, "offline", False)), force_download=True)
+        payload = {"ok": True, "book": rec}
+        lines = [
+            f"Downloaded PG #{rec['id']}: {rec['title']} ({rec['chapter_count']} chapters, {rec['word_count']} words, SHA-384 {rec['text_sha384'][:16]})"
+        ]
+        return _emit(payload, lines)
+
+    if act == "read":
+        if not rest:
+            return _emit({"ok": False, "error": "Usage: gem-gutenberg read <book_id> [--chapter N | --grep kw]"})
+        bid = rest[0]
+        loaded = store.load_book(bid, allow_download=not bool(getattr(args, "offline", False)))
+        grep_q = str(getattr(args, "grep", "") or "").strip()
+        if grep_q:
+            hits = store.grep_book(bid, grep_q)
+            payload = {"ok": True, "book_id": loaded["meta"]["id"], "query": grep_q, "match_count": len(hits), "hits": hits}
+            lines = [f"Grep '{grep_q}' in {loaded['meta']['title']}: {len(hits)} matches"] + [
+                f"  [Ch {h['chapter_index'] + 1} P{h['paragraph_index'] + 1}] {h['snippet'][:120]}" for h in hits[:15]
+            ]
+            return _emit(payload, lines)
+        chapters = loaded["chapters"]
+        ch_idx = max(0, min(len(chapters) - 1, int(getattr(args, "chapter", 0) or 0)))
+        ch = chapters[ch_idx]
+        max_chars = int(getattr(args, "max_chars", 4000) or 4000)
+        text_out = ch.full_text()[:max_chars]
+        payload = {
+            "ok": True,
+            "meta": loaded["meta"],
+            "chapter_index": ch.index,
+            "chapter_title": ch.title,
+            "chapter_count": len(chapters),
+            "paragraph_count": len(ch.paragraphs),
+            "text": text_out,
+        }
+        lines = [f"=== {loaded['meta']['title']} · {ch.title} ({ch.index + 1}/{len(chapters)}) ===", "", text_out]
+        return _emit(payload, lines)
+
+    lume_eng = LumeAccessibilityEngine()
+    ctrl = GutenbergNarrationController(store=store, journal=journal, lume_engine=lume_eng)
+
+    if act == "speak":
+        if not rest:
+            return _emit({"ok": False, "error": "Usage: gem-gutenberg speak <book_id> [--audience Name] [--paragraphs N]"})
+        bid = rest[0]
+        aud = str(getattr(args, "audience", "You") or "You")
+        ch_i = getattr(args, "chapter", None)
+        max_p = int(getattr(args, "paragraphs", 2) or 2)
+        res = ctrl.start_reading_to_listener(
+            bid,
+            audience=aud,
+            chapter_index=int(ch_i) if ch_i is not None else None,
+            voice_id=getattr(args, "voice", None) or None,
+            effect=getattr(args, "fx", None) or None,
+            max_paragraphs=max_p,
+            allow_download=not bool(getattr(args, "offline", False)),
+            offline_only=bool(getattr(args, "offline", False)),
+            blocking=True,
+            no_audio=bool(getattr(args, "no_audio", False)),
+        )
+        lines = [f"Zoe read '{res.get('title')}' to {aud} via Lume ({res.get('paragraphs_narrated')} paragraphs narrated)."]
+        return _emit(res, lines)
+
+    if act == "zoe-self":
+        bid = rest[0] if rest else None
+        aloud = bool(getattr(args, "aloud", False))
+        res = ctrl.start_zoe_self_reading(
+            book_id=bid,
+            read_aloud=aloud,
+            max_chapters=int(getattr(args, "chapters", 1) or 1),
+            max_paragraphs_per_chapter=int(getattr(args, "paragraphs", 3) or 3),
+            mood=str(getattr(args, "mood", "") or ""),
+            voice_id=getattr(args, "voice", None) or None,
+            allow_download=not bool(getattr(args, "offline", False)),
+            offline_only=bool(getattr(args, "offline", False)),
+            blocking=True,
+            no_audio=bool(getattr(args, "no_audio", False)),
+        )
+        lines = [
+            f"Zoe Self-Study Complete: '{res.get('title')}' (PG #{res.get('book_id')}) · mode={res.get('mode')} · chapters={res.get('chapters_completed')}"
+        ]
+        for e in res.get("journal_entries") or []:
+            lines.append(f"  [{e['entry_id']}] {e['chapter_title']}: {e['reflection']}")
+            lines.append(f"    Next Q: {e['next_question']}")
+        return _emit(res, lines)
+
+    if act == "ask":
+        if len(rest) < 2:
+            return _emit({"ok": False, "error": "Usage: gem-gutenberg ask <book_id> <question>"})
+        bid = rest[0]
+        q = " ".join(rest[1:]).strip()
+        res = ctrl.ask_zoe_about_passage(
+            bid,
+            int(getattr(args, "chapter", 0) or 0),
+            int(getattr(args, "paragraph", 0) or 0),
+            q,
+            audience=str(getattr(args, "audience", "You") or "You"),
+            speak_reply=not bool(getattr(args, "no_audio", False)),
+            offline_only=bool(getattr(args, "offline", False)),
+            no_audio=bool(getattr(args, "no_audio", False)),
+        )
+        lines = [f"Zoe ({res.get('backend_spec')}): {res.get('answer')}"]
+        return _emit(res, lines)
+
+    if act == "journal":
+        jsum = journal.summary()
+        entries = journal.entries(limit=int(getattr(args, "limit", 15) or 15))
+        payload = {"ok": bool(jsum["integrity_ok"]), "summary": jsum, "entries": entries}
+        lines = [
+            f"Zoe SHA-384 Reading Journal: {jsum['total_entries']} entries | {jsum['unique_books_read']} books | integrity={'OK' if jsum['integrity_ok'] else 'FAILED'}"
+        ]
+        for e in entries[-10:]:
+            lines.append(f"  [{e['entry_id']}] {e['title']} ({e['chapter_title']}) [{e['mode']} -> {e['audience']}]: {e['reflection'][:120]}")
+        return _emit(payload, lines)
+
+    if act == "queue":
+        sub_q = rest[0].lower() if rest else "list"
+        if sub_q == "add" and len(rest) >= 2:
+            q_ids = store.add_to_zoe_queue(rest[1])
+            return _emit({"ok": True, "zoe_queue": q_ids}, [f"Zoe queue updated: {q_ids}"])
+        if sub_q == "remove" and len(rest) >= 2:
+            q_ids = store.remove_from_zoe_queue(rest[1])
+            return _emit({"ok": True, "zoe_queue": q_ids}, [f"Zoe queue updated: {q_ids}"])
+        q_ids = store.get_zoe_queue()
+        return _emit({"ok": True, "zoe_queue": q_ids}, [f"Zoe self-reading queue: {q_ids}"])
+
+    return _emit({"ok": False, "error": f"Unsupported gutenberg action: {act!r}"})
+
+
 def cmd_hf(args: argparse.Namespace) -> int:
     """Hugging Face Hub & GEM Profile Account Linking CLI (strictly redacts tokens)."""
     from pathlib import Path
@@ -3378,6 +3608,35 @@ def build_parser() -> argparse.ArgumentParser:
     orl.add_argument("--no-auto-launch", action="store_true", help="Do not auto-spawn GEM O'Reilly window if closed.")
     orl.add_argument("--session", help="Optional $GEM_SESSION directory or name.")
     orl.add_argument("--json", action="store_true")
+
+    gw = sub.add_parser("gutenberg-window", help="Open standalone GEM Gutenberg Library window with Lume native voice and Zoe reader.")
+    gw.add_argument("--book", default="", help="Optional Project Gutenberg book ID to open immediately.")
+    gw.add_argument("--library-dir", default="", help="Optional custom local Gutenberg library directory.")
+
+    gut = sub.add_parser("gutenberg", help="GEM Gutenberg Library: search 75,000+ public-domain books, narrate via Lume, and run Zoe self-study.")
+    gut.add_argument(
+        "gutenberg_action",
+        choices=["app", "status", "search", "download", "read", "speak", "zoe-self", "ask", "journal", "queue"],
+        help="Gutenberg Library action.",
+    )
+    gut.add_argument("targets", nargs="*", help="Query, Gutenberg book ID, question, or queue subcommand (list/add/remove).")
+    gut.add_argument("--topic", default="", help="Bookshelf/topic filter for search (e.g., philosophy, science fiction).")
+    gut.add_argument("--audience", default="You", help="Listener name Zoe addresses when reading aloud (e.g., You, Family, Everyone).")
+    gut.add_argument("--mood", default="", help="Optional mood or topic hint for Zoe's self-selected book.")
+    gut.add_argument("--chapter", type=int, default=0, help="0-based chapter index for read/speak/ask.")
+    gut.add_argument("--paragraph", type=int, default=0, help="0-based paragraph index for ask.")
+    gut.add_argument("--chapters", type=int, default=1, help="Max chapters for zoe-self study (default: 1).")
+    gut.add_argument("--paragraphs", type=int, default=2, help="Max paragraphs for CLI narration (default: 2; 0=whole book).")
+    gut.add_argument("--aloud", action="store_true", help="Have Zoe read aloud to herself via Lume during zoe-self.")
+    gut.add_argument("--voice", default="", help="Optional Lume voice ID override (default: Zoe Signature Studio).")
+    gut.add_argument("--fx", default="", help="Optional Lume Studio FX preset (e.g., fireside, zoe_3d_master, zoe_velvet).")
+    gut.add_argument("--grep", default="", help="Search keyword inside book during `read`.")
+    gut.add_argument("--limit", type=int, default=12, help="Max catalog or journal items returned.")
+    gut.add_argument("--max-chars", type=int, default=4000, help="Max characters returned by `read`.")
+    gut.add_argument("--offline", action="store_true", help="Use bundled offline classics and deterministic Zoe fallback only.")
+    gut.add_argument("--no-audio", action="store_true", help="Dry-run Lume pipeline without PipeWire playback.")
+    gut.add_argument("--library-dir", default="", help="Optional custom local Gutenberg library directory.")
+    gut.add_argument("--json", action="store_true")
 
     hfp = sub.add_parser("hf", help="Hugging Face Hub & GEM Profile Account Linking (status, link, unlink, whoami, repos, search, cache).")
     hfp.add_argument("hf_action", choices=["status", "link", "unlink", "whoami", "repos", "search", "cache"], help="Hugging Face action.")
@@ -10482,6 +10741,14 @@ def main_gem_wallpaper(argv: Sequence[str] | None = None) -> int:
     return main(["sanctuary", "desktop", "wallpaper-env", *raw])
 
 
+def main_gem_gutenberg(argv: Sequence[str] | None = None) -> int:
+    """Direct entrypoint for `gem-gutenberg` (Project Gutenberg Library + Lume Voice + Zoe Reader)."""
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    if not raw:
+        return main(["gutenberg", "app"])
+    return main(["gutenberg", *raw])
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -10571,6 +10838,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "browser-window": cmd_browser_window,
         "oreilly-window": cmd_oreilly_window,
         "oreilly": cmd_oreilly,
+        "gutenberg-window": cmd_gutenberg_window,
+        "gutenberg": cmd_gutenberg,
         "hf": cmd_hf,
         "github": cmd_github,
         "model-safety": cmd_model_safety,

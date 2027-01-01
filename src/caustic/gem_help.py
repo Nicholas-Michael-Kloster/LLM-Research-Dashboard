@@ -2303,6 +2303,7 @@ F1_CONTEXT_MAP: dict[str, str] = {
     "ebay": "use-isolated-gem-browser",
     "white_house": "use-isolated-gem-browser",
     "oreilly_learn": "use-isolated-gem-browser",
+    "gutenberg_library": "configure-lume-accessibility",
     "huggingface": "connect-local-models",
     "github": "sessions-and-sha384-ledger",
     "model_safety": "vet-open-weight-models",

@@ -135,6 +135,7 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("ebay", "eBay", "operate", "EBAYPT", "blue", "agent_deck", "eBay marketplace and hardware listings inside GEM isolated WebKit2GTK Browser."),
     PanelPtSpec("white_house", "White House", "operate", "WTHOUSPT", "blue", "agent_deck", "Official White House portal (whitehouse.gov) inside GEM isolated Browser."),
     PanelPtSpec("oreilly_learn", "GEM O'Reilly", "inspect", "OREILYPT", "pink", "agent_deck", "Connect O'Reilly Learning so your AI assistant can study courses, run live xterm.js labs, pass practice exams & seal SHA-384 verification receipts."),
+    PanelPtSpec("gutenberg_library", "Gutenberg Library", "studio", "GUTNBGPT", "pink", "agent_deck", "Project Gutenberg 75,000+ public-domain library with Lume native voice narration and Zoe listener/self-study SHA-384 reading journal."),
     PanelPtSpec("huggingface", "Hugging Face", "operate", "HUGFACPT", "pink", "agent_deck", "Hugging Face Hub models, datasets, spaces & per-profile account linking."),
     PanelPtSpec("github", "GitHub", "operate", "GITHUBPT", "blue", "agent_deck", "GitHub repositories, organizations & per-profile account linking."),
     PanelPtSpec("model_safety", "Model Safety", "secure", "MDLSFTPT", "pink", "agent_deck", "5-layer downloaded model supply-chain security scanner (GGUF/pickle/safetensors/sleeper VPIN)."),

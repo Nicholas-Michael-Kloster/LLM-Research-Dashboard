@@ -606,6 +606,137 @@ def _tool_gem_helix_probe(args: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+def _tool_gem_gutenberg_search(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_gutenberg import search_gutenberg_catalog
+
+    return search_gutenberg_catalog(
+        query=str(args.get("query") or ""),
+        topic=str(args.get("topic") or ""),
+        language=str(args.get("language") or "en"),
+        limit=max(1, min(50, int(args.get("limit") or 12))),
+        offline_only=bool(args.get("offline_only", False)),
+    )
+
+
+def _tool_gem_gutenberg_read(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_gutenberg import GutenbergLibraryStore
+
+    lib_dir = Path(str(args["library_dir"])).expanduser() if args.get("library_dir") else None
+    store = GutenbergLibraryStore(lib_dir)
+    act = str(args.get("action") or "chapters").strip().lower()
+    bid = args.get("book_id")
+    allow_dl = bool(args.get("allow_download", False))
+    if act == "local_shelf":
+        books = store.list_local_books()
+        return {"ok": True, "count": len(books), "books": books, "constitutional": constitutional_metadata()}
+    if bid is None:
+        return {"ok": False, "error": "book_id is required"}
+    if act == "download":
+        rec = store.ensure_book(bid, allow_download=True, force_download=True)
+        return {"ok": True, "book": rec, "constitutional": constitutional_metadata()}
+    loaded = store.load_book(bid, allow_download=allow_dl)
+    if act == "grep":
+        hits = store.grep_book(bid, str(args.get("query") or ""))
+        return {"ok": True, "book_id": loaded["meta"]["id"], "match_count": len(hits), "hits": hits, "constitutional": constitutional_metadata()}
+    if act == "chapter":
+        chapters = loaded["chapters"]
+        cidx = max(0, min(len(chapters) - 1, int(args.get("chapter_index") or 0)))
+        ch = chapters[cidx]
+        max_c = max(200, min(20000, int(args.get("max_chars") or 4000)))
+        return {
+            "ok": True,
+            "meta": loaded["meta"],
+            "chapter_index": ch.index,
+            "chapter_title": ch.title,
+            "paragraph_count": len(ch.paragraphs),
+            "text": ch.full_text()[:max_c],
+            "constitutional": constitutional_metadata(),
+        }
+    return {
+        "ok": True,
+        "meta": loaded["meta"],
+        "chapters": loaded["chapter_summaries"],
+        "bookmark": loaded["bookmark"],
+        "zoe_bookmark": loaded["zoe_bookmark"],
+        "constitutional": constitutional_metadata(),
+    }
+
+
+def _tool_gem_gutenberg_zoe(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_gutenberg import (
+        GutenbergLibraryStore,
+        GutenbergNarrationController,
+        ZoeReadingJournal,
+        gutenberg_library_status,
+    )
+    from .lume_accessibility import LumeAccessibilityEngine
+
+    lib_dir = Path(str(args["library_dir"])).expanduser() if args.get("library_dir") else None
+    store = GutenbergLibraryStore(lib_dir)
+    journal = ZoeReadingJournal(store.root / "zoe_reading_journal.json")
+    act = str(args.get("action") or "status").strip().lower()
+
+    if act == "status":
+        st = gutenberg_library_status(store.root)
+        st["ok"] = True
+        return st
+    if act == "journal":
+        jsum = journal.summary()
+        lim = max(1, min(100, int(args.get("limit") or 20)))
+        return {"ok": bool(jsum["integrity_ok"]), "summary": jsum, "entries": journal.entries(limit=lim), "constitutional": constitutional_metadata()}
+    if act == "queue_add" and args.get("book_id") is not None:
+        return {"ok": True, "zoe_queue": store.add_to_zoe_queue(args["book_id"]), "constitutional": constitutional_metadata()}
+
+    lume_eng = LumeAccessibilityEngine()
+    ctrl = GutenbergNarrationController(store=store, journal=journal, lume_engine=lume_eng)
+    no_audio = bool(args.get("no_audio", False))
+    offline_only = bool(args.get("offline_only", False))
+
+    if act == "read_to_listener":
+        if args.get("book_id") is None:
+            return {"ok": False, "error": "book_id is required for read_to_listener"}
+        return ctrl.start_reading_to_listener(
+            args["book_id"],
+            audience=str(args.get("audience") or "You"),
+            chapter_index=int(args["chapter_index"]) if args.get("chapter_index") is not None else None,
+            paragraph_index=int(args["paragraph_index"]) if args.get("paragraph_index") is not None else None,
+            voice_id=str(args.get("voice_id") or "") or None,
+            effect=str(args.get("effect") or "") or None,
+            max_paragraphs=max(1, min(25, int(args.get("max_paragraphs") or 2))),
+            allow_download=bool(args.get("allow_download", False)),
+            offline_only=offline_only,
+            blocking=True,
+            no_audio=no_audio,
+        )
+    if act == "zoe_self_read":
+        return ctrl.start_zoe_self_reading(
+            book_id=args.get("book_id"),
+            read_aloud=bool(args.get("read_aloud", False)),
+            max_chapters=max(1, min(5, int(args.get("max_chapters") or 1))),
+            max_paragraphs_per_chapter=max(1, min(20, int(args.get("max_paragraphs") or 3))),
+            mood=str(args.get("mood") or ""),
+            voice_id=str(args.get("voice_id") or "") or None,
+            allow_download=bool(args.get("allow_download", False)),
+            offline_only=offline_only,
+            blocking=True,
+            no_audio=no_audio,
+        )
+    if act == "ask_passage":
+        if args.get("book_id") is None or not str(args.get("question") or "").strip():
+            return {"ok": False, "error": "book_id and question are required for ask_passage"}
+        return ctrl.ask_zoe_about_passage(
+            args["book_id"],
+            int(args.get("chapter_index") or 0),
+            int(args.get("paragraph_index") or 0),
+            str(args.get("question") or ""),
+            audience=str(args.get("audience") or "You"),
+            speak_reply=not no_audio,
+            offline_only=offline_only,
+            no_audio=no_audio,
+        )
+    return {"ok": False, "error": f"Unknown gem_gutenberg_zoe action: {act!r}"}
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -1015,6 +1146,76 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_helix_probe,
+    },
+    {
+        "name": "gem_gutenberg_search",
+        "description": "Search Project Gutenberg's 75,000+ public-domain catalog (Gutendex live API with 12-classic offline fallback) by query or bookshelf topic.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "default": ""},
+                "topic": {"type": "string", "default": ""},
+                "language": {"type": "string", "default": "en"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 12},
+                "offline_only": {"type": "boolean", "default": False},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_gutenberg_search,
+    },
+    {
+        "name": "gem_gutenberg_read",
+        "description": "Download, list chapters, read chapter prose, or grep keywords in any Project Gutenberg book stored in GEM Gutenberg Library.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["chapters", "chapter", "grep", "download", "local_shelf"],
+                    "default": "chapters",
+                },
+                "book_id": {"type": "integer"},
+                "chapter_index": {"type": "integer", "minimum": 0, "default": 0},
+                "query": {"type": "string", "default": ""},
+                "max_chars": {"type": "integer", "minimum": 200, "maximum": 20000, "default": 4000},
+                "allow_download": {"type": "boolean", "default": False},
+                "library_dir": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_gutenberg_read,
+    },
+    {
+        "name": "gem_gutenberg_zoe",
+        "description": "Control Zoe's Project Gutenberg reading studio with Lume as native voice: read aloud to any named listener, run Zoe autonomous self-study (quiet or aloud via Lume), answer passage questions, or inspect/verify Zoe's SHA-384 Reading Journal.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "read_to_listener", "zoe_self_read", "ask_passage", "journal", "queue_add"],
+                    "default": "status",
+                },
+                "book_id": {"type": "integer"},
+                "audience": {"type": "string", "default": "You"},
+                "question": {"type": "string", "default": ""},
+                "mood": {"type": "string", "default": ""},
+                "chapter_index": {"type": "integer", "minimum": 0},
+                "paragraph_index": {"type": "integer", "minimum": 0},
+                "max_chapters": {"type": "integer", "minimum": 1, "maximum": 5, "default": 1},
+                "max_paragraphs": {"type": "integer", "minimum": 1, "maximum": 25, "default": 2},
+                "read_aloud": {"type": "boolean", "default": False},
+                "voice_id": {"type": "string", "default": ""},
+                "effect": {"type": "string", "default": ""},
+                "allow_download": {"type": "boolean", "default": False},
+                "offline_only": {"type": "boolean", "default": False},
+                "no_audio": {"type": "boolean", "default": False},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+                "library_dir": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_gutenberg_zoe,
     },
 ]
 

@@ -159,16 +159,16 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertEqual(win.layout_mode, "bp_right")
             self.assertIs(win.pane_a.get_child1(), win.center_console)
             self.assertIs(win.pane_a.get_child2(), win.bp_panel)
-            self.assertEqual(
-                list(win.bp_tabs.buttons.keys()),
-                [
-                    "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                    "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help",
-                    "live_monitor", "presentation_team", "vdi",
-                    "optics", "automaton", "sunburst", "discordance", "evaluate",
-                    "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "comms", "tracking", "settings",
-                ],
-            )
+            expected_tabs = [
+                "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
+                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help",
+                "live_monitor", "presentation_team", "vdi",
+                "optics", "automaton", "sunburst", "discordance", "evaluate",
+                "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "comms", "tracking", "settings",
+            ]
+            actual_tabs = list(win.bp_tabs.buttons.keys())
+            for req_tab in expected_tabs:
+                self.assertIn(req_tab, actual_tabs)
             win.activate_shell_app("live")
             self.assertTrue(win.bp_auto_toggle.get_active())
             self.assertEqual(

@@ -365,6 +365,12 @@ class GemZoeAppView:
         self._btn_layered_helix.get_style_context().add_class("gem-zoe-pill")
         self._btn_layered_helix.connect("clicked", lambda *_: self._on_layered_helix_clicked())
         hdr.pack_end(self._btn_layered_helix, False, False, 0)
+
+        self._btn_layered_gutenberg = Gtk.Button(label="Gutenberg Library")
+        self._btn_layered_gutenberg.set_relief(Gtk.ReliefStyle.NONE)
+        self._btn_layered_gutenberg.get_style_context().add_class("gem-zoe-pill")
+        self._btn_layered_gutenberg.connect("clicked", lambda *_: self._activate_gem_app("gutenberg_library"))
+        hdr.pack_end(self._btn_layered_gutenberg, False, False, 0)
         outer.pack_start(hdr, False, False, 0)
 
         self._layered_meta_lbl = Gtk.Label(xalign=0.0)

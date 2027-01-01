@@ -1443,6 +1443,22 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         supports_popout=True,
     ),
     GemAppSpec(
+        id="gutenberg_library",
+        label="Gutenberg Library",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=(
+            "gutenberg", "project gutenberg", "library", "books", "ebooks",
+            "audiobook", "read", "reading", "lume", "voice", "narrate",
+            "zoe", "classics", "literature", "philosophy", "self-study",
+            "journal", "story", "bedtime",
+        ),
+        cli_hint="gem-gutenberg / gem-dashboard gutenberg",
+        description="Project Gutenberg 75,000+ public-domain library with Lume as the native voice and Zoe integrated to read aloud to any listener or study books for herself with a SHA-384 Reading Journal.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
         id="huggingface",
         label="Hugging Face",
         page=3,
@@ -1825,11 +1841,13 @@ def default_canvas_layout() -> dict[str, Any]:
                 "id": z.id,
                 "title": z.title,
                 "accent": z.accent,
-                "app_ids": list(z.canvas_quick_ids) + (["live_monitor"] if z.id == "secure" else []),
+                "app_ids": list(z.canvas_quick_ids)
+                + (["gutenberg_library"] if z.id == "operate" else [])
+                + (["live_monitor"] if z.id == "secure" else []),
             }
             for z in SPATIAL_ZONES
         ],
-        "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS) + ["live_monitor"],
+        "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS) + ["gutenberg_library", "live_monitor"],
         "show_quick_dock": True,
         "bg_color": "",
         "bg_image": DEFAULT_CANVAS_WALLPAPER,
@@ -1838,7 +1856,7 @@ def default_canvas_layout() -> dict[str, Any]:
         "icon_size": 36,
         "snap_grid": 24,
         "tile_positions": {},
-        "app_labels": {"live_monitor": "VTG Cosmos"},
+        "app_labels": {"live_monitor": "VTG Cosmos", "gutenberg_library": "Gutenberg Library"},
     }
 
 
