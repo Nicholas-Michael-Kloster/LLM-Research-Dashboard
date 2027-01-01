@@ -1900,6 +1900,74 @@ def test_vtg_v70_lockheed_tp1538_wez_cep_apn_and_palantir_fusion() -> None:
     assert rep7["info_matrix_fusion_test"]["collapse_gain"] > 5.0
 
 
+def test_vtg_v80_exact_aerospace_math_12_sympy_proofs() -> None:
+    import math
+    import numpy as np
+    from caustic.gem_aerospace_math import (
+        VTG8_MATH_CONTRACT,
+        coupled_euler_angular_accel,
+        exact_bivariate_pk,
+        exact_elliptical_cep50,
+        gaussian_wasserstein2_sq,
+        joseph_kalman_update,
+        naca_closed_te_thickness,
+        quat_from_euler_zyx,
+        rk4_step_quaternion_6dof,
+        solve_oblique_shock_tbm,
+        solve_pitch_lqr_stabilizer,
+        superellipse_chine_ring,
+        verify_sympy_aerospace_proofs,
+    )
+
+    # 1. Machine-checked 12/12 SymPy formal proofs M1..M12 (0 residual)
+    rep = verify_sympy_aerospace_proofs()
+    assert rep["contract"] == VTG8_MATH_CONTRACT
+    assert rep["proved_count"] == 12 and rep["total_count"] == 12
+    assert rep["all_proved"] is True
+    assert len(rep["sha384"]) == 96
+
+    # 2. Unit-quaternion RK4 6-DOF integration preserves ||q|| == 1 across 200 coupled steps
+    q = quat_from_euler_zyx(0.2, 0.4, -0.3)
+    omega = (1.8, -0.6, 0.5)
+    for _ in range(200):
+        q, omega = rk4_step_quaternion_6dof(q, omega, (4200.0, -8500.0, 1200.0), 0.01)
+    assert abs(math.sqrt(sum(c * c for c in q)) - 1.0) < 1e-12
+    pdot, qdot, rdot = coupled_euler_angular_accel((2.0, 0.4, 0.6), (0.0, 0.0, 0.0))
+    assert abs(qdot) > 0.1  # real NASA TP-1538 roll-yaw inertia coupling torque!
+
+    # 3. CARE/LQR stabilizes statically unstable RSS F-16 & oblique shock matches SR-71 Mach 3.2 physics
+    lqr = solve_pitch_lqr_stabilizer()
+    assert lqr["stabilized"] is True and lqr["care_residual"] < 1e-11
+    sh_sr71 = solve_oblique_shock_tbm(3.20, 13.0)
+    assert sh_sr71["attached"] is True and 20.0 < sh_sr71["beta_deg"] < 35.0 and 0.65 < sh_sr71["p02_p01"] < 0.99
+    sh_mig41 = solve_oblique_shock_tbm(4.50, 11.0)
+    assert sh_mig41["attached"] is True and sh_mig41["unstart_margin_deg"] > 20.0
+
+    # 4. Exact 14-digit elliptical CEP_50 satisfies P_k(CEP_50; s1, s2) == 0.500000000000!
+    for s1, s2 in ((10.0, 10.0), (25.0, 6.0), (140.0, 12.0)):
+        cep = exact_elliptical_cep50(s1, s2)
+        pk_at_cep = exact_bivariate_pk(s1, s2, cep)
+        assert abs(pk_at_cep - 0.5) < 1e-11
+
+    # 5. Joseph-Form Kalman SPD update & Bures-Wasserstein-2 Gaussian metric
+    P0 = np.diag([100.0, 400.0])
+    H = np.eye(2)
+    R = np.diag([16.0, 25.0])
+    upd = joseph_kalman_update(np.array([0.0, 0.0]), P0, np.array([3.0, -4.0]), H, R)
+    assert np.all(np.linalg.eigvalsh(upd["P"]) > 0.0)
+    assert np.allclose(upd["P"], upd["P"].T, atol=1e-14)
+    w2 = gaussian_wasserstein2_sq(np.array([0.0, 0.0]), P0, np.array([3.0, 4.0]), upd["P"])
+    assert w2 > 25.0
+
+    # 6. NACA closed trailing edge & superellipse stealth-chine ring geometry
+    assert abs(float(naca_closed_te_thickness(0.0, 0.05))) < 1e-15
+    assert abs(float(naca_closed_te_thickness(1.0, 0.05))) < 1e-15
+    pts, norms = superellipse_chine_ring(32, 1.2, 0.45, 0.35, exp_top=1.8, chine_pinch=0.8)
+    assert pts.shape == (32, 2) and norms.shape == (32, 2)
+    assert np.allclose(np.hypot(norms[:, 0], norms[:, 1]), 1.0, atol=1e-12)
+
+
+
 
 
 

@@ -33,6 +33,13 @@ import threading
 from typing import Any, Mapping
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
+from .gem_aerospace_math import (
+    exact_bivariate_pk,
+    exact_elliptical_cep50,
+    gaussian_wasserstein2_sq,
+    solve_oblique_shock_tbm,
+    solve_pitch_lqr_stabilizer,
+)
 
 VTG7_LOCKHEED_CONTRACT: str = "gem-vtg7-lockheed-public-aerospace-tactical/v7.0"
 _ARCHIVE_PATH: Path = Path(__file__).resolve().parent / "data" / "lockheed_aerospace_public.json"
@@ -112,12 +119,8 @@ def compute_covariance_ellipse_2d(
     sig_major = math.sqrt(lam_max)
     sig_minor = math.sqrt(lam_min)
 
-    # Exact isotropic CEP = sqrt(2*ln2)*sigma; smooth transition to Royall 0.561*(s1+s2)
-    ratio = sig_minor / max(1e-9, sig_major)
-    if ratio >= 0.85:
-        cep_50 = SQRT_2_LN_2 * math.sqrt(0.5 * (lam_max + lam_min))
-    else:
-        cep_50 = 0.561 * (sig_major + sig_minor)
+    # Exact 14-digit elliptical CEP_50 via Newton-Raphson on exact polar-integrated bivariate normal
+    cep_50 = exact_elliptical_cep50(sig_major, sig_minor)
 
     return {
         "lambda_max": lam_max,
@@ -305,13 +308,13 @@ def evaluate_wez_kinematics(
     v_closing_kms = max(0.22, (w_mach * 0.78 + shooter_mach * 0.30) * a_sound_km_s)
     tti_s = rng / v_closing_kms
 
-    # Combined terminal CEP (weapon intrinsic seeker CEP + residual fused track uncertainty)
-    # Terminal active/IIR seeker dramatically tightens track error by ~0.04x on terminal lock
-    term_sigma_m = math.hypot(base_cep / SQRT_2_LN_2, fused_cep_m * 0.045)
-    cep_m = SQRT_2_LN_2 * term_sigma_m
+    # Combined terminal CEP & exact bivariate normal P_k inside lethal kill radius
+    term_sigma_major = math.hypot(base_cep / SQRT_2_LN_2, fused_cep_m * 0.052)
+    term_sigma_minor = math.hypot(base_cep / SQRT_2_LN_2, fused_cep_m * 0.036)
+    cep_m = exact_elliptical_cep50(term_sigma_major, term_sigma_minor)
 
-    # Single-shot hit probability P_k: Rayleigh capture inside lethal radius * kinematic energy margin
-    rayleigh_hit = 1.0 - math.exp(-(lethal_r * lethal_r) / max(1e-4, 2.0 * term_sigma_m * term_sigma_m))
+    # Exact 64-point quadrature bivariate normal capture probability * kinematic energy margin
+    rayleigh_hit = exact_bivariate_pk(term_sigma_major, term_sigma_minor, lethal_r)
     if zone == "IN_NEZ":
         kin_margin = 0.96
     elif zone == "IN_WEZ":
@@ -372,6 +375,8 @@ class LockheedFlyByWireController:
         self.g_limiter_active: bool = False
         self.inlet_spike_in: float = 0.0
         self.sr71_heat_soak_k: float = 288.0
+        self.lqr_gains: dict[str, Any] = solve_pitch_lqr_stabilizer()
+        self.oblique_shock: dict[str, Any] = solve_oblique_shock_tbm(1.1, 12.0)
         self._p_filt: float = 0.0
         self._r_filt: float = 0.0
         self._y_filt: float = 0.0
@@ -413,6 +418,8 @@ class LockheedFlyByWireController:
             self.inlet_spike_in = 0.0
         t_amb = 216.65 if alt_km >= 11.0 else max(216.65, 288.15 - 6.5 * max(0.0, alt_km))
         self.sr71_heat_soak_k = round(t_amb * (1.0 + 0.176 * m_sr * m_sr), 1)
+        wedge_deg = 13.0 if aircraft_id == "sr71" else (11.0 if aircraft_id == "mig41" else 9.0)
+        self.oblique_shock = solve_oblique_shock_tbm(m_sr, wedge_deg)
 
         # Raw 6-DOF bypass mode (direct unfiltered stick)
         if self.law_mode == "raw_6dof":
@@ -488,6 +495,11 @@ class LockheedFlyByWireController:
             "g_limiter_active": bool(self.g_limiter_active),
             "inlet_spike_in": self.inlet_spike_in,
             "sr71_heat_soak_k": self.sr71_heat_soak_k,
+            "lqr_k_alpha": self.lqr_gains["k_alpha"],
+            "lqr_k_q": self.lqr_gains["k_q"],
+            "shock_beta_deg": self.oblique_shock["beta_deg"],
+            "shock_p02_p01": self.oblique_shock["p02_p01"],
+            "unstart_margin_deg": self.oblique_shock["unstart_margin_deg"],
         }
 
 
