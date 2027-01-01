@@ -164,7 +164,7 @@ class TestBurpGtkWindow(unittest.TestCase):
                 "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help",
                 "live_monitor", "presentation_team", "vdi",
                 "optics", "automaton", "sunburst", "discordance", "evaluate",
-                "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "comms", "tracking", "settings",
+                "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "ibm", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "comms", "tracking", "settings",
             ]
             actual_tabs = list(win.bp_tabs.buttons.keys())
             for req_tab in expected_tabs:

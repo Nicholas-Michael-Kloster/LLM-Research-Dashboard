@@ -140,7 +140,7 @@ def test_mcp_stdio_framing_newline_and_content_length() -> None:
 def test_mcp_cli_and_live_subprocess_stdio(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["mcp", "list", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
-    assert len(listed) == len(list_mcp_tools()) == 25
+    assert len(listed) == len(list_mcp_tools()) == 28
 
     assert cli_main(["mcp", "print-config"]) == 0
     cfg = json.loads(capsys.readouterr().out)

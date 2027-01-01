@@ -980,6 +980,138 @@ def cmd_gutenberg_window(args: argparse.Namespace) -> int:
     return int(app.run([]))
 
 
+def cmd_ibm_window(args: argparse.Namespace) -> int:
+    """Launch standalone GEM IBM native GTK3 window."""
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk
+
+    from .gem_ibm import IBM_APP_ID, IbmHubEngine
+    from .gem_ibm_app_view import IBM_APP_CSS, GemIbmAppView
+
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+        sys.stdout.write(json.dumps({"ok": True, "skipped": True, "app_id": IBM_APP_ID}) + "\n")
+        return 0
+
+    screen = Gdk.Screen.get_default()
+    if screen is not None:
+        prov = Gtk.CssProvider()
+        prov.load_from_data(IBM_APP_CSS.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
+
+    app = Gtk.Application(application_id=IBM_APP_ID)
+
+    def _on_activate(_app: Any) -> None:
+        win = Gtk.ApplicationWindow(application=app, title="IBM · Nuclide Research Hub")
+        win.set_default_size(1220, 800)
+        tab = getattr(args, "tab", "") or "overview"
+        view = GemIbmAppView(engine=IbmHubEngine())
+        if tab:
+            view.switch_tab(tab)
+        win.add(view.widget)
+        win.show_all()
+        win.present()
+
+    app.connect("activate", _on_activate)
+    return int(app.run([]))
+
+
+def cmd_ibm(args: argparse.Namespace) -> int:
+    """GEM IBM Hub CLI: inventory, search, models, benchmarks, ablation, probe, ask, briefing, export."""
+    from .gem_ibm import IbmHubEngine
+
+    act = str(args.ibm_action or "status").strip().lower()
+    as_json = bool(getattr(args, "json", False))
+    offline = bool(getattr(args, "offline", False))
+    eng = IbmHubEngine()
+
+    def _emit(payload: dict[str, Any]) -> int:
+        if as_json:
+            sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        else:
+            if not payload.get("ok", True):
+                sys.stderr.write(f"Error: {payload.get('error', 'failed')}\n")
+                return 1
+            if act == "status":
+                c = payload["counts"]
+                print(
+                    f"IBM Hub ({payload['contract']}) | Ollama Granite: {c['installed_ollama_granite']}/{c['catalog_models']} | "
+                    f"OMR: {c['omr_benchmarks']} | Ablation: {c['ablation_packages']} pkgs ({c['ablation_modules']} mods) | "
+                    f"RE Sessions: {c['re_sessions']} | Papers/PQC: {c['papers_and_pqc']}"
+                )
+                print(f"SHA-384 Receipt: {payload['receipt_sha384']}")
+            elif act == "search":
+                print(f"IBM Search '{payload['query']}' ({payload['total_matches']} matches):")
+                for r in payload["results"]:
+                    print(f"  [{r['domain']}] {r['title']} :: {r['subtitle']}")
+            elif act == "models":
+                for m in payload["models"]:
+                    tag = "LIVE" if m.get("installed_live") else "REF"
+                    print(f"  [{tag}] {m['id']} ({m['params']}, {m['quant']}) - {m['display_name']}")
+            elif act == "benchmarks":
+                for b in payload["benchmarks"]:
+                    print(f"  {b['entry']}: {b['title']} -> {b['headline_metric']}")
+            elif act == "ablation":
+                for p in payload["ablation_packages"]:
+                    print(f"  {p['id']} ({p['module_count']} mods, disk={p['verified_on_disk']}): {p['platform']}")
+            elif act == "probe":
+                opt = payload.get("optics") or {}
+                print(f"[{payload['model']}] A_0.12={opt.get('mean_a_tau')} Phi_4={opt.get('mean_phi4')} SHA-384={payload.get('sha384','')[:16]}")
+                print(payload.get("response", ""))
+            elif act == "ask":
+                print(f"[Zoe / {payload.get('source')}] {payload.get('answer', '')}")
+            elif act == "briefing":
+                print(payload.get("briefing", ""))
+            elif act == "export":
+                print(f"Exported IBM SHA-384 receipt ({payload['bytes']} B) -> {payload['path']}")
+        return 0 if payload.get("ok", True) else 1
+
+    if act == "app":
+        return cmd_ibm_window(args)
+    if act == "status":
+        inv = eng.build_inventory(check_live_ollama=not offline)
+        return _emit({
+            "ok": True,
+            "contract": inv["contract"],
+            "counts": inv["counts"],
+            "installed_models": [m["id"] for m in inv["models"] if m.get("installed_live")],
+            "receipt_sha384": inv["receipt_sha384"],
+            "constitutional": inv["constitutional"],
+        })
+    if act == "search":
+        q = " ".join(getattr(args, "targets", []) or []).strip()
+        dom = str(getattr(args, "domain", "all") or "all")
+        lim = int(getattr(args, "limit", 40) or 40)
+        return _emit(eng.search(q, domain=dom, limit=lim, check_live_ollama=not offline))
+    if act == "models":
+        inv = eng.build_inventory(check_live_ollama=not offline)
+        return _emit({"ok": True, "models": inv["models"], "ollama": inv["ollama"], "constitutional": inv["constitutional"]})
+    if act == "benchmarks":
+        inv = eng.build_inventory(check_live_ollama=False)
+        return _emit({"ok": True, "benchmarks": inv["benchmarks"], "papers_and_pqc": inv["papers_and_pqc"], "constitutional": inv["constitutional"]})
+    if act == "ablation":
+        inv = eng.build_inventory(check_live_ollama=False)
+        return _emit({"ok": True, "ablation_packages": inv["ablation_packages"], "re_sessions": inv["re_sessions"], "ibm_re_archive": inv["ibm_re_archive"], "constitutional": inv["constitutional"]})
+    if act == "probe":
+        prompt = " ".join(getattr(args, "targets", []) or []).strip()
+        model = str(getattr(args, "model", "granite4:3b") or "granite4:3b")
+        return _emit(eng.run_granite_probe(prompt, model=model))
+    if act == "ask":
+        q = " ".join(getattr(args, "targets", []) or []).strip()
+        return _emit(eng.ask_zoe_about_ibm(q))
+    if act == "briefing":
+        txt = eng.build_executive_briefing_text(check_live_ollama=not offline)
+        if getattr(args, "speak", False):
+            eng.speak_via_lume(txt)
+        return _emit({"ok": True, "briefing": txt, "constitutional": eng.build_inventory(check_live_ollama=False)["constitutional"]})
+    if act == "export":
+        out = getattr(args, "out", "") or None
+        return _emit(eng.export_receipt(out_path=out, check_live_ollama=not offline))
+    return _emit({"ok": False, "error": f"Unsupported ibm action: {act!r}"})
+
+
 def cmd_gutenberg(args: argparse.Namespace) -> int:
     """GEM Gutenberg Library CLI: search 75,000+ classics, read via Lume native voice, and run Zoe self-study."""
     from .gem_gutenberg import (
@@ -3638,6 +3770,25 @@ def build_parser() -> argparse.ArgumentParser:
     gut.add_argument("--library-dir", default="", help="Optional custom local Gutenberg library directory.")
     gut.add_argument("--json", action="store_true")
 
+    iw = sub.add_parser("ibm-window", help="Open standalone GEM IBM unified hub window.")
+    iw.add_argument("--tab", default="overview", choices=["overview", "models", "benchmarks", "ablation", "lab"], help="Initial IBM tab.")
+
+    ibmp = sub.add_parser("ibm", help="GEM IBM Hub: Granite models, OMR benchmarks, Ablation multi-ISA, OS Spine, live probe & Zoe briefing.")
+    ibmp.add_argument(
+        "ibm_action",
+        choices=["app", "status", "search", "models", "benchmarks", "ablation", "probe", "ask", "briefing", "export"],
+        help="IBM Hub action.",
+    )
+    ibmp.add_argument("targets", nargs="*", help="Search query, Granite probe prompt, or Zoe question.")
+    ibmp.add_argument("--domain", default="all", help="Search domain filter (all, models, benchmarks, ablation, sessions, spine, papers).")
+    ibmp.add_argument("--model", default="granite4:3b", help="Local IBM Granite Ollama model for `probe`.")
+    ibmp.add_argument("--tab", default="overview", help="Initial tab for `app`.")
+    ibmp.add_argument("--limit", type=int, default=40, help="Max search matches.")
+    ibmp.add_argument("--out", default="", help="Optional output path for `export`.")
+    ibmp.add_argument("--speak", action="store_true", help="Narrate `briefing` aloud via GEM Lume.")
+    ibmp.add_argument("--offline", action="store_true", help="Skip live loopback Ollama polling.")
+    ibmp.add_argument("--json", action="store_true")
+
     hfp = sub.add_parser("hf", help="Hugging Face Hub & GEM Profile Account Linking (status, link, unlink, whoami, repos, search, cache).")
     hfp.add_argument("hf_action", choices=["status", "link", "unlink", "whoami", "repos", "search", "cache"], help="Hugging Face action.")
     hfp.add_argument("targets", nargs="*", help="Search query terms for `search`.")
@@ -5211,6 +5362,7 @@ def build_parser() -> argparse.ArgumentParser:
             "planetary_landing",
             "universe_explore",
             "cockpit",
+            "canyon_rally",
             "orbit",
             "dive",
             "autopilot",
@@ -5295,12 +5447,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--fbw-law",
         default="cas_9g",
         choices=[
-            "cas_9g", "high_alpha", "raw_6dof", "ag_intuition",
+            "cas_9g", "high_alpha", "raw_6dof", "ag_intuition", "mouton_edge",
             "boeing_cstar_u", "boeing_plm_magic_carpet", "boeing_ifcs_adaptive", "boeing_secondary", "boeing_direct",
             "skunkworks_f117_quad_fbw", "navy_f14_cadc_sweep", "navy_f35c_dfp_carrier", "boeing_c17_ebf_stol",
             "navy_v22_tiltrotor_afcs", "boeing_ah64_fmc_rotorcraft",
         ],
-        help="Initial 6-DOF Fly-By-Wire flight control law (15 laws across Lockheed TP-1538, Antigravity, Boeing PFC/EBF/FMC, Skunk Works & U.S. Navy).",
+        help="Initial 6-DOF Fly-By-Wire flight control law (16 laws across Lockheed TP-1538, Antigravity, Michele Mouton Edge, Boeing PFC/EBF/FMC, Skunk Works & U.S. Navy).",
     )
     st_flt.add_argument("--no-palantir-geo", action="store_true", help="Hide Palantir-style 3D geometric sensor-fusion overlay on startup.")
     st_flt.add_argument("--lockheed-report", action="store_true", help="Compute & seal VTG v7.0 public Lockheed aerospace + Palantir geometric fusion report and exit.")
@@ -5324,8 +5476,31 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument("--join-token", default="", help="Session token for --join remote Shared Cosmos room.")
     st_flt.add_argument("--callsign", default="PILOT-1", help="Pilot callsign when joining a Shared Cosmos room.")
     st_flt.add_argument("--mp-report", action="store_true", help="Compute & seal VTG v12.0 Shared Human+AI Multiplayer & Custom Worlds verification packet and exit.")
+    st_flt.add_argument(
+        "--canyon-stage",
+        default="col_de_turini",
+        choices=["col_de_turini", "pikes_peak_cloud", "alpine_fjord_apex"],
+        help="Initial Michele Mouton Group-B Canyon Stage when starting in canyon_rally mode.",
+    )
+    st_flt.add_argument("--mouton-report", action="store_true", help="Compute & seal VTG v14.0 Unified Michele Mouton Pilot Control & Confidence Kernel verification packet and exit.")
     st_flt.add_argument("--minimal-hud", action="store_true", help="Start with Decluttered Tactical Minimal HUD (Ctrl+H to toggle full HUD).")
-    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 48 machine-checked SymPy formal proofs (M1-M48) and exit.")
+    st_flt.add_argument(
+        "--physics",
+        default="real_6dof",
+        choices=["real_6dof", "arcade"],
+        help="Flight physics engine: real_6dof (240 Hz RK4 + BET + NASA tables, default) or arcade.",
+    )
+    st_flt.add_argument("--kedw", action="store_true", help="Start lined up on Edwards AFB KEDW Runway 22L (2,311 ft MSL).")
+    st_flt.add_argument("--unstart-test", action="store_true", help="Trigger J58 asymmetric inlet unstart & DAFIC restart sequence on startup.")
+    st_flt.add_argument("--teb-flash", action="store_true", help="Fire Triethylborane (TEB) emerald-green afterburner ignition flash on startup.")
+    st_flt.add_argument("--chute", action="store_true", help="Deploy SR-71A 40-ft tail drag-chute on startup.")
+    st_flt.add_argument(
+        "--scenario",
+        default="",
+        choices=["", "takeoff", "approach", "cruise_fl850"],
+        help="Optional KEDW / FL850 flight profile preset.",
+    )
+    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 54 machine-checked SymPy formal proofs (M1-M54) and exit.")
     st_flt.add_argument("--vr-hud", action="store_true", help="Enable Phone 3D VR Headset MiG-41 HUD sync server & display QR code on startup.")
     st_flt.add_argument("--dogfight", action="store_true", help="Start directly inside the VTG v9.2 All-Female Valkyrie Wing 3D Air-to-Air Dogfighting arena.")
     st_flt.add_argument("--dogfight-report", action="store_true", help="Compute & seal VTG v9.2 All-Female Valkyrie Wing + BFM Dogfight verification packet and exit.")
@@ -5363,6 +5538,14 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument("--screenshot", default="", help="Capture composite GPU + Glass-Cockpit HUD PNG to path and exit.")
     st_flt.add_argument("--delay-ms", type=int, default=1500, help="Delay before --screenshot capture.")
     st_flt.add_argument("--json", action="store_true")
+
+    st_sr71 = sub.add_parser(
+        "sr71",
+        help="Lockheed SR-71A Blackbird ('Habu') CAD exporter (.obj/.mtl/.stl + SHA-384) and systems report.",
+    )
+    st_sr71.add_argument("--export-cad", default="", help="Output directory for real-meter SR-71A .obj/.mtl/.stl CAD export.")
+    st_sr71.add_argument("--report", action="store_true", help="Print SR-71A Blackbird propulsion, thermal, ANS & crew report.")
+    st_sr71.add_argument("--json", action="store_true")
 
     st_hlx = sub.add_parser(
         "helix",
@@ -10646,6 +10829,12 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         print(json.dumps(rep_v12, indent=2, ensure_ascii=True))
         return 0
 
+    if getattr(args, "mouton_report", False):
+        from .gem_mouton_pilot_kernel import build_mouton_pilot_report
+        rep_v14 = build_mouton_pilot_report()
+        print(json.dumps(rep_v14, indent=2, ensure_ascii=True))
+        return 0
+
     if getattr(args, "dogfight_report", False):
         from .gem_dogfight_engine import build_dogfight_valkyrie_report
         rep92 = build_dogfight_valkyrie_report()
@@ -10690,6 +10879,13 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         f35_chase=not bool(getattr(args, "no_chase", False)),
         dogfight_active=bool(getattr(args, "dogfight", False)),
         minimal_hud=bool(getattr(args, "minimal_hud", False)),
+        canyon_stage=str(getattr(args, "canyon_stage", "col_de_turini") or "col_de_turini"),
+        physics_mode=str(getattr(args, "physics", "real_6dof") or "real_6dof"),
+        kedw=bool(getattr(args, "kedw", False)),
+        unstart_test=bool(getattr(args, "unstart_test", False)),
+        teb_flash=bool(getattr(args, "teb_flash", False)),
+        chute=bool(getattr(args, "chute", False)),
+        scenario=str(getattr(args, "scenario", "") or ""),
         brach_target=str(getattr(args, "brach_target", "") or ""),
         brach_accel_g=float(getattr(args, "brach_accel", 1.0) or 1.0),
         dock_target=str(getattr(args, "dock_target", "") or ""),
@@ -10723,6 +10919,49 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_sr71(args: argparse.Namespace) -> int:
+    """Lockheed SR-71A Blackbird ('Habu') real-meter CAD exporter & systems report."""
+    from .gem_sr71_blackbird import SR71_CREW_ROSTER, Sr71BlackbirdSystem, export_sr71_cad
+
+    out_dir = str(getattr(args, "export_cad", "") or "").strip()
+    want_report = bool(getattr(args, "report", False)) or not out_dir
+    as_json = bool(getattr(args, "json", False))
+    payload: dict[str, Any] = {"ok": True}
+
+    if out_dir:
+        cad_res = export_sr71_cad(out_dir)
+        payload["cad"] = cad_res
+        if not want_report:
+            payload = cad_res
+
+    if want_report:
+        sr = Sr71BlackbirdSystem()
+        hud = sr.step(6.0, mach=3.20, alt_m=25908.0, throttle=0.92, physics_mode="real_6dof")
+        payload["report"] = hud
+        payload["crew_roster"] = [dict(c) for c in SR71_CREW_ROSTER]
+
+    if as_json:
+        print(json.dumps(payload, indent=2, ensure_ascii=True))
+    else:
+        if "cad" in payload or out_dir:
+            cad = payload.get("cad", payload)
+            ext = cad.get("extents_m") or {}
+            print(
+                f"SR-71A CAD Export: {cad.get('out_dir')} | tris={cad.get('triangle_count')} | "
+                f"stl={cad.get('stl_bytes')}B | bounds={ext.get('length_z_m')}m L x {ext.get('span_x_m')}m b x {ext.get('height_y_m')}m H | "
+                f"sha384={str(cad.get('sha384') or '')[:16]}"
+            )
+        if "report" in payload:
+            r = payload["report"]
+            print(
+                f"SR-71A Blackbird (Habu) | spike={r.get('spike_left_in')}in | ramjet={r.get('ramjet_thrust_pct')}% | "
+                f"CIT={r.get('cit_c')}C/{r.get('cit_redline_c')}C | nose={r.get('nose_temp_k')}K | "
+                f"stretch=+{r.get('thermal_stretch_in')}in | ANS={r.get('ans_star')} (CEP {r.get('ans_cep_m')}m) | "
+                f"crew={r.get('crew_pilot_callsign')}/{r.get('crew_rso_callsign')} ({r.get('crew_country_code')})"
+            )
+    return 0 if payload.get("ok", True) else 1
+
+
 def main_gem_flight(argv: Sequence[str] | None = None) -> int:
     """Direct entrypoint for `gem-flight` launching the GPU Planetary Flight Simulator."""
     raw = list(argv) if argv is not None else sys.argv[1:]
@@ -10747,6 +10986,14 @@ def main_gem_gutenberg(argv: Sequence[str] | None = None) -> int:
     if not raw:
         return main(["gutenberg", "app"])
     return main(["gutenberg", *raw])
+
+
+def main_gem_ibm(argv: Sequence[str] | None = None) -> int:
+    """Direct entrypoint for `gem-ibm` (Unified GEM IBM Hub)."""
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    if not raw:
+        return main(["ibm", "app"])
+    return main(["ibm", *raw])
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -10840,6 +11087,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "oreilly": cmd_oreilly,
         "gutenberg-window": cmd_gutenberg_window,
         "gutenberg": cmd_gutenberg,
+        "ibm-window": cmd_ibm_window,
+        "ibm": cmd_ibm,
         "hf": cmd_hf,
         "github": cmd_github,
         "model-safety": cmd_model_safety,
@@ -10913,6 +11162,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "sanctuary": cmd_sanctuary,
         "computer": cmd_computer,
         "flight-sim": cmd_flight_sim,
+        "sr71": cmd_sr71,
         "helix": cmd_helix,
         "bio-helix": cmd_bio_helix,
     }[args.cmd](args)

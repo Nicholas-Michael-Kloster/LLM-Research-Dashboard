@@ -2304,6 +2304,7 @@ F1_CONTEXT_MAP: dict[str, str] = {
     "white_house": "use-isolated-gem-browser",
     "oreilly_learn": "use-isolated-gem-browser",
     "gutenberg_library": "configure-lume-accessibility",
+    "ibm": "connect-local-models",
     "huggingface": "connect-local-models",
     "github": "sessions-and-sha384-ledger",
     "model_safety": "vet-open-weight-models",

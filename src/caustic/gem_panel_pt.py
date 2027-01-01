@@ -136,6 +136,7 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("white_house", "White House", "operate", "WTHOUSPT", "blue", "agent_deck", "Official White House portal (whitehouse.gov) inside GEM isolated Browser."),
     PanelPtSpec("oreilly_learn", "GEM O'Reilly", "inspect", "OREILYPT", "pink", "agent_deck", "Connect O'Reilly Learning so your AI assistant can study courses, run live xterm.js labs, pass practice exams & seal SHA-384 verification receipts."),
     PanelPtSpec("gutenberg_library", "Gutenberg Library", "studio", "GUTNBGPT", "pink", "agent_deck", "Project Gutenberg 75,000+ public-domain library with Lume native voice narration and Zoe listener/self-study SHA-384 reading journal."),
+    PanelPtSpec("ibm", "IBM", "inspect", "IBMPT", "blue", "agent_deck", "Unified IBM hub: local IBM Granite Dense & Mamba-2 SSM models, 11 OMR benchmarks, 7 Ablation multi-ISA packages (z/OS, IBM i TIMI, AIX, POWER, OS/2, 4690, IBM PC), archival RE sessions, and TIMI/HACMP controls."),
     PanelPtSpec("huggingface", "Hugging Face", "operate", "HUGFACPT", "pink", "agent_deck", "Hugging Face Hub models, datasets, spaces & per-profile account linking."),
     PanelPtSpec("github", "GitHub", "operate", "GITHUBPT", "blue", "agent_deck", "GitHub repositories, organizations & per-profile account linking."),
     PanelPtSpec("model_safety", "Model Safety", "secure", "MDLSFTPT", "pink", "agent_deck", "5-layer downloaded model supply-chain security scanner (GGUF/pickle/safetensors/sleeper VPIN)."),

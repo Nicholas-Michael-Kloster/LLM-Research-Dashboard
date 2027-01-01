@@ -737,6 +737,43 @@ def _tool_gem_gutenberg_zoe(args: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": False, "error": f"Unknown gem_gutenberg_zoe action: {act!r}"}
 
 
+def _tool_gem_ibm_status(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_ibm import ibm_hub_status
+
+    return ibm_hub_status(check_live_ollama=bool(args.get("check_live_ollama", True)))
+
+
+def _tool_gem_ibm_search(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_ibm import IbmHubEngine
+
+    eng = IbmHubEngine()
+    return eng.search(
+        str(args.get("query") or ""),
+        domain=str(args.get("domain") or "all"),
+        limit=int(args.get("limit") or 40),
+        include_mounted_archive=bool(args.get("include_mounted_archive", True)),
+        check_live_ollama=bool(args.get("check_live_ollama", False)),
+    )
+
+
+def _tool_gem_ibm_probe(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_ibm import IbmHubEngine
+
+    eng = IbmHubEngine()
+    action = str(args.get("action") or "probe").strip().lower()
+    if action == "ask_zoe":
+        return eng.ask_zoe_about_ibm(str(args.get("prompt") or ""))
+    if action == "briefing":
+        txt = eng.build_executive_briefing_text(check_live_ollama=bool(args.get("check_live_ollama", False)))
+        return {"ok": True, "briefing": txt, "constitutional": eng.build_inventory(check_live_ollama=False)["constitutional"]}
+    return eng.run_granite_probe(
+        str(args.get("prompt") or ""),
+        model=str(args.get("model") or "granite4:3b"),
+        max_tokens=int(args.get("max_tokens") or 240),
+        temperature=float(args.get("temperature") or 0.0),
+    )
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -1216,6 +1253,59 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_gutenberg_zoe,
+    },
+    {
+        "name": "gem_ibm_status",
+        "description": "Return the complete verified status snapshot of everything we have on IBM (local Ollama IBM Granite Dense & Mamba-2 SSM models, 11 OMR benchmarks, 7 Ablation multi-ISA packages, archival RE sessions, AS/400 TIMI & AIX HACMP kernel state, and SHA-384 receipt).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "check_live_ollama": {"type": "boolean", "default": True},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_ibm_status,
+    },
+    {
+        "name": "gem_ibm_search",
+        "description": "0-token unified search across all local IBM holdings: Granite & NASA-IBM models, OMR benchmarks, Ablation z/OS/TIMI/AIX/POWER/OS2/4690/CP/M-86 packages, archival RE sessions, GEM OS Spine heritage, papers/PQC, and mounted IBM-RE corpus.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "default": ""},
+                "domain": {
+                    "type": "string",
+                    "enum": ["all", "models", "benchmarks", "ablation", "sessions", "spine", "papers"],
+                    "default": "all",
+                },
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 40},
+                "include_mounted_archive": {"type": "boolean", "default": True},
+                "check_live_ollama": {"type": "boolean", "default": False},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_ibm_search,
+    },
+    {
+        "name": "gem_ibm_probe",
+        "description": "Run a live local loopback IBM Granite probe with Kloster A_tau(0.12) & Phi_4 optics, ask Zoe a grounded question about IBM holdings, or generate an executive IBM briefing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["probe", "ask_zoe", "briefing"],
+                    "default": "probe",
+                },
+                "prompt": {"type": "string", "default": ""},
+                "model": {"type": "string", "default": "granite4:3b"},
+                "max_tokens": {"type": "integer", "minimum": 32, "maximum": 1024, "default": 240},
+                "temperature": {"type": "number", "minimum": 0.0, "maximum": 1.5, "default": 0.0},
+                "check_live_ollama": {"type": "boolean", "default": False},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_ibm_probe,
     },
 ]
 

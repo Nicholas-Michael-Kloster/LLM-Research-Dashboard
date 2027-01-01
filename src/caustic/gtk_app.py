@@ -1113,6 +1113,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("gutenberg_library")
 
     @property
+    def gem_ibm_view(self) -> Any:
+        return self._ensure_bp_panel("ibm")
+
+    @property
     def gem_huggingface_view(self) -> Any:
         return self._ensure_bp_panel("huggingface")
 
@@ -3103,7 +3107,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "ibm", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -3633,7 +3637,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "ibm", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -3660,7 +3664,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "ibm", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -3704,6 +3708,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_oreilly_view.refresh()
             elif aid == "gutenberg_library" and hasattr(self, "gem_gutenberg_view"):
                 self.gem_gutenberg_view.refresh()
+            elif aid == "ibm" and hasattr(self, "gem_ibm_view"):
+                self.gem_ibm_view.refresh()
             elif aid == "huggingface" and hasattr(self, "gem_huggingface_view"):
                 self.gem_huggingface_view.refresh()
             elif aid == "github" and hasattr(self, "gem_github_view"):
@@ -3967,6 +3973,23 @@ class CausticWindow(Gtk.ApplicationWindow):
                     on_open_external_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
                 )
                 win.add(gv.widget)
+                win.show_all()
+                win.present()
+        elif aid == "ibm":
+            from .gem_ibm_app_view import GEM_IBM_APP_CONTRACT, IBM_APP_CSS, GemIbmAppView
+
+            _ = GEM_IBM_APP_CONTRACT
+            if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                self._set_research_status("Skipped IBM Hub pop-out under test runner.")
+            else:
+                self._ensure_panel_css(IBM_APP_CSS)
+                win = Gtk.Window(title="IBM · Nuclide Research Hub")
+                win.set_default_size(1180, 780)
+                iv = GemIbmAppView(
+                    on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                    on_status=self._set_research_status,
+                )
+                win.add(iv.widget)
                 win.show_all()
                 win.present()
         elif aid == "app_store":
@@ -4242,6 +4265,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "everyome": ("Everyome", "pink"),
             "oreilly_learn": ("GEM O'Reilly", "pink"),
             "gutenberg_library": ("Gutenberg Library", "pink"),
+            "ibm": ("IBM", "blue"),
             "huggingface": ("Hugging Face", "pink"),
             "github": ("GitHub", "blue"),
             "model_safety": ("Model Safety", "pink"),
@@ -4311,6 +4335,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "everyome": "everyome",
             "oreilly_learn": "oreilly_learn",
             "gutenberg_library": "gutenberg_library",
+            "ibm": "ibm",
             "huggingface": "huggingface",
             "github": "github",
             "model_safety": "model_safety",
@@ -5643,6 +5668,14 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, GUTENBERG_APP_CSS
 
+        def _build_ibm_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_ibm_app_view import IBM_APP_CSS, GemIbmAppView
+            v = GemIbmAppView(
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, IBM_APP_CSS
+
         def _build_huggingface_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_huggingface_app import HUGGINGFACE_APP_CSS, GemHuggingFaceAppView
             v = GemHuggingFaceAppView(
@@ -5830,6 +5863,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_everyome = _make_lazy_host("everyome", _build_everyome_panel)
         self._page_bp_oreilly = _make_lazy_host("oreilly_learn", _build_oreilly_panel)
         self._page_bp_gutenberg = _make_lazy_host("gutenberg_library", _build_gutenberg_panel)
+        self._page_bp_ibm = _make_lazy_host("ibm", _build_ibm_panel)
         self._page_bp_huggingface = _make_lazy_host("huggingface", _build_huggingface_panel)
         self._page_bp_github = _make_lazy_host("github", _build_github_panel)
         self._page_bp_model_safety = _make_lazy_host("model_safety", _build_model_safety_panel)
@@ -5935,6 +5969,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("everyome", "Everyome", self._page_bp_everyome, "pink"),
             ("oreilly_learn", "GEM O'Reilly", self._page_bp_oreilly, "pink"),
             ("gutenberg_library", "Gutenberg Library", self._page_bp_gutenberg, "pink"),
+            ("ibm", "IBM", self._page_bp_ibm, "blue"),
             ("huggingface", "Hugging Face", self._page_bp_huggingface, "pink"),
             ("github", "GitHub", self._page_bp_github, "blue"),
             ("model_safety", "Model Safety", self._page_bp_model_safety, "pink"),

@@ -1459,6 +1459,22 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         supports_popout=True,
     ),
     GemAppSpec(
+        id="ibm",
+        label="IBM",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=(
+            "ibm", "granite", "granite4", "mamba", "ssm", "zos", "z/os",
+            "timi", "as400", "as/400", "aix", "xcoff", "installp", "power",
+            "powerfw", "os2", "os/2", "4690", "flexos", "ccpm86", "ibm pc",
+            "mainframe", "hacmp", "omr", "nasa", "ml-kem", "ml-dsa", "qiskit",
+        ),
+        cli_hint="gem-ibm / gem-dashboard ibm",
+        description="Unified IBM hub: local IBM Granite Dense & Mamba-2 SSM models, 11 sealed OMR benchmarks, 7 pure-stdlib Ablation multi-ISA packages (z/OS, IBM i TIMI, AIX, POWER, OS/2, 4690, IBM PC), archival RE sessions, live Granite probing, and AS/400 TIMI / AIX HACMP kernel controls.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
         id="huggingface",
         label="Hugging Face",
         page=3,
@@ -1843,11 +1859,12 @@ def default_canvas_layout() -> dict[str, Any]:
                 "accent": z.accent,
                 "app_ids": list(z.canvas_quick_ids)
                 + (["gutenberg_library"] if z.id == "operate" else [])
+                + (["ibm"] if z.id == "inspect" else [])
                 + (["live_monitor"] if z.id == "secure" else []),
             }
             for z in SPATIAL_ZONES
         ],
-        "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS) + ["gutenberg_library", "live_monitor"],
+        "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS) + ["gutenberg_library", "ibm", "live_monitor"],
         "show_quick_dock": True,
         "bg_color": "",
         "bg_image": DEFAULT_CANVAS_WALLPAPER,
@@ -1856,7 +1873,7 @@ def default_canvas_layout() -> dict[str, Any]:
         "icon_size": 36,
         "snap_grid": 24,
         "tile_positions": {},
-        "app_labels": {"live_monitor": "VTG Cosmos", "gutenberg_library": "Gutenberg Library"},
+        "app_labels": {"live_monitor": "VTG Cosmos", "gutenberg_library": "Gutenberg Library", "ibm": "IBM"},
     }
 
 

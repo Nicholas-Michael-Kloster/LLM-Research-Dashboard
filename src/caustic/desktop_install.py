@@ -11,6 +11,7 @@ APP_ID = "com.nuclide.gem"
 BROWSER_APP_ID = "com.nuclide.gem.browser"
 OREILLY_APP_ID = "com.nuclide.gem.oreilly"
 GUTENBERG_APP_ID = "com.nuclide.gem.gutenberg"
+IBM_APP_ID = "com.nuclide.gem.ibm"
 CAPTURE_APP_ID = "com.nuclide.gem.capture"
 HELP_APP_ID = "com.nuclide.gem.help"
 ICON_SIZES = (24, 32, 48, 64, 128, 256)
@@ -39,6 +40,14 @@ def default_gutenberg_exec() -> str:
         return exe
     dash = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
     return f"{dash} gutenberg-window"
+
+
+def default_ibm_exec() -> str:
+    exe = shutil.which("gem-ibm") or str(Path.home() / "bin" / "gem-ibm")
+    if Path(exe).exists():
+        return exe
+    dash = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
+    return f"{dash} ibm-window"
 
 
 def default_capture_exec() -> str:
@@ -114,6 +123,12 @@ def _render_gutenberg_png(size: int, dst: Path) -> None:
     from .gem_gutenberg import render_gem_gutenberg_icon_png
 
     render_gem_gutenberg_icon_png(size, dst)
+
+
+def _render_ibm_png(size: int, dst: Path) -> None:
+    from .gem_ibm import render_gem_ibm_icon_png
+
+    render_gem_ibm_icon_png(size, dst)
 
 
 def _render_capture_png(size: int, dst: Path) -> None:
@@ -193,6 +208,23 @@ def gutenberg_desktop_entry_text(exec_cmd: str | None = None) -> str:
         "StartupNotify=true\n"
         f"StartupWMClass={GUTENBERG_APP_ID}\n"
         "Categories=Education;Literature;AudioVideo;Utility;\n"
+    )
+
+
+def ibm_desktop_entry_text(exec_cmd: str | None = None) -> str:
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=IBM\n"
+        "GenericName=GEM IBM Unified Research & Systems Hub\n"
+        "Comment=Local IBM Granite models, OMR benchmarks, Ablation z/OS TIMI AIX POWER OS/2 4690 analyzers, archival RE sessions, and AS/400 TIMI / AIX HACMP controls\n"
+        "Keywords=GEM;IBM;Granite;Mainframe;zOS;TIMI;AIX;POWER;OS2;FlexOS;4690;OMR;Ablation;\n"
+        f"Exec={exec_cmd or default_ibm_exec()}\n"
+        f"Icon={IBM_APP_ID}\n"
+        "Terminal=false\n"
+        "StartupNotify=true\n"
+        f"StartupWMClass={IBM_APP_ID}\n"
+        "Categories=Development;Science;System;\n"
     )
 
 
@@ -288,6 +320,17 @@ def install_desktop_integration(
     gut_desktop = apps / f"{GUTENBERG_APP_ID}.desktop"
     gut_desktop.write_text(gutenberg_desktop_entry_text(), encoding="utf-8")
 
+    # 7. GEM IBM Hub icon + desktop entry (com.nuclide.gem.ibm)
+    ibm_svg_dst = hicolor / "scalable" / "apps" / f"{IBM_APP_ID}.svg"
+    shutil.copyfile(ICONS_DIR / "gem-ibm-icon.svg", ibm_svg_dst)
+    ibm_pngs: list[str] = []
+    for s in ICON_SIZES:
+        dst = hicolor / f"{s}x{s}" / "apps" / f"{IBM_APP_ID}.png"
+        _render_ibm_png(s, dst)
+        ibm_pngs.append(str(dst))
+    ibm_desktop = apps / f"{IBM_APP_ID}.desktop"
+    ibm_desktop.write_text(ibm_desktop_entry_text(), encoding="utf-8")
+
     legacy = apps / LEGACY_DESKTOP
     removed = legacy.exists()
     if removed:
@@ -331,6 +374,12 @@ def install_desktop_integration(
             "desktop_file": str(gut_desktop),
             "svg_icon": str(gut_svg_dst),
             "png_icons": gut_pngs,
+        },
+        "ibm": {
+            "app_id": IBM_APP_ID,
+            "desktop_file": str(ibm_desktop),
+            "svg_icon": str(ibm_svg_dst),
+            "png_icons": ibm_pngs,
         },
         "removed_legacy": removed,
         "cache_updated": {"icons": icon_ok, "desktop_db": db_ok},

@@ -174,7 +174,7 @@ _CATEGORY_RULES: tuple[tuple[str, frozenset[str]], ...] = (
     ),
     (
         "Science & Bio",
-        frozenset({"everyome", "oreilly_learn", "gutenberg_library", "live", "dashboard", "optics", "graphs", "automaton", "sunburst", "discordance", "evaluate", "cern_hci", "live_monitor", "systat", "capture", "tracking"}),
+        frozenset({"everyome", "oreilly_learn", "gutenberg_library", "ibm", "live", "dashboard", "optics", "graphs", "automaton", "sunburst", "discordance", "evaluate", "cern_hci", "live_monitor", "systat", "capture", "tracking"}),
     ),
     (
         "System & Privacy",
@@ -206,6 +206,7 @@ FEATURED_APP_IDS: tuple[str, ...] = (
     "white_house",
     "oreilly_learn",
     "gutenberg_library",
+    "ibm",
     "profiles",
     "apple_app_store",
     "graphene_app_store",

@@ -2513,6 +2513,37 @@ def _draw_presentation_glyph(
         cr.arc(cx, p + w * 0.16, max(1.5, w * 0.055), 0, math.tau)
         cr.fill()
 
+    elif app_id == "ibm":
+        # Crisp 8-bar IBM optical horizontal stripes
+        bar_h = max(1.1, w * 0.048)
+        cr.set_source_rgb(*acc)
+        for idx in range(8):
+            by = p + w * (0.14 + idx * 0.095)
+            is_cap = idx in (0, 1, 6, 7)
+            is_mid = idx in (3, 4)
+            # I
+            if is_cap:
+                cr.rectangle(p + w * 0.10, by, w * 0.18, bar_h)
+            else:
+                cr.rectangle(p + w * 0.15, by, w * 0.08, bar_h)
+            # B
+            if is_cap or is_mid:
+                cr.rectangle(p + w * 0.34, by, w * 0.25, bar_h)
+            else:
+                cr.rectangle(p + w * 0.34, by, w * 0.08, bar_h)
+                cr.rectangle(p + w * 0.52, by, w * 0.08, bar_h)
+            # M
+            if idx == 2:
+                cr.rectangle(p + w * 0.66, by, w * 0.26, bar_h)
+            elif idx in (3, 4):
+                cr.rectangle(p + w * 0.66, by, w * 0.07, bar_h)
+                cr.rectangle(p + w * 0.76, by, w * 0.06, bar_h)
+                cr.rectangle(p + w * 0.85, by, w * 0.07, bar_h)
+            else:
+                cr.rectangle(p + w * 0.66, by, w * 0.08, bar_h)
+                cr.rectangle(p + w * 0.84, by, w * 0.08, bar_h)
+        cr.fill()
+
     elif app_id == "huggingface":
         # Geometric Hugging Face emblem (smiling ring + welcoming hands)
         cr.set_line_width(max(1.5, s * 0.046))
@@ -3599,6 +3630,31 @@ def _draw_optical_glyph(
         cr.stroke()
         cr.arc(cx, cy - w * 0.28, max(1.5, w * 0.055), 0, math.tau)
         cr.fill()
+    elif app_id == "ibm":
+        bar_h = max(1.1, w * 0.048)
+        cr.set_source_rgb(*fg)
+        for idx in range(8):
+            by = cy - w * 0.34 + idx * (w * 0.095)
+            is_cap = idx in (0, 1, 6, 7)
+            is_mid = idx in (3, 4)
+            if is_cap:
+                cr.rectangle(cx - w * 0.38, by, w * 0.17, bar_h)
+            else:
+                cr.rectangle(cx - w * 0.34, by, w * 0.08, bar_h)
+            if is_cap or is_mid:
+                cr.rectangle(cx - w * 0.15, by, w * 0.24, bar_h)
+            else:
+                cr.rectangle(cx - w * 0.15, by, w * 0.08, bar_h)
+                cr.rectangle(cx + w * 0.02, by, w * 0.08, bar_h)
+            if idx == 2:
+                cr.rectangle(cx + w * 0.15, by, w * 0.24, bar_h)
+            else:
+                cr.rectangle(cx + w * 0.15, by, w * 0.07, bar_h)
+                cr.rectangle(cx + w * 0.32, by, w * 0.07, bar_h)
+        cr.fill()
+        cr.set_source_rgb(*rim)
+        cr.rectangle(cx - w * 0.36, cy + w * 0.40, w * 0.72, max(1.2, w * 0.04))
+        cr.fill()
     elif app_id in ("apple_app_store", "graphene_app_store", "tiktok", "x_com", "instagram", "doordash", "ebay", "white_house", "profiles"):
         cr.set_source_rgb(*rim)
         cr.arc(cx, cy, w * 0.34, 0, math.tau)
@@ -3820,6 +3876,8 @@ BUILTIN_APP_ICON_FILES: dict[str, Path] = {
     "gem_oreilly": _ICONS_DIR / "gem-oreilly-app-icon.png",
     "gutenberg_library": _ICONS_DIR / "gem-gutenberg-app-icon.png",
     "gutenberg": _ICONS_DIR / "gem-gutenberg-app-icon.png",
+    "ibm": _ICONS_DIR / "gem-ibm-app-icon.png",
+    "ibm_hub": _ICONS_DIR / "gem-ibm-app-icon.png",
     "research_partner": _ICONS_DIR / "sanctuary-app-icon.png",
     **BUILTIN_BRAND_ICON_FILES,
 }
