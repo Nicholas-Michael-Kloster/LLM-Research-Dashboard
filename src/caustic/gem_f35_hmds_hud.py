@@ -1855,10 +1855,10 @@ def draw_unified_cosmos_hud_strip(
         cr.stroke()
         _txt_u(cx, cy_bar + 13.0, c_line, 7.6, (0.76, 0.85, 0.98), 0.92, bold=False, align="center")
 
-    # 3. Fading Seamless Transition Banner (upper center during warp/scale crossing!)
+    # 3. Fading Seamless Transition Banner (upper center during warp/scale crossing, below Brachistochrone bar!)
     if banner and b_alpha > 0.04:
         bw = min(w - 80.0, max(320.0, len(banner) * 6.4 + 44.0))
-        by = 122.0
+        by = 168.0
         _rrect(cx - bw * 0.5, by, bw, 28.0, 14.0)
         cr.set_source_rgba(0.04, 0.06, 0.11, 0.86 * b_alpha)
         cr.fill_preserve()
