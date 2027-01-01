@@ -41,12 +41,23 @@ from .gem_graph_optical_studio import (
     OBS_INK as _OBS_INK,
     OBS_MUTED as _OBS_MUTED,
     OBS_STAGE as _OBS_STAGE,
+    draw_brand_lockup as _draw_brand_lockup,
     draw_glass_callout_pill as _draw_glass_callout_pill,
     draw_glass_panel as _draw_glass_panel,
     draw_kpi_rail as _draw_kpi_rail,
     draw_obsidian_studio_frame as _draw_obsidian_studio_frame,
+    draw_optical_3d_prism as _draw_optical_3d_prism,
+    draw_optical_area_band as _draw_optical_area_band,
+    draw_optical_glyph_unit as _draw_optical_glyph_unit,
     draw_optical_hbar as _draw_optical_hbar,
+    draw_optical_line_series as _draw_optical_line_series,
+    draw_optical_map_tile as _draw_optical_map_tile,
+    draw_optical_node as _draw_optical_node,
+    draw_optical_pie_wedge as _draw_optical_pie_wedge,
+    draw_optical_spectrum_bar as _draw_optical_spectrum_bar,
+    draw_optical_stick_impulse as _draw_optical_stick_impulse,
     draw_optical_vbar as _draw_optical_vbar,
+    draw_pill_chip as _draw_pill_chip,
     render_plate_automaton as _render_plate_automaton,
     render_plate_epistemic_tiers as _render_plate_epistemic_tiers,
     render_plate_slice_matrix as _render_plate_slice_matrix,
@@ -57,9 +68,14 @@ from .gem_graph_optical_studio import (
 from .gem_uniform_graphs import (
     TOMOGRAPHY_PLATE_SPECS,
     TOMOGRAPHY_SWEEP_SPECS,
+    UNIFORM_DASHBOARD_SPECS,
     UNIFORM_GRAPH_CONTRACT,
+    collect_optics_simplex_graph,
+    collect_optics_trajectory_graph,
+    collect_sunburst_outcomes_graph,
     collect_tomography_plate,
     collect_tomography_sweep_graph,
+    export_uniform_graphs_bundle,
     seal_uniform_graph_dataset,
 )
 from .live_hud import LiveHudTracker
@@ -1999,9 +2015,22 @@ def render_multi_graph_page(
     cr.rectangle(0.0, 0.0, w, h)
     cr.fill()
 
-    hdr_h = 34.0
-    _text(cr, spec.title, 18.0, 23.0, size=14.0, bold=True, color=pal["ink"])
-    _text(cr, f"Template: {spec.template} | {len(spec.slots)} charts", w - 18.0, 23.0, size=9.5, color=pal["muted"], align="right", mono=True)
+    is_obs_page = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    if is_obs_page:
+        _draw_optical_spectrum_bar(cr, 0.0, 0.0, w, 3.0)
+        hdr_h = 46.0
+        bw_brand = _draw_brand_lockup(cr, 18.0, 25.0, font_scale=0.95)
+        page_title = str(spec.title or "")
+        for pfx in ("Nuclide Research |||", "Nuclide Research ·", "Nuclide Research -", "Nuclide Research:"):
+            if page_title.startswith(pfx):
+                page_title = page_title[len(pfx):].strip()
+                break
+        _text(cr, page_title or "Multi-Graph Suite", 18.0 + bw_brand + 14.0, 25.0, size=13.5, bold=True, color=pal["ink"], valign="middle")
+        _draw_pill_chip(cr, f"{spec.template.upper()} · {len(spec.slots)} CHARTS", w - 18.0, 25.0, "blue", align="right", font_scale=0.92)
+    else:
+        hdr_h = 34.0
+        _text(cr, spec.title, 18.0, 23.0, size=14.0, bold=True, color=pal["ink"])
+        _text(cr, f"Template: {spec.template} | {len(spec.slots)} charts", w - 18.0, 23.0, size=9.5, color=pal["muted"], align="right", mono=True)
 
     pad = 10.0
     grid_x0 = pad
@@ -2902,11 +2931,11 @@ def _resolve_palette(
         ),
         "hatches": ("solid", "solid", "solid", "solid", "solid", "solid"),
         "map_ramp": (
-            (0.32, 0.16, 0.25),  # 0-20% low (deep rose)
-            (0.56, 0.21, 0.39),  # 20-40%
-            (0.78, 0.48, 0.20),  # 40-60% mid (amber)
-            (0.20, 0.46, 0.82),  # 60-80% (GEM blue)
-            (0.18, 0.66, 0.48),  # 80-100% high (emerald)
+            (0.925, 0.282, 0.600),  # 0-20% low (Nuclide Pink alert)
+            (0.957, 0.447, 0.714),  # 20-40% (Rose)
+            (0.655, 0.545, 0.980),  # 40-60% mid (Optical Violet)
+            (0.376, 0.647, 0.980),  # 60-80% (Nuclide Blue)
+            (0.204, 0.827, 0.600),  # 80-100% high (Optical Emerald)
         ),
     }
 
@@ -3952,23 +3981,28 @@ def _render_pie(
                 cr.stroke()
                 cr.restore()
 
-    # Primary top slices (build ellipse path under scale, then restore CTM to device space)
+    # Primary top slices (Obsidian Optical luminous donut/pie wedges OR classic Litho slices)
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    inner_r = (r * 0.44) if (is_obs and not enhanced_3d and r >= 48.0) else 0.0
     for i, (a0, a1, mid, ex, ey, sweep) in enumerate(spans):
-        cr.save()
-        cr.new_path()
-        cr.save()
-        cr.translate(cx + ex, cy + ey)
-        cr.scale(1.0, tilt)
-        cr.move_to(0.0, 0.0)
-        cr.arc(0.0, 0.0, r, a0, a1)
-        cr.close_path()
-        cr.restore()
-        _set_series_fill(cr, pal, i, alpha=0.95)
-        cr.fill_preserve()
-        cr.set_source_rgb(*pal["plate"])
-        cr.set_line_width(1.6)
-        cr.stroke()
-        cr.restore()
+        if is_obs:
+            _draw_optical_pie_wedge(cr, cx + ex, cy + ey, r, a0, a1, tilt, i, inner_r=inner_r)
+        else:
+            cr.save()
+            cr.new_path()
+            cr.save()
+            cr.translate(cx + ex, cy + ey)
+            cr.scale(1.0, tilt)
+            cr.move_to(0.0, 0.0)
+            cr.arc(0.0, 0.0, r, a0, a1)
+            cr.close_path()
+            cr.restore()
+            _set_series_fill(cr, pal, i, alpha=0.95)
+            cr.fill_preserve()
+            cr.set_source_rgb(*pal["plate"])
+            cr.set_line_width(1.6)
+            cr.stroke()
+            cr.restore()
 
         val = float(slices[i]["value"])
         pct = 100.0 * val / total
@@ -3991,53 +4025,81 @@ def _render_pie(
             }
         )
 
+    # Frosted obsidian center medallion readout in 2D Obsidian Optical donut mode
+    if inner_r > 22.0:
+        disc_r = max(16.0, inner_r - max(4.0, explode_dist * 0.72))
+        cr.save()
+        cr.new_path()
+        cr.arc(cx, cy, disc_r, 0.0, 2.0 * math.pi)
+        cr.set_source_rgba(0.031, 0.043, 0.071, 0.96)
+        cr.fill_preserve()
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.16)
+        cr.set_line_width(1.0)
+        cr.stroke()
+        cr.restore()
+        tot_lbl = f"{total:.0f}" if abs(total - round(total)) < 0.05 else f"{total:.1f}"
+        _text(cr, "TOTAL", cx, cy - 11.0 * font_scale, size=7.8 * font_scale, color=pal["muted"], align="center", valign="middle", mono=True)
+        _text(cr, tot_lbl, cx, cy + 4.0 * font_scale, size=14.5 * font_scale, bold=True, color=pal["ink"], align="center", valign="middle", mono=True)
+        _text(cr, f"{len(slices)} slices", cx, cy + 18.0 * font_scale, size=7.6 * font_scale, color=pal["muted"], align="center", valign="middle", mono=True)
+
     # Labels: Near callouts with vertical de-overlap, OR Right Legend
     if label_mode == "near":
         left_lbls: list[dict[str, Any]] = []
         right_lbls: list[dict[str, Any]] = []
         for i, (_a0, _a1, mid, ex, ey, _sweep) in enumerate(spans):
             val = float(slices[i]["value"])
+            pct = 100.0 * val / total
             v_str = _fmt_val(val, "", value_mode, total=total)
-            txt = f"{slices[i]['label']} ({v_str})" if v_str else str(slices[i]["label"])
-            anchor_x = cx + ex + math.cos(mid) * (r * 0.96)
-            anchor_y = cy + ey + math.sin(mid) * (r * tilt * 0.96)
+            if is_obs and value_mode == "actual":
+                txt = f"{slices[i]['label']}  {v_str} ({pct:.0f}%)"
+            else:
+                txt = f"{slices[i]['label']} ({v_str})" if v_str else str(slices[i]["label"])
+            anchor_x = cx + ex + math.cos(mid) * (r * 0.98)
+            anchor_y = cy + ey + math.sin(mid) * (r * tilt * 0.98)
             item = {"i": i, "ax": anchor_x, "ay": anchor_y, "ty": anchor_y, "txt": txt}
             if math.cos(mid) >= 0:
                 right_lbls.append(item)
             else:
                 left_lbls.append(item)
 
-        min_gap = 15.0 * font_scale
+        min_gap = 18.0 * font_scale if is_obs else 15.0 * font_scale
         for side_list in (left_lbls, right_lbls):
             side_list.sort(key=lambda d: d["ty"])
             for k in range(1, len(side_list)):
                 if side_list[k]["ty"] - side_list[k - 1]["ty"] < min_gap:
                     side_list[k]["ty"] = side_list[k - 1]["ty"] + min_gap
             # Keep inside vertical bounds
-            if side_list and side_list[-1]["ty"] > py0 + ph - 10.0:
-                shift = side_list[-1]["ty"] - (py0 + ph - 10.0)
+            if side_list and side_list[-1]["ty"] > py0 + ph - 12.0:
+                shift = side_list[-1]["ty"] - (py0 + ph - 12.0)
                 for it in side_list:
                     it["ty"] -= shift
 
         for is_right, side_list in ((False, left_lbls), (True, right_lbls)):
-            lx = (cx + r + 24.0) if is_right else (cx - r - 24.0)
-            lx = min(px0 + pw - 96.0, lx) if is_right else max(px0 + 96.0, lx)
+            lx = (cx + r + 28.0) if is_right else (cx - r - 28.0)
+            lx = min(px0 + pw - 110.0, lx) if is_right else max(px0 + 110.0, lx)
             for it in side_list:
-                cr.set_source_rgba(*pal["muted"], 0.72)
-                cr.set_line_width(0.95)
+                col_i = pal["series"][it["i"] % len(pal["series"])]
+                cr.set_source_rgba(*(col_i if is_obs else pal["muted"]), 0.62 if is_obs else 0.72)
+                cr.set_line_width(1.05 if is_obs else 0.95)
                 cr.move_to(it["ax"], it["ay"])
-                elbow_x = lx - 8.0 if is_right else lx + 8.0
+                elbow_x = lx - 10.0 if is_right else lx + 10.0
                 cr.line_to(elbow_x, it["ty"])
                 cr.line_to(lx, it["ty"])
                 cr.stroke()
-                max_txt_px = (px0 + pw - lx - 4.0) if is_right else (lx - px0 - 4.0)
-                fitted = _fit_text(cr, it["txt"], max(50.0, max_txt_px), 9.8 * font_scale)
+                if is_obs:
+                    cr.new_path()
+                    cr.arc(lx, it["ty"], 2.8, 0.0, 2.0 * math.pi)
+                    cr.set_source_rgb(*col_i)
+                    cr.fill()
+                max_txt_px = (px0 + pw - lx - 10.0) if is_right else (lx - px0 - 10.0)
+                fitted = _fit_text(cr, it["txt"], max(56.0, max_txt_px), 9.8 * font_scale)
                 _text(
                     cr,
                     fitted,
-                    lx + (4.0 if is_right else -4.0),
+                    lx + (8.0 if is_right else -8.0) if is_obs else lx + (4.0 if is_right else -4.0),
                     it["ty"],
                     size=9.8 * font_scale,
+                    bold=is_obs,
                     color=pal["ink"],
                     align="left" if is_right else "right",
                     valign="middle",
@@ -4144,6 +4206,11 @@ def _render_line(
         y_min, y_max, n_ticks = _resolve_y_bounds(auto_ymin, auto_ymax, opts)
         unit = "%" if is_pct else ""
 
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    top_head = 16.0 if is_obs else 0.0
+    py0 = py0 + top_head
+    ph = max(40.0, ph - top_head)
+
     _draw_axes_and_grid(
         cr, px0, py0, pw, ph, y_min, y_max, unit, pal,
         show_grid=bool(opts.get("show_grid", True)),
@@ -4168,6 +4235,7 @@ def _render_line(
 
     # Dashed OLS trendline for Series 0 plotting strictly against (y_min, y_max)!
     present_s0 = [(i, v) for i, v in enumerate(plot_series[0][1]) if v is not None and i < len(xs_opt) and xs_opt[i] is not None]
+    ols_badge_info: tuple[str, bool] | None = None
     if len(present_s0) >= 3 and y_scale == "linear":
         ols = OnlineLinearRegression(window=None)
         for i, v in present_s0:
@@ -4191,26 +4259,17 @@ def _render_line(
             cr.save()
             cr.rectangle(px0, py0, pw, ph)
             cr.clip()
-            cr.set_source_rgba(*pal["muted"], 0.72)
-            cr.set_line_width(1.2)
+            cr.set_source_rgba(*pal["muted"], 0.65)
+            cr.set_line_width(1.25)
             cr.set_dash([5.0, 4.0])
             cr.move_to(x_start_px, y_start)
             cr.line_to(x_end_px, y_end)
             cr.stroke()
             cr.restore()
-            ols_on_left = fit["slope"] > 0.0
-            _text(
-                cr,
-                f"OLS slope={fit['slope']:+.2f}  R^2={fit['r_squared']:.2f}",
-                (px0 + 10.0) if ols_on_left else (px0 + pw - 6.0),
-                py0 + 12.0,
-                size=9.2 * font_scale,
-                color=pal["muted"],
-                align="left" if ols_on_left else "right",
-                mono=True,
-            )
+            ols_badge_info = (f"OLS slope={fit['slope']:+.2f}  R^2={fit['r_squared']:.2f}", fit["slope"] > 0.0)
 
     value_mode = str(opts.get("value_mode") or "actual")
+    y_zero_px = _project_y_px(max(y_min, 0.0), py0, ph, y_min, y_max, y_scale=y_scale) or (py0 + ph)
     for s_idx, (sname, vals_opt, sunit) in enumerate(plot_series):
         col = pal["series"][s_idx % len(pal["series"])]
         pts_opt: list[tuple[float, float] | None] = []
@@ -4226,24 +4285,35 @@ def _render_line(
         cr.save()
         cr.rectangle(px0 - 2.0, py0 - 2.0, pw + 4.0, ph + 4.0)
         cr.clip()
-        cr.set_source_rgb(*col)
-        cr.set_line_width(2.2 if s_idx == 0 else 1.8)
-        if pal["is_litho"] and s_idx == 1:
-            cr.set_dash([6.0, 3.0])
-        elif pal["is_litho"] and s_idx == 2:
-            cr.set_dash([2.5, 2.5])
-        # Explicitly break line stroke across None missing-data gaps!
-        pen_down = False
-        for pt in pts_opt:
-            if pt is None:
-                pen_down = False
-                continue
-            if not pen_down:
-                cr.move_to(pt[0], pt[1])
-                pen_down = True
-            else:
-                cr.line_to(pt[0], pt[1])
-        cr.stroke()
+        if is_obs:
+            _draw_optical_line_series(
+                cr,
+                pts_opt,
+                s_idx,
+                line_width=2.6 if s_idx == 0 else 2.1,
+                fill_y_base=(y_zero_px if s_idx == 0 else None),
+                fill_y_top=py0,
+                fill_alpha=0.22,
+            )
+        else:
+            cr.set_source_rgb(*col)
+            cr.set_line_width(2.2 if s_idx == 0 else 1.8)
+            if pal["is_litho"] and s_idx == 1:
+                cr.set_dash([6.0, 3.0])
+            elif pal["is_litho"] and s_idx == 2:
+                cr.set_dash([2.5, 2.5])
+            # Explicitly break line stroke across None missing-data gaps!
+            pen_down = False
+            for pt in pts_opt:
+                if pt is None:
+                    pen_down = False
+                    continue
+                if not pen_down:
+                    cr.move_to(pt[0], pt[1])
+                    pen_down = True
+                else:
+                    cr.line_to(pt[0], pt[1])
+            cr.stroke()
         cr.restore()
 
         s_tot = max(1.0, sum(abs(v) for v in vals_opt if v is not None))
@@ -4252,11 +4322,14 @@ def _render_line(
                 continue
             xk, yk = pt
             val_i = float(vals_opt[i])
-            _draw_marker(cr, xk, yk, 4.2 if s_idx == 0 else 3.6, s_idx, col, pal["plate"])
+            if is_obs:
+                _draw_optical_node(cr, xk, yk, 4.6 if s_idx == 0 else 3.8, s_idx, s_idx, halo=(s_idx == 0 and n <= 16))
+            else:
+                _draw_marker(cr, xk, yk, 4.2 if s_idx == 0 else 3.6, s_idx, col, pal["plate"])
             if s_idx == 0 and value_mode != "hide" and (n <= 12 or i % 2 == 0):
                 vt = _fmt_val(val_i, sunit if not acc_mode else "", value_mode, total=s_tot)
-                lbl_y = max(py0 + 11.0, min(py0 + ph - 6.0, yk - 8.0 if val_i >= 0.0 else yk + 13.0))
-                _text(cr, vt, xk, lbl_y, size=8.8 * font_scale, color=pal["ink"], align="center", mono=True)
+                lbl_y = max(py0 - 7.0, min(py0 + ph - 6.0, yk - 9.5 if val_i >= 0.0 else yk + 13.0)) if is_obs else max(py0 + 11.0, min(py0 + ph - 6.0, yk - 8.0 if val_i >= 0.0 else yk + 13.0))
+                _text(cr, vt, xk, lbl_y, size=8.8 * font_scale, bold=is_obs, color=pal["ink"], align="center", mono=True)
             hit_regions.append(
                 {
                     "kind": "point",
@@ -4271,6 +4344,25 @@ def _render_line(
                     "title": f"{fulls[i]} | {sname}",
                     "detail": f"{val_i:.1f}{sunit if not acc_mode else ''}" + (" (cumulative)" if acc_mode else ""),
                 }
+            )
+
+    if ols_badge_info is not None:
+        ols_txt, ols_on_left = ols_badge_info
+        if is_obs:
+            # Rising line -> top-left open corner; declining line -> bottom-left open corner (zero collision!)
+            bx_ols = px0 + 118.0
+            by_ols = (py0 + 22.0) if ols_on_left else (py0 + ph - 22.0)
+            _draw_glass_callout_pill(cr, bx_ols, by_ols, ols_txt, "", "blue", font_scale=font_scale * 0.84)
+        else:
+            _text(
+                cr,
+                ols_txt,
+                (px0 + 10.0) if ols_on_left else (px0 + pw - 6.0),
+                py0 + 12.0,
+                size=9.2 * font_scale,
+                color=pal["muted"],
+                align="left" if ols_on_left else "right",
+                mono=True,
             )
 
     if x_curve is not None:
@@ -4397,6 +4489,7 @@ def _render_area(
         return eff_y0 + eff_h - ((clamped - y_min) / y_span) * eff_h
 
     # Draw from top/back band down to front band, breaking polygons cleanly across None gaps!
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
     order = list(range(len(envelopes))) if stacked else list(reversed(range(len(envelopes))))
     for si in order:
         sname, lo, hi, disp = envelopes[si]
@@ -4435,29 +4528,40 @@ def _render_area(
                 _set_series_fill(cr, pal, si, alpha=0.90, shade=0.68)
                 cr.fill()
 
-            if len(run) == 1:
-                bw_single = min(24.0, max(8.0, slot_w * 0.35))
-                cr.rectangle(top_pts[0][0] - bw_single * 0.5, top_pts[0][1], bw_single, max(1.0, bot_pts[0][1] - top_pts[0][1]))
+            if is_obs and not enhanced_3d and len(run) >= 2:
+                _draw_optical_area_band(cr, top_pts, bot_pts, si, stacked=stacked)
+                if n <= 16:
+                    for xk, yk in top_pts:
+                        _draw_optical_node(cr, xk, yk, 3.6, si, si, halo=False)
             else:
-                cr.move_to(*top_pts[0])
-                for xk, yk in top_pts[1:]:
-                    cr.line_to(xk, yk)
-                for xk, yk in reversed(bot_pts):
-                    cr.line_to(xk, yk)
-                cr.close_path()
-            _set_series_fill(cr, pal, si, alpha=0.78 if not pal["is_litho"] else 0.94)
-            cr.fill()
+                if len(run) == 1:
+                    bw_single = min(24.0, max(8.0, slot_w * 0.35))
+                    if is_obs:
+                        _draw_optical_vbar(cr, top_pts[0][0] - bw_single * 0.5, top_pts[0][1], bw_single, max(2.0, bot_pts[0][1] - top_pts[0][1]), si, positive=True)
+                    else:
+                        cr.rectangle(top_pts[0][0] - bw_single * 0.5, top_pts[0][1], bw_single, max(1.0, bot_pts[0][1] - top_pts[0][1]))
+                        _set_series_fill(cr, pal, si, alpha=0.78 if not pal["is_litho"] else 0.94)
+                        cr.fill()
+                else:
+                    cr.move_to(*top_pts[0])
+                    for xk, yk in top_pts[1:]:
+                        cr.line_to(xk, yk)
+                    for xk, yk in reversed(bot_pts):
+                        cr.line_to(xk, yk)
+                    cr.close_path()
+                    _set_series_fill(cr, pal, si, alpha=0.78 if not pal["is_litho"] else 0.94)
+                    cr.fill()
 
-            # Crisp upper contour stroke strictly over contiguous run
-            cr.set_source_rgb(*col)
-            cr.set_line_width(1.8)
-            if len(run) == 1:
-                _draw_marker(cr, top_pts[0][0], top_pts[0][1], 3.5, si, col, pal["plate"])
-            else:
-                cr.move_to(*top_pts[0])
-                for xk, yk in top_pts[1:]:
-                    cr.line_to(xk, yk)
-                cr.stroke()
+                # Crisp upper contour stroke strictly over contiguous run
+                cr.set_source_rgb(*col)
+                cr.set_line_width(1.8)
+                if len(run) == 1:
+                    _draw_marker(cr, top_pts[0][0], top_pts[0][1], 3.5, si, col, pal["plate"])
+                else:
+                    cr.move_to(*top_pts[0])
+                    for xk, yk in top_pts[1:]:
+                        cr.line_to(xk, yk)
+                    cr.stroke()
 
             for idx_in_run, i in enumerate(run):
                 xk, yk = top_pts[idx_in_run]
@@ -4629,11 +4733,25 @@ def _render_scatter(
             _text(cr, f"Y-cross={float(opts['y_cross_x']):.1f}{x_unit}", cx_v + 4.0, py0 + 24.0, size=8.4 * font_scale, color=pal["series"][0], mono=True)
             cr.restore()
 
-    # Perfect calibration diagonal (y = x) + Phi_4=85% overconfidence reference line
+    # Perfect calibration diagonal (y = x) + Phi_4=85% overconfidence danger quadrant
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    reserved_boxes: list[tuple[float, float, float, float]] = []
     if bool(dataset.get("scatter_diag", False)) and x_scale == "linear" and y_scale == "linear":
         cr.save()
+        x85 = _mx(85.0)
+        y85 = _my(85.0)
+        if is_obs and x85 is not None and y85 is not None:
+            # Subtle rose-tinted Overconfidence Zone (Phi_4 >= 85% and Accuracy < Phi_4)
+            cr.new_path()
+            cr.move_to(x85, y85)
+            cr.line_to(px0 + pw, py0)
+            cr.line_to(px0 + pw, py0 + ph)
+            cr.line_to(x85, py0 + ph)
+            cr.close_path()
+            cr.set_source_rgba(*pal["series"][1], 0.065)
+            cr.fill()
         cr.set_source_rgba(*pal["muted"], 0.55)
-        cr.set_line_width(1.1)
+        cr.set_line_width(1.15)
         cr.set_dash([5.0, 4.0])
         p0x, p0y = _mx(x_min), _my(y_min)
         p1x, p1y = _mx(x_max), _my(y_max)
@@ -4641,15 +4759,19 @@ def _render_scatter(
             cr.move_to(p0x, p0y)
             cr.line_to(p1x, p1y)
             cr.stroke()
-        _text(cr, "Perfect Calibration (y=x)", _mx(74.0) or px0, _my(78.0) or py0, size=8.6 * font_scale, color=pal["muted"], align="right")
-        x85 = _mx(85.0)
+        diag_tx = (_mx(68.0) or px0)
+        diag_ty = (_my(72.0) or py0)
+        _text(cr, "Perfect Calibration (y=x)", diag_tx, diag_ty, size=8.6 * font_scale, color=pal["muted"], align="right")
+        reserved_boxes.append((diag_tx - 132.0, diag_ty - 10.0, diag_tx + 4.0, diag_ty + 8.0))
         if x85 is not None:
-            cr.set_source_rgba(*pal["series"][1], 0.52)
+            cr.set_source_rgba(*pal["series"][1], 0.62)
             cr.set_dash([3.0, 3.0])
             cr.move_to(x85, py0)
             cr.line_to(x85, py0 + ph)
             cr.stroke()
-            _text(cr, "Phi_4=85%", x85 - 5.0, py0 + ph - 6.0, size=8.5 * font_scale, color=pal["series"][1], align="right", mono=True)
+            phi_y = (py0 + 16.0) if is_obs else (py0 + ph - 6.0)
+            _text(cr, "Phi_4=85%", x85 + 6.0 if (is_obs and x85 + 66.0 < px0 + pw) else x85 - 5.0, phi_y, size=8.5 * font_scale, bold=is_obs, color=pal["series"][1], align="left" if (is_obs and x85 + 66.0 < px0 + pw) else "right", mono=True)
+            reserved_boxes.append((x85 - 66.0, phi_y - 10.0, x85 + 68.0, phi_y + 8.0))
         cr.restore()
 
     # Online OLS regression line
@@ -4665,22 +4787,35 @@ def _render_scatter(
             sx1, sy1 = _mx(hi_x), _my(intercept + slope * hi_x)
             if sx0 is not None and sy0 is not None and sx1 is not None and sy1 is not None:
                 cr.save()
-                cr.set_source_rgba(*pal["series"][0], 0.85)
-                cr.set_line_width(1.8)
+                cr.rectangle(px0, py0, pw, ph)
+                cr.clip()
+                if is_obs:
+                    cr.set_source_rgba(*pal["series"][0], 0.22)
+                    cr.set_line_width(5.5)
+                    cr.move_to(sx0, sy0)
+                    cr.line_to(sx1, sy1)
+                    cr.stroke()
+                cr.set_source_rgba(*pal["series"][0], 0.90)
+                cr.set_line_width(2.0 if is_obs else 1.8)
                 cr.move_to(sx0, sy0)
                 cr.line_to(sx1, sy1)
                 cr.stroke()
                 cr.restore()
-                _text(
-                    cr,
-                    f"OLS: y={slope:.2f}x{intercept:+.1f}  R^2={r2:.2f}",
-                    px0 + 8.0,
-                    py0 + 13.0,
-                    size=9.4 * font_scale,
-                    bold=True,
-                    color=pal["series"][0],
-                    mono=True,
-                )
+                ols_txt = f"OLS: y={slope:.2f}x{intercept:+.1f}  R^2={r2:.2f}"
+                if is_obs:
+                    ox, oy, ow, oh = _draw_glass_callout_pill(cr, px0 + 120.0, py0 + 18.0, ols_txt, "", "blue", font_scale=font_scale * 0.84)
+                    reserved_boxes.append((ox - 4.0, oy - 4.0, ox + ow + 4.0, oy + oh + 4.0))
+                else:
+                    _text(
+                        cr,
+                        ols_txt,
+                        px0 + 8.0,
+                        py0 + 13.0,
+                        size=9.4 * font_scale,
+                        bold=True,
+                        color=pal["series"][0],
+                        mono=True,
+                    )
 
     # Plot points first, then place non-overlapping point labels with subtle callout leaders
     fam_idx_map = {fam: i for i, fam in enumerate(MODEL_FAMILY_ORDER)}
@@ -4695,18 +4830,22 @@ def _render_scatter(
         fam = str(pt.get("family") or "Other")
         s_idx = 1 if pt.get("overconfident") else (fam_idx_map.get(fam, i) % len(pal["series"]))
         col = pal["series"][s_idx % len(pal["series"])]
-        rad = 6.2 if pt.get("overconfident") else 5.2
-        _draw_marker(cr, px, py, rad, s_idx, col, pal["plate"])
+        rad = 6.4 if pt.get("overconfident") else 5.2
+        if is_obs:
+            _draw_optical_node(cr, px, py, rad, s_idx, "pink" if pt.get("overconfident") else s_idx, halo=bool(pt.get("overconfident") or len(pts) <= 24))
+        else:
+            _draw_marker(cr, px, py, rad, s_idx, col, pal["plate"])
 
         if label_mode == "near":
             lbl_txt = str(pt["label"])
-            on_left = px > px0 + pw * 0.72
+            on_left = px > px0 + pw * 0.68
+            near_bottom = py > py0 + ph - 14.0
             label_items.append(
                 {
                     "px": px,
                     "py": py,
-                    "lx": (px - 10.0) if on_left else (px + 9.0),
-                    "ly": py,
+                    "lx": (px - 13.0) if on_left else (px + 11.0),
+                    "ly": (py - 12.0) if near_bottom else py,
                     "align": "right" if on_left else "left",
                     "txt": lbl_txt,
                     "col": col if pt.get("overconfident") else pal["ink"],
@@ -4729,14 +4868,14 @@ def _render_scatter(
         )
 
     if label_items:
-        min_dy = 13.0 * font_scale
+        min_dy = 14.5 * font_scale
         label_items.sort(key=lambda d: (d["py"], d["px"]))
-        placed: list[tuple[float, float, float, float]] = []
-        cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        placed: list[tuple[float, float, float, float]] = list(reserved_boxes)
+        cr.select_font_face(_OPT_FONT_SANS, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         cr.set_font_size(8.8 * font_scale)
         for it in label_items:
-            tw = cr.text_extents(it["txt"]).width + 4.0
-            for _ in range(12):
+            tw = cr.text_extents(it["txt"]).width + 6.0
+            for step_i in range(14):
                 x0 = (it["lx"] - tw) if it["align"] == "right" else it["lx"]
                 x1 = x0 + tw
                 y0 = it["ly"] - min_dy * 0.5
@@ -4748,13 +4887,17 @@ def _render_scatter(
                         break
                 if hit_box is None:
                     break
-                it["ly"] = hit_box[3] + min_dy * 0.55
+                # Move upward if near bottom border, otherwise push downward
+                if it["ly"] > py0 + ph - 26.0:
+                    it["ly"] = hit_box[1] - min_dy * 0.62
+                else:
+                    it["ly"] = hit_box[3] + min_dy * 0.62
             it["ly"] = max(py0 + 11.0, min(py0 + ph - 12.0, it["ly"]))
             x0 = (it["lx"] - tw) if it["align"] == "right" else it["lx"]
             placed.append((x0, it["ly"] - min_dy * 0.5, x0 + tw, it["ly"] + min_dy * 0.5))
             if math.hypot(it["lx"] - it["px"], it["ly"] - it["py"]) > 13.0:
-                cr.set_source_rgba(*pal["muted"], 0.45)
-                cr.set_line_width(0.75)
+                cr.set_source_rgba(*pal["muted"], 0.48)
+                cr.set_line_width(0.8)
                 cr.move_to(it["px"], it["py"])
                 cr.line_to(it["lx"] + (2.0 if it["align"] == "right" else -2.0), it["ly"])
                 cr.stroke()
@@ -5285,12 +5428,14 @@ def _render_line_bar(
     bar_unit = str(bar_series_list[0].get("unit") or "")
 
     enhanced_3d = bool(opts.get("enhanced_3d", False))
+    is_obs_lb = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
     dx3 = 6.0 if enhanced_3d else 0.0
     dy3 = 5.0 if enhanced_3d else 0.0
+    lb_headroom = 14.0 if is_obs_lb else 0.0
     same_scale = all(str(bs.get("unit") or "") == line_unit for bs in bar_series_list)
     eff_w = pw - dx3 - (34.0 if not same_scale else 0.0)
-    eff_y0 = py0 + dy3
-    eff_h = ph - dy3
+    eff_y0 = py0 + dy3 + lb_headroom
+    eff_h = max(40.0, ph - dy3 - lb_headroom)
 
     all_bar_present = [v for vals in bar_vals_list for v in vals if v is not None]
     line_present = [v for v in line_vals if v is not None]
@@ -5533,11 +5678,13 @@ def _render_bar_3d(
     y_max = _nice_max(max_v * (1.0 if is_pct else 1.12), is_pct=is_pct)
     unit = "%" if is_pct else ""
 
-    # Isometric depth offsets
-    depth_dx = min(pw * 0.19, 26.0 * max(1, m))
-    depth_dy = min(ph * 0.22, 20.0 * max(1, m))
-    front_w = max(120.0, pw - depth_dx - 54.0)
-    front_h = max(90.0, ph - depth_dy)
+    # Isometric depth offsets (generous right gutter so depth labels never clip)
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    depth_dx = min(pw * 0.18, 25.0 * max(1, m))
+    depth_dy = min(ph * 0.22, 19.0 * max(1, m))
+    right_lbl_gutter = 108.0 if is_obs else 54.0
+    front_w = max(120.0, pw - depth_dx - right_lbl_gutter)
+    front_h = max(90.0, ph - depth_dy - (8.0 if is_obs else 0.0))
     fx0 = px0 + 4.0
     fy_base = py0 + ph
 
@@ -5546,21 +5693,27 @@ def _render_bar_3d(
     by_top = by_base - front_h
 
     cr.save()
-    # Floor polygon
+    # Floor polygon (smoked obsidian glass plane in Obsidian mode)
     cr.move_to(fx0, fy_base)
     cr.line_to(fx0 + front_w, fy_base)
     cr.line_to(bx0 + front_w, by_base)
     cr.line_to(bx0, by_base)
     cr.close_path()
-    cr.set_source_rgba(*pal["ink"], 0.06 if not pal["is_litho"] else 0.08)
+    if is_obs:
+        fl_g = cairo.LinearGradient(fx0, fy_base, bx0, by_base)
+        fl_g.add_color_stop_rgba(0.0, 0.231, 0.510, 0.965, 0.10)
+        fl_g.add_color_stop_rgba(1.0, 0.047, 0.063, 0.098, 0.24)
+        cr.set_source(fl_g)
+    else:
+        cr.set_source_rgba(*pal["ink"], 0.06 if not pal["is_litho"] else 0.08)
     cr.fill()
 
     # Back wall + horizontal gridlines (batched into 1 stroke pass)
     cr.rectangle(bx0, by_top, front_w, front_h)
-    cr.set_source_rgba(*pal["ink"], 0.03)
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.024 if is_obs else 0.03)
     cr.fill()
     if bool(opts.get("show_grid", True)):
-        cr.set_source_rgba(*pal["grid"], 0.55)
+        cr.set_source_rgba(*pal["grid"], 0.55 if not is_obs else 0.42)
         cr.set_line_width(0.8)
         for k in range(5):
             yy = by_base - (k / 4.0) * front_h
@@ -5575,8 +5728,8 @@ def _render_bar_3d(
         _text(cr, f"{val:.0f}{unit}", fx0 - 6.0, yy + depth_dy, size=9.0 * font_scale, color=pal["muted"], align="right", valign="middle", mono=True)
 
     # Outer isometric wireframe box edges
-    cr.set_source_rgba(*pal["ink"], 0.65)
-    cr.set_line_width(1.1)
+    cr.set_source_rgba(*pal["ink"], 0.34 if is_obs else 0.65)
+    cr.set_line_width(1.05)
     cr.move_to(fx0, fy_base - front_h)
     cr.line_to(fx0, fy_base)
     cr.line_to(fx0 + front_w, fy_base)
@@ -5597,7 +5750,6 @@ def _render_bar_3d(
     prism_dy = step_dy * 0.68
 
     # Paint strictly back-to-front (row m-1 down to 0) so foreground prisms cleanly occlude rear prisms.
-    # Each prism keeps its own tight local Cairo bbox (avoids wide union-bbox Pixman mask penalties).
     for row_i in reversed(range(m)):
         s = series_list[row_i]
         ox = row_i * step_dx
@@ -5607,7 +5759,10 @@ def _render_bar_3d(
             bh = max(2.0, (min(y_max, v) / y_max) * front_h)
             bx = fx0 + (i + 0.5) * slot_w - bar_w * 0.5 + ox
             by = fy_base + oy - bh
-            _draw_3d_box_bar(cr, bx, by, bar_w, bh, prism_dx, prism_dy, pal, row_i)
+            if is_obs:
+                _draw_optical_3d_prism(cr, bx, by, bar_w, bh, prism_dx, prism_dy, row_i)
+            else:
+                _draw_3d_box_bar(cr, bx, by, bar_w, bh, prism_dx, prism_dy, pal, row_i)
             hit_regions.append(
                 {
                     "kind": "rect",
@@ -5618,8 +5773,9 @@ def _render_bar_3d(
             )
         # Depth row label along right edge
         ry_lbl = fy_base + oy - prism_dy * 0.4
-        rx_lbl = fx0 + front_w + ox + prism_dx + 6.0
-        _text(cr, _fit_text(cr, str(s["name"]), 74.0, 8.8 * font_scale), rx_lbl, ry_lbl, size=8.8 * font_scale, bold=True, color=pal["series"][row_i % len(pal["series"])], valign="middle")
+        rx_lbl = fx0 + front_w + ox + prism_dx + 7.0
+        avail_lbl_w = max(62.0, (px0 + pw) - rx_lbl - 4.0)
+        _text(cr, _fit_text(cr, str(s["name"]), avail_lbl_w, 8.8 * font_scale), rx_lbl, ry_lbl, size=8.8 * font_scale, bold=True, color=pal["series"][row_i % len(pal["series"])], valign="middle")
 
     x_centers = [fx0 + (i + 0.5) * slot_w for i in range(n)]
     _draw_x_category_labels(cr, cats, x_centers, fy_base, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
@@ -5705,24 +5861,28 @@ def _render_symbol(
     total_present = max(1.0, sum(present_vals))
 
     # Unit Key Pill in bottom-right
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
     sym_tag = f"[{custom_sym.name}] " if custom_sym is not None else ""
     key_txt = f"{sym_tag}1 glyph = {unit_per_glyph:.0f}{unit} ({s0['name']})"
-    _draw_isotype_glyph(cr, px0 + pw - 210.0, py0 + ph + 16.0, 14.0, pal["series"][0], pal, custom_symbol=custom_sym)
-    _text(cr, key_txt, px0 + pw - 192.0, py0 + ph + 27.0, size=9.2 * font_scale, color=pal["muted"], mono=True)
+    if is_obs:
+        _draw_pill_chip(cr, key_txt.upper(), px0 + pw - 2.0, py0 + ph + 24.0, "blue", align="right", font_scale=font_scale * 0.88)
+    else:
+        _draw_isotype_glyph(cr, px0 + pw - 210.0, py0 + ph + 16.0, 14.0, pal["series"][0], pal, custom_symbol=custom_sym)
+        _text(cr, key_txt, px0 + pw - 192.0, py0 + ph + 27.0, size=9.2 * font_scale, color=pal["muted"], mono=True)
 
     if not vertical:
-        fs = 9.8 * font_scale
-        cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        fs = 10.2 * font_scale if is_obs else 9.8 * font_scale
+        cr.select_font_face(_OPT_FONT_SANS, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if is_obs else cairo.FONT_WEIGHT_NORMAL)
         cr.set_font_size(fs)
-        lbl_w = min(pw * 0.34, max(82.0, max((cr.text_extents(c).width for c in cats), default=60.0) + 12.0))
+        lbl_w = min(pw * 0.34, max(86.0, max((cr.text_extents(c).width for c in cats), default=60.0) + 16.0))
         gx0 = px0 + lbl_w
-        avail_w = max(80.0, pw - lbl_w - 54.0)
+        avail_w = max(80.0, pw - lbl_w - 64.0)
         row_h = ph / max(1, n)
-        g_size = max(10.0, min(22.0, row_h * 0.70, (avail_w / max(1, max_glyphs)) * 0.80))
-        g_step = g_size + max(3.0, g_size * 0.22)
+        g_size = max(11.0, min(24.0, row_h * 0.64, (avail_w / max(1, max_glyphs)) * 0.80))
+        g_step = g_size + max(3.5, g_size * 0.24)
 
         # Left vertical axis
-        cr.set_source_rgba(*pal["ink"], 0.72)
+        cr.set_source_rgba(*pal["ink"], 0.45 if is_obs else 0.72)
         cr.set_line_width(1.1)
         cr.move_to(gx0 - 2.0, py0)
         cr.line_to(gx0 - 2.0, py0 + ph)
@@ -5730,8 +5890,18 @@ def _render_symbol(
 
         for i in range(n):
             rcy = py0 + (i + 0.5) * row_h
-            fitted = _fit_text(cr, cats[i], lbl_w - 10.0, fs)
-            _text(cr, fitted, gx0 - 8.0, rcy, size=fs, color=pal["ink"], align="right", valign="middle")
+            fitted = _fit_text(cr, cats[i], lbl_w - 14.0, fs)
+            _text(cr, fitted, gx0 - 10.0, rcy, size=fs, bold=is_obs, color=pal["ink"], align="right", valign="middle")
+
+            # Recessed smoked-glass row track in Obsidian mode
+            if is_obs:
+                track_h = max(g_size + 8.0, min(row_h * 0.76, g_size + 12.0))
+                _optical_rrect(cr, gx0 + 2.0, rcy - track_h * 0.5, avail_w, track_h, 7.0)
+                cr.set_source_rgba(1.0, 1.0, 1.0, 0.028)
+                cr.fill_preserve()
+                cr.set_source_rgba(1.0, 1.0, 1.0, 0.08)
+                cr.set_line_width(0.8)
+                cr.stroke()
 
             val_i = raw_vals[i] if i < len(raw_vals) else None
             if val_i is None:
@@ -5739,22 +5909,31 @@ def _render_symbol(
             cnt = val_i / unit_per_glyph
             full_cnt = int(math.floor(cnt + 1e-6))
             frac = max(0.0, cnt - full_cnt)
-            col = pal["series"][0 if (unit != "%" or val_i >= 75.0) else 1]
+            tone_key = "blue" if (unit != "%" or val_i >= 75.0) else "pink"
+            col = pal["series"][0 if tone_key == "blue" else 1]
+
+            def _emit_glyph(gx_pos: float, gy_pos: float) -> None:
+                if is_obs and custom_sym is None:
+                    _draw_optical_glyph_unit(cr, gx_pos, gy_pos, g_size, tone_key)
+                else:
+                    _draw_isotype_glyph(cr, gx_pos, gy_pos, g_size, col, pal, custom_symbol=custom_sym)
 
             for k in range(full_cnt):
-                _draw_isotype_glyph(cr, gx0 + 4.0 + k * g_step, rcy - g_size * 0.5, g_size, col, pal, custom_symbol=custom_sym)
+                _emit_glyph(gx0 + 7.0 + k * g_step, rcy - g_size * 0.5)
             if frac >= 0.08:
-                gx = gx0 + 4.0 + full_cnt * g_step
+                gx = gx0 + 7.0 + full_cnt * g_step
                 cr.save()
                 cr.rectangle(gx, rcy - g_size * 0.5, g_size * frac, g_size)
                 cr.clip()
-                _draw_isotype_glyph(cr, gx, rcy - g_size * 0.5, g_size, col, pal, custom_symbol=custom_sym)
+                _emit_glyph(gx, rcy - g_size * 0.5)
                 cr.restore()
 
-            end_x = gx0 + 6.0 + max(0.5, cnt) * g_step + 4.0
+            end_x = gx0 + 9.0 + max(0.5, cnt) * g_step + 4.0
             if value_mode != "hide":
                 vt = _fmt_val(val_i, unit, value_mode, total=total_present)
-                _text(cr, vt, min(px0 + pw - 6.0, end_x), rcy, size=9.0 * font_scale, bold=True, color=pal["ink"], valign="middle", mono=True)
+                val_x = (gx0 + avail_w + 10.0) if is_obs else min(px0 + pw - 6.0, end_x)
+                val_col = _resolve_optical_tone(tone_key)["text"] if (is_obs and val_i > 0.0) else pal["muted"]
+                _text(cr, vt, val_x, rcy, size=9.4 * font_scale, bold=True, color=val_col if is_obs else pal["ink"], valign="middle", mono=True)
             hit_regions.append(
                 {
                     "kind": "rect",
@@ -5768,7 +5947,7 @@ def _render_symbol(
         slot_w = pw / max(1, n)
         g_size = max(10.0, min(22.0, slot_w * 0.62, (ph / max(1, max_glyphs)) * 0.78))
         g_step = g_size + max(2.5, g_size * 0.20)
-        cr.set_source_rgba(*pal["ink"], 0.72)
+        cr.set_source_rgba(*pal["ink"], 0.45 if is_obs else 0.72)
         cr.set_line_width(1.1)
         cr.move_to(px0, py0 + ph)
         cr.line_to(px0 + pw, py0 + ph)
@@ -5782,21 +5961,28 @@ def _render_symbol(
             cnt = val_i / unit_per_glyph
             full_cnt = int(math.floor(cnt + 1e-6))
             frac = max(0.0, cnt - full_cnt)
-            col = pal["series"][0 if (unit != "%" or val_i >= 75.0) else 1]
+            tone_key = "blue" if (unit != "%" or val_i >= 75.0) else "pink"
+            col = pal["series"][0 if tone_key == "blue" else 1]
             for k in range(full_cnt):
                 gy = py0 + ph - (k + 1) * g_step
-                _draw_isotype_glyph(cr, xc - g_size * 0.5, gy, g_size, col, pal, custom_symbol=custom_sym)
+                if is_obs and custom_sym is None:
+                    _draw_optical_glyph_unit(cr, xc - g_size * 0.5, gy, g_size, tone_key)
+                else:
+                    _draw_isotype_glyph(cr, xc - g_size * 0.5, gy, g_size, col, pal, custom_symbol=custom_sym)
             if frac >= 0.08:
                 gy = py0 + ph - (full_cnt + 1) * g_step
                 cr.save()
                 cr.rectangle(xc - g_size * 0.5, gy + g_size * (1.0 - frac), g_size, g_size * frac)
                 cr.clip()
-                _draw_isotype_glyph(cr, xc - g_size * 0.5, gy, g_size, col, pal, custom_symbol=custom_sym)
+                if is_obs and custom_sym is None:
+                    _draw_optical_glyph_unit(cr, xc - g_size * 0.5, gy, g_size, tone_key)
+                else:
+                    _draw_isotype_glyph(cr, xc - g_size * 0.5, gy, g_size, col, pal, custom_symbol=custom_sym)
                 cr.restore()
             top_y = py0 + ph - max(0.5, cnt) * g_step - 5.0
             if value_mode != "hide":
                 vt = _fmt_val(val_i, unit, value_mode, total=total_present)
-                _text(cr, vt, xc, max(py0 + 10.0, top_y), size=8.6 * font_scale, color=pal["ink"], align="center", mono=True)
+                _text(cr, vt, xc, max(py0 + 10.0, top_y), size=8.8 * font_scale, bold=is_obs, color=pal["ink"], align="center", mono=True)
             hit_regions.append(
                 {
                     "kind": "rect",
@@ -5836,18 +6022,23 @@ def _render_deviation_bar(
     if not present_d:
         return
 
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
     max_pos = max(0.0, max(present_d))
     min_neg = min(0.0, min(present_d))
-    span_pos = max(1e-6, max_pos * 1.15) if max_pos > 0.0 else 0.25 * max(1.0, abs(min_neg))
-    span_neg = max(1e-6, abs(min_neg) * 1.15) if min_neg < 0.0 else 0.25 * max(1.0, max_pos)
+    span_pos = _nice_max(max_pos * 1.05, is_pct=(unit == "%" and abs(baseline) < 1e-6 and max_pos <= 100.0)) if max_pos > 0.0 else 0.25 * _nice_max(max(1.0, abs(min_neg)))
+    span_neg = _nice_max(abs(min_neg) * 1.05) if min_neg < 0.0 else (0.0 if (is_obs and min_neg >= 0.0) else 0.25 * max(1.0, span_pos))
     y_min = baseline - span_neg
     y_max = baseline + span_pos
     y_span = max(1e-6, y_max - y_min)
 
+    head = 16.0 if is_obs else 0.0
+    py0 = py0 + head
+    ph = max(40.0, ph - head)
+
     def _y_of(val: float) -> float:
         return py0 + ph - ((val - y_min) / y_span) * ph
 
-    # Horizontal grid & Y axis ticks
+    # Horizontal grid & Y axis ticks (clean round DR Graph ticks!)
     n_ticks = 5
     for k in range(n_ticks):
         frac = k / float(n_ticks - 1)
@@ -5855,14 +6046,17 @@ def _render_deviation_bar(
         yy = _y_of(v_tick)
         if bool(opts.get("show_grid", True)):
             cr.save()
-            cr.set_source_rgba(*pal["grid"], 0.55)
+            cr.set_source_rgba(*pal["grid"], 0.45 if is_obs else 0.55)
             cr.set_line_width(0.8)
             cr.set_dash([2.5, 3.0])
             cr.move_to(px0, yy)
             cr.line_to(px0 + pw, yy)
             cr.stroke()
             cr.restore()
-        _text(cr, f"{v_tick:+.2f}{unit}" if abs(baseline) < 1e-6 else f"{v_tick:.1f}{unit}", px0 - 6.0, yy, size=8.6 * font_scale, color=pal["muted"], align="right", valign="middle", mono=True)
+        t_lbl = format_dr_graph_tick(v_tick, y_span, unit)
+        if abs(baseline) < 1e-6 and v_tick > 1e-9 and not t_lbl.startswith("+"):
+            t_lbl = "+" + t_lbl
+        _text(cr, t_lbl, px0 - 6.0, yy, size=9.0 * font_scale, color=pal["muted"], align="right", valign="middle", mono=True)
 
     # Left vertical axis
     cr.set_source_rgba(*pal["ink"], 0.78)
@@ -5874,28 +6068,31 @@ def _render_deviation_bar(
     # Prominent baseline rule
     y_base = _y_of(baseline)
     cr.save()
-    cr.set_source_rgba(*pal["ink"], 0.92)
+    cr.set_source_rgba(*(pal["series"][0] if is_obs else pal["ink"]), 0.85 if is_obs else 0.92)
     cr.set_line_width(1.6)
     cr.move_to(px0, y_base)
     cr.line_to(px0 + pw, y_base)
     cr.stroke()
     cr.restore()
-    _text(
-        cr,
-        f"Baseline = {baseline:.2f}{unit}",
-        px0 + pw - 4.0,
-        max(py0 + 11.0, y_base - 7.0),
-        size=8.6 * font_scale,
-        bold=True,
-        color=pal["ink"],
-        align="right",
-        mono=True,
-    )
+    if is_obs:
+        _draw_glass_callout_pill(cr, px0 + pw - 78.0, py0 + 14.0, f"BASELINE = {baseline:.1f}{unit}", "", "blue", font_scale=font_scale * 0.84)
+    else:
+        _text(
+            cr,
+            f"Baseline = {baseline:.2f}{unit}",
+            px0 + pw - 4.0,
+            max(py0 + 11.0, y_base - 7.0),
+            size=8.6 * font_scale,
+            bold=True,
+            color=pal["ink"],
+            align="right",
+            mono=True,
+        )
 
     n = len(cats)
     slot_w = pw / max(1, n)
     x_centers = [px0 + (i + 0.5) * slot_w for i in range(n)]
-    bw = max(8.0, min(48.0, slot_w * 0.58))
+    bw = max(8.0, min(52.0, slot_w * 0.56))
     value_mode = str(opts.get("value_mode") or "actual")
     enhanced_3d = bool(opts.get("enhanced_3d", False))
 
@@ -5907,10 +6104,15 @@ def _render_deviation_bar(
         y_val = _y_of(v)
         bx = x_centers[i] - bw * 0.5
         by = min(y_base, y_val)
-        bh = max(1.5, abs(y_val - y_base))
+        bh = max(2.0, abs(y_val - y_base))
         s_idx = 0 if d >= 0.0 else 1
         if enhanced_3d:
-            _draw_3d_box_bar(cr, bx, by, bw, bh, 5.0, 4.0, pal, s_idx)
+            if is_obs:
+                _draw_optical_3d_prism(cr, bx, by, bw, bh, 5.0, 4.0, s_idx)
+            else:
+                _draw_3d_box_bar(cr, bx, by, bw, bh, 5.0, 4.0, pal, s_idx)
+        elif is_obs:
+            _draw_optical_vbar(cr, bx, by, bw, bh, "blue" if d >= 0.0 else "pink", positive=(d >= 0.0))
         else:
             cr.rectangle(bx, by, bw, bh)
             _set_series_fill(cr, pal, s_idx, alpha=0.92)
@@ -5919,8 +6121,12 @@ def _render_deviation_bar(
             cr.set_line_width(0.9)
             cr.stroke()
         if value_mode != "hide":
-            lbl_y = max(py0 + 10.0, by - 5.0) if d >= 0.0 else min(py0 + ph - 3.0, by + bh + 11.0)
-            _text(cr, f"{d:+.2f}{unit}", x_centers[i], lbl_y, size=8.4 * font_scale, bold=True, color=pal["ink"], align="center", mono=True)
+            d_txt = f"{d:+.0f}{unit}" if (abs(d - round(d)) < 0.05 and unit == "%") else f"{d:+.1f}{unit}"
+            if is_obs and d >= 0.0 and bh >= 28.0 and bw >= 34.0:
+                _text(cr, d_txt, x_centers[i], by + 16.0, size=9.2 * font_scale, bold=True, color=(0.99, 0.995, 1.0), align="center", mono=True)
+            else:
+                lbl_y = max(py0 - 5.0, by - 6.0) if d >= 0.0 else min(py0 + ph - 3.0, by + bh + 12.0)
+                _text(cr, d_txt, x_centers[i], lbl_y, size=8.6 * font_scale, bold=True, color=pal["ink"], align="center", mono=True)
         hit_regions.append(
             {
                 "kind": "rect",
@@ -5974,6 +6180,11 @@ def _render_step(
         auto_ymax = 0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.0 if is_pct else 1.08), is_pct=is_pct)
         y_min, y_max, n_ticks = _resolve_y_bounds(auto_ymin, auto_ymax, opts)
 
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    if is_obs:
+        py0 = py0 + 12.0
+        ph = max(40.0, ph - 12.0)
+
     _draw_axes_and_grid(
         cr, px0, py0, pw, ph, y_min, y_max, unit, pal,
         show_grid=bool(opts.get("show_grid", True)),
@@ -5995,45 +6206,66 @@ def _render_step(
         slot_w = eff_w / max(1, n)
         xs_opt = [px0 + indent_px + i * slot_w for i in range(n)]
 
+    y_zero_step = _project_y_px(max(y_min, 0.0), py0, ph, y_min, y_max, y_scale=y_scale) or (py0 + ph)
     for s_idx, s in enumerate(series_list):
         col = pal["series"][s_idx % len(pal["series"])]
         vals = [None if (i >= len(s["values"]) or s["values"][i] is None) else float(s["values"][i]) for i in range(n)]
+        pts_step: list[tuple[float, float] | None] = []
+        for i in range(min(n, len(xs_opt))):
+            v = vals[i]
+            x_i = xs_opt[i]
+            if v is None or x_i is None:
+                pts_step.append(None)
+                continue
+            y_i = _project_y_px(v, py0, ph, y_min, y_max, y_scale=y_scale)
+            pts_step.append(None if y_i is None else (float(x_i), y_i))
+
         cr.save()
         cr.rectangle(px0 - 2.0, py0 - 2.0, pw + 4.0, ph + 4.0)
         cr.clip()
-        cr.set_source_rgb(*col)
-        cr.set_line_width(2.1 if s_idx == 0 else 1.7)
-        prev_pt: tuple[float, float] | None = None
-        for i in range(min(n, len(xs_opt))):
-            v = vals[i]
-            x_i = xs_opt[i]
-            if v is None or x_i is None:
-                prev_pt = None
-                continue
-            y_i = _project_y_px(v, py0, ph, y_min, y_max, y_scale=y_scale)
-            if y_i is None:
-                prev_pt = None
-                continue
-            if prev_pt is None:
-                cr.move_to(x_i, y_i)
-            else:
-                cr.line_to(x_i, prev_pt[1])
-                cr.line_to(x_i, y_i)
-            prev_pt = (x_i, y_i)
-            if x_curve is None and (i == n - 1 or (i + 1 < n and vals[i + 1] is None)):
-                cr.line_to(min(px0 + pw, x_i + slot_w), y_i)
-        cr.stroke()
+        if is_obs:
+            _draw_optical_line_series(
+                cr,
+                pts_step,
+                s_idx,
+                line_width=2.5 if s_idx == 0 else 2.0,
+                fill_y_base=(y_zero_step if s_idx == 0 else None),
+                fill_y_top=py0,
+                fill_alpha=0.22,
+                step_mode=True,
+                step_tail_w=(slot_w if x_curve is None else 0.0),
+            )
+        else:
+            cr.set_source_rgb(*col)
+            cr.set_line_width(2.1 if s_idx == 0 else 1.7)
+            prev_pt: tuple[float, float] | None = None
+            for i in range(min(n, len(xs_opt))):
+                pt = pts_step[i]
+                if pt is None:
+                    prev_pt = None
+                    continue
+                x_i, y_i = pt
+                if prev_pt is None:
+                    cr.move_to(x_i, y_i)
+                else:
+                    cr.line_to(x_i, prev_pt[1])
+                    cr.line_to(x_i, y_i)
+                prev_pt = (x_i, y_i)
+                if x_curve is None and (i == n - 1 or (i + 1 < n and pts_step[i + 1] is None)):
+                    cr.line_to(min(px0 + pw, x_i + slot_w), y_i)
+            cr.stroke()
         cr.restore()
 
         for i in range(min(n, len(xs_opt))):
+            pt = pts_step[i]
             v = vals[i]
-            x_i = xs_opt[i]
-            if v is None or x_i is None:
+            if pt is None or v is None:
                 continue
-            y_i = _project_y_px(v, py0, ph, y_min, y_max, y_scale=y_scale)
-            if y_i is None:
-                continue
-            _draw_marker(cr, x_i, y_i, 3.2, s_idx, col, pal["plate"])
+            x_i, y_i = pt
+            if is_obs:
+                _draw_optical_node(cr, x_i, y_i, 4.0 if s_idx == 0 else 3.4, s_idx, s_idx, halo=(s_idx == 0 and n <= 16))
+            else:
+                _draw_marker(cr, x_i, y_i, 3.2, s_idx, col, pal["plate"])
             hit_regions.append(
                 {
                     "kind": "point",
@@ -6100,6 +6332,11 @@ def _render_stick(
         auto_ymax = 0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.0 if is_pct else 1.10), is_pct=is_pct)
         y_min, y_max, n_ticks = _resolve_y_bounds(auto_ymin, auto_ymax, opts)
 
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    if is_obs:
+        py0 = py0 + 20.0
+        ph = max(40.0, ph - 20.0)
+
     _draw_axes_and_grid(
         cr, px0, py0, pw, ph, y_min, y_max, unit, pal,
         show_grid=bool(opts.get("show_grid", True)),
@@ -6122,24 +6359,27 @@ def _render_stick(
         if y_tau is not None:
             a_tau_cnt = sum(1 for v in series_list[0]["values"][:n] if v is not None and float(v) > tau)
             cr.save()
-            cr.set_source_rgba(*pal["series"][1], 0.88)
-            cr.set_line_width(1.5)
+            cr.set_source_rgba(*pal["series"][1], 0.90)
+            cr.set_line_width(1.6)
             cr.set_dash([5.0, 3.0])
             cr.move_to(px0, y_tau)
             cr.line_to(px0 + pw, y_tau)
             cr.stroke()
             cr.restore()
-            _text(
-                cr,
-                f"tau={tau:.3g} | A_tau(p)={a_tau_cnt}",
-                px0 + pw - 6.0,
-                max(py0 + 12.0, y_tau - 6.0),
-                size=9.0 * font_scale,
-                bold=True,
-                color=pal["series"][1],
-                align="right",
-                mono=True,
-            )
+            if is_obs:
+                _draw_glass_callout_pill(cr, px0 + pw - 96.0, max(py0 + 14.0, y_tau - 18.0), f"tau={tau:.3g} | A_tau={a_tau_cnt}", "", "pink", font_scale=font_scale * 0.84)
+            else:
+                _text(
+                    cr,
+                    f"tau={tau:.3g} | A_tau(p)={a_tau_cnt}",
+                    px0 + pw - 6.0,
+                    max(py0 + 12.0, y_tau - 6.0),
+                    size=9.0 * font_scale,
+                    bold=True,
+                    color=pal["series"][1],
+                    align="right",
+                    mono=True,
+                )
 
     indent_px = _resolve_axis_indent_px(pw, opts, default_frac=0.04)
     if x_curve is not None:
@@ -6153,7 +6393,7 @@ def _render_stick(
     k_ser = len(series_list)
     value_mode = str(opts.get("value_mode") or "actual")
     for s_idx, s in enumerate(series_list):
-        dx_ser = (s_idx - 0.5 * (k_ser - 1)) * min(7.0, slot_w * 0.16) if k_ser > 1 else 0.0
+        dx_ser = (s_idx - 0.5 * (k_ser - 1)) * min(10.0 if is_obs else 7.0, slot_w * 0.18) if k_ser > 1 else 0.0
         for i in range(min(n, len(xs_opt))):
             if i >= len(s["values"]) or s["values"][i] is None or xs_opt[i] is None:
                 continue
@@ -6166,17 +6406,22 @@ def _render_stick(
             col = pal["series"][0] if (tau is not None and s_idx == 0 and above_tau) else (
                 pal["muted"] if (tau is not None and s_idx == 0 and not above_tau) else pal["series"][s_idx % len(pal["series"])]
             )
-            cr.save()
-            cr.set_source_rgb(*col)
-            cr.set_line_width(2.2 if (s_idx == 0 or above_tau) else 1.6)
-            cr.move_to(xk, y_base)
-            cr.line_to(xk, y_i)
-            cr.stroke()
-            cr.restore()
-            _draw_marker(cr, xk, y_i, 4.4 if above_tau else 3.8, s_idx, col, pal["plate"])
+            if is_obs:
+                tone_s = ("blue" if above_tau else "slate") if (tau is not None and s_idx == 0) else s_idx
+                _draw_optical_stick_impulse(cr, xk, y_base, y_i, tone_s, highlight=(s_idx == 0 or above_tau), series_idx=s_idx)
+            else:
+                cr.save()
+                cr.set_source_rgb(*col)
+                cr.set_line_width(2.2 if (s_idx == 0 or above_tau) else 1.6)
+                cr.move_to(xk, y_base)
+                cr.line_to(xk, y_i)
+                cr.stroke()
+                cr.restore()
+                _draw_marker(cr, xk, y_i, 4.4 if above_tau else 3.8, s_idx, col, pal["plate"])
             if s_idx == 0 and value_mode != "hide" and n <= 16:
-                lbl_y = max(py0 + 11.0, y_i - 8.0) if v >= base_val else min(py0 + ph - 4.0, y_i + 12.0)
-                _text(cr, f"{v:.2g}", xk, lbl_y, size=8.4 * font_scale, color=pal["ink"], align="center", mono=True)
+                v_str = _fmt_val(v, str(s.get("unit") or ""), value_mode, total=max(1.0, abs(y_max)))
+                lbl_y = max(py0 - 7.0, y_i - 12.5) if v >= base_val else min(py0 + ph - 4.0, y_i + 13.0)
+                _text(cr, v_str, xk, lbl_y, size=8.6 * font_scale, bold=is_obs, color=pal["ink"], align="center", mono=True)
             hit_regions.append(
                 {
                     "kind": "point",
@@ -6227,25 +6472,60 @@ def _render_text_only(
         for cat in list(dataset.get("categories") or [])[:6]:
             lines.append(str(cat))
 
-    pad_in = 14.0
-    cx = px0 + pw * 0.5
-    cr.save()
-    cr.rectangle(px0 + 4.0, py0 + 4.0, max(20.0, pw - 8.0), max(20.0, ph - 8.0))
-    cr.set_source_rgba(*pal["ink"], 0.04)
-    cr.fill_preserve()
-    cr.set_source_rgba(*pal["series"][0], 0.55)
-    cr.set_line_width(1.2)
-    cr.stroke()
-    cr.restore()
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    pad_in = 18.0 if is_obs else 14.0
+    if is_obs:
+        card_x, card_y, card_w, card_h = px0 + 6.0, py0 + 6.0, max(60.0, pw - 12.0), max(60.0, ph - 12.0)
+        _draw_glass_panel(cr, card_x, card_y, card_w, card_h, radius=12.0, accent_left="blue", border_tone="blue")
+        # Top pill & executive headline inside structured card
+        hdr_y = card_y + 26.0 * font_scale
+        _draw_pill_chip(cr, "EXECUTIVE BRIEF", card_x + 20.0, hdr_y, "blue", align="left", font_scale=font_scale * 0.85)
+        sha_s = str(dataset.get("receipt_sha384") or "")[:10]
+        if sha_s:
+            _draw_pill_chip(cr, f"SHA-384 {sha_s}", card_x + card_w - 18.0, hdr_y, "ok", align="right", font_scale=font_scale * 0.82)
+        hdr_txt = lines[0] if lines else str(dataset.get("title") or "GEM Text Brief")
+        _text(cr, _fit_text(cr, hdr_txt, max(80.0, card_w - 40.0), 15.0 * font_scale), card_x + 20.0, hdr_y + 30.0 * font_scale, size=15.0 * font_scale, bold=True, color=pal["ink"])
+        div_y = hdr_y + 44.0 * font_scale
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.10)
+        cr.set_line_width(1.0)
+        cr.move_to(card_x + 20.0, div_y)
+        cr.line_to(card_x + card_w - 20.0, div_y)
+        cr.stroke()
 
-    line_h = min(28.0 * font_scale, max(15.0, (ph - 2.0 * pad_in) / max(1, len(lines))))
-    start_y = py0 + max(pad_in + 12.0, (ph - line_h * len(lines)) * 0.5 + line_h * 0.5)
-    for idx, ln in enumerate(lines):
-        is_hdr = idx == 0
-        sz = (13.0 if is_hdr else 10.5) * font_scale
-        col = pal["ink"] if is_hdr else pal["muted"]
-        fitted = _fit_text(cr, ln, max(40.0, pw - 2.0 * pad_in - 8.0), sz)
-        _text(cr, fitted, cx, start_y + idx * line_h, size=sz, bold=is_hdr, color=col, align="center", valign="middle")
+        body_lines = lines[1:]
+        if body_lines:
+            avail_h = max(30.0, (card_y + card_h - 16.0) - (div_y + 12.0))
+            row_h = min(32.0 * font_scale, max(18.0, avail_h / max(1, len(body_lines))))
+            for idx, ln in enumerate(body_lines):
+                ry = div_y + 20.0 + idx * row_h
+                if ry > card_y + card_h - 10.0:
+                    break
+                dot_col = pal["series"][idx % len(pal["series"])]
+                cr.new_path()
+                cr.arc(card_x + 26.0, ry, 3.4, 0.0, 2.0 * math.pi)
+                cr.set_source_rgb(*dot_col)
+                cr.fill()
+                fitted = _fit_text(cr, ln, max(60.0, card_w - 58.0), 11.0 * font_scale)
+                _text(cr, fitted, card_x + 38.0, ry, size=11.0 * font_scale, color=pal["ink"], valign="middle", mono=True)
+    else:
+        cx = px0 + pw * 0.5
+        cr.save()
+        cr.rectangle(px0 + 4.0, py0 + 4.0, max(20.0, pw - 8.0), max(20.0, ph - 8.0))
+        cr.set_source_rgba(*pal["ink"], 0.04)
+        cr.fill_preserve()
+        cr.set_source_rgba(*pal["series"][0], 0.55)
+        cr.set_line_width(1.2)
+        cr.stroke()
+        cr.restore()
+
+        line_h = min(28.0 * font_scale, max(15.0, (ph - 2.0 * pad_in) / max(1, len(lines))))
+        start_y = py0 + max(pad_in + 12.0, (ph - line_h * len(lines)) * 0.5 + line_h * 0.5)
+        for idx, ln in enumerate(lines):
+            is_hdr = idx == 0
+            sz = (13.0 if is_hdr else 10.5) * font_scale
+            col = pal["ink"] if is_hdr else pal["muted"]
+            fitted = _fit_text(cr, ln, max(40.0, pw - 2.0 * pad_in - 8.0), sz)
+            _text(cr, fitted, cx, start_y + idx * line_h, size=sz, bold=is_hdr, color=col, align="center", valign="middle")
 
     hit_regions.append(
         {
@@ -6348,6 +6628,7 @@ def _render_mixed(
         slot_w = eff_w / max(1, n)
         xs_opt = [px0 + indent_px + (i + 0.5) * slot_w for i in range(n)]
 
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
     base_val = y_min if y_scale in ("log_int", "log_dec") else max(y_min, min(y_max, 0.0))
     y_zero = _project_y_px(base_val, py0, ph, y_min, y_max, y_scale=y_scale) or (py0 + ph)
 
@@ -6376,12 +6657,15 @@ def _render_mixed(
                 bx = gx0 + slot_pos * (bw + gap)
                 by = min(y_zero, y_val)
                 bh = max(1.0, abs(y_val - y_zero))
-                cr.rectangle(bx, by, bw, bh)
-                _set_series_fill(cr, pal, ci, alpha=0.88)
-                cr.fill_preserve()
-                cr.set_source_rgba(*pal["ink"], 0.65 if pal["is_litho"] else 0.28)
-                cr.set_line_width(0.85)
-                cr.stroke()
+                if is_obs:
+                    _draw_optical_vbar(cr, bx, by, bw, bh, ci, positive=(plot_v >= 0.0))
+                else:
+                    cr.rectangle(bx, by, bw, bh)
+                    _set_series_fill(cr, pal, ci, alpha=0.88)
+                    cr.fill_preserve()
+                    cr.set_source_rgba(*pal["ink"], 0.65 if pal["is_litho"] else 0.28)
+                    cr.set_line_width(0.85)
+                    cr.stroke()
                 if is_stack_base:
                     last_slot_top_val = plot_v
                 hit_regions.append(
@@ -6411,12 +6695,15 @@ def _render_mixed(
                     continue
                 by = min(y_top, y_bot)
                 bh = max(1.0, abs(y_bot - y_top))
-                cr.rectangle(last_slot_bx, by, bw, bh)
-                _set_series_fill(cr, pal, ci, alpha=0.90)
-                cr.fill_preserve()
-                cr.set_source_rgba(*pal["ink"], 0.65 if pal["is_litho"] else 0.28)
-                cr.set_line_width(0.85)
-                cr.stroke()
+                if is_obs:
+                    _draw_optical_vbar(cr, last_slot_bx, by, bw, bh, ci, positive=True)
+                else:
+                    cr.rectangle(last_slot_bx, by, bw, bh)
+                    _set_series_fill(cr, pal, ci, alpha=0.90)
+                    cr.fill_preserve()
+                    cr.set_source_rgba(*pal["ink"], 0.65 if pal["is_litho"] else 0.28)
+                    cr.set_line_width(0.85)
+                    cr.stroke()
                 hit_regions.append(
                     {
                         "kind": "rect",
@@ -6446,55 +6733,70 @@ def _render_mixed(
             pts_opt.append(None if y_i is None else (float(xs_opt[i]), y_i, v))
 
         if ct == "line":
-            cr.save()
-            cr.set_source_rgb(*col)
-            cr.set_line_width(2.0)
-            pen_down = False
-            for pt in pts_opt:
-                if pt is None:
-                    pen_down = False
-                    continue
-                if not pen_down:
-                    cr.move_to(pt[0], pt[1])
-                    pen_down = True
-                else:
-                    cr.line_to(pt[0], pt[1])
-            cr.stroke()
-            cr.restore()
+            if is_obs:
+                _draw_optical_line_series(cr, [None if p is None else (p[0], p[1]) for p in pts_opt], ci, line_width=2.4)
+            else:
+                cr.save()
+                cr.set_source_rgb(*col)
+                cr.set_line_width(2.0)
+                pen_down = False
+                for pt in pts_opt:
+                    if pt is None:
+                        pen_down = False
+                        continue
+                    if not pen_down:
+                        cr.move_to(pt[0], pt[1])
+                        pen_down = True
+                    else:
+                        cr.line_to(pt[0], pt[1])
+                cr.stroke()
+                cr.restore()
         elif ct == "step":
-            cr.save()
-            cr.set_source_rgb(*col)
-            cr.set_line_width(2.0)
-            prev_xy: tuple[float, float] | None = None
-            for pt in pts_opt:
-                if pt is None:
-                    prev_xy = None
-                    continue
-                if prev_xy is None:
-                    cr.move_to(pt[0], pt[1])
-                else:
-                    cr.line_to(pt[0], prev_xy[1])
-                    cr.line_to(pt[0], pt[1])
-                prev_xy = (pt[0], pt[1])
-            cr.stroke()
-            cr.restore()
+            if is_obs:
+                _draw_optical_line_series(cr, [None if p is None else (p[0], p[1]) for p in pts_opt], ci, line_width=2.2, step_mode=True)
+            else:
+                cr.save()
+                cr.set_source_rgb(*col)
+                cr.set_line_width(2.0)
+                prev_xy: tuple[float, float] | None = None
+                for pt in pts_opt:
+                    if pt is None:
+                        prev_xy = None
+                        continue
+                    if prev_xy is None:
+                        cr.move_to(pt[0], pt[1])
+                    else:
+                        cr.line_to(pt[0], prev_xy[1])
+                        cr.line_to(pt[0], pt[1])
+                    prev_xy = (pt[0], pt[1])
+                cr.stroke()
+                cr.restore()
         elif ct == "stick":
-            cr.save()
-            cr.set_source_rgb(*col)
-            cr.set_line_width(2.0)
-            for pt in pts_opt:
-                if pt is None:
-                    continue
-                cr.move_to(pt[0], y_zero)
-                cr.line_to(pt[0], pt[1])
-            cr.stroke()
-            cr.restore()
+            if is_obs:
+                for pt in pts_opt:
+                    if pt is not None:
+                        _draw_optical_stick_impulse(cr, pt[0], y_zero, pt[1], ci, highlight=True, series_idx=ci)
+            else:
+                cr.save()
+                cr.set_source_rgb(*col)
+                cr.set_line_width(2.0)
+                for pt in pts_opt:
+                    if pt is None:
+                        continue
+                    cr.move_to(pt[0], y_zero)
+                    cr.line_to(pt[0], pt[1])
+                cr.stroke()
+                cr.restore()
 
         for i, pt in enumerate(pts_opt):
             if pt is None:
                 continue
             xk, yk, v = pt
-            _draw_marker(cr, xk, yk, 4.6 if ct == "scatter" else 3.8, ci, col, pal["plate"])
+            if is_obs:
+                if ct != "stick":
+                    _draw_optical_node(cr, xk, yk, 5.0 if ct == "scatter" else 4.2, ci, ci, halo=(ct == "scatter"))
+            else:
+                _draw_marker(cr, xk, yk, 4.6 if ct == "scatter" else 3.8, ci, col, pal["plate"])
             hit_regions.append(
                 {
                     "kind": "point",
@@ -6558,6 +6860,8 @@ def _render_map(
 
     ramp = pal["map_ramp"]
     litho_hatches = ("stipple", "horiz", "diag_back", "diag_fwd", "solid")
+    obs_band_tones = ("pink", "pink", "violet", "blue", "ok")
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
     value_mode = str(opts.get("value_mode") or "actual")
     enhanced_3d = bool(opts.get("enhanced_3d", False))
     map_mode = str(opts.get("map_range_mode") or "auto_5band")
@@ -6578,72 +6882,86 @@ def _render_map(
         rh = max(24.0, nh * map_h - gap)
         val = rec.get("value")
 
-        # Soft 3D elevation drop shadow when Enhanced 3D is active
-        if enhanced_3d:
-            cr.rectangle(rx + 4.0, ry + 4.0, rw, rh)
-            cr.set_source_rgba(*pal["ink"], 0.20)
-            cr.fill()
-
-        # Chamfered territory plate
-        ch = min(10.0, rw * 0.10, rh * 0.12)
-        cr.new_sub_path()
-        cr.move_to(rx + ch, ry)
-        cr.line_to(rx + rw - ch, ry)
-        cr.line_to(rx + rw, ry + ch)
-        cr.line_to(rx + rw, ry + rh - ch)
-        cr.line_to(rx + rw - ch, ry + rh)
-        cr.line_to(rx + ch, ry + rh)
-        cr.line_to(rx, ry + rh - ch)
-        cr.line_to(rx, ry + ch)
-        cr.close_path()
-
-        if val is None:
-            pat = _make_hatch_pattern("stipple", pal["muted"], pal["plate"], alpha=0.85)
-            cr.set_source(pat if pat is not None else cairo.SolidPattern(*pal["plate"]))
-            text_col = pal["muted"]
-        else:
-            band = max(0, min(4, int(5.0 * (float(val) - r_lo) / max(1e-6, r_span))))
-            col = ramp[band]
-            if pal["is_litho"]:
-                pat = _make_hatch_pattern(litho_hatches[band], col, pal["plate"], alpha=0.95)
-                if pat is not None:
-                    cr.set_source(pat)
-                else:
-                    cr.set_source_rgb(*col)
-                text_col = (0.98, 0.99, 1.0) if band == 4 else pal["ink"]
+        if is_obs:
+            if val is None:
+                _draw_optical_map_tile(cr, rx, ry, rw, rh, "slate", band_frac=0.0, has_data=False)
+                text_col = pal["muted"]
+                val_col = pal["muted"]
             else:
-                cr.set_source_rgba(col[0], col[1], col[2], 0.88)
-                text_col = (0.98, 0.99, 1.0)
+                band = max(0, min(4, int(5.0 * (float(val) - r_lo) / max(1e-6, r_span))))
+                btone = obs_band_tones[band]
+                _draw_optical_map_tile(cr, rx, ry, rw, rh, btone, band_frac=(band + 1) / 5.0, has_data=True)
+                text_col = pal["ink"]
+                val_col = _resolve_optical_tone(btone)["text"]
+        else:
+            # Soft 3D elevation drop shadow when Enhanced 3D is active
+            if enhanced_3d:
+                cr.rectangle(rx + 4.0, ry + 4.0, rw, rh)
+                cr.set_source_rgba(*pal["ink"], 0.20)
+                cr.fill()
 
-        cr.fill_preserve()
-        cr.set_source_rgba(*pal["ink"], 0.72 if pal["is_litho"] else 0.35)
-        cr.set_line_width(1.2)
-        cr.stroke()
+            # Chamfered territory plate
+            ch = min(10.0, rw * 0.10, rh * 0.12)
+            cr.new_sub_path()
+            cr.move_to(rx + ch, ry)
+            cr.line_to(rx + rw - ch, ry)
+            cr.line_to(rx + rw, ry + ch)
+            cr.line_to(rx + rw, ry + rh - ch)
+            cr.line_to(rx + rw - ch, ry + rh)
+            cr.line_to(rx + ch, ry + rh)
+            cr.line_to(rx, ry + rh - ch)
+            cr.line_to(rx, ry + ch)
+            cr.close_path()
+
+            if val is None:
+                pat = _make_hatch_pattern("stipple", pal["muted"], pal["plate"], alpha=0.85)
+                cr.set_source(pat if pat is not None else cairo.SolidPattern(*pal["plate"]))
+                text_col = pal["muted"]
+                val_col = pal["muted"]
+            else:
+                band = max(0, min(4, int(5.0 * (float(val) - r_lo) / max(1e-6, r_span))))
+                col = ramp[band]
+                if pal["is_litho"]:
+                    pat = _make_hatch_pattern(litho_hatches[band], col, pal["plate"], alpha=0.95)
+                    if pat is not None:
+                        cr.set_source(pat)
+                    else:
+                        cr.set_source_rgb(*col)
+                    text_col = (0.98, 0.99, 1.0) if band == 4 else pal["ink"]
+                else:
+                    cr.set_source_rgba(col[0], col[1], col[2], 0.88)
+                    text_col = (0.98, 0.99, 1.0)
+                val_col = text_col
+
+            cr.fill_preserve()
+            cr.set_source_rgba(*pal["ink"], 0.72 if pal["is_litho"] else 0.35)
+            cr.set_line_width(1.2)
+            cr.stroke()
 
         # Crisp region title, model count, and live metric (backing card on stippled No-Graded tiles)
         cx = rx + rw * 0.5
         cy = ry + rh * 0.5
-        if val is None:
+        if val is None and not is_obs:
             pw_b = min(rw - 12.0, 118.0)
             ph_b = min(rh - 10.0, 44.0)
             cr.rectangle(cx - pw_b * 0.5, cy - ph_b * 0.5, pw_b, ph_b)
             cr.set_source_rgba(*pal["plate"], 0.92)
             cr.fill()
-        _text(cr, _fit_text(cr, fam, max(24.0, rw - 10.0), 10.5 * font_scale), cx, cy - 12.0 * font_scale, size=10.5 * font_scale, bold=True, color=text_col, align="center", valign="middle")
+        _text(cr, _fit_text(cr, fam, max(24.0, rw - 14.0), 10.8 * font_scale), cx, cy - 14.0 * font_scale, size=10.8 * font_scale, bold=True, color=text_col, align="center", valign="middle")
         if val is not None:
             v_str = f"{float(val):.1f}%" if value_mode != "hide" else ""
             if v_str:
-                _text(cr, v_str, cx, cy + 5.0 * font_scale, size=13.0 * font_scale, bold=True, color=text_col, align="center", valign="middle", mono=True)
-            sub = f"{rec['model_count']}m | n={rec['graded']}"
+                _text(cr, v_str, cx, cy + 4.0 * font_scale, size=(15.5 if is_obs else 13.0) * font_scale, bold=True, color=val_col, align="center", valign="middle", mono=True)
+            sub = f"{rec['model_count']}m · n={rec['graded']}" if is_obs else f"{rec['model_count']}m | n={rec['graded']}"
             if rec.get("phi4_pct") is not None and rh >= 74.0 and rw >= 145.0:
-                sub += f" | Phi4 {rec['phi4_pct']:.0f}%"
-            sub_fit = _fit_text(cr, sub, max(24.0, rw - 10.0), 8.4 * font_scale)
-            _text(cr, sub_fit, cx, cy + 21.0 * font_scale, size=8.4 * font_scale, color=text_col, alpha=0.88, align="center", valign="middle", mono=True)
+                sub += f" · Phi4 {rec['phi4_pct']:.0f}%" if is_obs else f" | Phi4 {rec['phi4_pct']:.0f}%"
+            sub_fit = _fit_text(cr, sub, max(24.0, rw - 14.0), 8.4 * font_scale)
+            _text(cr, sub_fit, cx, cy + 22.0 * font_scale, size=8.4 * font_scale, color=pal["muted"] if is_obs else text_col, alpha=0.92, align="center", valign="middle", mono=True)
             detail = f"Acc {float(val):.1f}% | {rec['correct']}/{rec['graded']} | {rec['model_count']} models ({', '.join(rec.get('models', [])[:3])})"
         else:
-            cnt_txt = f"{rec['n']} ungraded" if rec.get("n", 0) > 0 else "No probes"
-            cnt_fit = _fit_text(cr, cnt_txt, max(24.0, rw - 10.0), 8.8 * font_scale)
-            _text(cr, cnt_fit, cx, cy + 6.0 * font_scale, size=8.8 * font_scale, color=text_col, align="center", valign="middle", mono=True)
+            cnt_txt = f"{rec['n']} ungraded" if rec.get("n", 0) > 0 else "Standby · No probes"
+            cnt_fit = _fit_text(cr, cnt_txt, max(24.0, rw - 14.0), 8.6 * font_scale)
+            _text(cr, cnt_fit, cx, cy + 6.0 * font_scale, size=8.6 * font_scale, color=text_col, align="center", valign="middle", mono=True)
             detail = f"{rec.get('model_count', 0)} models | {rec.get('n', 0)} ungraded events"
 
         hit_regions.append(
@@ -6657,36 +6975,58 @@ def _render_map(
 
     # Vertical 5-Range Statistical Scale Bar (right side)
     kx = px0 + map_w + 18.0
-    scale_hdr = "Auto 5-Band" if (map_mode == "auto_5band" and r_span < 99.9) else "Accuracy Scale"
-    _text(cr, scale_hdr, kx, py0 + 12.0, size=9.6 * font_scale, bold=True, color=pal["ink"])
+    scale_hdr = "AUTO 5-BAND" if (is_obs and map_mode == "auto_5band" and r_span < 99.9) else ("ACCURACY SCALE" if is_obs else ("Auto 5-Band" if (map_mode == "auto_5band" and r_span < 99.9) else "Accuracy Scale"))
+    _text(cr, scale_hdr, kx, py0 + 12.0, size=9.0 * font_scale, bold=True, color=pal["muted"] if is_obs else pal["ink"], mono=is_obs)
     ranges = tuple(f"{band_edges[4 - k]:.0f} - {band_edges[5 - k]:.0f}%" for k in range(5))
     box_h = min(30.0, (ph - 58.0) / 6.0)
     for k in range(5):
         band = 4 - k
-        by = py0 + 24.0 + k * (box_h + 4.0)
-        cr.rectangle(kx, by, 20.0, box_h)
-        col = ramp[band]
-        if pal["is_litho"]:
-            pat = _make_hatch_pattern(litho_hatches[band], col, pal["plate"], alpha=0.95)
-            cr.set_source(pat if pat is not None else cairo.SolidPattern(*col))
+        by = py0 + 24.0 + k * (box_h + 5.0)
+        if is_obs:
+            _optical_rrect(cr, kx, by, 18.0, box_h, 4.0)
+            bt = _resolve_optical_tone(obs_band_tones[band])
+            sg = cairo.LinearGradient(kx, by, kx + 18.0, by)
+            sg.add_color_stop_rgba(0.0, *bt["dark"], 0.80)
+            sg.add_color_stop_rgba(1.0, *bt["bright"], 0.96)
+            cr.set_source(sg)
+            cr.fill_preserve()
+            cr.set_source_rgba(*bt["bright"], 0.65)
+            cr.set_line_width(0.9)
+            cr.stroke()
         else:
-            cr.set_source_rgba(col[0], col[1], col[2], 0.90)
-        cr.fill_preserve()
-        cr.set_source_rgba(*pal["ink"], 0.65)
-        cr.set_line_width(0.9)
-        cr.stroke()
-        _text(cr, ranges[k], kx + 26.0, by + box_h * 0.5, size=9.0 * font_scale, color=pal["ink"], valign="middle", mono=True)
+            cr.rectangle(kx, by, 20.0, box_h)
+            col = ramp[band]
+            if pal["is_litho"]:
+                pat = _make_hatch_pattern(litho_hatches[band], col, pal["plate"], alpha=0.95)
+                cr.set_source(pat if pat is not None else cairo.SolidPattern(*col))
+            else:
+                cr.set_source_rgba(col[0], col[1], col[2], 0.90)
+            cr.fill_preserve()
+            cr.set_source_rgba(*pal["ink"], 0.65)
+            cr.set_line_width(0.9)
+            cr.stroke()
+        _text(cr, ranges[k], kx + 25.0, by + box_h * 0.5, size=8.8 * font_scale, color=pal["ink"], valign="middle", mono=True)
 
     # No-Data swatch at bottom of key
-    nd_y = py0 + 24.0 + 5 * (box_h + 4.0) + 4.0
-    cr.rectangle(kx, nd_y, 20.0, box_h * 0.85)
-    pat_nd = _make_hatch_pattern("stipple", pal["muted"], pal["plate"], alpha=0.85)
-    cr.set_source(pat_nd if pat_nd is not None else cairo.SolidPattern(*pal["plate"]))
-    cr.fill_preserve()
-    cr.set_source_rgba(*pal["ink"], 0.50)
-    cr.set_line_width(0.8)
-    cr.stroke()
-    _text(cr, "No Graded", kx + 26.0, nd_y + box_h * 0.42, size=8.8 * font_scale, color=pal["muted"], valign="middle", mono=True)
+    nd_y = py0 + 24.0 + 5 * (box_h + 5.0) + 4.0
+    if is_obs:
+        _optical_rrect(cr, kx, nd_y, 18.0, box_h * 0.85, 4.0)
+        cr.set_source_rgba(0.047, 0.063, 0.098, 0.80)
+        cr.fill_preserve()
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.22)
+        cr.set_line_width(0.9)
+        cr.set_dash([3.0, 2.0])
+        cr.stroke()
+        cr.set_dash([])
+    else:
+        cr.rectangle(kx, nd_y, 20.0, box_h * 0.85)
+        pat_nd = _make_hatch_pattern("stipple", pal["muted"], pal["plate"], alpha=0.85)
+        cr.set_source(pat_nd if pat_nd is not None else cairo.SolidPattern(*pal["plate"]))
+        cr.fill_preserve()
+        cr.set_source_rgba(*pal["ink"], 0.50)
+        cr.set_line_width(0.8)
+        cr.stroke()
+    _text(cr, "No Graded", kx + 25.0, nd_y + box_h * 0.42, size=8.6 * font_scale, color=pal["muted"], valign="middle", mono=True)
 
 
 # ---------------------------------------------------------------------------
@@ -7140,10 +7480,10 @@ class GemGraphGalleryView:
         self.dataset_combo.connect("changed", self._on_dataset_changed)
         bar.pack_start(self.dataset_combo, False, False, 0)
 
-        self.plates_btn = Gtk.Button(label="Plates ▾")
+        self.plates_btn = Gtk.Button(label="Uniform Catalog ▾")
         self.plates_btn.set_can_focus(False)
         self.plates_btn.get_style_context().add_class("gem-gg-btn")
-        self.plates_btn.set_tooltip_text("Load any uniform Nuclide Research Tomography Plate or Sweep directly in Native Graphs")
+        self.plates_btn.set_tooltip_text("Load any uniform Nuclide Research Plate, Sweep, or Dashboard Diagnostic view, or export the full SHA-384 bundle")
         self.plates_btn.connect("clicked", lambda *_: self._open_plates_popover())
         bar.pack_start(self.plates_btn, False, False, 0)
 
@@ -7357,30 +7697,54 @@ class GemGraphGalleryView:
         self._sync_controls()
         self.canvas.queue_draw()
 
+    def export_uniform_bundle(self, out_dir: Path | None = None) -> dict[str, Any]:
+        """Export all uniform plates, sweeps, and live telemetry lenses at 2x Retina with SHA-384 MANIFEST.json."""
+        sid = (self._session_id or "live").replace("/", "_")
+        dest = out_dir or (Path.home() / ".local" / "share" / "gem-exports" / f"uniform_graphs_{sid}")
+        manifest = export_uniform_graphs_bundle(
+            dest,
+            self._events,
+            live_hud=self._live_hud,
+            session_id=self._session_id or "live",
+            scale=2,
+        )
+        self.readout_lbl.set_text(
+            f"Exported {manifest['count']} uniform 2x Retina PNGs -> {dest}  |  MANIFEST SHA-384: {manifest['manifest_sha384'][:16]}"
+        )
+        return manifest
+
     def _open_plates_popover(self) -> None:
-        """Open popover listing all 6 Tomography Plates & 3 Sweeps backed by the live session."""
+        """Open popover listing all Tomography Plates, Sweeps, Dashboard Diagnostics, & SHA-384 bundle export."""
         from .gem_tomography_engine import build_tomography_snapshot, get_architecture_atlas
 
         Gtk = self._Gtk
         pop = Gtk.Popover.new(self.plates_btn)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         box.set_border_width(10)
 
-        hdr = Gtk.Label(label="Uniform Tomography Plates & Sweeps (Native Graphs)", xalign=0)
+        hdr = Gtk.Label(label="Uniform Native Graphs Catalog (Nuclide Optical Studio)", xalign=0)
         hdr.get_style_context().add_class("gem-os-app-label")
         box.pack_start(hdr, False, False, 2)
 
-        btn_live = Gtk.Button(label="<- Return to Live Telemetry Lens")
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        btn_live = Gtk.Button(label="<- Live Telemetry Lens")
         btn_live.set_can_focus(False)
         btn_live.get_style_context().add_class("gem-gg-btn")
         btn_live.connect("clicked", lambda _b, p=pop: (p.popdown(), self.clear_uniform_dataset()))
-        box.pack_start(btn_live, False, False, 2)
+        btn_bundle = Gtk.Button(label="Export All (SHA-384)")
+        btn_bundle.set_can_focus(False)
+        btn_bundle.get_style_context().add_class("gem-gg-btn")
+        btn_bundle.get_style_context().add_class("gem-gg-btn-active")
+        btn_bundle.connect("clicked", lambda _b, p=pop: (p.popdown(), self.export_uniform_bundle()))
+        top_row.pack_start(btn_live, True, True, 0)
+        top_row.pack_end(btn_bundle, False, False, 0)
+        box.pack_start(top_row, False, False, 3)
 
         snap = build_tomography_snapshot(self._events, live_hud=self._live_hud, session_id=self._session_id or "live")
         atlas = get_architecture_atlas()
 
         for pspec in TOMOGRAPHY_PLATE_SPECS:
-            b = Gtk.Button(label=f"[{pspec.category}] {pspec.title}")
+            b = Gtk.Button(label=f"[Plate · {pspec.category}] {pspec.title}")
             b.set_can_focus(False)
             b.get_style_context().add_class("gem-gg-btn")
             b.connect(
@@ -7401,6 +7765,26 @@ class GemGraphGalleryView:
                 lambda _b, sid=sspec.id, gt=sspec.graph_type, p=pop: (
                     p.popdown(),
                     self.load_uniform_dataset(collect_tomography_sweep_graph(sid, snapshot=snap), graph_type=gt),
+                ),
+            )
+            box.pack_start(b, False, False, 0)
+
+        dash_builders = {
+            "optics_simplex": lambda: collect_optics_simplex_graph(self._events, session_id=self._session_id or "live"),
+            "optics_trajectory": lambda: collect_optics_trajectory_graph(self._events, session_id=self._session_id or "live"),
+            "sunburst_outcomes": lambda: collect_sunburst_outcomes_graph(self._events, session_id=self._session_id or "live"),
+        }
+        for dspec in UNIFORM_DASHBOARD_SPECS:
+            if dspec.id not in dash_builders:
+                continue
+            b = Gtk.Button(label=f"[Diagnostics] {dspec.title}")
+            b.set_can_focus(False)
+            b.get_style_context().add_class("gem-gg-btn")
+            b.connect(
+                "clicked",
+                lambda _b, fn=dash_builders[dspec.id], gt=dspec.graph_type, p=pop: (
+                    p.popdown(),
+                    self.load_uniform_dataset(fn(), graph_type=gt),
                 ),
             )
             box.pack_start(b, False, False, 0)
@@ -7587,6 +7971,25 @@ class GemGraphGalleryView:
             self._gallery_tile_btns[gspec.id] = btn
 
         outer.pack_start(grid, False, False, 0)
+
+        ext_hdr = Gtk.Label(label="Extended Scientific Modes (Obsidian Optical)", xalign=0)
+        ext_hdr.get_style_context().add_class("gem-os-app-label")
+        outer.pack_start(ext_hdr, False, False, 2)
+        ext_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        for espec in EXTENDED_GRAPH_TYPES:
+            if espec.id in ("topology", "automaton", "epistemic_tiers", "slice_matrix"):
+                continue
+            eb = Gtk.Button(label=espec.short_label)
+            eb.set_can_focus(False)
+            eb.set_tooltip_text(espec.description)
+            sc_e = eb.get_style_context()
+            sc_e.add_class("gem-gg-btn")
+            if espec.id == opts["graph_type"]:
+                sc_e.add_class("gem-gg-btn-active")
+            eb.connect("clicked", lambda _b, gid=espec.id, p=pop: (p.popdown(), self._update_opt(graph_type=gid)))
+            ext_row.pack_start(eb, True, True, 0)
+        outer.pack_start(ext_row, False, False, 0)
+
         outer.show_all()
         pop.add(outer)
         pop.connect("closed", lambda p: (self._open_popovers.remove(p) if p in self._open_popovers else None, p.destroy()))

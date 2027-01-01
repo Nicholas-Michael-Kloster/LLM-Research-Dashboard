@@ -32,7 +32,21 @@ Live Telemetry / Tomography Snapshot / CSV-WKS-DIF Import
   (Interactive)   (/api/plate/*.png)    (PDF / PNG / .GEM)
 ```
 
-## 2. Visual Standard (Nuclide Research Obsidian Optical Studio)
+## 2. Unified Registry Across All GEM Surfaces (19 Chart Types · 18 Uniform Views)
+
+All **19 Native Graphs PyCairo renderers** (`10` classic + `5` extended scientific + `4` structured scientific plates) share the exact Obsidian Optical Studio primitives in `src/caustic/gem_graph_optical_studio.py`:
+
+- **Classic 2x5 Gallery (`10`):** `pie` (luminous radial donut + center readout), `line` (glowing aura + vertical under-fill + frosted OLS pill), `area` (translucent optical ribbons + glowing ridges), `scatter` (overconfidence danger quadrant + radial halo nodes + non-colliding OLS/labels), `vbar`, `hbar`, `line_bar`, `bar_3d` (Obsidian Optical isometric prisms), `symbol` (recessed smoked-glass ISOTYPE tracks), and `map` (frosted obsidian territory cards on the Nuclide Optical ramp).
+- **Extended Scientific Modes (`5`):** `deviation_bar` (divergent Blue/Pink optical bars + frosted baseline pill), `step` (glowing staircase + vertical under-fill), `stick` (luminous optical impulse stems + frosted `tau` pill), `text_only` (structured Executive Brief card with SHA-384 chip), and `mixed` (per-curve optical combination), plus `MultiGraphPageSpec` 1..4-Up pages.
+- **Structured Scientific Plates (`4`):** `topology`, `automaton`, `epistemic_tiers`, and `slice_matrix` (16x16 perceptual ramp heatmaps).
+- **Unified Data Collectors (`src/caustic/gem_uniform_graphs.py`):**
+  - 4 live telemetry lenses (`extract_graph_dataset`) + CSV / WKS / DIF / PRN / SDF importers
+  - 6 Model Tomography diagnostic plates (`collect_tomography_plate`) + 3 calibration sweeps (`collect_tomography_sweep_graph`)
+  - 5 Dashboard Diagnostics collectors (`collect_optics_simplex_graph`, `collect_optics_trajectory_graph`, `collect_discordance_matrix_graph`, `collect_sunburst_outcomes_graph`, `collect_logic_trace_graph`)
+  - Live Dashboard PyCairo canvases (`src/caustic/optics_canvas.py`: `render_optics`, `render_halbwachs`, `render_flip_radar`) aligned to the exact Obsidian Optical Studio grammar
+  - 1-click SHA-384 bundle exporter (`export_uniform_graphs_bundle`) generating 2x Retina PNGs + verified `MANIFEST.json`.
+
+## 3. Visual Standard (Nuclide Research Obsidian Optical Studio)
 
 All default dark-mode charts and plates rendered by Native Graphs enforce 1:1 parity with `https://www.nuclide-research.com/`:
 
@@ -42,10 +56,10 @@ All default dark-mode charts and plates rendered by Native Graphs enforce 1:1 pa
 4. **Provenance Footer:** grounded `Source:` string on left; `SHA-384 <prefix> · advisory_only=True · GEM Native Graphs` on right.
 5. **Archival Print Preservation:** `palette_mode="litho_87"` preserves Litho Hatch '87 monochrome/print output for formal paper figures without affecting default Obsidian Optical surfaces.
 
-## 3. Automated Verification Gates
+## 4. Automated Verification Gates
 
 Run the uniformity enforcement gate before every release:
 
 ```bash
-python3 -m pytest tests/test_uniform_native_graphs.py tests/test_gem_graph_gallery.py tests/test_gem_tomography_observatory.py -q
+python3 -m pytest tests/test_uniform_native_graphs.py tests/test_gem_graph_gallery.py tests/test_gem_tomography_observatory.py tests/test_28_caustic_gtk_ui.py tests/test_radar_autopsy_shootout.py -q
 ```

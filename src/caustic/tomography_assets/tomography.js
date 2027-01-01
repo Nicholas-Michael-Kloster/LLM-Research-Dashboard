@@ -2178,6 +2178,17 @@
     $('sweepFilterKind').addEventListener('change', renderSweepsTab);
     $('sweepXAxis').addEventListener('change', renderSweepsTab);
     $('btnSweepTo3d').addEventListener('click', () => switchTab('tomography3d'));
+    if ($('btnOpenGraphsStage')) {
+      $('btnOpenGraphsStage').addEventListener('click', async () => {
+        try {
+          await apiPost('/api/ui-action', {
+            action: 'open_in_graphs',
+            tau: state.tau,
+            model: state.selectedModelId || '',
+          });
+        } catch (_e) {}
+      });
+    }
     if ($('btnSweepOpenGraphs')) {
       $('btnSweepOpenGraphs').addEventListener('click', async () => {
         try {

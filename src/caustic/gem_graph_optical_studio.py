@@ -1230,3 +1230,431 @@ def render_plate_slice_matrix(
     cr.fill()
     draw_text(cr, "0.00 (Obsidian Floor)", bar_x - 8.0, bar_y + 4.0, size=8.4 * fs, color=OBS_MUTED, align="right", valign="middle", mono=True)
     draw_text(cr, "1.00 (Peak Activation / Mass)", bar_x + bar_w + 8.0, bar_y + 4.0, size=8.4 * fs, color=OPTICAL_TONES["pink"]["text"], align="left", valign="middle", mono=True)
+
+
+# ---------------------------------------------------------------------------
+# Reusable Obsidian Optical Studio Mark Primitives (All 19 Chart Types & Canvases)
+# ---------------------------------------------------------------------------
+
+
+def draw_optical_spectrum_bar(cr: cairo.Context, x: float, y: float, w: float, h: float = 3.0) -> None:
+    """Draw the signature Nuclide Research Blue -> Silver -> Pink optical spectrum hairline."""
+    cr.save()
+    spec_g = cairo.LinearGradient(x, y, x + w, y)
+    spec_g.add_color_stop_rgb(0.00, 0.114, 0.306, 0.847)   # #1D4ED8
+    spec_g.add_color_stop_rgb(0.32, 0.376, 0.647, 0.980)   # #60A5FA
+    spec_g.add_color_stop_rgba(0.50, 0.886, 0.910, 0.941, 0.82)
+    spec_g.add_color_stop_rgb(0.68, 0.957, 0.447, 0.714)   # #F472B6
+    spec_g.add_color_stop_rgb(1.00, 0.925, 0.282, 0.600)   # #EC4899
+    cr.set_source(spec_g)
+    cr.rectangle(x, y, max(1.0, w), max(1.0, h))
+    cr.fill()
+    cr.restore()
+
+
+def draw_optical_node(
+    cr: cairo.Context,
+    x: float,
+    y: float,
+    radius: float,
+    series_idx: int,
+    tone_or_idx: str | int,
+    *,
+    halo: bool = False,
+) -> None:
+    """Draw a luminous optical data node with crisp white specular rim and optional bloom."""
+    t = resolve_tone(tone_or_idx)
+    shape = series_idx % 4
+    cr.save()
+    if halo:
+        cr.new_path()
+        g = cairo.RadialGradient(x, y, radius * 0.4, x, y, radius * 3.1)
+        g.add_color_stop_rgba(0.0, *t["bright"], 0.34)
+        g.add_color_stop_rgba(1.0, *t["bright"], 0.0)
+        cr.set_source(g)
+        cr.arc(x, y, radius * 3.1, 0.0, 2.0 * math.pi)
+        cr.fill()
+    cr.new_path()
+    if shape == 0:
+        cr.arc(x, y, radius, 0.0, 2.0 * math.pi)
+    elif shape == 1:
+        cr.rectangle(x - radius * 0.86, y - radius * 0.86, radius * 1.72, radius * 1.72)
+    elif shape == 2:
+        cr.move_to(x, y - radius * 1.18)
+        cr.line_to(x + radius * 1.18, y)
+        cr.line_to(x, y + radius * 1.18)
+        cr.line_to(x - radius * 1.18, y)
+        cr.close_path()
+    else:
+        cr.move_to(x, y - radius * 1.18)
+        cr.line_to(x + radius * 1.08, y + radius * 0.94)
+        cr.line_to(x - radius * 1.08, y + radius * 0.94)
+        cr.close_path()
+    cr.set_source_rgb(*t["bright"])
+    cr.fill_preserve()
+    cr.set_source_rgba(0.985, 0.992, 1.0, 0.95)
+    cr.set_line_width(1.6)
+    cr.stroke()
+    cr.restore()
+
+
+def draw_optical_line_series(
+    cr: cairo.Context,
+    pts_opt: Sequence[tuple[float, float] | None],
+    tone_or_idx: str | int,
+    *,
+    line_width: float = 2.4,
+    fill_y_base: float | None = None,
+    fill_y_top: float | None = None,
+    fill_alpha: float = 0.22,
+    step_mode: bool = False,
+    step_tail_w: float = 0.0,
+) -> None:
+    """Draw a luminous optical polyline or staircase with outer glow aura and optional vertical under-fill."""
+    t = resolve_tone(tone_or_idx)
+    # Split into contiguous non-None segments
+    runs: list[list[tuple[float, float]]] = []
+    cur: list[tuple[float, float]] = []
+    for pt in pts_opt:
+        if pt is None:
+            if cur:
+                runs.append(cur)
+                cur = []
+        else:
+            cur.append((float(pt[0]), float(pt[1])))
+    if cur:
+        runs.append(cur)
+    if not runs:
+        return
+
+    def _trace_run(run: list[tuple[float, float]]) -> None:
+        cr.new_path()
+        cr.move_to(run[0][0], run[0][1])
+        if step_mode:
+            for idx in range(1, len(run)):
+                cr.line_to(run[idx][0], run[idx - 1][1])
+                cr.line_to(run[idx][0], run[idx][1])
+            if step_tail_w > 0.0:
+                cr.line_to(run[-1][0] + step_tail_w, run[-1][1])
+        else:
+            for xk, yk in run[1:]:
+                cr.line_to(xk, yk)
+
+    cr.save()
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    for run in runs:
+        if fill_y_base is not None and (len(run) >= 2 or (step_mode and step_tail_w > 0.0)):
+            top_y = min(p[1] for p in run) if fill_y_top is None else float(fill_y_top)
+            end_x = (run[-1][0] + step_tail_w) if (step_mode and step_tail_w > 0.0) else run[-1][0]
+            _trace_run(run)
+            cr.line_to(end_x, float(fill_y_base))
+            cr.line_to(run[0][0], float(fill_y_base))
+            cr.close_path()
+            g = cairo.LinearGradient(0.0, top_y, 0.0, float(fill_y_base))
+            g.add_color_stop_rgba(0.0, *t["bright"], fill_alpha)
+            g.add_color_stop_rgba(0.55, *t["mid"], fill_alpha * 0.42)
+            g.add_color_stop_rgba(1.0, *t["dark"], 0.01)
+            cr.set_source(g)
+            cr.fill()
+
+        if len(run) >= 2 or (step_mode and step_tail_w > 0.0):
+            # Soft ambient optical glow
+            _trace_run(run)
+            cr.set_source_rgba(*t["bright"], 0.22)
+            cr.set_line_width(line_width + 4.0)
+            cr.stroke()
+            # Core bright luminous stroke
+            _trace_run(run)
+            cr.set_source_rgb(*t["bright"])
+            cr.set_line_width(line_width)
+            cr.stroke()
+    cr.restore()
+
+
+def draw_optical_area_band(
+    cr: cairo.Context,
+    top_pts: Sequence[tuple[float, float]],
+    bot_pts: Sequence[tuple[float, float]],
+    tone_or_idx: str | int,
+    *,
+    stacked: bool = False,
+) -> None:
+    """Draw a translucent vertical-gradient optical area ribbon with luminous top ridge."""
+    if not top_pts or not bot_pts:
+        return
+    t = resolve_tone(tone_or_idx)
+    y_hi = min(p[1] for p in top_pts)
+    y_lo = max(p[1] for p in bot_pts)
+    cr.save()
+    cr.new_path()
+    cr.move_to(top_pts[0][0], top_pts[0][1])
+    for xk, yk in top_pts[1:]:
+        cr.line_to(xk, yk)
+    for xk, yk in reversed(bot_pts):
+        cr.line_to(xk, yk)
+    cr.close_path()
+
+    g = cairo.LinearGradient(0.0, y_hi, 0.0, max(y_hi + 2.0, y_lo))
+    g.add_color_stop_rgba(0.0, *t["bright"], 0.56 if stacked else 0.42)
+    g.add_color_stop_rgba(0.50, *t["mid"], 0.34 if stacked else 0.20)
+    g.add_color_stop_rgba(1.0, *t["dark"], 0.16 if stacked else 0.03)
+    cr.set_source(g)
+    cr.fill()
+
+    if len(top_pts) >= 2:
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.new_path()
+        cr.move_to(top_pts[0][0], top_pts[0][1])
+        for xk, yk in top_pts[1:]:
+            cr.line_to(xk, yk)
+        cr.set_source_rgba(*t["bright"], 0.26)
+        cr.set_line_width(5.6)
+        cr.stroke()
+
+        cr.new_path()
+        cr.move_to(top_pts[0][0], top_pts[0][1])
+        for xk, yk in top_pts[1:]:
+            cr.line_to(xk, yk)
+        cr.set_source_rgb(*t["bright"])
+        cr.set_line_width(2.2)
+        cr.stroke()
+    cr.restore()
+
+
+def draw_optical_stick_impulse(
+    cr: cairo.Context,
+    x: float,
+    y_base: float,
+    y_tip: float,
+    tone_or_idx: str | int,
+    *,
+    highlight: bool = True,
+    series_idx: int = 0,
+) -> None:
+    """Draw a glowing vertical optical impulse stem with radiant head orb."""
+    t = resolve_tone(tone_or_idx)
+    cr.save()
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    if highlight:
+        cr.new_path()
+        cr.set_source_rgba(*t["bright"], 0.22)
+        cr.set_line_width(7.0)
+        cr.move_to(x, y_base)
+        cr.line_to(x, y_tip)
+        cr.stroke()
+    g = cairo.LinearGradient(x, y_base, x, y_tip)
+    g.add_color_stop_rgba(0.0, *t["dark"], 0.55)
+    g.add_color_stop_rgba(0.60, *t["mid"], 0.92)
+    g.add_color_stop_rgba(1.0, *t["bright"], 0.99)
+    cr.new_path()
+    cr.set_source(g)
+    cr.set_line_width(2.8 if highlight else 1.8)
+    cr.move_to(x, y_base)
+    cr.line_to(x, y_tip)
+    cr.stroke()
+    cr.restore()
+    draw_optical_node(cr, x, y_tip, 4.8 if highlight else 3.8, series_idx, tone_or_idx, halo=highlight)
+
+
+def draw_optical_pie_wedge(
+    cr: cairo.Context,
+    cx: float,
+    cy: float,
+    r: float,
+    a0: float,
+    a1: float,
+    tilt: float,
+    tone_or_idx: str | int,
+    *,
+    inner_r: float = 0.0,
+) -> None:
+    """Draw a luminous radial-gradient Obsidian Optical pie/donut wedge with specular rim."""
+    t = resolve_tone(tone_or_idx)
+    cr.save()
+    cr.new_path()
+    cr.save()
+    cr.translate(cx, cy)
+    cr.scale(1.0, tilt)
+    if inner_r > 1.0:
+        cr.arc(0.0, 0.0, r, a0, a1)
+        cr.arc_negative(0.0, 0.0, inner_r, a1, a0)
+        cr.close_path()
+    else:
+        cr.move_to(0.0, 0.0)
+        cr.arc(0.0, 0.0, r, a0, a1)
+        cr.close_path()
+    rg = cairo.RadialGradient(0.0, 0.0, max(1.0, inner_r * 0.7), 0.0, 0.0, r)
+    rg.add_color_stop_rgba(0.0, *t["dark"], 0.88)
+    rg.add_color_stop_rgba(0.58, *t["mid"], 0.94)
+    rg.add_color_stop_rgba(1.0, *t["bright"], 0.98)
+    cr.set_source(rg)
+    cr.fill_preserve()
+    cr.restore()
+
+    # Crisp obsidian separator stroke
+    cr.set_source_rgb(*OBS_STAGE)
+    cr.set_line_width(2.0)
+    cr.stroke()
+
+    # Outer luminous specular rim highlight
+    cr.save()
+    cr.new_path()
+    cr.translate(cx, cy)
+    cr.scale(1.0, tilt)
+    cr.arc(0.0, 0.0, r - 0.8, a0 + 0.015, max(a0 + 0.02, a1 - 0.015))
+    cr.restore()
+    cr.set_source_rgba(*t["cap"], 0.80)
+    cr.set_line_width(1.6)
+    cr.stroke()
+    cr.restore()
+
+
+def draw_optical_3d_prism(
+    cr: cairo.Context,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    dx: float,
+    dy: float,
+    tone_or_idx: str | int,
+) -> None:
+    """Draw a sleek Obsidian Optical isometric prism (luminous gradient front, specular top, deep bevel)."""
+    h = max(2.0, float(h))
+    t = resolve_tone(tone_or_idx)
+    cr.save()
+    # Right side bevel (deep luminous gradient)
+    cr.new_path()
+    cr.move_to(x + w, y)
+    cr.line_to(x + w + dx, y - dy)
+    cr.line_to(x + w + dx, y + h - dy)
+    cr.line_to(x + w, y + h)
+    cr.close_path()
+    rg = cairo.LinearGradient(x + w, y, x + w, y + h)
+    rg.add_color_stop_rgba(0.0, *t["mid"], 0.78)
+    rg.add_color_stop_rgba(1.0, *t["dark"], 0.50)
+    cr.set_source(rg)
+    cr.fill_preserve()
+    cr.set_source_rgba(*t["bright"], 0.28)
+    cr.set_line_width(0.8)
+    cr.stroke()
+
+    # Top specular cap
+    cr.new_path()
+    cr.move_to(x, y)
+    cr.line_to(x + dx, y - dy)
+    cr.line_to(x + w + dx, y - dy)
+    cr.line_to(x + w, y)
+    cr.close_path()
+    tg = cairo.LinearGradient(x, y, x + w + dx, y - dy)
+    tg.add_color_stop_rgba(0.0, *t["bright"], 0.96)
+    tg.add_color_stop_rgba(1.0, *t["cap"], 0.92)
+    cr.set_source(tg)
+    cr.fill_preserve()
+    cr.set_source_rgba(*t["cap"], 0.70)
+    cr.set_line_width(0.85)
+    cr.stroke()
+
+    # Front luminous vertical gradient face
+    cr.new_path()
+    cr.rectangle(x, y, w, h)
+    fg = cairo.LinearGradient(x, y, x, y + h)
+    fg.add_color_stop_rgba(0.0, *t["bright"], 0.95)
+    fg.add_color_stop_rgba(0.48, *t["mid"], 0.88)
+    fg.add_color_stop_rgba(1.0, *t["dark"], 0.44)
+    cr.set_source(fg)
+    cr.fill_preserve()
+    cr.set_source_rgba(*t["bright"], 0.42)
+    cr.set_line_width(0.85)
+    cr.stroke()
+    cr.restore()
+
+
+def draw_optical_glyph_unit(
+    cr: cairo.Context,
+    x: float,
+    y: float,
+    sz: float,
+    tone_or_idx: str | int,
+) -> None:
+    """Draw a luminous Obsidian Optical ISOTYPE unit tile (crisp rounded bezel + specular cap)."""
+    t = resolve_tone(tone_or_idx)
+    cr.save()
+    rrect(cr, x + sz * 0.08, y + sz * 0.08, sz * 0.84, sz * 0.84, max(2.2, sz * 0.22))
+    g = cairo.LinearGradient(x, y, x, y + sz)
+    g.add_color_stop_rgba(0.0, *t["bright"], 0.96)
+    g.add_color_stop_rgba(0.55, *t["mid"], 0.88)
+    g.add_color_stop_rgba(1.0, *t["dark"], 0.65)
+    cr.set_source(g)
+    cr.fill_preserve()
+    cr.set_source_rgba(*t["cap"], 0.55)
+    cr.set_line_width(0.8)
+    cr.stroke()
+
+    # Inner dark optical aperture dot/bar
+    rrect(cr, x + sz * 0.28, y + sz * 0.28, sz * 0.44, sz * 0.30, max(1.0, sz * 0.08))
+    cr.set_source_rgba(*OBS_BG, 0.80)
+    cr.fill()
+    # Specular top hairline
+    cr.set_source_rgba(*t["cap"], 0.88)
+    cr.rectangle(x + sz * 0.22, y + sz * 0.13, sz * 0.56, max(1.0, sz * 0.09))
+    cr.fill()
+    cr.restore()
+
+
+def draw_optical_map_tile(
+    cr: cairo.Context,
+    rx: float,
+    ry: float,
+    rw: float,
+    rh: float,
+    tone_or_idx: str | int,
+    *,
+    band_frac: float = 0.5,
+    has_data: bool = True,
+) -> None:
+    """Draw a frosted Obsidian Optical choropleth territory card with top specular accent bar."""
+    t = resolve_tone(tone_or_idx)
+    cr.save()
+    rrect(cr, rx, ry, rw, rh, 11.0)
+    if not has_data:
+        cr.set_source_rgba(OBS_CARD[0], OBS_CARD[1], OBS_CARD[2], 0.72)
+        cr.fill_preserve()
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.10)
+        cr.set_line_width(1.0)
+        cr.set_dash([4.0, 3.0])
+        cr.stroke()
+        cr.restore()
+        return
+
+    # Frosted obsidian card tinted cleanly with the band's optical tone
+    intensity = 0.16 + 0.28 * max(0.0, min(1.0, band_frac))
+    g = cairo.LinearGradient(rx, ry, rx, ry + rh)
+    g.add_color_stop_rgba(0.0, t["mid"][0] * 0.48 + OBS_CARD[0] * 0.52, t["mid"][1] * 0.48 + OBS_CARD[1] * 0.52, t["mid"][2] * 0.48 + OBS_CARD[2] * 0.52, 0.94)
+    g.add_color_stop_rgba(1.0, t["dark"][0] * 0.55 + OBS_BG[0] * 0.45, t["dark"][1] * 0.55 + OBS_BG[1] * 0.45, t["dark"][2] * 0.55 + OBS_BG[2] * 0.45, 0.96)
+    cr.set_source(g)
+    cr.fill_preserve()
+
+    # Subtle internal optical glow
+    rg = cairo.RadialGradient(rx + rw * 0.5, ry + rh * 0.30, 4.0, rx + rw * 0.5, ry + rh * 0.45, max(rw, rh) * 0.72)
+    rg.add_color_stop_rgba(0.0, *t["bright"], intensity)
+    rg.add_color_stop_rgba(1.0, *t["dark"], 0.0)
+    cr.set_source(rg)
+    cr.fill_preserve()
+
+    cr.set_source_rgba(*t["bright"], 0.56)
+    cr.set_line_width(1.15)
+    cr.stroke()
+
+    # Clipped top optical accent rim
+    cr.save()
+    rrect(cr, rx, ry, rw, rh, 11.0)
+    cr.clip()
+    cr.set_source_rgb(*t["bright"])
+    cr.rectangle(rx, ry, rw, 3.2)
+    cr.fill()
+    cr.restore()
+    cr.restore()
+

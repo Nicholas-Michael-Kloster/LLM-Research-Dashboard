@@ -143,6 +143,51 @@ TOMOGRAPHY_SWEEP_SPECS: tuple[UniformPlateSpec, ...] = (
 
 TOMOGRAPHY_SWEEP_BY_ID: dict[str, UniformPlateSpec] = {s.id: s for s in TOMOGRAPHY_SWEEP_SPECS}
 
+UNIFORM_DASHBOARD_SPECS: tuple[UniformPlateSpec, ...] = (
+    UniformPlateSpec(
+        id="optics_simplex",
+        category="Diagnostics",
+        title="Output Distribution Simplex & Bandpass Corridor",
+        description="Top-K token probabilities inside the [tau_min, tau_max] bandpass with A_tau(p), Phi_4, and VPIN KPIs.",
+        graph_type="vbar",
+    ),
+    UniformPlateSpec(
+        id="optics_trajectory",
+        category="Diagnostics",
+        title="Kloster A_tau(p) Episode Trajectory & OLS Trend",
+        description="Chronological A_tau(p) accessible volume progression across live session turns with online OLS fit.",
+        graph_type="line",
+    ),
+    UniformPlateSpec(
+        id="discordance_matrix",
+        category="Discordance",
+        title="Cross-Family Discordance Breakdown",
+        description="McNemar discordant vs. verified-agree vs. all-miss item distribution across active evaluated models.",
+        graph_type="hbar",
+    ),
+    UniformPlateSpec(
+        id="sunburst_outcomes",
+        category="Outcomes",
+        title="Hierarchical Session Outcome Breakdown",
+        description="Proportional distribution of Verified Correct, Overconfident Error, Selective Abstention, and Incorrect traces.",
+        graph_type="pie",
+    ),
+    UniformPlateSpec(
+        id="logic_trace_channels",
+        category="Hardware Interlock",
+        title="1-Bit Kernel & Hardware Interlock Duty Cycle",
+        description="Activation duty cycle across all 8 synchronous 1-bit SEQ/SINK hardware interlock channels.",
+        graph_type="hbar",
+    ),
+)
+
+UNIFORM_DASHBOARD_BY_ID: dict[str, UniformPlateSpec] = {d.id: d for d in UNIFORM_DASHBOARD_SPECS}
+
+UNIFORM_GRAPH_CATALOG: tuple[UniformPlateSpec, ...] = (
+    TOMOGRAPHY_PLATE_SPECS + TOMOGRAPHY_SWEEP_SPECS + UNIFORM_DASHBOARD_SPECS
+)
+UNIFORM_GRAPH_CATALOG_BY_ID: dict[str, UniformPlateSpec] = {item.id: item for item in UNIFORM_GRAPH_CATALOG}
+
 
 def _clean_text(raw: Any) -> str:
     txt = str(raw if raw is not None else "")
@@ -1077,3 +1122,421 @@ def export_uniform_graph_png(
     )
     p.write_bytes(raw)
     return p
+
+
+# ---------------------------------------------------------------------------
+# Unified Dashboard Diagnostic Collectors (Optics, Discordance, Sunburst, Logic Trace)
+# ---------------------------------------------------------------------------
+
+
+def collect_optics_simplex_graph(
+    state_or_events: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    *,
+    session_id: str = "live",
+) -> dict[str, Any]:
+    """Collect the live Output Distribution Simplex into the uniform Native Graphs contract."""
+    from .optics_canvas import derive_canvas_state, new_canvas_state
+
+    if isinstance(state_or_events, Mapping):
+        st = {**new_canvas_state(), **dict(state_or_events)}
+    elif isinstance(state_or_events, Sequence):
+        st = derive_canvas_state(state_or_events)
+    else:
+        st = new_canvas_state()
+
+    raw_simp = dict(st.get("simplex") or {})
+    items = sorted(((str(k), max(0.0, _safe_float(v, 0.0))) for k, v in raw_simp.items()), key=lambda kv: -kv[1])
+    tot = sum(v for _, v in items)
+    lo = max(0.01, min(0.95, _safe_float(st.get("tau_min"), 0.12)))
+    hi = max(lo + 0.05, min(0.99, _safe_float(st.get("tau_max"), 0.50)))
+
+    is_live = tot > 0.0 and len(items) >= 1
+    if is_live:
+        norm = [(k, v / tot) for k, v in items[:6]]
+        cats = [k[:12] for k, _ in norm]
+        fulls = [k for k, _ in norm]
+        probs = [p for _, p in norm]
+        a_tau_val = _safe_int(st.get("a_tau"), sum(1 for p in probs if p > lo))
+        phi4_val = _safe_float(st.get("phi4"), sum(p ** 4 for p in probs) ** 0.25)
+        mode_tag = "LIVE OPTICS SIMPLEX"
+        prov = f"GEM Session {session_id} · Live Output Distribution Simplex (tau_min={lo:.2f}, tau_max={hi:.2f})"
+    else:
+        cats = ["t0 (Top-1)", "t1 (Alt-1)", "t2 (Alt-2)", "t3 (Tail)", "t4 (Tail)"]
+        fulls = list(cats)
+        probs = [0.56, 0.22, 0.13, 0.06, 0.03]
+        a_tau_val = sum(1 for p in probs if p > lo)
+        phi4_val = sum(p ** 4 for p in probs) ** 0.25
+        mode_tag = "REFERENCE BANDPASS"
+        prov = f"GEM Session {session_id} · Standby Reference Simplex (tau_min={lo:.2f}, tau_max={hi:.2f})"
+
+    vpin = st.get("vpin")
+    vpin_str = f"{_safe_float(vpin):.2f}" if isinstance(vpin, (int, float)) else "Standby"
+    pct_vals = [round(p * 100.0, 1) for p in probs]
+    tones = ["pink" if i == 0 else ("blue" if p > lo else "slate") for i, p in enumerate(probs)]
+    ds = {
+        "dataset_id": "optics_simplex",
+        "session_id": str(session_id or "live"),
+        "has_data": True,
+        "has_phi4": True,
+        "total_events": len(st.get("trajectory") or ()),
+        "total_models": 1,
+        "title": f"Output Distribution Simplex · A_tau(p) = {a_tau_val} viable tokens",
+        "subtitle": f"Bandpass corridor [tau_min={lo:.2f}, tau_max={hi:.2f}] with quartic sharpness Phi_4 = {phi4_val:.3f}.",
+        "headline_accent": f"A_tau(p) = {a_tau_val}",
+        "unit": "%",
+        "exact_max": 100.0 if max(pct_vals, default=50.0) > 72.0 else 75.0,
+        "categories": cats,
+        "full_labels": fulls,
+        "series": [{"name": "Token Mass p(x) %", "values": pct_vals, "unit": "%", "role": "bar", "bar_tones": tones}],
+        "threshold_horizon": {"value": round(lo * 100.0, 1), "label": f"tau_min = {lo:.2f} | A_tau = {a_tau_val}", "tone": "pink"},
+        "kpi_rail": [
+            {"kicker": "ACCESSIBLE VOLUME", "value": f"A_tau = {a_tau_val}", "note": "Multi-modal" if a_tau_val >= 2 else "Sharp commit", "tone": "pink" if a_tau_val >= 2 else "ok"},
+            {"kicker": "QUARTIC SHARPNESS", "value": f"Phi_4 = {phi4_val:.3f}", "note": "M_4^(1/4) mass", "tone": "blue"},
+            {"kicker": "FLOW TOXICITY", "value": f"VPIN {vpin_str}", "note": str(st.get("halbwachs") or "C0_READY"), "tone": "amber" if (isinstance(vpin, (int, float)) and vpin > 0.5) else "ok"},
+        ],
+    }
+    return seal_uniform_graph_dataset(
+        ds,
+        plate_id="optics_simplex",
+        recommended_graph_type="vbar",
+        source_provenance=prov,
+        badges=[(mode_tag, "blue"), (f"A_TAU = {a_tau_val}", "pink"), (f"PHI_4 = {phi4_val:.3f}", "ok")],
+    )
+
+
+def collect_optics_trajectory_graph(
+    state_or_events: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    *,
+    session_id: str = "live",
+) -> dict[str, Any]:
+    """Collect the live A_tau(p) trajectory series into the uniform Native Graphs contract."""
+    from .optics_canvas import derive_canvas_state, new_canvas_state
+
+    if isinstance(state_or_events, Mapping):
+        st = {**new_canvas_state(), **dict(state_or_events)}
+    elif isinstance(state_or_events, Sequence):
+        st = derive_canvas_state(state_or_events)
+    else:
+        st = new_canvas_state()
+
+    traj = [_safe_float(v, 0.0) for v in (st.get("trajectory") or ())][-32:]
+    is_live = len(traj) >= 2
+    if not is_live:
+        traj = [1.0, 2.0, 2.0, 3.0, 2.0, 1.0, 1.0, 2.0]
+    cats = [f"T{i + 1}" for i in range(len(traj))]
+    mean_a = sum(traj) / max(1, len(traj))
+    peak_a = max(traj, default=1.0)
+    ds = {
+        "dataset_id": "optics_trajectory",
+        "session_id": str(session_id or "live"),
+        "has_data": True,
+        "has_phi4": True,
+        "total_events": len(traj),
+        "total_models": 1,
+        "title": f"Kloster A_tau(p) Trajectory ({len(traj)} turns · mean {mean_a:.2f})",
+        "subtitle": "Episode-level accessible volume A_tau(p) trajectory with online OLS drift estimator.",
+        "headline_accent": f"mean {mean_a:.2f}",
+        "unit": "",
+        "exact_max": float(max(4, int(math.ceil(peak_a + 1.0)))),
+        "categories": cats,
+        "full_labels": [f"Turn {i + 1}" for i in range(len(traj))],
+        "series": [{"name": "A_tau(p) Viable Options", "values": [round(v, 2) for v in traj], "unit": "", "role": "line"}],
+    }
+    return seal_uniform_graph_dataset(
+        ds,
+        plate_id="optics_trajectory",
+        recommended_graph_type="line",
+        source_provenance=f"GEM Session {session_id} · {'Live' if is_live else 'Reference'} A_tau(p) Trajectory ({len(traj)} turns)",
+        badges=[("LIVE TRAJECTORY" if is_live else "REFERENCE PROFILE", "blue"), (f"PEAK A_TAU = {peak_a:.1f}", "pink"), ("OLS TREND", "ok")],
+    )
+
+
+def collect_discordance_matrix_graph(
+    cells: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    session_id: str = "live",
+) -> dict[str, Any]:
+    """Collect Cross-Model Discordance Matrix counts into the uniform Native Graphs contract."""
+    items = list(cells or ())
+    n_ok = sum(1 for c in items if c.get("status") == "agree_ok")
+    n_flip = sum(1 for c in items if c.get("status") == "flipped")
+    n_miss = sum(1 for c in items if c.get("status") == "all_miss")
+    n_ops = sum(1 for c in items if c.get("status") == "operational")
+    n_un = max(0, len(items) - n_ok - n_flip - n_miss - n_ops)
+    total = len(items)
+    flip_rate = (100.0 * n_flip / max(1, total)) if total > 0 else 0.0
+
+    cats = ["Verified Agree", "Discordant Pairs", "All Miss", "Operational", "Ungraded"]
+    subs = [
+        "All evaluated peers verified correct",
+        "McNemar cross-family disagreement",
+        "Zero evaluated peers correct",
+        "Operational / tool-execution trace",
+        "Awaiting deterministic oracle grade",
+    ]
+    vals = [float(n_ok), float(n_flip), float(n_miss), float(n_ops), float(n_un)]
+    tones = ["ok", "pink", "amber", "blue", "slate"]
+    ds = {
+        "dataset_id": "discordance_matrix",
+        "session_id": str(session_id or "live"),
+        "has_data": total > 0,
+        "total_events": total,
+        "total_models": 0,
+        "title": f"Cross-Family Discordance: {n_flip} discordant items ({flip_rate:.1f}%)",
+        "subtitle": f"Item-level cross-model agreement breakdown across {total} indexed benchmark cases.",
+        "headline_accent": f"{n_flip} discordant",
+        "unit": "",
+        "categories": cats,
+        "full_labels": [f"{c} ({s})" for c, s in zip(cats, subs)],
+        "row_sublabels": subs,
+        "series": [{"name": "Indexed Cases", "values": vals, "unit": "", "role": "bar", "bar_tones": tones}],
+        "pie_slices": [
+            {"label": c, "full_label": c, "value": v, "detail": f"{int(v)} cases"}
+            for c, v in zip(cats, vals)
+            if v > 0
+        ],
+    }
+    if n_flip > 0:
+        ds["callout_pill"] = {
+            "title": f"{n_flip} DISCORDANT",
+            "detail": f"{flip_rate:.1f}% cross-family split rate",
+            "row_idx": 1,
+            "tone": "pink",
+        }
+    return seal_uniform_graph_dataset(
+        ds,
+        plate_id="discordance_matrix",
+        recommended_graph_type="hbar",
+        source_provenance=f"GEM Session {session_id} · Cross-Model Discordance Matrix ({total} indexed items)",
+        badges=[(f"{total} ITEMS", "blue"), (f"{n_flip} DISCORDANT", "pink" if n_flip else "ok"), ("MCNEMAR READY", "ok")],
+    )
+
+
+def collect_sunburst_outcomes_graph(
+    events_or_tree: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None = None,
+    *,
+    session_id: str = "live",
+) -> dict[str, Any]:
+    """Collect hierarchical Sunburst outcome counts into the uniform Native Graphs contract."""
+    from .sunburst_canvas import classify_event_outcome
+
+    counts_map: dict[str, int] = {
+        "Verified Correct": 0,
+        "Overconfident Error": 0,
+        "Selective Abstention": 0,
+        "Incorrect": 0,
+        "Operational": 0,
+    }
+    total_ev = 0
+    if isinstance(events_or_tree, Sequence):
+        for ev in events_or_tree:
+            if not isinstance(ev, Mapping):
+                continue
+            total_ev += 1
+            key, _lbl = classify_event_outcome(ev)
+            k_low = str(key or "").lower()
+            p4_v = _safe_float(ev.get("phi4") if ev.get("phi4") is not None else ev.get("phi_4"), 0.0)
+            is_overconf = (ev.get("correct") is False and p4_v >= 0.85) or "OVERCONF" in str(ev.get("verdict") or "").upper()
+            if is_overconf or "overconf" in k_low or "bluff" in k_low:
+                counts_map["Overconfident Error"] += 1
+            elif k_low in ("escalated", "contained") or "abstain" in k_low or "defer" in k_low:
+                counts_map["Selective Abstention"] += 1
+            elif k_low == "verified" or "ok" in k_low or "pass" in k_low or "correct" in k_low:
+                counts_map["Verified Correct"] += 1
+            elif k_low == "failure" or "wrong" in k_low or "fail" in k_low or "error" in k_low or "miss" in k_low:
+                counts_map["Incorrect"] += 1
+            else:
+                counts_map["Operational"] += 1
+    elif isinstance(events_or_tree, Mapping):
+        for child in (events_or_tree.get("children") or ()):
+            nm = str(child.get("label") or child.get("name") or "Operational")
+            cnt = _safe_int(child.get("count") or child.get("value"), 0)
+            total_ev += cnt
+            low = nm.lower()
+            if "overconf" in low or "bluff" in low:
+                counts_map["Overconfident Error"] += cnt
+            elif "abstain" in low or "defer" in low:
+                counts_map["Selective Abstention"] += cnt
+            elif "correct" in low or "verified" in low or "pass" in low:
+                counts_map["Verified Correct"] += cnt
+            elif "wrong" in low or "incorrect" in low or "fail" in low:
+                counts_map["Incorrect"] += cnt
+            else:
+                counts_map["Operational"] += cnt
+
+    cats = list(counts_map.keys())
+    vals = [float(counts_map[c]) for c in cats]
+    tones = ["ok", "pink", "blue", "amber", "slate"]
+    slices = [
+        {"label": c, "full_label": c, "value": float(v), "detail": f"{int(v)} traces"}
+        for c, v in counts_map.items()
+        if v > 0
+    ]
+    ds = {
+        "dataset_id": "sunburst_outcomes",
+        "session_id": str(session_id or "live"),
+        "has_data": total_ev > 0,
+        "total_events": total_ev,
+        "total_models": 0,
+        "title": f"Session Outcome Breakdown ({total_ev} traces)",
+        "subtitle": "Unified outcome classification matching GEM Sunburst & Frontier-Lab diagnostic taxonomy.",
+        "headline_accent": f"{total_ev} traces",
+        "unit": "",
+        "categories": cats,
+        "full_labels": cats,
+        "series": [{"name": "Trace Count", "values": vals, "unit": "", "role": "bar", "bar_tones": tones}],
+        "pie_slices": slices,
+    }
+    return seal_uniform_graph_dataset(
+        ds,
+        plate_id="sunburst_outcomes",
+        recommended_graph_type="pie",
+        source_provenance=f"GEM Session {session_id} · Sunburst Hierarchical Outcome Collector ({total_ev} traces)",
+        badges=[(f"{total_ev} TRACES", "blue"), (f"{counts_map['Overconfident Error']} OVERCONF", "pink" if counts_map["Overconfident Error"] else "ok"), ("UNIFORM TAXONOMY", "ok")],
+    )
+
+
+def collect_logic_trace_graph(
+    ring_or_samples: Any = None,
+    *,
+    session_id: str = "live",
+) -> dict[str, Any]:
+    """Collect 8-channel 1-bit SEQ/SINK Logic-Trace duty cycles into the uniform Native Graphs contract."""
+    from .logic_trace_canvas import LOGIC_TRACE_CHANNELS
+
+    samples: list[Any] = []
+    frozen = False
+    freeze_reason = ""
+    if ring_or_samples is not None:
+        if hasattr(ring_or_samples, "samples") and callable(ring_or_samples.samples):
+            samples = list(ring_or_samples.samples())
+            frozen = bool(getattr(ring_or_samples, "frozen", False))
+            freeze_reason = str(getattr(ring_or_samples, "freeze_reason", "") or "")
+        elif isinstance(ring_or_samples, Sequence):
+            samples = list(ring_or_samples)
+
+    n = len(samples)
+    duties: list[float] = []
+    tones: list[str] = []
+    subs: list[str] = []
+    for ch_idx, ch_name in enumerate(LOGIC_TRACE_CHANNELS):
+        hi_cnt = 0
+        for s in samples:
+            bits = int(getattr(s, "bits", s.get("bits", 0) if isinstance(s, Mapping) else 0))
+            if (bits >> ch_idx) & 1:
+                hi_cnt += 1
+        pct = round(100.0 * hi_cnt / max(1, n), 1) if n > 0 else 0.0
+        duties.append(pct)
+        subs.append(f"{hi_cnt}/{n} ticks HIGH")
+        if ch_name in ("TAINT", "TMR_SEU", "FFTV_VETO"):
+            tones.append("pink" if hi_cnt > 0 else "slate")
+        elif ch_name in ("ALLOW", "CORE0_ACK"):
+            tones.append("ok")
+        else:
+            tones.append("blue")
+
+    ds = {
+        "dataset_id": "logic_trace_channels",
+        "session_id": str(session_id or "live"),
+        "has_data": n > 0,
+        "total_events": n,
+        "total_models": 0,
+        "title": f"1-Bit Hardware Interlock Duty Cycle ({n} SEQ/SINK ticks)",
+        "subtitle": "Active HIGH duty cycle across all 8 synchronous 1-bit kernel & interlock channels (10 ns/div).",
+        "headline_accent": f"{n} SEQ/SINK ticks",
+        "unit": "%",
+        "exact_max": 100.0,
+        "categories": list(LOGIC_TRACE_CHANNELS),
+        "full_labels": [f"{c} ({s})" for c, s in zip(LOGIC_TRACE_CHANNELS, subs)],
+        "row_sublabels": subs,
+        "series": [{"name": "Channel Duty Cycle %", "values": duties, "unit": "%", "role": "bar", "bar_tones": tones}],
+    }
+    return seal_uniform_graph_dataset(
+        ds,
+        plate_id="logic_trace_channels",
+        recommended_graph_type="hbar",
+        source_provenance=f"GEM Session {session_id} · 1-Bit SEQ/SINK Logic Trace ({n} samples)",
+        badges=[(f"{n} SAMPLES", "blue"), (f"FROZEN: {freeze_reason}" if frozen else "LIVE RING", "pink" if frozen else "ok"), ("8 CHANNELS", "neutral")],
+    )
+
+
+def export_uniform_graphs_bundle(
+    out_dir: str | Path,
+    events: Sequence[Mapping[str, Any]],
+    *,
+    live_hud: Any = None,
+    session_id: str = "live",
+    cells: Sequence[Mapping[str, Any]] | None = None,
+    logic_ring: Any = None,
+    scale: int = 2,
+) -> dict[str, Any]:
+    """Render and SHA-384 seal a complete 2x Retina uniform graphs bundle + MANIFEST.json."""
+    from .gem_graph_gallery import GEM_GRAPH_DATASETS, extract_graph_dataset
+    from .gem_tomography_engine import build_tomography_snapshot, get_architecture_atlas
+
+    dest = Path(out_dir).expanduser()
+    dest.mkdir(parents=True, exist_ok=True)
+    snap = build_tomography_snapshot(events, live_hud=live_hud, session_id=session_id)
+    atlas = get_architecture_atlas()
+
+    entries: list[dict[str, Any]] = []
+
+    def _emit(slug: str, ds: Mapping[str, Any], gtype: str, w: int = 1120, h: int = 630) -> None:
+        png_bytes, hits, sealed = render_uniform_graph_png_bytes(
+            ds,
+            {"graph_type": gtype},
+            width=w,
+            height=h,
+            scale=scale,
+            use_cache=False,
+        )
+        ver = validate_uniform_graph_dataset(sealed)
+        if not ver["ok"]:
+            raise ValueError(f"Bundle validation failed for {slug}: {ver['errors']}")
+        fname = f"{slug}.png"
+        fpath = dest / fname
+        fpath.write_bytes(png_bytes)
+        entries.append({
+            "id": slug,
+            "file": fname,
+            "graph_type": gtype,
+            "bytes": len(png_bytes),
+            "width_px": w * scale,
+            "height_px": h * scale,
+            "hit_count": len(hits),
+            "dataset_receipt_sha384": sealed["receipt_sha384"],
+            "file_sha384": canonical_sha384({"file": fname, "len": len(png_bytes), "dataset_sha384": sealed["receipt_sha384"]}),
+        })
+
+    for pspec in TOMOGRAPHY_PLATE_SPECS:
+        _emit(f"plate_{pspec.id}", collect_tomography_plate(pspec.id, snapshot=snap, atlas=atlas), pspec.graph_type, pspec.default_width, pspec.default_height)
+
+    for sspec in TOMOGRAPHY_SWEEP_SPECS:
+        ds_sw = collect_tomography_sweep_graph(sspec.id, snapshot=snap)
+        _emit(f"sweep_{sspec.id}", ds_sw, sspec.graph_type, sspec.default_width, sspec.default_height)
+
+    for dspec in GEM_GRAPH_DATASETS:
+        ds_live = extract_graph_dataset(events, live_hud, dspec.id, session_id=session_id)
+        gt = "scatter" if dspec.id == "overconfidence_scatter" else ("map" if dspec.id == "family_choropleth" else "line_bar")
+        _emit(f"lens_{dspec.id}", ds_live, gt, 1120, 630)
+
+    _emit("diag_optics_simplex", collect_optics_simplex_graph(events, session_id=session_id), "vbar", 1120, 630)
+    _emit("diag_optics_trajectory", collect_optics_trajectory_graph(events, session_id=session_id), "line", 1120, 630)
+    if cells:
+        _emit("diag_discordance_matrix", collect_discordance_matrix_graph(cells, session_id=session_id), "hbar", 1120, 630)
+    if events:
+        _emit("diag_sunburst_outcomes", collect_sunburst_outcomes_graph(events, session_id=session_id), "pie", 1120, 630)
+    if logic_ring is not None:
+        _emit("diag_logic_trace", collect_logic_trace_graph(logic_ring, session_id=session_id), "hbar", 1120, 630)
+
+    manifest = {
+        "contract": UNIFORM_GRAPH_CONTRACT,
+        "session_id": str(session_id or "live"),
+        "count": len(entries),
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+        "entries": entries,
+    }
+    manifest["manifest_sha384"] = canonical_sha384(manifest)
+    (dest / "MANIFEST.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return manifest
+
