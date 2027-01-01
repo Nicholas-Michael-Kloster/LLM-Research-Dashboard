@@ -424,7 +424,7 @@ class GemZoeAppView:
             crystal_n = 0
         self._layered_meta_lbl.set_text(
             f"Substrate: zoe_gem_n_l0_l4_v2 | Verified SHA-384 Crystals: {crystal_n} | "
-            "L0 Drift: 0.0 | Blind OpenAI: 91/100 (30:0 p=1.86e-9) | 1.0T Bio-Helix 1L | 100.66T THPB 6L | 48/48 SymPy B1-B48"
+            "L0 Drift: 0.0 | Blind OpenAI: 91/100 (30:0 p=1.86e-9) | 1.0T Bio-Helix 1L | 100.66T THPB 6L | 52/52 SymPy B1-B52"
         )
 
     def _append_layered_text(self, text: str) -> None:

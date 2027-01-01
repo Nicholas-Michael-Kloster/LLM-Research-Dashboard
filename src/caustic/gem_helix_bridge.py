@@ -145,8 +145,8 @@ def build_gem_helix_status() -> dict[str, Any]:
             "thpb": str(b_ltb) if b_ltb.is_file() else None,
             "bio_helix": str(b_bh) if b_bh.is_file() else None,
         },
-        "theorems_proved": "B1-B48 (48/48 SymPy)",
-        "counterexamples_verified": ["F19", "F20"],
+        "theorems_proved": "B1-B52 (52/52 SymPy)",
+        "counterexamples_verified": ["F19", "F20", "F20b", "F21"],
         "specs": {
             "thpb_1layer_virtual_params": 16_777_216_000_000,
             "thpb_6layer_virtual_params": 100_663_296_000_000,

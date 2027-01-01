@@ -31,7 +31,7 @@ def test_makefile_helix_builds_all_three_c99_engines() -> None:
     st = build_gem_helix_status()
     assert st["ok"] is True
     assert st["all_engines_ready"] is True
-    assert st["theorems_proved"] == "B1-B48 (48/48 SymPy)"
+    assert st["theorems_proved"] == "B1-B52 (52/52 SymPy)"
     assert st["constitutional"]["advisory_only"] is True
     assert st["constitutional"]["clinical_action_authorized"] is False
 

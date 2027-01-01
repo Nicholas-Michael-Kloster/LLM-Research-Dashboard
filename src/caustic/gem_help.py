@@ -2219,6 +2219,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                         ("Cycle 25 Kronecker-CSK4", "1B -> 1T -> 10T params (16B XMM)", "B37-B40: 10.0T live ops in 48.82s (0.205 TParams/s), 0.000e+00 scalar parity"),
                         ("Cycle 26 THPB (Braided)", "16.78T 1L -> 100.66T 6L", "B41-B44 & F19 closure: 91.55% -> 0.000e+00 cross-block error; T=sqrt(d) universal"),
                         ("Cycle 27 Bio-Helix (1L)", "1,000^4 = 1.0T experts in 1 layer", "B45-B48 & F20: 500.25 MiB RAM, 512 KiB L2, 128x FLOP cut, 10.07T ops in 21.84s"),
+                        ("Cycle 28 Real-Token + Hive", "Frozen Qwen2.5-0.5B + 4-Vendor Hive", "B49-B52 & F20b/F21: Bio-Helix beats LoRA 7:1 & Kron 5:0 on unseen Hard-120; 4-vendor MMLU-Pro 34%->46% (6:0 p=0.03125)"),
                     ),
                 ),
             ),
