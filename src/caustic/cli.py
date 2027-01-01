@@ -5012,6 +5012,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     st_flt.add_argument("--no-chase", action="store_true", help="Start in Inside-Canopy HMDS Visor view instead of 3D F-35X Chase view.")
     st_flt.add_argument("--tour", action="store_true", help="Start Walk & Hangout in smooth auto-yielding Cinematic Showcase Tour camera (F6 / /tour).")
+    st_flt.add_argument("--preset", default="", help="Optional initial In-Game GEM-N World Studio preset (e.g. nuclide_obsidian, midnight_obsidian, cyber_aurora, mars_citadel, alien_utopia, zerog_lounge, golden_citadel, orbital_prism).")
     st_flt.add_argument("--vtg5-report", action="store_true", help="Compute & seal VTG v5.0 4D Spacetime + GR Black Hole + STOVL Landing report and exit.")
     st_flt.add_argument("--quality", default="high", choices=["balanced", "high", "ultra", "overdrive"], help="GPU raymarch resolution & volumetric preset.")
     st_flt.add_argument("--time", default="twilight", choices=["twilight", "golden", "noon", "night"], help="Atmospheric lighting preset.")
@@ -10280,6 +10281,7 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         hud_style=str(getattr(args, "hud", "obsidian") or "obsidian"),
         f35_chase=not bool(getattr(args, "no_chase", False)),
         cinematic_tour=bool(getattr(args, "tour", False)),
+        studio_preset=str(getattr(args, "preset", "") or ""),
         enable_voice_tts=not bool(getattr(args, "no_voice_tts", False)),
         width=int(getattr(args, "width", 1600) or 1600),
         height=int(getattr(args, "height", 940) or 940),

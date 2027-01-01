@@ -4146,9 +4146,14 @@ vec3 renderF35XAirframe(vec2 p, vec3 bgCol, vec3 sunDir, vec3 envTint, float sim
             vec3 rimCol = mix(normalize(customExh + vec3(0.01)), envTint, 0.50);
             surf = baseAlb * (0.16 + 1.12 * ndl) + vec3(0.80, 0.88, 0.98) * spec * (0.30 + 0.70 * ndl) + iridF * 0.08;
             surf += rimCol * fres * 0.68 + envTint * (0.06 + 0.12 * max(0.0, -n.y));
-            // Luminous futuristic stealth dorsal chine strips
+            // Luminous futuristic stealth dorsal chine strips + Nuclide ||| dorsal optical triad formation slits
             float chineGlow = smoothstep(0.012, 0.0, abs(abs(qHit.x) - 0.22)) * smoothstep(0.016, 0.0, abs(qHit.y - 0.085)) * step(-0.75, qHit.z) * step(qHit.z, 0.70);
             surf += customExh * 0.45 * chineGlow * 0.95;
+            float spineZ = step(0.18, qHit.z) * step(qHit.z, 0.86) * step(0.03, qHit.y) * smoothstep(0.20, 0.50, n.y);
+            float slitB = smoothstep(0.022, 0.005, abs(qHit.x + 0.072)) * spineZ;
+            float slitW = smoothstep(0.022, 0.005, abs(qHit.x)) * spineZ;
+            float slitP = smoothstep(0.022, 0.005, abs(qHit.x - 0.072)) * spineZ;
+            surf += (vec3(0.24, 0.62, 2.05) * slitB + vec3(0.95, 0.98, 1.0) * slitW + vec3(2.05, 0.34, 1.20) * slitP) * 1.28;
             // Wingtip nav strobes (port crimson, starboard emerald)
             float strobeP = exp(-dot(qHit - vec3(-1.42, -0.02, 0.44), qHit - vec3(-1.42, -0.02, 0.44)) * 240.0);
             float strobeS = exp(-dot(qHit - vec3( 1.42, -0.02, 0.44), qHit - vec3( 1.42, -0.02, 0.44)) * 240.0);
@@ -4536,16 +4541,18 @@ vec3 renderBlackHole(vec2 uv) {
     if (!captured) {
         vec3 bgStars = renderStars(normalize(vel));
         // Clean Einstein-ring magnification right outside photon sphere without grey halo washout
-        float einMag = 1.0 + 1.65 * exp(-pow(max(0.0, minR - rPhCrit) * 2.8, 2.0));
+        float einMag = 1.0 + 2.15 * exp(-pow(max(0.0, minR - rPhCrit) * 2.6, 2.0));
         col += trans * bgStars * einMag;
     }
 
-    // Razor-Sharp Double Photon-Sphere Critical Sub-Rings (n=1 golden-white hairline + n=2 inner razor curve!)
+    // Razor-Sharp Double Photon-Sphere Critical Sub-Rings (n=1 golden-white hairline + n=2 inner Doppler-dispersed curve!)
     float dPh = abs(minR - rPhCrit);
     float phRing1 = exp(-dPh * 26.0) * (captured ? 0.55 : 1.08);
-    float phRing2 = exp(-abs(minR - rPhCrit * 0.965) * 68.0) * (captured ? 0.35 : 0.95);
+    float phRing2 = exp(-abs(minR - rPhCrit * 0.965) * 68.0) * (captured ? 0.35 : 0.98);
+    float sideShift = clamp(-p.x * 0.8 + 0.5, 0.0, 1.0);
+    vec3 phDisp = mix(vec3(0.68, 0.86, 1.28), vec3(1.22, 0.82, 0.58), sideShift);
     col += mix(u_bh_disk_col, vec3(1.0, 0.94, 0.80), 0.58) * phRing1 * 0.72;
-    col += vec3(0.92, 0.96, 1.15) * phRing2 * 0.65;
+    col += phDisp * phRing2 * 0.68;
 
     return renderF35XAirframe(p, col, normalize(vec3(-0.4, 0.5, 0.6)), u_bh_disk_col * 0.95, u_time);
 }
@@ -5394,6 +5401,11 @@ vec3 renderSpaceStation(vec2 uv) {
                 vec3 surf = alb * (max(ndlP, 0.0) * 1.42 + 0.022) + vec3(1.0, 0.92, 0.80) * oceanSpec;
                 surf = mix(surf, vec3(1.14, 1.18, 1.24) * (max(ndlP, 0.0) + 0.03), cMask * 0.76);
                 surf += vec3(1.9, 1.2, 0.45) * ear.a * smoothstep(0.08, -0.18, ndlP) * 1.65;
+                // Orbital Polar Aurora Borealis / Australis ribbon shimmering over Earth's high-latitude limb!
+                float aurLat = exp(-pow((abs(nRot.y) - 0.58) * 9.5, 2.0));
+                float aurWave = 0.55 + 0.45 * sin(pUv.x * 36.0 + u_time * 0.95 + sin(pUv.y * 18.0) * 1.8);
+                vec3 aurEarth = mix(vec3(0.14, 0.96, 0.64), vec3(0.92, 0.32, 0.68), smoothstep(0.45, 0.78, fresP));
+                surf += aurEarth * aurLat * aurWave * (0.28 + 0.72 * fresP) * 0.72;
                 surf += vec3(0.16, 0.64, 1.38) * fresP * (0.35 + 1.45 * max(ndlP + 0.25, 0.0));
                 col = surf;
             } else if (hostKind < 1.5) {
@@ -6221,7 +6233,7 @@ float hangoutSoftShadow(vec3 ro, vec3 rd, float siteKind) {
     return clamp(res, 0.14, 1.0);
 }
 
-vec2 mapHangoutWorld(vec3 q, float siteKind, float simTime) {
+vec2 mapHangoutWorld(vec3 q, float siteKind, float simTime, int propMask) {
     vec2 best = vec2(1e5, -1.0);
 
     // 1. CENTRAL HOLO-ORRERY LOUNGE & WARM PLASMA FIRE-BOWL at (0, 0, +2.0)
@@ -6291,24 +6303,27 @@ vec2 mapHangoutWorld(vec3 q, float siteKind, float simTime) {
         }
     }
 
-    // 1C. LIVE USER-BUILT 3D CUSTOM STRUCTURES FROM IN-GAME GEM-N STUDIO (Zero-Unroll Runtime Trip Count!)
-    for (int pi = 0; pi < u_studio_prop_count; pi++) {
-        if (pi >= 8) break;
-        vec4 pm = u_studio_prop_meta[pi];
-        if (pm.w < 0.5) continue;
-        float sc = max(0.45, pm.y);
-        vec3 qpU = q - u_studio_props[pi].xyz;
-        float bRad = ((pm.x < 0.5) ? 4.2 : ((pm.x < 1.5) ? 5.2 : 2.8)) * sc;
-        vec3 bOff = (pm.x < 1.5 && pm.x >= 0.5) ? vec3(0.0, 4.4 * sc, 0.0) : vec3(0.0, 1.6 * sc, 0.0);
-        float bP = length(qpU - bOff) - bRad;
-        if (bP < best.x) {
-            if (bP < 0.30) {
-                qpU.xz = rot2(u_studio_props[pi].w) * qpU.xz;
-                vec2 pRes = sdStudioProp(qpU / sc, pm.x, pm.z, simTime);
-                pRes.x *= sc;
-                if (pRes.x < best.x) best = pRes;
-            } else {
-                best.x = min(best.x, bP + 0.08);
+    // 1C. LIVE USER-BUILT 3D CUSTOM STRUCTURES (Per-Ray Bitmask Pre-Culled -> Zero Cost on 85%+ of Pixels!)
+    if (propMask != 0) {
+        for (int pi = 0; pi < u_studio_prop_count; pi++) {
+            if (pi >= 8) break;
+            if ((propMask & (1 << pi)) == 0) continue;
+            vec4 pm = u_studio_prop_meta[pi];
+            float sc = max(0.45, pm.y);
+            vec3 qpU = q - u_studio_props[pi].xyz;
+            float kId = pm.x;
+            float bRad = ((kId < 0.5) ? 3.85 : ((kId < 1.5) ? 4.85 : ((kId > 4.5 && kId < 5.5) ? 1.65 : ((kId > 5.5 && kId < 6.5) ? 2.15 : 2.25)))) * sc;
+            float bY   = ((kId < 1.5 && kId >= 0.5) ? 4.4 : ((kId > 4.5 && kId < 5.5) ? 0.42 : ((kId > 5.5 && kId < 6.5) ? 1.95 : 1.50))) * sc;
+            float bP = length(qpU - vec3(0.0, bY, 0.0)) - bRad;
+            if (bP < best.x) {
+                if (bP < 0.24) {
+                    qpU.xz = rot2(u_studio_props[pi].w) * qpU.xz;
+                    vec2 pRes = sdStudioProp(qpU / sc, kId, pm.z, simTime);
+                    pRes.x *= sc;
+                    if (pRes.x < best.x) best = pRes;
+                } else {
+                    best.x = min(best.x, bP + 0.06);
+                }
             }
         }
     }
@@ -6636,8 +6651,9 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
         float sd = max(dot(rd, sunDir), 0.0);
         // Razor-clean orbital sun with restrained corona (zero soft circular bokeh blobs!)
         sky += vec3(1.08, 0.96, 0.84) * (pow(sd, 48.0) * 0.14 + smoothstep(0.9993, 0.99985, sd) * 2.85);
-        vec3 eC = vec3(0.0, -420.0, 80.0);
-        float eR = 390.0;
+        // Panoramic ISS-Cupola Curved Earth Horizon with Gold City Lights, Clouds & Shimmering Polar Aurora!
+        vec3 eC = vec3(0.0, -335.0, 285.0);
+        float eR = 385.0;
         vec3 oc = -eC;
         float b = dot(oc, rd);
         float c = dot(oc, oc) - eR * eR;
@@ -6648,17 +6664,35 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
                 vec3 pE = rd * tE;
                 vec3 nE = normalize(pE - eC);
                 float ndlE = dot(nE, sunDir);
-                float fresE = pow(1.0 - max(dot(nE, -rd), 0.01), 3.4);
+                float fresE = pow(1.0 - max(dot(nE, -rd), 0.01), 3.2);
                 vec2 pUv = vec2(atan(nE.x, nE.z) / (2.0 * PI) + 0.5 + u_time * 0.002, 0.5 - asin(clamp(nE.y, -1.0, 1.0)) / PI);
                 vec4 ear = textureLod(u_earth_tex, pUv, 0.0);
                 float isL = smoothstep(0.492, 0.512, ear.r);
-                vec3 alb = mix(mix(vec3(0.008, 0.045, 0.165), vec3(0.025, 0.24, 0.42), smoothstep(0.47, 0.50, ear.r)),
-                               mix(vec3(0.06, 0.24, 0.12), vec3(0.62, 0.48, 0.30), ear.b), isL);
+                vec3 alb = mix(mix(vec3(0.006, 0.036, 0.145), vec3(0.022, 0.22, 0.40), smoothstep(0.47, 0.50, ear.r)),
+                               mix(vec3(0.05, 0.22, 0.11), vec3(0.58, 0.44, 0.28), ear.b), isL);
                 float cl = textureLod(u_cloud_tex, pUv * vec2(2.6, 1.5) + vec2(u_time * 0.002, 0.0), 0.0).g;
-                vec3 surfE = mix(alb * (max(ndlE, 0.0) * 1.45 + 0.03), vec3(1.18, 1.22, 1.28) * (max(ndlE, 0.0) + 0.03), smoothstep(0.54, 0.80, cl) * 0.82);
-                surfE += vec3(1.85, 1.18, 0.44) * ear.a * smoothstep(0.08, -0.18, ndlE) * 1.55;
-                surfE += vec3(0.18, 0.68, 1.32) * fresE * (0.35 + 1.4 * max(ndlE + 0.25, 0.0));
+                vec3 surfE = mix(alb * (max(ndlE, 0.0) * 1.42 + 0.025), vec3(1.16, 1.20, 1.26) * (max(ndlE, 0.0) + 0.03), smoothstep(0.52, 0.78, cl) * 0.80);
+                surfE += vec3(1.95, 1.24, 0.46) * ear.a * smoothstep(0.14, -0.14, ndlE) * 1.75;
+                // Shimmering orbital aurora ribbon arching across Earth's horizon terminator!
+                float aRibbon = exp(-pow(abs(nE.x) * 2.2 - 0.55 + 0.16 * sin(nE.z * 6.0 + u_time * 0.4), 2.0) * 14.0);
+                float aFlicker = 0.62 + 0.38 * sin(nE.x * 28.0 + u_time * 1.3);
+                surfE += mix(vec3(0.16, 0.94, 0.68), vec3(0.92, 0.30, 0.64), smoothstep(0.35, 0.85, fresE)) * aRibbon * aFlicker * fresE * 1.15;
+                surfE += vec3(0.18, 0.66, 1.38) * fresE * (0.42 + 1.35 * max(ndlE + 0.25, 0.0));
                 sky = surfE;
+            }
+        } else {
+            // Crisp Rayleigh Blue-to-Pink orbital atmospheric limb + ISS-Cupola Pleated Polar Aurora Curtains!
+            float dCloseE = length(oc - rd * b);
+            if (b < 0.0 && dCloseE < eR * 1.115) {
+                float hAtm = clamp((dCloseE - eR) / (eR * 0.062), 0.0, 1.0);
+                sky += mix(vec3(0.18, 0.62, 1.42), vec3(0.86, 0.32, 0.64), hAtm * 0.35) * exp(-hAtm * 5.5) * 1.18;
+                float hAur = clamp((dCloseE - eR * 1.008) / (eR * 0.105), 0.0, 1.0);
+                float aAng = atan(rd.x, max(0.25, rd.z));
+                float aWave = sin(aAng * 16.0 + u_time * 0.55) * 0.5 + sin(aAng * 31.0 - u_time * 0.85) * 0.3;
+                float aPleat = 0.55 + 0.45 * sin(aAng * 44.0 + aWave * 3.0 + u_time * 0.7);
+                float aArc = smoothstep(0.0, 0.22, hAur) * exp(-hAur * 3.2) * smoothstep(0.88, 0.22, abs(aAng));
+                vec3 aurCol = mix(vec3(0.08, 0.96, 0.64), mix(vec3(0.24, 0.64, 1.45), vec3(1.18, 0.32, 0.76), smoothstep(0.35, 0.85, hAur)), smoothstep(0.12, 0.58, hAur));
+                sky += aurCol * aArc * aPleat * (0.62 + 0.25 * aWave) * 0.92;
             }
         }
         return sky;
@@ -6703,10 +6737,7 @@ vec3 renderWalkableHangout(vec2 uv) {
     float fireFlicker = 0.92 + 0.08 * sin(u_time * 9.5) * cos(u_time * 5.7);
     vec3 fireCol = vec3(2.45, 1.32, 0.48) * fireFlicker;
 
-    vec3 col = evalHangoutSky(rd, siteKind, sunDir);
-    if (starMult != 1.0 && rd.y > 0.08) {
-        col += sampleStarSky(rd) * max(0.0, starMult - 1.0) * smoothstep(0.08, 0.45, rd.y) * 0.65;
-    }
+    vec3 col = vec3(0.0);
 
     float tFloor = 1e5;
     if (rd.y < -0.001) {
@@ -6714,24 +6745,48 @@ vec3 renderWalkableHangout(vec2 uv) {
         if (tf > 0.1 && tf < 450.0) tFloor = tf;
     }
 
+    // Per-ray analytic bounding-sphere pre-cull for all live GEM-N Studio props (O(1) skip on 85%+ of pixels!)
+    int propMask = 0;
+    for (int pi = 0; pi < u_studio_prop_count; pi++) {
+        if (pi >= 8) break;
+        vec4 pm = u_studio_prop_meta[pi];
+        if (pm.w < 0.5) continue;
+        float sc = max(0.45, pm.y);
+        float kId = pm.x;
+        float bRad = ((kId < 0.5) ? 3.95 : ((kId < 1.5) ? 4.95 : ((kId > 4.5 && kId < 5.5) ? 1.75 : ((kId > 5.5 && kId < 6.5) ? 2.25 : 2.35)))) * sc + 0.30;
+        float bY   = ((kId < 1.5 && kId >= 0.5) ? 4.4 : ((kId > 4.5 && kId < 5.5) ? 0.42 : ((kId > 5.5 && kId < 6.5) ? 1.95 : 1.50))) * sc;
+        vec3 ocP = ro - (u_studio_props[pi].xyz + vec3(0.0, bY, 0.0));
+        float bProj = dot(ocP, rd);
+        float cVal = dot(ocP, ocP) - bRad * bRad;
+        if (cVal <= 0.0 || (bProj < 0.0 && (bProj * bProj - cVal) >= 0.0)) {
+            propMask |= (1 << pi);
+        }
+    }
+
     float hitT = tFloor;
     float hitMat = (tFloor < 1e4) ? 0.0 : -1.0;
     float t = 0.12;
     float tMax = min(tFloor, 180.0);
-    int steps = max(48, min(72, u_max_steps + 12));
+    int steps = max(44, min(68, u_max_steps + 10));
     for (int i = 0; i < steps; i++) {
         vec3 q = ro + rd * t;
-        vec2 res = mapHangoutWorld(q, siteKind, u_time);
+        vec2 res = mapHangoutWorld(q, siteKind, u_time, propMask);
         if (res.x < 0.015) {
             hitT = t;
             hitMat = res.y;
             break;
         }
-        t += max(0.028, res.x * 0.88);
+        t += max(0.016, res.x * 0.92);
         if (t > tMax) break;
     }
 
-    if (hitMat >= 0.0) {
+    if (hitMat < 0.0) {
+        // Compute full atmospheric sky, twilight clouds, 3-layer aurora & planets ONLY on actual sky pixels!
+        col = evalHangoutSky(rd, siteKind, sunDir);
+        if (starMult != 1.0 && rd.y > 0.08) {
+            col += sampleStarSky(rd) * max(0.0, starMult - 1.0) * smoothstep(0.08, 0.45, rd.y) * 0.65;
+        }
+    } else {
         vec3 pH = ro + rd * hitT;
         float sh = hangoutSoftShadow(pH + vec3(0.0, 0.06, 0.0), sunDir, siteKind);
         vec3 toFire = firePos - pH;
@@ -6853,7 +6908,7 @@ vec3 renderWalkableHangout(vec2 uv) {
             int nIter = (u_max_steps > 0) ? 4 : 0;
             for (int ni = 0; ni < nIter; ni++) {
                 vec3 e = 0.5773 * (2.0 * vec3(float(((ni + 3) >> 1) & 1), float((ni >> 1) & 1), float(ni & 1)) - 1.0);
-                nH += e * mapHangoutWorld(pH + 0.025 * e, siteKind, u_time).x;
+                nH += e * mapHangoutWorld(pH + 0.025 * e, siteKind, u_time, propMask).x;
             }
             nH = normalize(nH + vec3(1e-5));
             float ndl = max(dot(nH, sunDir), 0.0);
@@ -10520,7 +10575,7 @@ class GemFlightSimulatorView:
     def apply_studio_preset(self, preset_id: str) -> dict[str, Any]:
         snap = self._studio.apply_preset(preset_id)
         self._sync_studio_ui()
-        self._audio.synth.trigger_event("copilot_comms")
+        self._audio.synth.trigger_event("studio_preset")
         pname = STUDIO_PRESETS.get(preset_id, {}).get("name", preset_id)
         self._comms_hub.post_system_notice(f"GEM-N Studio -> {pname} ({len(self._studio.props)}/8 structures, {self._studio.gravity_scale:.2f}x gravity).")
         if self._on_status:
@@ -10559,7 +10614,7 @@ class GemFlightSimulatorView:
         self._studio.last_architect_note = f"Photo saved: {short_p} ({res.get('width')}x{res.get('height')})"
         self._studio_console_lbl.set_text(self._studio.last_architect_note)
         self._comms_hub.post_system_notice(f"HDR Photo captured -> {short_p}")
-        self._audio.synth.trigger_event("copilot_comms")
+        self._audio.synth.trigger_event("photo_shutter")
         if self._on_status:
             self._on_status(f"HDR Photo saved: {short_p}")
         self._invalidate_hud(full=True)
@@ -10572,14 +10627,14 @@ class GemFlightSimulatorView:
             player_yaw=self._hangout_sim.yaw,
         )
         self._sync_studio_ui()
-        self._audio.synth.trigger_event("copilot_comms")
+        self._audio.synth.trigger_event("studio_build")
         self._comms_hub.post_system_notice(f"Built {STUDIO_PROP_TYPES.get(p.kind, {}).get('name', p.kind)} at ({p.x:+.1f}m, {p.z:+.1f}m).")
         return p.to_dict()
 
     def spawn_studio_ring(self, kind: str = "obsidian_spire", *, count: int = 4) -> list[dict[str, Any]]:
         built = self._studio.spawn_architectural_ring(kind, count=count)
         self._sync_studio_ui()
-        self._audio.synth.trigger_event("copilot_comms")
+        self._audio.synth.trigger_event("studio_build")
         self._comms_hub.post_system_notice(
             f"Built {len(built)}x {STUDIO_PROP_TYPES.get(kind, {}).get('name', kind)} Architectural Ring around the Holo-Orrery."
         )
@@ -10838,6 +10893,8 @@ class GemFlightSimulatorView:
                     "sanctuary": "solar_sanctuary", "gold": "solar_sanctuary", "solar": "solar_sanctuary",
                     "cyber": "cyber_aurora", "aurora": "cyber_aurora",
                     "citadel": "mars_citadel", "mars": "mars_citadel",
+                    "midnight": "midnight_obsidian", "arrival": "midnight_obsidian",
+                    "orbital": "orbital_prism", "prism": "orbital_prism",
                 }
                 self.apply_studio_preset(pr_alias.get(raw_pr, raw_pr))
             elif act == "photo_mode":
@@ -11161,6 +11218,8 @@ class GemFlightSimulatorView:
                 self.spawn_studio_prop(str(params.get("kind") or "bio_dome"))
             elif act == "studio_ring":
                 self.spawn_studio_ring(str(params.get("kind") or "obsidian_spire"), count=int(params.get("count") or 4))
+            elif act == "toggle_tour":
+                self.toggle_hangout_tour()
             return False
 
         self._GLib.idle_add(_apply)
@@ -13086,6 +13145,7 @@ def launch_gem_flight_simulator(
     hud_style: str = "obsidian",
     f35_chase: bool = True,
     cinematic_tour: bool = False,
+    studio_preset: str = "",
     enable_voice_tts: bool = True,
     width: int = 1600,
     height: int = 940,
@@ -13109,7 +13169,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v5.2 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v5.3 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
@@ -13143,6 +13203,8 @@ def launch_gem_flight_simulator(
         view.trigger_vtg_ai_probe()
     if engage_vtx:
         view.engage_core3_silicon(run_vtx_ring0=True)
+    if studio_preset:
+        view.apply_studio_preset(studio_preset)
     if cinematic_tour and mode == "hangout_walk":
         view.toggle_hangout_tour(True)
 

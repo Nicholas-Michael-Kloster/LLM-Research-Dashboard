@@ -76,6 +76,7 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "studio_preset",
         "studio_build",
         "studio_ring",
+        "toggle_tour",
     }
 )
 
@@ -773,8 +774,8 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   </div>
 
   <div class="modes">
+    <button class="btn mars" data-preset="midnight_obsidian">Midnight</button>
     <button class="btn mars" data-preset="cyber_aurora">Cyber Aurora</button>
-    <button class="btn mars" data-preset="mars_citadel">Mars Citadel</button>
     <button class="btn lav" data-ring="obsidian_spire">4x Spire Ring</button>
     <button class="btn lav" data-build="bio_dome">+ Bio-Dome</button>
   </div>
@@ -815,7 +816,10 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
         <button id="yawL" class="btn yaw-btn">TURN L</button>
         <button id="yawR" class="btn yaw-btn">TURN R</button>
       </div>
-      <button id="btnLevel" class="btn mint">LEVEL / CENTER</button>
+      <div class="yaw-row">
+        <button id="btnLevel" class="btn mint">LEVEL</button>
+        <button class="btn lav" data-act="toggle_tour">TOUR</button>
+      </div>
     </div>
   </div>
 

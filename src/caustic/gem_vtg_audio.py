@@ -299,6 +299,18 @@ class VtgAudioSynthesizer:
                 self._chimes.append(_ActiveChime(659.25, amp=0.20, decay_s=0.42, duration_s=0.70, pan=0.15))
             elif ev == "copilot_comms":
                 self._chimes.append(_ActiveChime(784.0, freq_end_hz=987.77, amp=0.14, decay_s=0.22, duration_s=0.36, pan=0.22, harmonic=0.20))
+            elif ev == "studio_preset":
+                # Sleek Obsidian D-Lydian triad shimmer when switching GEM-N World Studio presets
+                self._chimes.append(_ActiveChime(440.00, amp=0.13, decay_s=0.45, duration_s=0.75, pan=-0.25, harmonic=0.22))
+                self._chimes.append(_ActiveChime(659.25, amp=0.13, decay_s=0.50, duration_s=0.82, pan=0.0, harmonic=0.22))
+                self._chimes.append(_ActiveChime(880.00, amp=0.11, decay_s=0.55, duration_s=0.90, pan=0.25, harmonic=0.18))
+            elif ev == "studio_build":
+                # Architectural crystal materialize lock chime
+                self._chimes.append(_ActiveChime(587.33, freq_end_hz=880.0, amp=0.16, decay_s=0.32, duration_s=0.52, pan=0.0, harmonic=0.26))
+                self._chimes.append(_ActiveChime(1174.66, amp=0.09, decay_s=0.38, duration_s=0.60, pan=0.18, harmonic=0.15))
+            elif ev == "photo_shutter":
+                # Clean mechanical Leica-style optical shutter tick
+                self._chimes.append(_ActiveChime(1850.0, freq_end_hz=640.0, amp=0.16, decay_s=0.045, duration_s=0.09, pan=0.0, harmonic=0.12))
 
     def render_chunk_int16(self, num_frames: int = CHUNK_FRAMES) -> bytes:
         """Synthesize one interleaved stereo s16le PCM chunk (num_frames * 4 bytes)."""
@@ -343,14 +355,15 @@ class VtgAudioSynthesizer:
                         _ActiveChime(click_hz, freq_end_hz=click_hz * 0.72, amp=0.065, decay_s=0.032, duration_s=0.06, pan=float(self._rng.uniform(-0.5, 0.5)), harmonic=0.12)
                     )
 
-            # Periodic subtle radar sonar pulse every 3.6 seconds
-            self._radar_timer += dt
-            if self._radar_timer >= 3.6:
-                self._radar_timer = 0.0
-                hz_r = 1318.5 if srv_health >= 0.99 else 698.46
-                self._chimes.append(
-                    _ActiveChime(hz_r, amp=0.052, decay_s=0.13, duration_s=0.28, pan=0.35 * math.sin(self._t), harmonic=0.08)
-                )
+            # Periodic subtle radar sonar pulse every 3.6 seconds (muted in peaceful Walkable Hangout Mode 13)
+            if cam_mode != 13:
+                self._radar_timer += dt
+                if self._radar_timer >= 3.6:
+                    self._radar_timer = 0.0
+                    hz_r = 1318.5 if srv_health >= 0.99 else 698.46
+                    self._chimes.append(
+                        _ActiveChime(hz_r, amp=0.052, decay_s=0.13, duration_s=0.28, pan=0.35 * math.sin(self._t), harmonic=0.08)
+                    )
 
             # Halbwachs C2 terrain pull-up avionics tone every 0.85s while in C2
             if gate_state >= 2 and cam_mode in (0, 2, 3):
@@ -365,8 +378,8 @@ class VtgAudioSynthesizer:
 
             active_chimes = list(self._chimes)
 
-        # Smooth crossfade between Cockpit/Rocket/Landing (0.0) and Orbital/Solar/BH/Universe/Station Deep-Space (1.0)
-        target_blend = 1.0 if cam_mode in (1, 5, 6, 8, 9, 11, 12) else 0.0
+        # Smooth crossfade between Cockpit/Rocket/Landing (0.0) and Orbital/Solar/BH/Universe/Station/Hangout (1.0)
+        target_blend = 1.0 if cam_mode in (1, 5, 6, 8, 9, 11, 12, 13) else 0.0
         blend_start = self._mode_blend
         blend_end = blend_start + (target_blend - blend_start) * min(1.0, dt * 3.2)
         self._mode_blend = blend_end
@@ -470,6 +483,14 @@ class VtgAudioSynthesizer:
                 0.55 + 0.45 * np.sin(2.0 * math.pi * 0.22 * t_arr)
             )
             orb_pulse = orb_pulse + stn_sh
+        elif cam_mode == 13:
+            # Mode 13 Walkable Hangout: Lush Twilight Observatory Promenade harmonic warmth + hearth shimmer
+            hng_sh = (
+                0.055 * np.sin(2.0 * math.pi * 293.66 * t_arr)
+                + 0.042 * np.sin(2.0 * math.pi * 440.00 * t_arr)
+                + 0.028 * np.sin(2.0 * math.pi * 587.33 * t_arr)
+            ) * (0.62 + 0.38 * np.sin(2.0 * math.pi * 0.14 * t_arr))
+            orb_pulse = orb_pulse * 0.55 + hng_sh
         pad_l += orb_pulse
         pad_r += orb_pulse
 

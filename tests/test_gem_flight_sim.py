@@ -1313,7 +1313,8 @@ def test_vtg_v52_obsidian_studio_sympy_physics_voice_ducking_phone_and_hud(tmp_p
     assert len(SUIT_STYLE_ORDER) == 5
     assert len(VISOR_TINT_ORDER) == 4
     assert len(PROP_TYPE_ORDER) == 8
-    assert len(PRESET_ORDER) == 6
+    assert len(PRESET_ORDER) == 8
+    assert "midnight_obsidian" in PRESET_ORDER and "orbital_prism" in PRESET_ORDER
 
     save_file = tmp_path / "gemn_world_studio.json"
     st = VtgInGameGemNStudio(save_path=save_file, autoload=False)
@@ -1416,7 +1417,7 @@ def test_vtg_v52_obsidian_studio_sympy_physics_voice_ducking_phone_and_hud(tmp_p
     hng.x, hng.z = KIOSK_WORLD_POS[0] - 1.2, KIOSK_WORLD_POS[2]
     assert hng.interact_nearest()["action"] == "open_gemn_studio"
 
-    # 4. VtgAudioSynthesizer smooth voice-ducking envelope (~0.26x during Kokoro TTS, ~1.0x on release)
+    # 4. VtgAudioSynthesizer smooth voice-ducking envelope + Mode 13 Walkable Hangout chill ambient & Studio chimes
     synth = VtgAudioSynthesizer(sample_rate=44100, master_gain=0.40)
     assert abs(synth.set_voice_ducking(True, enabled=True) - 0.26) < 1e-6
     for _ in range(40):
@@ -1426,11 +1427,20 @@ def test_vtg_v52_obsidian_studio_sympy_physics_voice_ducking_phone_and_hud(tmp_p
     for _ in range(60):
         synth.render_chunk_int16(1024)
     assert synth.voice_duck_env > 0.90
+    synth.update_telemetry(cam_mode=13, phi4=0.95)
+    synth.trigger_event("studio_preset")
+    synth.trigger_event("studio_build")
+    synth.trigger_event("photo_shutter")
+    pcm_hng = b""
+    for _ in range(30):
+        pcm_hng = synth.render_chunk_int16(1024)
+    assert synth._mode_blend > 0.70
+    assert int(np.max(np.abs(np.frombuffer(pcm_hng, dtype=np.int16)))) > 120
 
-    # 5. Obsidian Phone Web Controller HTML + New v5.2 Allowed Actions
-    assert {"chat", "toggle_walk", "hangout_emote", "studio_preset", "studio_build", "studio_ring"}.issubset(_ALLOWED_PHONE_ACTIONS)
-    p_html = render_phone_controller_html("testtok52")
-    for token in ("Nuclide Research", "chatInput", "data-preset", "data-build", "data-ring", "data-emote", "cyber_aurora", "mars_citadel"):
+    # 5. Obsidian Phone Web Controller HTML + New v5.3 Allowed Actions
+    assert {"chat", "toggle_walk", "hangout_emote", "studio_preset", "studio_build", "studio_ring", "toggle_tour"}.issubset(_ALLOWED_PHONE_ACTIONS)
+    p_html = render_phone_controller_html("testtok53")
+    for token in ("Nuclide Research", "chatInput", "data-preset", "data-build", "data-ring", "data-emote", "midnight_obsidian", "cyber_aurora", "toggle_tour"):
         assert token in p_html, f"missing {token} in Obsidian phone HTML"
     assert "\u2014" not in p_html
 
