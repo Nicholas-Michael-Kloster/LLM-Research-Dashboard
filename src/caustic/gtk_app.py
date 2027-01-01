@@ -3550,7 +3550,13 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_canvas_view.refresh()
             return
         store_rec = self._get_store_registry().get_installed_store_apps().get(aid.lower())
-        if store_rec is not None and aid.lower() not in ("x_academy_xpert", "all_religious_texts"):
+        if store_rec is not None and aid.lower() not in (
+            "x_academy_xpert",
+            "all_religious_texts",
+            "cisco",
+            "fortinet",
+            "darpa_internet",
+        ):
             if self.is_show_apps_open():
                 self.toggle_show_apps(False)
             launch_url = str(store_rec.get("launch_url") or "").strip()

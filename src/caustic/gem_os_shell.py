@@ -1475,52 +1475,6 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         supports_popout=True,
     ),
     GemAppSpec(
-        id="cisco",
-        label="Cisco",
-        page=3,
-        accent="blue",
-        category="app",
-        keywords=(
-            "cisco", "ios", "ios-xe", "asa", "lina", "fmc", "firepower", "ftd",
-            "hyperflex", "hxdp", "ucs", "intersight", "cml", "packet tracer",
-            "anyconnect", "restconf", "ipsec", "acl", "psirt", "vince", "bgp",
-        ),
-        cli_hint="gem-cisco / gem-dashboard cisco",
-        description="Unified Cisco hub: live loopback RESTCONF/IOS-XE server & multi-core IPsec/ACL engine, AnyConnect VPN, Packet Tracer, CML/BYOI KVM presets, Ablation multi-ISA analyzers, coordinated PSIRT/VINCE ledger, and live Google Drive Cisco Vault.",
-        supports_popout=True,
-    ),
-    GemAppSpec(
-        id="fortinet",
-        label="Fortinet",
-        page=3,
-        accent="pink",
-        category="app",
-        keywords=(
-            "fortinet", "fortigate", "fortios", "fortiweb", "fortimail",
-            "fortimanager", "fortianalyzer", "fortiap", "fortiswitch",
-            "forticlient", "fortisoar", "fortisandbox", "firewall", "vmdk",
-            "cmdb", "policy", "ablation",
-        ),
-        cli_hint="gem-fortinet / gem-dashboard fortinet",
-        description="Unified Fortinet hub: 21 Forti* product families via live Google Drive Fortinet Vault, 18 Ablation FortiOS/VMDK/CMDB static analyzers, FortiClient VPN/BYOI lab, and 0-token FortiOS firewall policy shadowing auditor.",
-        supports_popout=True,
-    ),
-    GemAppSpec(
-        id="darpa_internet",
-        label="DARPA Internet",
-        page=3,
-        accent="blue",
-        category="app",
-        keywords=(
-            "darpa", "internet", "arpanet", "imp", "rfc", "tcp", "ip", "bgp",
-            "rpki", "dns", "quic", "http", "gem-n", "packet", "camera", "axis",
-            "vision", "firmware", "sbom", "mib", "enigma2", "v4l2",
-        ),
-        cli_hint="gem-internet / gem-dashboard internet",
-        description="DARPA Internet embedded in GEM-N: 1969 ARPANET IMP packet-switching & Halbwachs loop-free rerouting, TCP AIMD, BGP RPKI hijack guard, DNS tracer, RFC Atlas, and defensive Google Drive Camera/Optical Vision/Firmware Vault.",
-        supports_popout=True,
-    ),
-    GemAppSpec(
         id="huggingface",
         label="Hugging Face",
         page=3,
@@ -1904,13 +1858,13 @@ def default_canvas_layout() -> dict[str, Any]:
                 "title": z.title,
                 "accent": z.accent,
                 "app_ids": list(z.canvas_quick_ids)
-                + (["gutenberg_library", "darpa_internet"] if z.id == "operate" else [])
+                + (["gutenberg_library"] if z.id == "operate" else [])
                 + (["ibm"] if z.id == "inspect" else [])
-                + (["live_monitor", "cisco", "fortinet"] if z.id == "secure" else []),
+                + (["live_monitor"] if z.id == "secure" else []),
             }
             for z in SPATIAL_ZONES
         ],
-        "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS) + ["gutenberg_library", "ibm", "cisco", "fortinet", "darpa_internet", "live_monitor"],
+        "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS) + ["gutenberg_library", "ibm", "live_monitor"],
         "show_quick_dock": True,
         "bg_color": "",
         "bg_image": DEFAULT_CANVAS_WALLPAPER,
@@ -1923,9 +1877,6 @@ def default_canvas_layout() -> dict[str, Any]:
             "live_monitor": "VTG Cosmos",
             "gutenberg_library": "Gutenberg Library",
             "ibm": "IBM",
-            "cisco": "Cisco",
-            "fortinet": "Fortinet",
-            "darpa_internet": "DARPA Internet",
         },
     }
 

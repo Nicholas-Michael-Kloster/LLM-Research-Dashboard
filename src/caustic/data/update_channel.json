@@ -15,8 +15,8 @@
     "All 4 Operational Metacognition Levers complete: Log-Space Top-K A_tilde_log + Dual-Regime Phi_4 LoRA, Lever-4 CSK4 keystone-FP16+INT4 .CPW rescuing 0.25 D_JS cliff (0.2633 -> 0.0024 bits), and Theorem B30 F17 AST shortcut gate",
     "Cycle 23 32-Byte Half-L1-Cache-Line / Quarter-CP/M-Sector C99 Mach Swarm v5 (SSE4.2 hardware CRC-32C): 600,000,000 simultaneous live sessions / 4.8B cells / 14.4B steps at 51.39M steps/s (309,501x > Py, 750M OOM-guarded, 32/32 SymPy B1-B32 PROVED)"
   ],
-  "store_catalog_epoch": 6,
-  "store_catalog_sha384": "2cd17885533b5efaab5d68bbb420c5f476fdc14442afeffcf4a3b5f7e01ee18fa5343d8ed86f2cf6d86838dbb981c99f",
+  "store_catalog_epoch": 7,
+  "store_catalog_sha384": "bd7739565f040031d68f3dc4b7bfb46ff6390a24b4925d1ae8ecd54c12f69e5cb25e7628b8078641fafd037d77188ae4",
   "artifacts": {},
   "constitutional": {
     "advisory_only": true,
@@ -28,5 +28,5 @@
     "l5_agi_qualified": false,
     "tokens_used": 0
   },
-  "manifest_sha384": "ec0776d0dd0e3e03e8b4261ccaf5c4fa2dd123bd7815eda4907c267a97fb68aee393d4711222c48b9832a9867950e4d8"
+  "manifest_sha384": "90ffab31d838e881782e1e0b327b89da4ec68c1ec13ec4f21370396fec06791264568a185181a37d26d66bed200515af"
 }

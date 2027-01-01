@@ -1,8 +1,8 @@
 {
   "contract": "gem-app-store-catalog/v1.0",
-  "epoch": 6,
+  "epoch": 7,
   "publisher": "Nuclide Research",
-  "updated_at": "2027-01-01T15:08:05Z",
+  "updated_at": "2027-01-01T16:41:48Z",
   "constitutional": {
     "advisory_only": true,
     "clinical_action_authorized": false,
@@ -100,6 +100,45 @@
       "launch_command": [
         "cerotto",
         "--help"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "cisco",
+      "title": "Cisco",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Unified Cisco hub: live loopback RESTCONF/IOS-XE & ASA CLI, multi-core SHA-384 IPsec/ACL engine, AnyConnect/CML/Packet Tracer, Ablation analyzers, coordinated PSIRT/VINCE ledger & authenticated Google Drive Cisco Vault.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "cisco",
+        "ios",
+        "ios-xe",
+        "asa",
+        "lina",
+        "fmc",
+        "firepower",
+        "ftd",
+        "hyperflex",
+        "ucs",
+        "cml",
+        "restconf",
+        "ipsec",
+        "acl",
+        "psirt",
+        "vince",
+        "drive"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://www.cisco.com/",
+      "launch_command": [
+        "gem-dashboard",
+        "cisco",
+        "app"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -309,6 +348,46 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "darpa_internet",
+      "title": "DARPA Internet",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "DARPA Internet embedded in GEM-N: 1969 ARPANET IMP -> modern 10-RFC Atlas, Dijkstra link-cut rerouting with Halbwachs loop-free guards & Kloster A_tau route diversity, TCP AIMD, BGP RPKI hijack filter, DNS trace & read-only Camera/Firmware Drive Vault.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "darpa",
+        "arpanet",
+        "internet",
+        "rfc",
+        "tcp",
+        "ip",
+        "bgp",
+        "rpki",
+        "dns",
+        "imp",
+        "gem-n",
+        "camera",
+        "optical",
+        "vision",
+        "axis",
+        "firmware",
+        "v4l2",
+        "drive"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://www.rfc-editor.org/",
+      "launch_command": [
+        "gem-dashboard",
+        "internet",
+        "app"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "desmos_graphing",
       "title": "Desmos Graphing",
       "version": "1.0.0",
@@ -376,6 +455,43 @@
       "entry_kind": "web",
       "launch_url": "https://www.fortiguard.com/",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "fortinet",
+      "title": "Fortinet",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Unified Fortinet hub: 21 Forti* product families via authenticated Google Drive Fortinet Vault, 8 Ablation FortiOS/VMDK/CMDB/X.509 static analyzers, 0-token firewall policy shadowing auditor & static firmware header inspector.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "fortinet",
+        "fortigate",
+        "fortios",
+        "fortiweb",
+        "fortimail",
+        "fortimanager",
+        "fortianalyzer",
+        "fortiap",
+        "fortiswitch",
+        "fortisoar",
+        "forticlient",
+        "firewall",
+        "policy",
+        "firmware",
+        "drive"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://www.fortinet.com/",
+      "launch_command": [
+        "gem-dashboard",
+        "fortinet",
+        "app"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -569,5 +685,5 @@
       "default_on_canvas": false
     }
   ],
-  "catalog_sha384": "2cd17885533b5efaab5d68bbb420c5f476fdc14442afeffcf4a3b5f7e01ee18fa5343d8ed86f2cf6d86838dbb981c99f"
+  "catalog_sha384": "bd7739565f040031d68f3dc4b7bfb46ff6390a24b4925d1ae8ecd54c12f69e5cb25e7628b8078641fafd037d77188ae4"
 }

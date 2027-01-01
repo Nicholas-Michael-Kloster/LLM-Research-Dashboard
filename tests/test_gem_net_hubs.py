@@ -112,11 +112,33 @@ def test_cisco_fortinet_and_darpa_core_logic(tmp_path: Path) -> None:
 
 def test_icons_desktop_shell_cli_and_mcp(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     for aid, dos in (("cisco", "CISCOPT"), ("fortinet", "FORTIPT"), ("darpa_internet", "DARPAPT")):
-        assert aid in GEM_APP_BY_ID
-        assert aid in AI_AND_WEB_APP_IDS
+        assert aid not in GEM_APP_BY_ID  # Optional App Store Catalog apps (zero default Canvas clutter)
         assert aid in ALL_GEM_PAGE_IDS
         assert aid in PANEL_PT_BY_ID and PANEL_PT_BY_ID[aid].dos_name == dos
         assert aid in BUILTIN_APP_ICON_FILES and BUILTIN_APP_ICON_FILES[aid].is_file()
+
+    # App Store Catalog verification: Available -> Install (0 Canvas push) -> Offload -> Restore
+    from caustic.gem_app_store_registry import BUNDLED_CATALOG_PATH, GemAppStoreRegistry, verify_catalog_document
+
+    cat_raw = json.loads(BUNDLED_CATALOG_PATH.read_text(encoding="utf-8"))
+    ver = verify_catalog_document(cat_raw)
+    assert ver["ok"] is True, ver
+    by_aid = {e.app_id: e for e in ver["entries"]}
+    assert {"cisco", "fortinet", "darpa_internet"} <= set(by_aid.keys())
+    for aid in ("cisco", "fortinet", "darpa_internet"):
+        assert by_aid[aid].default_on_canvas is False
+
+    reg = GemAppStoreRegistry(store_root=tmp_path / "store")
+    for aid in ("cisco", "fortinet", "darpa_internet"):
+        assert reg.app_state(aid) == "available"
+        inst_res = reg.install_store_app(aid)
+        assert inst_res["ok"] is True and inst_res["added_to_canvas"] is False
+        assert reg.app_state(aid) == "installed"
+        off_res = reg.offload_app(aid)
+        assert off_res["ok"] is True and off_res["user_data_preserved"] is True
+        assert reg.app_state(aid) == "offloaded"
+        rest_res = reg.restore_app(aid)
+        assert rest_res["ok"] is True and reg.app_state(aid) == "installed"
 
     for svg_fn, png_fn, nm in (
         (render_gem_cisco_icon_svg, render_gem_cisco_icon_png, "cisco"),
@@ -184,20 +206,42 @@ def test_gtk3_compartments_and_caustic_window(tmp_path: Path) -> None:
         dv.switch_tab(tab)
         assert dv.stack.get_visible_child_name() == tab
 
+    from caustic import gem_app_store_registry as reg_mod
+    from caustic import gem_app_store_view as store_mod
+
     cfg_dir = tmp_path / "cfg_all"
     cfg_dir.mkdir()
     old_cfg = os.environ.get("CAUSTIC_CONFIG_DIR")
+    old_store_root = reg_mod.DEFAULT_STORE_ROOT
+    old_view_store_root = store_mod.DEFAULT_STORE_ROOT
+    old_offloaded = store_mod.OFFLOADED_STORE_PATH
     os.environ["CAUSTIC_CONFIG_DIR"] = str(cfg_dir)
+    reg_mod.DEFAULT_STORE_ROOT = tmp_path / "win_store"
+    store_mod.DEFAULT_STORE_ROOT = tmp_path / "win_store"
+    store_mod.OFFLOADED_STORE_PATH = tmp_path / "offloaded_apps.json"
     win = CausticWindow(CausticSession(session_dir=tmp_path / "sess_all"), embed_terminal=False)
     try:
+        before_canvas = list(win._get_shell_prefs()["shell_canvas_icons"])
         for aid in ("cisco", "fortinet", "darpa_internet"):
+            # Install from App Store -> zero forced Canvas clutter, then open native GTK3 panel
+            inst = win.install_store_app(aid)
+            assert inst["ok"] is True and inst["added_to_canvas"] is False
+            assert list(win._get_shell_prefs()["shell_canvas_icons"]) == before_canvas
             win.activate_shell_app(aid)
             while Gtk.events_pending():
                 Gtk.main_iteration_do(False)
             assert win.bp_stack.get_visible_child_name() == aid
             win.popout_shell_app(aid)
+            # Offload -> frees live GTK panel cleanly
+            assert win.offload_shell_app(aid) is True
+            while Gtk.events_pending():
+                Gtk.main_iteration_do(False)
+            assert aid not in win._lazy_panels
     finally:
         win.destroy()
+        reg_mod.DEFAULT_STORE_ROOT = old_store_root
+        store_mod.DEFAULT_STORE_ROOT = old_view_store_root
+        store_mod.OFFLOADED_STORE_PATH = old_offloaded
         if old_cfg is None:
             os.environ.pop("CAUSTIC_CONFIG_DIR", None)
         else:
