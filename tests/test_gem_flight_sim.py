@@ -1710,9 +1710,9 @@ def test_vtg_v61_full_multi_gen_fleet_mig41_capabilities_hud_and_zsh10x_helmet()
     from caustic.gem_vtg_comms import parse_comms_slash_command
     from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
 
-    # 1. Full 8-generation fleet catalog from Gen 4++ F-15EX through Gen 6+ MiG-41 PAK DP
-    assert FIGHTER_FLEET_ORDER == ("f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41")
-    assert len(FIGHTER_FLEET_CATALOG) == 8
+    # 1. Full 9-generation/platform fleet catalog from Gen 4++ F-15EX through Gen 6+ MiG-41 PAK DP + Lockheed SR-71 Blackbird
+    assert FIGHTER_FLEET_ORDER == ("f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41", "sr71")
+    assert len(FIGHTER_FLEET_CATALOG) == 9
 
     fleet = FighterFleetDirector("f15ex")
     seen_ids = []
@@ -1776,8 +1776,129 @@ def test_vtg_v61_full_multi_gen_fleet_mig41_capabilities_hud_and_zsh10x_helmet()
     ns = build_parser().parse_args(["flight-sim", "--aircraft", "mig41", "--helmet-visor"])
     assert ns.aircraft == "mig41" and ns.helmet_visor is True
     rep = build_vtg5_diagnostic_report()
-    assert rep["fighter_fleet"]["count"] == 8
+    assert rep["fighter_fleet"]["count"] == 9
     assert rep["fighter_fleet"]["mig41_sample"]["is_mig41"] is True
+
+
+def test_vtg_v70_lockheed_tp1538_wez_cep_apn_and_palantir_fusion() -> None:
+    import math
+    import cairo
+    import sympy as sp
+    from caustic.cli import build_parser
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_lockheed_tactical_engine import (
+        FBW_LAW_ORDER,
+        VTG7_LOCKHEED_CONTRACT,
+        WEAPON_ORDER,
+        LockheedPalantirTacticalEngine,
+        augmented_proportional_navigation,
+        build_vtg7_lockheed_report,
+        compute_covariance_ellipse_2d,
+        evaluate_wez_kinematics,
+        fuse_sensor_information_matrices,
+        load_lockheed_public_archive,
+        sensor_cov_oriented,
+    )
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+    from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
+
+    # 1. SymPy Exact Formal Proofs: Rayleigh Isotropic CEP_50, 2x2 Covariance Eigenvalues, Info-Matrix Fusion & TP-1538 Inertia Coupling
+    sigma, R_cep = sp.symbols("sigma R_cep", positive=True)
+    cdf_half = sp.Eq(1 - sp.exp(-(R_cep**2) / (2 * sigma**2)), sp.Rational(1, 2))
+    cep_sol = sp.solve(cdf_half, R_cep)[0]
+    assert abs(float(cep_sol.subs(sigma, 1.0)) - math.sqrt(2.0 * math.log(2.0))) < 1e-12
+
+    p11, p12, p22 = sp.symbols("p11 p12 p22", real=True)
+    P_mat = sp.Matrix([[p11, p12], [p12, p22]])
+    tr_P = sp.trace(P_mat)
+    det_P = P_mat.det()
+    disc_P = sp.sqrt((p11 - p22) ** 2 + 4 * p12**2)
+    lmax = (tr_P + disc_P) / 2
+    lmin = (tr_P - disc_P) / 2
+    assert sp.simplify(lmax + lmin - tr_P) == 0
+    assert sp.simplify(lmax * lmin - det_P) == 0
+
+    # Information-matrix fusion strictly shrinks determinant for positive-definite diagonal sensors
+    v1, v2 = sp.symbols("v1 v2", positive=True)
+    p_fused_diag = 1 / (1 / v1 + 1 / v2)
+    assert sp.simplify(v1 - p_fused_diag) == sp.simplify(v1**2 / (v1 + v2))
+
+    # 2. SHA-384 verified public unclassified Lockheed Martin archive
+    arc = load_lockheed_public_archive(verify_sha384=True)
+    assert arc["contract"] == VTG7_LOCKHEED_CONTRACT
+    assert arc["data_governance"]["unclassified_public_sources_only"] is True
+    assert arc["data_governance"]["simulation_only"] is True
+    assert arc["nasa_tp1538_f16_6dof"]["wing_area_ft2"] == 300.0
+    assert arc["nasa_tp1538_f16_6dof"]["inertia_slug_ft2"]["Ixx"] == 9496.0
+    assert arc["nasa_dryden_sr71_blackbird"]["cruise_mach"] == 3.20
+    assert arc["lockheed_space_missions"]["orion_artemis_1"]["max_earth_dist_km"] == 432210.0
+    assert len(WEAPON_ORDER) == 8
+
+    # 3. Information-matrix orthogonal triangulation collapses covariance error ellipse dramatically!
+    c_aesa = sensor_cov_oriented(10.0, 420.0, 0.15)
+    c_madl = sensor_cov_oriented(11.0, 440.0, 1.40)
+    fused = fuse_sensor_information_matrices([c_aesa, c_madl])
+    assert fused["collapse_gain"] > 5.0
+    ell = compute_covariance_ellipse_2d(*fused["fused_cov"])
+    assert ell["semi_major_95_m"] >= ell["semi_minor_95_m"] > 0.0
+
+    # 4. NASA TP-1538 Fly-By-Wire CAS limiter + SR-71 Mach 3.2 translating inlet spike (26.0 in!)
+    eng = LockheedPalantirTacticalEngine(enabled=True, initial_weapon="pac3_mse")
+    assert FBW_LAW_ORDER == ("cas_9g", "high_alpha", "raw_6dof")
+    for _ in range(20):
+        eng.fbw.filter_controls(0.05, pitch_in=1.0, roll_in=0.75, yaw_in=0.0, mach=3.20, alt_km=25.9, gz_live=8.9, max_g_airframe=9.0)
+    fbw_s = eng.fbw.snapshot()
+    assert fbw_s["alpha_deg"] <= 25.05
+    assert fbw_s["inlet_spike_in"] == 26.0
+    assert fbw_s["g_limiter_active"] is True
+    assert abs(fbw_s["ari_yaw_cmd"]) > 0.05
+
+    # 5. Live 3D Augmented Proportional Navigation (APN) intercept shot + WEZ + Palantir HUD rendering
+    wez = evaluate_wez_kinematics(arc["simulated_weapon_systems"]["pac3_mse"], target_range_km=42.0, target_alt_km=24.0, shooter_mach=2.2, shooter_alt_km=16.0)
+    assert wez["zone"] == "IN_NEZ" and wez["r_nez_km"] <= wez["r_max_km"] and wez["pk"] > 0.5
+    apn = augmented_proportional_navigation((10000.0, 1500.0, 30000.0), (-300.0, -40.0, -1200.0), (20.0, 0.0, 0.0), nav_gain_n=4.5, max_g=65.0)
+    assert apn["g_cmd"] > 0.0 and apn["vc_m_s"] > 500.0
+
+    fire_res = eng.fire_simulated_weapon()
+    assert fire_res["ok"] is True
+    for _ in range(18):
+        snap = eng.step(0.05, shooter_mach=3.2, shooter_alt_km=25.9, aircraft_id="sr71", copilot_enabled=True)
+    assert snap["sensor_nodes_active"] == 5
+    assert snap["ontology_entities"] == 5
+    assert snap["ontology_edges"] == 25
+
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+    cr = cairo.Context(surf)
+    draw_f35_hmds_hud(
+        cr,
+        1600,
+        900,
+        cam_mode=9,
+        state={"pitch": 0.02, "roll": -0.08, "yaw": 0.20, "mach": 3.2, "pos_y": 25.9},
+        gpu_info={"draw_w": 1600, "draw_h": 900, "fps": 42.0, "frame_ms": 23.8},
+        tactical_info=snap,
+        tactical_overlay=eng.project_tactical_overlay(1600, 900),
+        f35_chase_view=True,
+        hud_theme="obsidian",
+    )
+    assert any(b != 0 for b in bytes(surf.get_data()))
+
+    # 6. Slash commands, phone actions, CLI flags & SHA-384 sealed diagnostic report
+    assert parse_comms_slash_command("/sr71") == {"action": "fleet_select", "aircraft": "sr71"}
+    assert parse_comms_slash_command("/palantir on") == {"action": "palantir_toggle", "value": "on"}
+    assert parse_comms_slash_command("/fire") == {"action": "fire_sim"}
+    assert parse_comms_slash_command("/pac3") == {"action": "weapon_select", "weapon": "pac3"}
+    assert "fire_sim" in _ALLOWED_PHONE_ACTIONS and "toggle_palantir" in _ALLOWED_PHONE_ACTIONS
+    html = render_phone_controller_html("testtok70")
+    assert "fire_sim" in html and "toggle_palantir" in html and "cycle_fbw" in html
+    ns = build_parser().parse_args(["flight-sim", "--aircraft", "sr71", "--weapon", "pac3_mse", "--fbw-law", "high_alpha", "--lockheed-report"])
+    assert ns.aircraft == "sr71" and ns.weapon == "pac3_mse" and ns.fbw_law == "high_alpha" and ns.lockheed_report is True
+    rep7 = build_vtg7_lockheed_report()
+    assert rep7["unclassified_public_sources_only"] is True
+    assert rep7["simulation_only"] is True
+    assert rep7["sr71_mach32_spike_in"] == 26.0
+    assert rep7["info_matrix_fusion_test"]["collapse_gain"] > 5.0
+
 
 
 

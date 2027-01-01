@@ -2373,6 +2373,7 @@ FIGHTER_FLEET_ORDER: tuple[str, ...] = (
     "su57",
     "ngad_f47",
     "mig41",
+    "sr71",
 )
 
 # Each fighter defines authentic aerospace envelope, avionics, helmet, and parametric 3D GPU SDF geometry:
@@ -2607,6 +2608,34 @@ FIGHTER_FLEET_CATALOG: dict[str, dict[str, Any]] = {
         "geom_vec": [1.46, 1.38, 2.0, 3.0],
         "lerx_val": 1.00,
     },
+    "sr71": {
+        "id": "sr71",
+        "index": 8,
+        "name": "Lockheed SR-71 Blackbird",
+        "short_name": "SR-71",
+        "generation": "Skunk Works M3.2",
+        "origin": "Lockheed Skunk Works / NASA Dryden",
+        "role": "Mach 3.2 Stratospheric Recon & Thermal Testbed",
+        "max_mach": 3.20,
+        "ceiling_km": 25.9,
+        "max_g": 3.5,
+        "tw_ratio": 0.44,
+        "engines": "2x Pratt & Whitney J58 Bleed-Bypass Turboramjets",
+        "radar": "ASARS-1 Synthetic Aperture + Optical Bar",
+        "radar_range_km": 480.0,
+        "helmet": "S1030 Full-Pressure Stratospheric Helmet",
+        "helmet_code": "S1030 PRESS-AR",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 0.014,
+        "weapons": ("ASARS-1 SAR Map", "DEF-C EW Jammer", "SBIRS Recon Link"),
+        "hull_rgb": [0.032, 0.035, 0.044],
+        "exhaust_rgb": [0.95, 0.56, 2.65],
+        "canopy_tint_code": 1,
+        "geom_vec": [1.56, 1.32, 2.0, 3.0],
+        "lerx_val": 0.95,
+    },
 }
 
 _FLEET_ALIASES: dict[str, str] = {
@@ -2642,6 +2671,10 @@ _FLEET_ALIASES: dict[str, str] = {
     "pakdp": "mig41",
     "pak-dp": "mig41",
     "foxhound": "mig41",
+    "sr-71": "sr71",
+    "blackbird": "sr71",
+    "skunkworks": "sr71",
+    "habu": "sr71",
 }
 
 
@@ -2753,6 +2786,11 @@ class FighterFleetDirector:
                 self.propulsion_stage = "DUAL RAMJET IGNITION"
             else:
                 self.propulsion_stage = "IZDELIYE-30 TURBOFAN"
+        elif self.aircraft_id == "sr71":
+            if self.effective_mach >= 2.40:
+                self.propulsion_stage = "J58 BLEED-BYPASS RAMJET"
+            else:
+                self.propulsion_stage = "J58 TURBOJET AFTERBURNER"
         elif self.aircraft_id == "ngad_f47":
             self.propulsion_stage = "ADAPTIVE HIGH-BYPASS" if thr < 0.5 else "XA102 SUPERCRUISE"
         elif self.aircraft_id == "f35x":

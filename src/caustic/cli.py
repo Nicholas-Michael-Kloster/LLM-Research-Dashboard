@@ -5013,10 +5013,24 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument(
         "--aircraft",
         default="f35x",
-        choices=["f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41"],
-        help="Active multi-generation fighter airframe (Gen 4 F-15EX through Gen 6+ MiG-41 PAK DP).",
+        choices=["f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41", "sr71"],
+        help="Active multi-generation fighter airframe (Gen 4 F-15EX through Gen 6+ MiG-41 PAK DP & SR-71 Blackbird).",
     )
     st_flt.add_argument("--helmet-visor", action="store_true", help="Enable ZSh-10X / HMDS panoramic AR helmet visor overlay on launch.")
+    st_flt.add_argument(
+        "--weapon",
+        default="aim260_jatm",
+        choices=["aim260_jatm", "pac3_mse", "aim120d", "aim9x_blk2", "jassm_er", "lrasm", "prsm", "r37m_pakdp"],
+        help="Initial simulated kinematic weapon system (WEZ / APN / CEP).",
+    )
+    st_flt.add_argument(
+        "--fbw-law",
+        default="cas_9g",
+        choices=["cas_9g", "high_alpha", "raw_6dof"],
+        help="Initial NASA TP-1538 6-DOF Fly-By-Wire flight control law.",
+    )
+    st_flt.add_argument("--no-palantir-geo", action="store_true", help="Hide Palantir-style 3D geometric sensor-fusion overlay on startup.")
+    st_flt.add_argument("--lockheed-report", action="store_true", help="Compute & seal VTG v7.0 public Lockheed aerospace + Palantir geometric fusion report and exit.")
     st_flt.add_argument("--no-chase", action="store_true", help="Start in Inside-Canopy HMDS Visor view instead of 3D F-35X Chase view.")
     st_flt.add_argument("--tour", action="store_true", help="Start Walk & Hangout in smooth auto-yielding Cinematic Showcase Tour camera (F6 / /tour).")
     st_flt.add_argument("--follow", action="store_true", help="Enable Antigravity wingman Follow-Me AI walking beside you on the promenade (F7 / /follow).")
@@ -10276,6 +10290,12 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         print(json.dumps(rep5, indent=2, ensure_ascii=True))
         return 0
 
+    if getattr(args, "lockheed_report", False):
+        from .gem_lockheed_tactical_engine import build_vtg7_lockheed_report
+        rep7 = build_vtg7_lockheed_report()
+        print(json.dumps(rep7, indent=2, ensure_ascii=True))
+        return 0
+
     return launch_gem_flight_simulator(
         mode=str(getattr(args, "mode", "solar_flight") or "solar_flight"),
         quality=str(getattr(args, "quality", "high") or "high"),
@@ -10290,6 +10310,9 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         hud_style=str(getattr(args, "hud", "obsidian") or "obsidian"),
         aircraft=str(getattr(args, "aircraft", "f35x") or "f35x"),
         helmet_visor=bool(getattr(args, "helmet_visor", False)),
+        weapon=str(getattr(args, "weapon", "aim260_jatm") or "aim260_jatm"),
+        fbw_law=str(getattr(args, "fbw_law", "cas_9g") or "cas_9g"),
+        palantir_geo=not bool(getattr(args, "no_palantir_geo", False)),
         f35_chase=not bool(getattr(args, "no_chase", False)),
         cinematic_tour=bool(getattr(args, "tour", False)),
         companion_follow=bool(getattr(args, "follow", False)),

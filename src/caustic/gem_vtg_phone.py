@@ -83,6 +83,10 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "photo_snap",
         "cycle_aircraft",
         "toggle_helmet_visor",
+        "fire_sim",
+        "cycle_weapon",
+        "toggle_palantir",
+        "cycle_fbw",
     }
 )
 
@@ -836,6 +840,13 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     <button class="btn mint" data-act="solar_cruise">Super-Cruise</button>
     <button class="btn mint" data-act="cycle_aircraft">Next Jet</button>
     <button class="btn mint" data-act="toggle_helmet_visor">Helmet AR</button>
+  </div>
+
+  <div class="actions">
+    <button class="btn rose" data-act="fire_sim">Fire APN</button>
+    <button class="btn cyan" data-act="cycle_weapon">Next Weap</button>
+    <button class="btn cyan" data-act="toggle_palantir">Palantir Geo</button>
+    <button class="btn lav" data-act="cycle_fbw">FBW Law</button>
   </div>
 
   <div class="actions">

@@ -309,12 +309,26 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "fleet_select", "aircraft": "su57"}
     if cmd in ("ngad", "f47", "f-47"):
         return {"action": "fleet_select", "aircraft": "ngad_f47"}
+    if cmd in ("sr71", "sr-71", "blackbird", "habu"):
+        return {"action": "fleet_select", "aircraft": "sr71"}
     if cmd in ("fleet", "jet", "aircraft"):
         return {"action": "fleet_select", "aircraft": arg} if arg else {"action": "fleet_cycle"}
     if cmd in ("helmet", "visor", "zsh10", "hmds"):
         return {"action": "helmet_toggle", "value": arg}
     if cmd in ("plasma", "stealth"):
         return {"action": "plasma_toggle", "value": arg}
+    if cmd in ("palantir", "tactical", "geo", "fusion"):
+        return {"action": "palantir_toggle", "value": arg}
+    if cmd in ("fbw", "cas", "controls"):
+        return {"action": "fbw_law", "value": arg}
+    if cmd in ("weapon", "weap", "missile", "loadout"):
+        return {"action": "weapon_select", "weapon": arg}
+    if cmd in ("aim260", "pac3", "aim120", "aim9x", "jassm", "lrasm", "prsm", "r37m"):
+        return {"action": "weapon_select", "weapon": cmd}
+    if cmd in ("fire", "launch", "fox3", "engage"):
+        return {"action": "fire_sim"}
+    if cmd in ("target", "lock", "nexttgt"):
+        return {"action": "cycle_target"}
     if cmd in ("photo", "snap", "screenshot", "wallpaper"):
         return {"action": "photo_mode", "clean": (cmd == "wallpaper" or "clean" in arg or "nohud" in arg)}
     if cmd in ("help", "?"):
@@ -561,7 +575,7 @@ class VtgCommsHub:
                 sender="Comms",
                 callsign="SYS",
                 channel=self.active_channel,
-                text="Commands: /mig41 /f15 /f16 /f18 /f22 /f35x /su57 /ngad /fleet /helmet /plasma /walk /fly /home /mars /station /follow /gather /tour /photo /voice",
+                text="Commands: /mig41 /sr71 /f15 /f22 /f35x /su57 /ngad /palantir /fbw /weapon /fire /target /helmet /walk /fly /gather /tour /photo /voice",
                 accent_rgb=(0.58, 0.84, 1.0),
                 via="system",
             )

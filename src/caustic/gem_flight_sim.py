@@ -81,6 +81,11 @@ from .gem_universe_f35_engine import (
     WalkableHangoutSimulator,
 )
 from .gem_f35_hmds_hud import draw_f35_hmds_hud
+from .gem_lockheed_tactical_engine import (
+    FBW_LAW_LABELS,
+    WEAPON_ORDER,
+    LockheedPalantirTacticalEngine,
+)
 from .gem_vtg_audio import VtgAudioEngine
 from .gem_vtg_comms import CHANNEL_META, VtgCommsHub
 from .gem_vtg_phone import VtgPhoneControllerServer, pair_usb_adb_phone
@@ -9336,6 +9341,9 @@ class GemFlightSimulatorView:
         initial_hud_style: str = "obsidian",
         initial_aircraft: str = "f35x",
         initial_helmet_visor: bool = False,
+        initial_weapon: str = "aim260_jatm",
+        initial_fbw_law: str = "cas_9g",
+        initial_palantir_geo: bool = True,
         initial_f35_chase: bool = True,
         enable_comms_services: bool = True,
         enable_voice_tts: bool = True,
@@ -9419,6 +9427,11 @@ class GemFlightSimulatorView:
         self._copilot_snap: dict[str, Any] = self._copilot_dir.evaluate(cam_mode=self._cam_mode)
         self._fleet_dir = FighterFleetDirector(initial_aircraft=initial_aircraft, helmet_visor_on=bool(initial_helmet_visor))
         self._fleet_snap: dict[str, Any] = self._fleet_dir.snapshot()
+        self._tactical = LockheedPalantirTacticalEngine(enabled=bool(initial_palantir_geo), initial_weapon=initial_weapon)
+        self._tactical.fbw.set_law(initial_fbw_law)
+        if initial_aircraft == "mig41" and initial_weapon == "aim260_jatm":
+            self._tactical.sync_weapon_to_aircraft("mig41")
+        self._tactical_snap: dict[str, Any] = self._tactical.snapshot()
         self._hud_style: str = str(initial_hud_style or "obsidian").strip().lower()
         if self._hud_style not in ("obsidian", "f35", "cern"):
             self._hud_style = "obsidian"
@@ -9944,6 +9957,41 @@ class GemFlightSimulatorView:
         self._chase_btn.connect("clicked", lambda *_: self.toggle_f35_chase())
         subbar.pack_end(self._chase_btn, False, False, 0)
 
+        self._fire_btn = Gtk.Button(label="Fire APN (F3)")
+        self._fire_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._fire_btn.set_can_focus(False)
+        self._fire_btn.get_style_context().add_class("gem-flt-mars-chip")
+        self._fire_btn.set_tooltip_text("Launch simulated 3D Augmented Proportional Navigation (APN) intercept against locked track (Key: F3 / /fire)")
+        self._fire_btn.connect("clicked", lambda *_: self.fire_simulated_weapon())
+        subbar.pack_end(self._fire_btn, False, False, 0)
+
+        self._weap_btn = Gtk.Button(label=f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
+        self._weap_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._weap_btn.set_can_focus(False)
+        self._weap_btn.get_style_context().add_class("gem-flt-chip")
+        self._weap_btn.set_tooltip_text("Cycle simulated Lockheed / Multi-Gen Weapon System: AIM-260, PAC-3 MSE, AIM-120D, AIM-9X, JASSM-ER, LRASM, PrSM, R-37M (Key: F2)")
+        self._weap_btn.connect("clicked", lambda *_: self.cycle_weapon(1))
+        subbar.pack_end(self._weap_btn, False, False, 0)
+
+        self._fbw_btn = Gtk.Button(label=f"FBW: {self._tactical.fbw.law_mode.upper()}")
+        self._fbw_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._fbw_btn.set_can_focus(False)
+        self._fbw_btn.get_style_context().add_class("gem-flt-chip")
+        self._fbw_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._fbw_btn.set_tooltip_text("Cycle NASA TP-1538 6-DOF Fly-By-Wire Control Law: CAS-9G -> HIGH-ALPHA -> RAW 6-DOF (Key: F1 / /fbw)")
+        self._fbw_btn.connect("clicked", lambda *_: self.cycle_fbw_law())
+        subbar.pack_end(self._fbw_btn, False, False, 0)
+
+        self._palantir_btn = Gtk.Button(label="Geo: ON" if self._tactical.analytics_overlay_on else "Geo: OFF")
+        self._palantir_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._palantir_btn.set_can_focus(False)
+        self._palantir_btn.get_style_context().add_class("gem-flt-chip")
+        if self._tactical.analytics_overlay_on:
+            self._palantir_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._palantir_btn.set_tooltip_text("Toggle Palantir-Style Multi-Domain 3D Geometric Sensor-Fusion, Covariance Ellipses & WEZ Overlay (Key: L / /palantir)")
+        self._palantir_btn.connect("clicked", lambda *_: self.toggle_palantir_geo())
+        subbar.pack_end(self._palantir_btn, False, False, 0)
+
         for grp in (self._ctx_hangout, self._ctx_solar, self._ctx_vtg5, self._ctx_earth):
             grp.show_all()
             grp.set_no_show_all(True)
@@ -10397,6 +10445,9 @@ class GemFlightSimulatorView:
             hctx.remove_class("gem-flt-chip-active")
         if self._cam_mode != HANGOUT_MODE_CODE:
             self._chase_btn.set_label(f"View: 3D {sn}" if self._f35_chase_view else "View: Visor")
+        self._tactical.sync_weapon_to_aircraft(self._fleet_dir.aircraft_id)
+        self._tactical_snap = self._tactical.snapshot()
+        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
         self._comms_hub.post_system_notice(
             f"Fleet Active: {self._fleet_snap['name']} ({self._fleet_snap['generation']}) · Max M{self._fleet_snap['max_mach']:.2f} · {self._fleet_snap['helmet']} · {self._fleet_snap['radar']}."
         )
@@ -10433,6 +10484,70 @@ class GemFlightSimulatorView:
         self._gl_area.queue_render()
         self._invalidate_hud(full=True)
         return on
+
+    def toggle_palantir_geo(self, active: bool | None = None) -> bool:
+        on = self._tactical.toggle_overlay(active)
+        self._tactical_snap = self._tactical.snapshot()
+        self._palantir_btn.set_label("Geo: ON" if on else "Geo: OFF")
+        ctx = self._palantir_btn.get_style_context()
+        if on:
+            ctx.add_class("gem-flt-chip-active")
+        else:
+            ctx.remove_class("gem-flt-chip-active")
+        self._comms_hub.post_system_notice(
+            f"Palantir 3D Geometric Sensor-Fusion Overlay {'ENABLED' if on else 'HIDDEN'} ({self._tactical_snap.get('sensor_nodes_active', 5)} sensor nodes)."
+        )
+        self._invalidate_hud(full=True)
+        return on
+
+    def cycle_fbw_law(self, law_mode: str = "") -> str:
+        law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
+        self._tactical_snap = self._tactical.snapshot()
+        self._fbw_btn.set_label(f"FBW: {law.upper()}")
+        self._comms_hub.post_system_notice(
+            f"NASA TP-1538 6-DOF Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
+        )
+        self._invalidate_hud(full=True)
+        return law
+
+    def select_weapon(self, weapon_id: str) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.select_weapon(weapon_id)
+        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
+        self._comms_hub.post_system_notice(
+            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']} ({self._tactical_snap['weapon_guidance']})."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def cycle_weapon(self, delta: int = 1) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.cycle_weapon(delta)
+        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
+        self._comms_hub.post_system_notice(
+            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']}."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def cycle_tactical_target(self, delta: int = 1) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.cycle_target(delta)
+        st = self._tactical_snap.get("selected_track") or {}
+        self._comms_hub.post_system_notice(
+            f"Geometric Lock -> {st.get('id', 'HGV-01')} ({st.get('domain', 'AIR')}, {st.get('range_km', 0):.0f} km, CEP {st.get('cep_50_m', 0):.1f} m)."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def fire_simulated_weapon(self) -> dict[str, Any]:
+        res = self._tactical.fire_simulated_weapon()
+        self._tactical_snap = self._tactical.snapshot()
+        if res.get("ok"):
+            sh = res["shot"]
+            self._audio.synth.trigger_event("time_jump")
+            self._comms_hub.post_system_notice(
+                f"SIM FOX-3 LAUNCH: {sh['weapon_name']} -> {sh['target_id']} (APN N'={sh['nav_gain_n']}, Pred CEP {sh['pred_cep_m']:.1f}m)."
+            )
+        self._invalidate_hud(full=True)
+        return res
 
     def toggle_flight_path(self) -> bool:
         self._show_flight_path = not self._show_flight_path
@@ -10627,6 +10742,70 @@ class GemFlightSimulatorView:
         self._invalidate_hud(full=True)
         return on
 
+    def toggle_palantir_geo(self, active: bool | None = None) -> bool:
+        on = self._tactical.toggle_overlay(active)
+        self._tactical_snap = self._tactical.snapshot()
+        self._palantir_btn.set_label("Geo: ON" if on else "Geo: OFF")
+        ctx = self._palantir_btn.get_style_context()
+        if on:
+            ctx.add_class("gem-flt-chip-active")
+        else:
+            ctx.remove_class("gem-flt-chip-active")
+        self._comms_hub.post_system_notice(
+            f"Palantir 3D Geometric Sensor-Fusion Overlay {'ENABLED' if on else 'HIDDEN'} ({self._tactical_snap.get('sensor_nodes_active', 5)} sensor nodes)."
+        )
+        self._invalidate_hud(full=True)
+        return on
+
+    def cycle_fbw_law(self, law_mode: str = "") -> str:
+        law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
+        self._tactical_snap = self._tactical.snapshot()
+        self._fbw_btn.set_label(f"FBW: {law.upper()}")
+        self._comms_hub.post_system_notice(
+            f"NASA TP-1538 6-DOF Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
+        )
+        self._invalidate_hud(full=True)
+        return law
+
+    def select_weapon(self, weapon_id: str) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.select_weapon(weapon_id)
+        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
+        self._comms_hub.post_system_notice(
+            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']} ({self._tactical_snap['weapon_guidance']})."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def cycle_weapon(self, delta: int = 1) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.cycle_weapon(delta)
+        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
+        self._comms_hub.post_system_notice(
+            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']}."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def cycle_tactical_target(self, delta: int = 1) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.cycle_target(delta)
+        st = self._tactical_snap.get("selected_track") or {}
+        self._comms_hub.post_system_notice(
+            f"Geometric Lock -> {st.get('id', 'HGV-01')} ({st.get('domain', 'AIR')}, {st.get('range_km', 0):.0f} km, CEP {st.get('cep_50_m', 0):.1f} m)."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def fire_simulated_weapon(self) -> dict[str, Any]:
+        res = self._tactical.fire_simulated_weapon()
+        self._tactical_snap = self._tactical.snapshot()
+        if res.get("ok"):
+            sh = res["shot"]
+            self._audio.synth.trigger_event("time_jump")
+            self._comms_hub.post_system_notice(
+                f"SIM FOX-3 LAUNCH: {sh['weapon_name']} -> {sh['target_id']} (APN N'={sh['nav_gain_n']}, Pred CEP {sh['pred_cep_m']:.1f}m)."
+            )
+        self._invalidate_hud(full=True)
+        return res
+
     def toggle_hangout_follow(self, active: bool | None = None) -> bool:
         """Toggle live wingman Follow-Me AI so Antigravity walks beside you across the promenade."""
         if self._cam_mode != HANGOUT_MODE_CODE:
@@ -10661,6 +10840,70 @@ class GemFlightSimulatorView:
         self._invalidate_hud(full=True)
         return on
 
+    def toggle_palantir_geo(self, active: bool | None = None) -> bool:
+        on = self._tactical.toggle_overlay(active)
+        self._tactical_snap = self._tactical.snapshot()
+        self._palantir_btn.set_label("Geo: ON" if on else "Geo: OFF")
+        ctx = self._palantir_btn.get_style_context()
+        if on:
+            ctx.add_class("gem-flt-chip-active")
+        else:
+            ctx.remove_class("gem-flt-chip-active")
+        self._comms_hub.post_system_notice(
+            f"Palantir 3D Geometric Sensor-Fusion Overlay {'ENABLED' if on else 'HIDDEN'} ({self._tactical_snap.get('sensor_nodes_active', 5)} sensor nodes)."
+        )
+        self._invalidate_hud(full=True)
+        return on
+
+    def cycle_fbw_law(self, law_mode: str = "") -> str:
+        law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
+        self._tactical_snap = self._tactical.snapshot()
+        self._fbw_btn.set_label(f"FBW: {law.upper()}")
+        self._comms_hub.post_system_notice(
+            f"NASA TP-1538 6-DOF Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
+        )
+        self._invalidate_hud(full=True)
+        return law
+
+    def select_weapon(self, weapon_id: str) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.select_weapon(weapon_id)
+        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
+        self._comms_hub.post_system_notice(
+            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']} ({self._tactical_snap['weapon_guidance']})."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def cycle_weapon(self, delta: int = 1) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.cycle_weapon(delta)
+        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
+        self._comms_hub.post_system_notice(
+            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']}."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def cycle_tactical_target(self, delta: int = 1) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.cycle_target(delta)
+        st = self._tactical_snap.get("selected_track") or {}
+        self._comms_hub.post_system_notice(
+            f"Geometric Lock -> {st.get('id', 'HGV-01')} ({st.get('domain', 'AIR')}, {st.get('range_km', 0):.0f} km, CEP {st.get('cep_50_m', 0):.1f} m)."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def fire_simulated_weapon(self) -> dict[str, Any]:
+        res = self._tactical.fire_simulated_weapon()
+        self._tactical_snap = self._tactical.snapshot()
+        if res.get("ok"):
+            sh = res["shot"]
+            self._audio.synth.trigger_event("time_jump")
+            self._comms_hub.post_system_notice(
+                f"SIM FOX-3 LAUNCH: {sh['weapon_name']} -> {sh['target_id']} (APN N'={sh['nav_gain_n']}, Pred CEP {sh['pred_cep_m']:.1f}m)."
+            )
+        self._invalidate_hud(full=True)
+        return res
+
     def toggle_hangout_gather(self, active: bool | None = None) -> bool:
         """Gather all 3 companions into a live semi-circular hangout arc beside you."""
         if self._cam_mode != HANGOUT_MODE_CODE:
@@ -10694,6 +10937,70 @@ class GemFlightSimulatorView:
         self._gl_area.queue_render()
         self._invalidate_hud(full=True)
         return on
+
+    def toggle_palantir_geo(self, active: bool | None = None) -> bool:
+        on = self._tactical.toggle_overlay(active)
+        self._tactical_snap = self._tactical.snapshot()
+        self._palantir_btn.set_label("Geo: ON" if on else "Geo: OFF")
+        ctx = self._palantir_btn.get_style_context()
+        if on:
+            ctx.add_class("gem-flt-chip-active")
+        else:
+            ctx.remove_class("gem-flt-chip-active")
+        self._comms_hub.post_system_notice(
+            f"Palantir 3D Geometric Sensor-Fusion Overlay {'ENABLED' if on else 'HIDDEN'} ({self._tactical_snap.get('sensor_nodes_active', 5)} sensor nodes)."
+        )
+        self._invalidate_hud(full=True)
+        return on
+
+    def cycle_fbw_law(self, law_mode: str = "") -> str:
+        law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
+        self._tactical_snap = self._tactical.snapshot()
+        self._fbw_btn.set_label(f"FBW: {law.upper()}")
+        self._comms_hub.post_system_notice(
+            f"NASA TP-1538 6-DOF Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
+        )
+        self._invalidate_hud(full=True)
+        return law
+
+    def select_weapon(self, weapon_id: str) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.select_weapon(weapon_id)
+        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
+        self._comms_hub.post_system_notice(
+            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']} ({self._tactical_snap['weapon_guidance']})."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def cycle_weapon(self, delta: int = 1) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.cycle_weapon(delta)
+        self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
+        self._comms_hub.post_system_notice(
+            f"Simulated Weapon Selected: {self._tactical_snap['weapon_name']}."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def cycle_tactical_target(self, delta: int = 1) -> dict[str, Any]:
+        self._tactical_snap = self._tactical.cycle_target(delta)
+        st = self._tactical_snap.get("selected_track") or {}
+        self._comms_hub.post_system_notice(
+            f"Geometric Lock -> {st.get('id', 'HGV-01')} ({st.get('domain', 'AIR')}, {st.get('range_km', 0):.0f} km, CEP {st.get('cep_50_m', 0):.1f} m)."
+        )
+        self._invalidate_hud(full=True)
+        return self._tactical_snap
+
+    def fire_simulated_weapon(self) -> dict[str, Any]:
+        res = self._tactical.fire_simulated_weapon()
+        self._tactical_snap = self._tactical.snapshot()
+        if res.get("ok"):
+            sh = res["shot"]
+            self._audio.synth.trigger_event("time_jump")
+            self._comms_hub.post_system_notice(
+                f"SIM FOX-3 LAUNCH: {sh['weapon_name']} -> {sh['target_id']} (APN N'={sh['nav_gain_n']}, Pred CEP {sh['pred_cep_m']:.1f}m)."
+            )
+        self._invalidate_hud(full=True)
+        return res
 
     # ------------------------------------------------------------------
     # In-Game GEM-N World Studio (Obsidian Optical Studio Drawer & Live API)
@@ -11413,6 +11720,21 @@ class GemFlightSimulatorView:
             elif act == "plasma_toggle":
                 v_arg = str(cmd.get("value") or "").strip().lower()
                 self.toggle_plasma_stealth(True if v_arg in ("on", "1", "true") else (False if v_arg in ("off", "0", "false") else None))
+            elif act == "palantir_toggle":
+                v_arg = str(cmd.get("value") or "").strip().lower()
+                self.toggle_palantir_geo(True if v_arg in ("on", "1", "true") else (False if v_arg in ("off", "0", "false") else None))
+            elif act == "fbw_law":
+                self.cycle_fbw_law(str(cmd.get("value") or "").strip().lower())
+            elif act == "weapon_select":
+                w_arg = str(cmd.get("weapon") or "").strip().lower()
+                if w_arg:
+                    self.select_weapon(w_arg)
+                else:
+                    self.cycle_weapon(1)
+            elif act == "fire_sim":
+                self.fire_simulated_weapon()
+            elif act == "cycle_target":
+                self.cycle_tactical_target(1)
             elif act == "studio_toggle":
                 self.toggle_gemn_studio()
             elif act == "studio_prompt":
@@ -11832,6 +12154,14 @@ class GemFlightSimulatorView:
                 self.cycle_aircraft(1)
             elif act == "toggle_helmet_visor":
                 self.toggle_helmet_visor()
+            elif act == "fire_sim":
+                self.fire_simulated_weapon()
+            elif act == "cycle_weapon":
+                self.cycle_weapon(1)
+            elif act == "toggle_palantir":
+                self.toggle_palantir_geo()
+            elif act == "cycle_fbw":
+                self.cycle_fbw_law()
             return False
 
         self._GLib.idle_add(_apply)
@@ -12264,6 +12594,19 @@ class GemFlightSimulatorView:
                     level = 1
 
         manual_override = (abs(pitch_in) + abs(roll_in) + abs(yaw_in)) > 0.01
+        # NASA TP-1538 6-DOF Fly-By-Wire Command Augmentation System (CAS-9G / High-Alpha / Raw 6-DOF)
+        if self._cam_mode not in (1, HANGOUT_MODE_CODE):
+            pitch_in, roll_in, yaw_in = self._tactical.fbw.filter_controls(
+                dt,
+                pitch_in=pitch_in,
+                roll_in=roll_in,
+                yaw_in=yaw_in,
+                mach=float(self._fleet_snap.get("effective_mach", self._c_state.mach)),
+                alt_km=float(self._c_state.pos_y),
+                gz_live=float(self._turb_snap.get("gz", 1.0)),
+                max_g_airframe=float(self._fleet_snap.get("max_g", 9.0)),
+                aircraft_id=self._fleet_dir.aircraft_id,
+            )
         auto = 1 if (self._cam_mode in (0, 2, 3) and not manual_override and self._cam_mode != 1) else 0
         if self._cam_mode == 2 and not manual_override:
             auto = 0
@@ -12495,6 +12838,14 @@ class GemFlightSimulatorView:
             alt_km=float(self._c_state.pos_y),
             cam_mode=self._cam_mode,
         )
+        # Step Palantir-Style Multi-Domain Geometric Fusion, WEZ/CEP & live 3D APN Simulated Interceptors
+        self._tactical_snap = self._tactical.step(
+            dt,
+            shooter_mach=float(self._fleet_snap.get("effective_mach", 1.6)),
+            shooter_alt_km=max(0.5, float(self._c_state.pos_y)),
+            aircraft_id=self._fleet_dir.aircraft_id,
+            copilot_enabled=bool(self._copilot_snap.get("enabled", True)),
+        )
 
         # Push real-time flight + Mars + Solar + VTG v5.0 Black Hole / STOVL / 4D Universe telemetry into PipeWire audio synth
         vtg_svcs = vtg_snap.get("services") or {}
@@ -12690,6 +13041,18 @@ class GemFlightSimulatorView:
             return True
         if kv == Gdk.KEY_F10:
             self.cycle_aircraft(1)
+            return True
+        if kv == Gdk.KEY_F1:
+            self.cycle_fbw_law()
+            return True
+        if kv == Gdk.KEY_F2:
+            self.cycle_weapon(1)
+            return True
+        if kv == Gdk.KEY_F3:
+            self.fire_simulated_weapon()
+            return True
+        if kv in (Gdk.KEY_l, Gdk.KEY_L):
+            self.toggle_palantir_geo()
             return True
         if kv in (Gdk.KEY_F4, Gdk.KEY_j, Gdk.KEY_J):
             self.toggle_helmet_visor()
@@ -13630,6 +13993,8 @@ class GemFlightSimulatorView:
                 comms_info=cms_now,
                 copilot_info=self._copilot_snap,
                 fleet_info=self._fleet_snap,
+                tactical_info=self._tactical_snap,
+                tactical_overlay=self._tactical.project_tactical_overlay(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
                 solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
                 solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
                 flight_path_info=self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
@@ -13741,6 +14106,8 @@ class GemFlightSimulatorView:
                 comms_info=cms_now,
                 copilot_info=self._copilot_snap,
                 fleet_info=self._fleet_snap,
+                tactical_info=self._tactical_snap,
+                tactical_overlay=self._tactical.project_tactical_overlay(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
                 solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
                 solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
                 flight_path_info=self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
@@ -13828,6 +14195,9 @@ def launch_gem_flight_simulator(
     hud_style: str = "obsidian",
     aircraft: str = "f35x",
     helmet_visor: bool = False,
+    weapon: str = "aim260_jatm",
+    fbw_law: str = "cas_9g",
+    palantir_geo: bool = True,
     f35_chase: bool = True,
     cinematic_tour: bool = False,
     companion_follow: bool = False,
@@ -13856,7 +14226,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v6.1 (Gen 4 F-15EX to Gen 6+ MiG-41 PAK DP Fleet · ZSh-10X AR Helmet · Obsidian Optical Studio · Walk & Hangout)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v7.0 (Lockheed TP-1538 6-DOF · Palantir Geo-Fusion · Gen 4 F-15EX to MiG-41 & SR-71 Fleet · ZSh-10X AR Helmet)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
@@ -13876,6 +14246,9 @@ def launch_gem_flight_simulator(
         initial_hud_style=hud_style,
         initial_aircraft=aircraft,
         initial_helmet_visor=helmet_visor,
+        initial_weapon=weapon,
+        initial_fbw_law=fbw_law,
+        initial_palantir_geo=palantir_geo,
         initial_f35_chase=f35_chase,
         enable_comms_services=not bool(screenshot_out),
         enable_voice_tts=bool(enable_voice_tts and not screenshot_out),

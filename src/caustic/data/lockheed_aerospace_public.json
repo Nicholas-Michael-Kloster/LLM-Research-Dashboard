@@ -1,0 +1,321 @@
+{
+  "contract": "gem-vtg7-lockheed-public-aerospace-tactical/v7.0",
+  "data_governance": {
+    "unclassified_public_sources_only": true,
+    "simulation_only": true,
+    "itar_or_proprietary_data": false,
+    "sources": [
+      "NASA TP-1538 (Nguyen et al., Dec 1979): Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed Longitudinal Static Stability",
+      "Stevens & Lewis, Aircraft Control and Simulation (F-16 nonlinear 6-DOF public model)",
+      "NASA Dryden / Armstrong Flight Research Center Public Reports: Mach 3+ SR-71 / YF-12 Flight Research",
+      "NASA Public Mission Records: Orion Artemis I, OSIRIS-REx (101955 Bennu), Juno (Jupiter), Mars InSight (PDS)",
+      "Lockheed Martin Public Unclassified Fact Sheets: F-35, F-22, PAC-3 MSE, JASSM-ER, LRASM, PrSM",
+      "Paul Zarchan, Tactical and Strategic Missile Guidance (Proportional Navigation, WEZ, CEP & Kalman Fusion)"
+    ]
+  },
+  "nasa_tp1538_f16_6dof": {
+    "reference": "NASA TP-1538 (1979) / Stevens & Lewis Public F-16 Model",
+    "wing_area_ft2": 300.0,
+    "wing_area_m2": 27.8709,
+    "wingspan_ft": 30.0,
+    "wingspan_m": 9.144,
+    "mean_aero_chord_ft": 11.32,
+    "mean_aero_chord_m": 3.4503,
+    "weight_lbf": 20500.0,
+    "mass_slugs": 637.16,
+    "mass_kg": 9298.64,
+    "xcg_ref_cbar": 0.35,
+    "inertia_slug_ft2": {
+      "Ixx": 9496.0,
+      "Iyy": 55814.0,
+      "Izz": 63100.0,
+      "Ixz": 982.0
+    },
+    "aero_derivatives": {
+      "CL0": 0.08,
+      "CL_alpha_per_rad": 4.55,
+      "CD0": 0.021,
+      "oswald_e": 0.81,
+      "Cm_alpha_rss_per_rad": 0.042,
+      "Cm_q_per_rad": -12.4,
+      "Cm_de_per_rad": -0.92,
+      "Cl_p_per_rad": -0.41,
+      "Cl_da_per_rad": -0.14,
+      "Cn_beta_per_rad": 0.18,
+      "Cn_r_per_rad": -0.35
+    },
+    "fbw_control_system_a": {
+      "aoa_limit_deg": 25.0,
+      "aoa_soft_onset_deg": 15.0,
+      "max_pos_g": 9.0,
+      "max_neg_g": -3.0,
+      "max_roll_rate_deg_s": 320.0,
+      "pitch_cas_kp": 2.45,
+      "pitch_cas_kd": 0.68,
+      "ari_yaw_gain": 0.42,
+      "inertia_coupling_cancel_gain": 0.88
+    }
+  },
+  "nasa_dryden_sr71_blackbird": {
+    "reference": "NASA Dryden Flight Research Center Public SR-71 / YF-12 Archives",
+    "cruise_mach": 3.2,
+    "max_alt_ft": 85000.0,
+    "max_alt_km": 25.908,
+    "engines": "2x Pratt & Whitney J58 Bleed-Bypass Turboramjets (34,000 lbf each)",
+    "wing_area_ft2": 1800.0,
+    "wingspan_ft": 55.6,
+    "length_ft": 107.4,
+    "inlet_spike_max_retract_in": 26.0,
+    "inlet_spike_start_mach": 1.6,
+    "heat_soak_fuselage_k": 590.0,
+    "heat_soak_nose_k": 920.0,
+    "titanium_fraction": 0.85
+  },
+  "lockheed_space_missions": {
+    "orion_artemis_1": {
+      "name": "Orion MPCV (Artemis I)",
+      "builder": "Lockheed Martin Space / NASA",
+      "max_earth_dist_km": 432210.0,
+      "skip_reentry_speed_km_s": 11.0,
+      "reentry_mach": 32.0,
+      "tps_material": "Avcoat Ablative Heat Shield",
+      "peak_tps_temp_k": 3030.0,
+      "mission_days": 25.5
+    },
+    "osiris_rex": {
+      "name": "OSIRIS-REx / OSIRIS-APEX (101955 Bennu)",
+      "builder": "Lockheed Martin Space / NASA",
+      "target_body": "101955 Bennu",
+      "target_diameter_m": 490.0,
+      "surface_grav_m_s2": 8e-05,
+      "sample_returned_g": 121.6,
+      "earth_entry_km_s": 12.4
+    },
+    "juno": {
+      "name": "Juno (Jupiter Polar Orbiter)",
+      "builder": "Lockheed Martin Space / NASA JPL",
+      "target_body": "Jupiter",
+      "nominal_perijove_alt_km": 4200.0,
+      "peak_perijove_km_s": 57.9,
+      "radiation_vault_titanium_kg": 200.0
+    },
+    "mars_insight": {
+      "name": "Mars InSight (Elysium Planitia)",
+      "builder": "Lockheed Martin Space / NASA JPL",
+      "target_body": "Mars",
+      "surface_grav_m_s2": 3.721,
+      "mean_pressure_pa": 720.0,
+      "seis_marsquakes_logged": 1319
+    }
+  },
+  "lockheed_fighters_public": {
+    "f35_lightning_ii": {
+      "variants": [
+        "F-35A (CTOL)",
+        "F-35B (STOVL)",
+        "F-35C (CV)"
+      ],
+      "powerplant": "1x Pratt & Whitney F135 (191 kN / 43,000 lbf)",
+      "public_max_mach": 1.6,
+      "sensors": [
+        "AN/APG-81 AESA",
+        "AN/AAQ-37 360-deg DAS",
+        "AN/AAQ-40 EOTS",
+        "Gen-III HMDS"
+      ],
+      "datalink": "MADL + Link 16"
+    },
+    "f22_raptor": {
+      "powerplant": "2x Pratt & Whitney F119-PW-100 2D-TVC (>35,000 lbf each)",
+      "public_supercruise_mach": 1.5,
+      "public_max_mach": 2.25,
+      "sensors": [
+        "AN/APG-77(V)1 LPI AESA",
+        "AN/ALR-94 EW"
+      ],
+      "internal_loadout": "6x AIM-120 AMRAAM + 2x AIM-9 Sidewinder",
+      "datalink": "IFDL + Link 16"
+    }
+  },
+  "simulated_weapon_systems": {
+    "aim260_jatm": {
+      "id": "aim260_jatm",
+      "name": "AIM-260 JATM",
+      "family": "Lockheed Martin Long-Range A2A",
+      "domain": "AIR_TO_AIR",
+      "guidance": "APN (N'=4.0) + Dual-Mode AESA/IIR + MADL Midcourse",
+      "nav_gain_n": 4.0,
+      "max_mach": 5.0,
+      "burn_time_s": 14.0,
+      "r_max_km": 220.0,
+      "r_nez_km": 95.0,
+      "r_min_km": 2.2,
+      "max_g": 55.0,
+      "base_cep_m": 1.8,
+      "lethal_radius_m": 14.0,
+      "color_rgb": [
+        0.38,
+        0.76,
+        1.0
+      ]
+    },
+    "pac3_mse": {
+      "id": "pac3_mse",
+      "name": "PAC-3 MSE (Hit-to-Kill)",
+      "family": "Lockheed Martin Air & Missile Defense",
+      "domain": "MISSILE_DEFENSE",
+      "guidance": "APN (N'=4.5) + Ka-Band Active Seeker + ACM Attitude Thrusters",
+      "nav_gain_n": 4.5,
+      "max_mach": 4.5,
+      "burn_time_s": 12.0,
+      "r_max_km": 120.0,
+      "r_nez_km": 58.0,
+      "r_min_km": 1.5,
+      "max_g": 65.0,
+      "base_cep_m": 0.35,
+      "lethal_radius_m": 2.2,
+      "color_rgb": [
+        0.22,
+        0.96,
+        0.74
+      ]
+    },
+    "aim120d": {
+      "id": "aim120d",
+      "name": "AIM-120D AMRAAM",
+      "family": "BVR Active Radar A2A",
+      "domain": "AIR_TO_AIR",
+      "guidance": "APN (N'=3.8) + Two-Way Datalink + Active X-Band",
+      "nav_gain_n": 3.8,
+      "max_mach": 4.0,
+      "burn_time_s": 10.5,
+      "r_max_km": 160.0,
+      "r_nez_km": 62.0,
+      "r_min_km": 1.8,
+      "max_g": 40.0,
+      "base_cep_m": 2.4,
+      "lethal_radius_m": 12.0,
+      "color_rgb": [
+        0.55,
+        0.82,
+        1.0
+      ]
+    },
+    "aim9x_blk2": {
+      "id": "aim9x_blk2",
+      "name": "AIM-9X Block II",
+      "family": "90-deg Off-Boresight LOAL IIR",
+      "domain": "AIR_TO_AIR",
+      "guidance": "TPN (N'=4.2) + Focal-Plane Array IIR + 3D TVC",
+      "nav_gain_n": 4.2,
+      "max_mach": 2.5,
+      "burn_time_s": 5.5,
+      "r_max_km": 35.0,
+      "r_nez_km": 16.0,
+      "r_min_km": 0.4,
+      "max_g": 60.0,
+      "base_cep_m": 0.9,
+      "lethal_radius_m": 8.5,
+      "color_rgb": [
+        0.99,
+        0.82,
+        0.36
+      ]
+    },
+    "jassm_er": {
+      "id": "jassm_er",
+      "name": "AGM-158B JASSM-ER",
+      "family": "Lockheed Martin Stealth Standoff Cruise",
+      "domain": "STANDOFF_STRIKE",
+      "guidance": "Anti-Jam GPS/INS + Autonomous IIR Terminal ATR",
+      "nav_gain_n": 3.2,
+      "max_mach": 0.85,
+      "burn_time_s": 180.0,
+      "r_max_km": 925.0,
+      "r_nez_km": 640.0,
+      "r_min_km": 15.0,
+      "max_g": 8.0,
+      "base_cep_m": 2.5,
+      "lethal_radius_m": 28.0,
+      "color_rgb": [
+        0.95,
+        0.45,
+        0.72
+      ]
+    },
+    "lrasm": {
+      "id": "lrasm",
+      "name": "AGM-158C LRASM",
+      "family": "Lockheed Martin Autonomous Anti-Ship",
+      "domain": "MARITIME_ASUW",
+      "guidance": "Multi-Modal Passive RF + IIR + Autonomous Maritime ATR",
+      "nav_gain_n": 3.4,
+      "max_mach": 0.85,
+      "burn_time_s": 185.0,
+      "r_max_km": 930.0,
+      "r_nez_km": 680.0,
+      "r_min_km": 18.0,
+      "max_g": 10.0,
+      "base_cep_m": 2.2,
+      "lethal_radius_m": 26.0,
+      "color_rgb": [
+        0.98,
+        0.52,
+        0.38
+      ]
+    },
+    "prsm": {
+      "id": "prsm",
+      "name": "PrSM (Precision Strike)",
+      "family": "Lockheed Martin Tactical Ballistic",
+      "domain": "SURFACE_TO_SURFACE",
+      "guidance": "INS/GPS + Multi-Mode Seeker (Inc 2)",
+      "nav_gain_n": 3.6,
+      "max_mach": 4.2,
+      "burn_time_s": 18.0,
+      "r_max_km": 499.0,
+      "r_nez_km": 390.0,
+      "r_min_km": 60.0,
+      "max_g": 22.0,
+      "base_cep_m": 4.5,
+      "lethal_radius_m": 32.0,
+      "color_rgb": [
+        1.0,
+        0.68,
+        0.24
+      ]
+    },
+    "r37m_pakdp": {
+      "id": "r37m_pakdp",
+      "name": "R-37M / MPKRDP Hypersonic",
+      "family": "MiG-41 PAK DP Near-Space Interceptor",
+      "domain": "HYPERSONIC_INTERCEPT",
+      "guidance": "APN (N'=4.5) + Zaslon-X Datalink + Active/Semi-Active",
+      "nav_gain_n": 4.5,
+      "max_mach": 6.0,
+      "burn_time_s": 22.0,
+      "r_max_km": 400.0,
+      "r_nez_km": 185.0,
+      "r_min_km": 4.0,
+      "max_g": 45.0,
+      "base_cep_m": 2.0,
+      "lethal_radius_m": 18.0,
+      "color_rgb": [
+        0.2,
+        0.96,
+        0.62
+      ]
+    }
+  },
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "wet_lab_validation_required": true,
+    "sentience_claimed": false,
+    "zoe_clone_claimed": false,
+    "l5_agi_qualified": false,
+    "tokens_used": 0
+  },
+  "sha384": "a31ee9f9e50fa51fe5b2bfc648ae21937c708327dd22769aa189f952b0776c23912ec2d6cea7a4ec2987e35508087652"
+}

@@ -51,6 +51,8 @@ def draw_f35_hmds_hud(
     comms_info: Mapping[str, Any] | None = None,
     copilot_info: Mapping[str, Any] | None = None,
     fleet_info: Mapping[str, Any] | None = None,
+    tactical_info: Mapping[str, Any] | None = None,
+    tactical_overlay: Mapping[str, Any] | None = None,
     solar_info: Mapping[str, Any] | None = None,
     solar_markers: Mapping[str, Any] | None = None,
     flight_path_info: Mapping[str, Any] | None = None,
@@ -114,6 +116,8 @@ def draw_f35_hmds_hud(
     cm = dict(comms_info or {})
     cop = dict(copilot_info or {})
     flt = dict(fleet_info or {})
+    tac = dict(tactical_info or {})
+    tov = dict(tactical_overlay or {})
     so = dict(solar_info or {})
     fp = dict(flight_path_info or {})
     sm = dict(solar_markers or {})
@@ -460,7 +464,7 @@ def draw_f35_hmds_hud(
         _txt(bx_r + 113.0, by_r + 20.0, "|", 9.2, TRIAD_BLUE, 0.98, bold=True)
         _txt(bx_r + 119.0, by_r + 20.0, "|", 9.2, TRIAD_WHITE, 0.98, bold=True)
         _txt(bx_r + 125.0, by_r + 20.0, "|", 9.2, TRIAD_PINK, 0.98, bold=True)
-        _txt(bx_r + cw - 12.0, by_r + 20.0, "VTG v6.1", 8.2, HMDS_D, 0.92, bold=True, align="right")
+        _txt(bx_r + cw - 12.0, by_r + 20.0, "VTG v7.0", 8.2, HMDS_D, 0.92, bold=True, align="right")
         _txt(bx_r + 12.0, by_r + 38.0, f"HDR32F {fbo_w}x{fbo_h}  ·  {fps:04.1f} FPS ({ms:04.1f}ms)", 8.3, CYAN, 0.96, bold=True)
         _txt(bx_r + 12.0, by_r + 54.0, f"FLEET: {ac_short} ({ac_gen}) · F9/F10 Jet · Tab Studio", 7.6, HMDS_D, 0.92)
         _txt(bx_r + 12.0, by_r + 68.0, f"Enter Chat · Y Voice · F Board {ac_short}", 7.6, FROST, 0.94, bold=True)
@@ -673,8 +677,9 @@ def draw_f35_hmds_hud(
         _txt(hv_x + 12.0, hv_y + 35.0, f"T_SKIN {skin_k:04.0f}K · RCS {rcs_db:+.1f}dB · {p_tag}", 7.9, AMBER if skin_k > 750.0 else FROST, 0.92, bold=True)
 
         # Shchel-Next / HMDS 90-deg Off-Boresight Helmet Target Lock Box (projects primary Zaslon-X / AESA track!)
+        # Suppressed when Palantir 3D Geometric Fusion overlay is active so target covariance ellipses own the geometry cleanly!
         r_tracks = list(flt.get("radar_tracks") or [])
-        if r_tracks:
+        if r_tracks and not (tac and tac.get("overlay_on")):
             t0 = r_tracks[0]
             taz = float(t0.get("az_deg", -14.0))
             tx_p = max(160.0, min(w - 160.0, cx + taz * (w * 0.0085)))
@@ -700,6 +705,194 @@ def draw_f35_hmds_hud(
             _txt(tx_p + 20.0, ty_p - 4.0, lock_lbl, 8.2, tcol, 0.96, bold=True)
             _txt(tx_p + 20.0, ty_p + 9.0, f"ALT {float(t0.get('alt_km', 48.0)):.0f}km · Vc M{float(t0.get('vc_mach', 6.4)):.1f}", 7.6, FROST, 0.88)
         cr.restore()
+
+    # ------------------------------------------------------------------
+    # 0B. Palantir-Style Multi-Domain 3D Geometric Sensor-Fusion & Accuracy Layer
+    # ------------------------------------------------------------------
+    if cam_mode != 13 and tac and tac.get("overlay_on") and tov:
+        p_tracks = list(tov.get("tracks") or [])
+        p_shots = list(tov.get("shots") or [])
+        anchors = dict(tov.get("sensor_anchors") or {})
+
+        # 0B-1. Threat-Corridor Delaunay/Convex Geometric Mesh connecting tracked entities
+        if len(p_tracks) >= 3:
+            cr.save()
+            cr.set_dash([4.0, 5.0])
+            cr.set_source_rgba(CYAN[0], CYAN[1], CYAN[2], 0.22)
+            cr.set_line_width(0.95)
+            for ti in range(len(p_tracks)):
+                t_a = p_tracks[ti]
+                t_b = p_tracks[(ti + 1) % len(p_tracks)]
+                cr.move_to(float(t_a["sx"]), float(t_a["sy"]))
+                cr.line_to(float(t_b["sx"]), float(t_b["sy"]))
+            cr.stroke()
+            cr.set_dash([])
+            cr.restore()
+
+        # 0B-2. Multi-Domain Sensor Triangulation Rays + Rotated 95% Covariance Error Ellipses!
+        for tk in p_tracks:
+            sx = float(tk["sx"])
+            sy = float(tk["sy"])
+            rx_p = float(tk["rx_px"])
+            ry_p = float(tk["ry_px"])
+            th = float(tk["theta_rad"])
+            is_sel = bool(tk.get("selected"))
+            zone = str(tk.get("zone") or "IN_WEZ")
+            tcol = (AMBER if zone == "IN_NEZ" else CYAN) if is_sel else HMDS_D
+
+            # Sensor-to-target triangulation link lines for primary locked entity
+            if is_sel and anchors:
+                cr.save()
+                cr.set_dash([3.0, 4.0])
+                for s_name, (ax, ay) in anchors.items():
+                    lcol = ROSE if "SBIRS" in s_name else (CYAN if "MADL" in s_name else HMDS)
+                    cr.set_source_rgba(lcol[0], lcol[1], lcol[2], 0.30)
+                    cr.set_line_width(0.95)
+                    cr.move_to(float(ax), float(ay))
+                    cr.line_to(sx, sy)
+                    cr.stroke()
+                    # Crisp node anchor tag on perimeter
+                    _txt(float(ax), float(ay) - 5.0, s_name, 7.0, lcol, 0.78, bold=True, align="center")
+                cr.set_dash([])
+                cr.restore()
+
+            # Rotated 95% Covariance Error Ellipse (exact eigenvector orientation theta!)
+            cr.save()
+            cr.translate(sx, sy)
+            cr.rotate(th)
+            cr.save()
+            cr.scale(rx_p, ry_p)
+            cr.new_sub_path()
+            cr.arc(0.0, 0.0, 1.0, 0.0, 2.0 * math.pi)
+            cr.restore()
+            cr.set_source_rgba(tcol[0], tcol[1], tcol[2], 0.14 if is_sel else 0.06)
+            cr.fill_preserve()
+            cr.set_source_rgba(tcol[0], tcol[1], tcol[2], 0.88 if is_sel else 0.42)
+            cr.set_line_width(1.45 if is_sel else 0.95)
+            cr.stroke()
+            # Principal eigenvector major/minor axis crosshairs
+            cr.set_source_rgba(tcol[0], tcol[1], tcol[2], 0.52 if is_sel else 0.25)
+            cr.set_line_width(0.8)
+            cr.move_to(-rx_p, 0.0)
+            cr.line_to(rx_p, 0.0)
+            cr.move_to(0.0, -ry_p)
+            cr.line_to(0.0, ry_p)
+            cr.stroke()
+            cr.restore()
+
+            # Target centroid diamond & geometric accuracy tag
+            cr.move_to(sx, sy - 4.5)
+            cr.line_to(sx + 4.5, sy)
+            cr.line_to(sx, sy + 4.5)
+            cr.line_to(sx - 4.5, sy)
+            cr.close_path()
+            _stroke_glow(tcol, lw=1.3 if is_sel else 0.9, alpha=0.96 if is_sel else 0.58)
+            if is_sel:
+                _txt(
+                    sx + rx_p + 8.0,
+                    sy - 6.0,
+                    f"{tk['id']} · {tk['domain']} · {float(tk['range_km']):.0f}km · {zone}",
+                    8.1,
+                    tcol,
+                    0.98,
+                    bold=True,
+                )
+                _txt(
+                    sx + rx_p + 8.0,
+                    sy + 7.0,
+                    f"CEP {float(tk['cep_50_m']):.1f}m · {float(tk['fusion_gain']):.1f}x FUSED · Pk {float(tk['pk_pct']):.0f}% · {tk['kill_chain']}",
+                    7.4,
+                    FROST,
+                    0.92,
+                )
+            else:
+                _txt(sx + rx_p + 5.0, sy + 3.0, f"{tk['id']} {float(tk['range_km']):.0f}km", 7.1, tcol, 0.72)
+
+        # 0B-3. Live 3D Augmented Proportional Navigation (APN) Simulated Interceptor Splines!
+        for sh in p_shots:
+            pts = list(sh.get("points") or [])
+            if len(pts) >= 2:
+                sc = sh.get("color_rgb") or [0.38, 0.76, 1.0]
+                scol = (float(sc[0]), float(sc[1]), float(sc[2]))
+                cr.move_to(float(pts[0][0]), float(pts[0][1]))
+                for px_s, py_s in pts[1:]:
+                    cr.line_to(float(px_s), float(py_s))
+                _stroke_glow(scol, lw=2.2, alpha=0.95)
+                hx, hy = float(pts[-1][0]), float(pts[-1][1])
+                cr.new_sub_path()
+                cr.arc(hx, hy, 4.2, 0.0, 2.0 * math.pi)
+                cr.set_source_rgba(1.0, 1.0, 1.0, 0.98)
+                cr.fill()
+                _txt(
+                    max(380.0, min(w - 360.0, hx + 9.0)),
+                    max(108.0, min(h - 190.0, hy - 4.0)),
+                    f"APN {str(sh['weapon_name']).split('(')[0].strip()} · {float(sh['g_cmd']):.1f}G · ZEM {float(sh['zem_m']):.1f}m",
+                    7.8,
+                    scol,
+                    0.98,
+                    bold=True,
+                )
+
+        # 0B-4. Palantir-Style Geometric Fusion, Accuracy & NASA TP-1538 FBW Card (Upper-Right, Non-Overlapping!)
+        pg_w = 326.0
+        pg_h = 128.0
+        pg_x = w - pg_w - 18.0
+        pg_y = 66.0 if (helmet_visor_on or not f35_chase_view) else 14.0
+        _draw_obsidian_panel(pg_x, pg_y, pg_w, pg_h, r=11.0, alpha=0.80, triad_top=True)
+        sel_t = dict(tac.get("selected_track") or {})
+        sel_wez = dict(sel_t.get("wez") or {})
+        fbw_s = dict(tac.get("fbw") or {})
+        sb_s = dict(tac.get("space_benchmarks") or {})
+        _txt(pg_x + 12.0, pg_y + 18.0, "PALANTIR GEO-FUSION · LOCKHEED TP-1538", 8.4, CYAN, 0.98, bold=True, sans=True)
+        kc_act = str(sel_t.get("kill_chain") or "TRACK")
+        _txt(pg_x + 12.0, pg_y + 34.0, f"F2T2EA : FIND->FIX->TRACK->TARGET->[{kc_act}]", 7.6, AMBER if kc_act in ("TARGET", "ENGAGE") else HMDS, 0.96, bold=True)
+        _txt(
+            pg_x + 12.0,
+            pg_y + 49.0,
+            f"MESH   : {int(tac.get('sensor_nodes_active', 5))} NODES · GAIN {float(sel_t.get('fusion_gain', 1.0)):.1f}x · A_t={int(tac.get('metacog_a_tau', 1))} P4={float(tac.get('metacog_phi4', 0.9)):.2f}",
+            7.6,
+            FROST,
+            0.94,
+        )
+        _txt(
+            pg_x + 12.0,
+            pg_y + 64.0,
+            f"WEAP   : {str(tac.get('weapon_name', 'AIM-260')).split('(')[0].strip()[:14]} · {str(sel_wez.get('zone', 'IN_WEZ'))} · CEP {float(sel_wez.get('cep_m', 1.8)):.1f}m · Pk {float(sel_wez.get('pk_pct', 90.0)):.0f}%",
+            7.6,
+            SAGE if sel_wez.get("zone") == "IN_NEZ" else AMBER,
+            0.96,
+            bold=True,
+        )
+        spike_s = f" · SPIKE {float(fbw_s.get('inlet_spike_in', 0.0)):.1f}\"" if float(fbw_s.get("inlet_spike_in", 0.0)) > 0.1 else f" · ARI {float(fbw_s.get('ari_yaw_cmd', 0.0)):+.2f}"
+        _txt(
+            pg_x + 12.0,
+            pg_y + 79.0,
+            f"FBW    : {str(fbw_s.get('law_label', 'CAS-9G'))[:16]} · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0{spike_s}",
+            7.5,
+            CYAN,
+            0.94,
+        )
+        _txt(
+            pg_x + 12.0,
+            pg_y + 94.0,
+            f"SPACE  : ORION {float(sb_s.get('orion_km', 432210.0)):,.0f}km · JUNO {float(sb_s.get('juno_perijove_km', 4200.0)):,.0f}km · OSIRIS {float(sb_s.get('osiris_sample_g', 121.6)):.1f}g",
+            7.1,
+            HMDS_D,
+            0.90,
+        )
+        last_eng = tac.get("last_engagement")
+        if last_eng:
+            _txt(
+                pg_x + 12.0,
+                pg_y + 110.0,
+                f"RESULT : {last_eng['result']} {last_eng['target_id']} · MISS {float(last_eng['terminal_miss_m']):.2f}m (CEP {float(last_eng['pred_cep_m']):.1f}m)",
+                7.6,
+                SAGE if last_eng["result"] != "MISS" else ROSE,
+                0.98,
+                bold=True,
+            )
+        else:
+            _txt(pg_x + 12.0, pg_y + 110.0, "KEYS   : F1:FBW · F2:WEAP · F3:FIRE APN · L:GEO · SIM ONLY", 7.1, HMDS_D, 0.88)
 
     # ------------------------------------------------------------------
     # 3. Top Heading Tape + 4D Spacetime Dual-Clock Ribbon (Obsidian Optical Studio)
@@ -989,6 +1182,44 @@ def draw_f35_hmds_hud(
     _txt(rt_x + 8.0, rt_y + 175.0, r_l2, 8.8, HMDS, 0.94)
     _txt(rt_x + 8.0, rt_y + 192.0, r_l3, 8.5, AMBER if ("UP" in r_l3 or inv_hor) else HMDS, 0.94, bold=True)
 
+    # 6B. Dynamic Launch Zone (WEZ / DLZ) Vertical Kinematic Scale directly right of Altitude Tape!
+    if cam_mode != 13 and tac and tac.get("overlay_on") and tac.get("selected_track"):
+        wez_b = dict((tac.get("selected_track") or {}).get("wez") or {})
+        dlz_x = rt_x + rt_w + 10.0
+        dlz_y = rt_y + 22.0
+        dlz_h = 152.0
+        dlz_w = 12.0
+        if dlz_x + 62.0 < w - 18.0:
+            cr.set_source_rgba(GLASS[0], GLASS[1], GLASS[2], 0.78)
+            cr.rectangle(dlz_x, dlz_y, dlz_w, dlz_h)
+            cr.fill()
+            # R_NEZ glowing zone (bottom -> nez_norm) & R_max outer zone (nez_norm -> 1.0)
+            nez_f = max(0.08, min(0.95, float(wez_b.get("nez_norm", 0.45))))
+            nez_h = dlz_h * nez_f
+            cr.set_source_rgba(AMBER[0], AMBER[1], AMBER[2], 0.45)
+            cr.rectangle(dlz_x + 1.0, dlz_y, dlz_w - 2.0, dlz_h - nez_h)
+            cr.fill()
+            cr.set_source_rgba(SAGE[0], SAGE[1], SAGE[2], 0.78)
+            cr.rectangle(dlz_x + 1.0, dlz_y + dlz_h - nez_h, dlz_w - 2.0, nez_h)
+            cr.fill()
+            cr.set_source_rgba(HMDS[0], HMDS[1], HMDS[2], 0.75)
+            cr.set_line_width(1.0)
+            cr.rectangle(dlz_x, dlz_y, dlz_w, dlz_h)
+            cr.stroke()
+            # Moving Target Range Caret along DLZ
+            r_frac = max(0.0, min(1.0, float(wez_b.get("dlz_norm", 0.5))))
+            cy_t = dlz_y + dlz_h * (1.0 - r_frac)
+            cr.move_to(dlz_x + dlz_w + 2.0, cy_t)
+            cr.line_to(dlz_x + dlz_w + 9.0, cy_t - 4.5)
+            cr.line_to(dlz_x + dlz_w + 9.0, cy_t + 4.5)
+            cr.close_path()
+            cr.set_source_rgba(FROST[0], FROST[1], FROST[2], 0.98)
+            cr.fill()
+            _txt(dlz_x + 6.0, dlz_y - 5.0, "WEZ", 7.4, CYAN, 0.95, bold=True, align="center")
+            _txt(dlz_x + dlz_w + 12.0, cy_t + 3.0, f"{float(wez_b.get('target_range_km', 0.0)):.0f}km", 7.4, FROST, 0.96, bold=True)
+            _txt(dlz_x + dlz_w + 12.0, dlz_y + dlz_h - nez_h + 3.0, "NEZ", 7.0, SAGE, 0.92, bold=True)
+            _txt(dlz_x + 6.0, dlz_y + dlz_h + 12.0, f"TTI {float(wez_b.get('tti_s', 0.0)):.0f}s", 7.2, AMBER, 0.92, bold=True, align="center")
+
     # ------------------------------------------------------------------
     # 7. Master Warning Annunciators (G-LOC / 9G LIMIT / SINGULARITY / TOUCHDOWN)
     # ------------------------------------------------------------------
@@ -1197,7 +1428,7 @@ def draw_f35_hmds_hud(
         _txt(rad_x + rad_w - 5.0, rad_y + 11.0, f"{r_max_km:.0f}km", 7.2, CYAN, 0.92, align="right")
         _txt(rad_x + rad_w * 0.5, rad_y + rad_h - 3.0, str(flt.get("selected_weapon") or "R-37M")[:15], 7.1, AMBER, 0.94, bold=True, align="center")
 
-    hdr_ac = f"{ac_name.upper()} · {ac_gen.upper()} · VTG v6.1"
+    hdr_ac = f"{ac_name.upper()} · {ac_gen.upper()} · VTG v7.0"
     _txt(br_x + 12.0, br_y + 19.0, hdr_ac[:44], 9.1, FROST if is_obsidian else HMDS, 0.98, bold=True, sans=True)
     _txt(br_x + 12.0, br_y + 38.0, f"HDR32F : {fbo_w}x{fbo_h} · {fps:04.1f} FPS ({ms:04.1f}ms)", 8.7, CYAN, 0.98, bold=True)
     if flt:
@@ -1227,9 +1458,9 @@ def draw_f35_hmds_hud(
 
     # Bottom Center Quick-Key Strip (Crisp Smoked-Obsidian Pill for 100% Contrast Over Any Sky/Dust!)
     qk_txt = (
-        f"F9/F10: Fleet ({ac_short})  ·  J/F4: Helmet  ·  F: Walk & Hangout  ·  Tab: GEM-N Studio  ·  Enter: Chat  ·  Y: Voice"
+        f"F1: FBW · F2: Weap · F3: Fire APN · L: Palantir Geo · F9/F10: Fleet ({ac_short}) · J/F4: Helmet · F: Walk"
         if is_obsidian
-        else f"{ac_short} {ac_gen}  |  F9/F10: FLEET  ·  J/F4: HELMET  ·  F: WALK  ·  TAB: GEM-N  ·  ENTER: CHAT  ·  Y: VOICE"
+        else f"{ac_short} {ac_gen} | F1:FBW · F2:WEAP · F3:FIRE · L:GEO · F9/F10:FLEET · J/F4:HELMET · F:WALK"
     )
     if is_obsidian:
         qk_w = min(w - 780.0, max(440.0, len(qk_txt) * 5.2 + 32.0))
