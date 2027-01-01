@@ -329,6 +329,14 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "fire_sim"}
     if cmd in ("target", "lock", "nexttgt"):
         return {"action": "cycle_target"}
+    if cmd in ("allone", "unified", "seamless"):
+        return {"action": "unified_toggle", "value": arg}
+    if cmd in ("odyssey", "grandtour", "cosmos"):
+        return {"action": "odyssey_toggle", "value": arg}
+    if cmd in ("action", "go", "board", "dock", "disembark", "enter"):
+        return {"action": "unified_action"}
+    if cmd in ("4dmars", "mars4d"):
+        return {"action": "mars_4d_chain"}
     if cmd in ("photo", "snap", "screenshot", "wallpaper"):
         return {"action": "photo_mode", "clean": (cmd == "wallpaper" or "clean" in arg or "nohud" in arg)}
     if cmd in ("help", "?"):
@@ -575,7 +583,7 @@ class VtgCommsHub:
                 sender="Comms",
                 callsign="SYS",
                 channel=self.active_channel,
-                text="Commands: /mig41 /sr71 /f15 /f22 /f35x /su57 /ngad /palantir /fbw /weapon /fire /target /helmet /walk /fly /gather /tour /photo /voice",
+                text="Commands: /allone /odyssey /action /4dmars /mig41 /sr71 /f15 /f22 /f35x /su57 /ngad /palantir /fbw /weapon /fire /helmet /walk /fly /photo",
                 accent_rgb=(0.58, 0.84, 1.0),
                 via="system",
             )

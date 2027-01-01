@@ -53,6 +53,7 @@ def draw_f35_hmds_hud(
     fleet_info: Mapping[str, Any] | None = None,
     tactical_info: Mapping[str, Any] | None = None,
     tactical_overlay: Mapping[str, Any] | None = None,
+    unified_info: Mapping[str, Any] | None = None,
     solar_info: Mapping[str, Any] | None = None,
     solar_markers: Mapping[str, Any] | None = None,
     flight_path_info: Mapping[str, Any] | None = None,
@@ -1428,7 +1429,7 @@ def draw_f35_hmds_hud(
         _txt(rad_x + rad_w - 5.0, rad_y + 11.0, f"{r_max_km:.0f}km", 7.2, CYAN, 0.92, align="right")
         _txt(rad_x + rad_w * 0.5, rad_y + rad_h - 3.0, str(flt.get("selected_weapon") or "R-37M")[:15], 7.1, AMBER, 0.94, bold=True, align="center")
 
-    hdr_ac = f"{ac_name.upper()} · {ac_gen.upper()} · VTG v7.0"
+    hdr_ac = f"{ac_name.upper()} · {ac_gen.upper()} · VTG v8.2"
     _txt(br_x + 12.0, br_y + 19.0, hdr_ac[:44], 9.1, FROST if is_obsidian else HMDS, 0.98, bold=True, sans=True)
     _txt(br_x + 12.0, br_y + 38.0, f"HDR32F : {fbo_w}x{fbo_h} · {fps:04.1f} FPS ({ms:04.1f}ms)", 8.7, CYAN, 0.98, bold=True)
     if flt:
@@ -1458,9 +1459,9 @@ def draw_f35_hmds_hud(
 
     # Bottom Center Quick-Key Strip (Crisp Smoked-Obsidian Pill for 100% Contrast Over Any Sky/Dust!)
     qk_txt = (
-        f"F1: FBW · F2: Weap · F3: Fire APN · L: Palantir Geo · F9/F10: Fleet ({ac_short}) · J/F4: Helmet · F: Walk"
+        f"E: Seamless · F5: Odyssey · F1: FBW · F3: Fire APN · L: Geo · F9/F10: Fleet ({ac_short}) · J: Helmet"
         if is_obsidian
-        else f"{ac_short} {ac_gen} | F1:FBW · F2:WEAP · F3:FIRE · L:GEO · F9/F10:FLEET · J/F4:HELMET · F:WALK"
+        else f"{ac_short} {ac_gen} | E:ALL-ONE · F5:ODYSSEY · F1:FBW · F3:FIRE · L:GEO · F9/F10:FLEET · J:HELMET"
     )
     if is_obsidian:
         qk_w = min(w - 780.0, max(440.0, len(qk_txt) * 5.2 + 32.0))
@@ -1477,5 +1478,103 @@ def draw_f35_hmds_hud(
         align="center",
         sans=is_obsidian,
     )
+
+    if unified_info:
+        draw_unified_cosmos_hud_strip(cr, w, h, unified_info, cam_mode=cam_mode, is_obsidian=is_obsidian)
+
+    cr.restore()
+
+
+def draw_unified_cosmos_hud_strip(
+    cr: Any,
+    w: int,
+    h: int,
+    unified_info: Mapping[str, Any] | None,
+    *,
+    cam_mode: int = 0,
+    is_obsidian: bool = True,
+) -> None:
+    """Render the Unified All-in-One Seamless Cosmos Continuum Pill, [E] Action Cue & 4D Mars Epoch Badge."""
+    if not unified_info or w < 480 or h < 260:
+        return
+    import cairo
+
+    cr.save()
+    cr.set_antialias(cairo.ANTIALIAS_BEST)
+    cx = w * 0.5
+    stages = list(unified_info.get("stages") or [])
+    active_idx = int(unified_info.get("stage_index", 2))
+    all_on = bool(unified_info.get("enabled", True))
+    od_on = bool(unified_info.get("odyssey_active", False))
+    prompt = unified_info.get("prompt") or {}
+    p_lbl = str(prompt.get("label") or "")
+    banner = str(unified_info.get("banner") or "")
+    b_alpha = float(unified_info.get("banner_alpha", 0.0))
+    m4d = unified_info.get("mars_4d") or {}
+
+    def _rrect(x: float, y: float, rw: float, rh: float, r: float) -> None:
+        r = min(r, rw * 0.5, rh * 0.5)
+        cr.new_sub_path()
+        cr.arc(x + rw - r, y + r, r, -math.pi * 0.5, 0.0)
+        cr.arc(x + rw - r, y + rh - r, r, 0.0, math.pi * 0.5)
+        cr.arc(x + r, y + rh - r, r, math.pi * 0.5, math.pi)
+        cr.arc(x + r, y + r, r, math.pi, math.pi * 1.5)
+        cr.close_path()
+
+    def _txt_u(x: float, y: float, s: str, sz: float, col: tuple[float, float, float], a: float = 0.96, bold: bool = False, align: str = "left") -> None:
+        cr.select_font_face("JetBrainsMono Nerd Font", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(sz)
+        ext = cr.text_extents(s)
+        dx = -ext.width * 0.5 if align == "center" else (-ext.width if align == "right" else 0.0)
+        cr.set_source_rgba(col[0], col[1], col[2], a)
+        cr.move_to(x + dx, y)
+        cr.show_text(s)
+
+    # 1. Contextual [E] Seamless Action Pill + Live 4D Mars Epoch & Light-Time Line (Bottom Center above quick-keys!)
+    if p_lbl:
+        m4_tag = ""
+        if cam_mode in (4, 5, 6, 7, 8, 10, 11) and m4d:
+            m4_tag = f"  |  4D MARS: {str(m4d.get('mars_4d_era', 'PRESENT MARS (J2026)'))[:28]} · c*dt {float(m4d.get('light_time_min', 12.6)):.1f}m"
+        act_str = f"[E] {p_lbl}{m4_tag}"
+        if od_on:
+            act_str = f"ODYSSEY {int(unified_info.get('odyssey_step', 1))}/{int(unified_info.get('odyssey_total', 12))}  ·  {act_str}"
+        pw = min(w - 60.0, max(280.0, len(act_str) * 5.6 + 34.0))
+        px = cx - pw * 0.5
+        py = h - 66.0 if cam_mode != 13 else h - 98.0
+        _rrect(px, py, pw, 25.0, 12.5)
+        cr.set_source_rgba(0.039, 0.051, 0.078, 0.86)
+        cr.fill_preserve()
+        border_c = (0.957, 0.447, 0.714) if od_on else ((0.376, 0.647, 0.980) if is_obsidian else (0.141, 1.0, 0.541))
+        cr.set_source_rgba(border_c[0], border_c[1], border_c[2], 0.78)
+        cr.set_line_width(1.2)
+        cr.stroke()
+        _txt_u(cx, py + 16.0, act_str, 8.6, (0.98, 0.99, 1.0), 0.98, bold=True, align="center")
+
+    # 2. Compact 8-Stage Cosmic Continuum Breadcrumb Strip (Bottom-Center above [E] pill on wide viewports or Top-Left on Mars/Orbit!)
+    if stages and w >= 860:
+        tag = "ALL-ONE" if all_on else "MANUAL"
+        parts = [f"[{s['label'].upper()}]" if i == active_idx else s["label"] for i, s in enumerate(stages)]
+        c_line = f"{tag} ({str(unified_info.get('scale_str', '10^4 m'))}): " + " > ".join(parts)
+        cw = min(w - 48.0, len(c_line) * 4.95 + 24.0)
+        cy_bar = h - 91.0 if cam_mode != 13 else h - 123.0
+        _rrect(cx - cw * 0.5, cy_bar, cw, 20.0, 10.0)
+        cr.set_source_rgba(0.039, 0.051, 0.078, 0.74)
+        cr.fill_preserve()
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.16)
+        cr.set_line_width(0.8)
+        cr.stroke()
+        _txt_u(cx, cy_bar + 13.0, c_line, 7.6, (0.76, 0.85, 0.98), 0.92, bold=False, align="center")
+
+    # 3. Fading Seamless Transition Banner (upper center during warp/scale crossing!)
+    if banner and b_alpha > 0.04:
+        bw = min(w - 80.0, max(320.0, len(banner) * 6.4 + 44.0))
+        by = 122.0
+        _rrect(cx - bw * 0.5, by, bw, 28.0, 14.0)
+        cr.set_source_rgba(0.04, 0.06, 0.11, 0.86 * b_alpha)
+        cr.fill_preserve()
+        cr.set_source_rgba(0.376, 0.647, 0.980, 0.88 * b_alpha)
+        cr.set_line_width(1.4)
+        cr.stroke()
+        _txt_u(cx, by + 18.0, banner, 9.6, (1.0, 1.0, 1.0), b_alpha, bold=True, align="center")
 
     cr.restore()

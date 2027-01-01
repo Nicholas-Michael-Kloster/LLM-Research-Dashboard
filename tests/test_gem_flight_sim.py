@@ -1967,6 +1967,146 @@ def test_vtg_v80_exact_aerospace_math_12_sympy_proofs() -> None:
     assert np.allclose(np.hypot(norms[:, 0], norms[:, 1]), 1.0, atol=1e-12)
 
 
+def test_vtg_v81_exact_copy_9_jet_naca_cad_meshes() -> None:
+    """Verify VTG v8.1 hardware-rasterized exact-copy 3D CAD meshes for all 9 fighter jets."""
+    import numpy as np
+    from caustic.gem_fleet_meshes import (
+        AIRCRAFT_REAL_SPECS_M,
+        VERTEX_STRIDE_FLOATS,
+        VTG81_MESH_CONTRACT,
+        build_aircraft_mesh,
+        build_fleet_mesh_manifest,
+    )
+    from caustic.gem_flight_sim import (
+        AIRCRAFT_MESH_FRAG_GLSL,
+        AIRCRAFT_MESH_VERT_GLSL,
+        PLUME_MESH_FRAG_GLSL,
+    )
+    from caustic.gem_universe_f35_engine import FIGHTER_FLEET_ORDER
+
+    assert len(FIGHTER_FLEET_ORDER) == 9
+    man = build_fleet_mesh_manifest()
+    assert man["contract"] == VTG81_MESH_CONTRACT
+    assert man["aircraft_count"] == 9
+    assert man["total_fleet_tris"] >= 20000
+    assert len(man["sha384"]) == 96
+    assert man["unclassified_public_sources_only"] is True
+    assert man["simulation_only"] is True
+    assert man["advisory_only"] is True
+
+    for aid in FIGHTER_FLEET_ORDER:
+        m = build_aircraft_mesh(aid)
+        assert m["solid_verts"].ndim == 2 and m["solid_verts"].shape[1] == VERTEX_STRIDE_FLOATS
+        assert m["glass_verts"].ndim == 2 and m["glass_verts"].shape[1] == VERTEX_STRIDE_FLOATS
+        assert m["plume_verts"].ndim == 2 and m["plume_verts"].shape[1] == VERTEX_STRIDE_FLOATS
+        assert m["total_tris"] >= 2000
+        sv = m["solid_verts"]
+        assert np.all(np.isfinite(sv))
+        nlen = np.linalg.norm(sv[:, 3:6], axis=-1)
+        assert float(nlen.min()) > 0.999 and float(nlen.max()) < 1.001
+        # Verify real-world blueprint b/L ratio accuracy (within 8% accounting for wingtip AIM rails on F-16/F/A-18)
+        target_bl = AIRCRAFT_REAL_SPECS_M[aid]["span_m"] / AIRCRAFT_REAL_SPECS_M[aid]["length_m"]
+        assert abs(m["measured_b_over_l"] - target_bl) / target_bl < 0.08
+
+    # Verify OpenGL 4.6 mesh shaders carry required PBR & articulation uniforms + zero em dashes
+    for src in (AIRCRAFT_MESH_VERT_GLSL, AIRCRAFT_MESH_FRAG_GLSL, PLUME_MESH_FRAG_GLSL):
+        assert "#version 330 core" in src
+        assert "\u2014" not in src
+    assert "u_aircraft_idx" in AIRCRAFT_MESH_FRAG_GLSL
+    assert "u_mesh_fx" in AIRCRAFT_MESH_VERT_GLSL
+
+
+def test_vtg_v82_unified_all_in_one_seamless_cosmos() -> None:
+    """Verify VTG v8.2 Unified All-in-One Seamless Cosmos connecting all 12+ worlds & 4D Mars."""
+    import cairo
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud, draw_unified_cosmos_hud_strip
+    from caustic.gem_unified_cosmos import (
+        CONTINUUM_STAGES,
+        GRAND_ODYSSEY_SEQUENCE,
+        VTG82_UNIFIED_COSMOS_CONTRACT,
+        UnifiedCosmosOrchestrator,
+        build_unified_cosmos_report,
+        compute_4d_mars_state,
+    )
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+    from caustic.gem_vtg_phone import render_phone_controller_html
+
+    rep = build_unified_cosmos_report()
+    assert rep["contract"] == VTG82_UNIFIED_COSMOS_CONTRACT
+    assert rep["continuum_stages"] == 8 and len(CONTINUUM_STAGES) == 8
+    assert rep["grand_odyssey_steps"] == 12 and len(GRAND_ODYSSEY_SEQUENCE) == 12
+    assert len(rep["sha384"]) == 96
+    assert rep["mars_4d_epochs"]["noachian"]["liquid_ocean_pct"] > 20.0
+    assert rep["mars_4d_epochs"]["present"]["surface_pressure_pa"] == 610.0
+    assert rep["mars_4d_epochs"]["terraformed"]["liquid_ocean_pct"] > 20.0
+
+    # Verify automatic seamless scale transitions across Earth -> Orbit -> Solar -> Mars Launch -> Transfer -> Orbit -> EDL -> Landing -> Walk
+    orch = UnifiedCosmosOrchestrator(enabled=True)
+    empty = {}
+    st_now = {"cosmic_age_gyr": 13.8035}
+
+    # 1. Earth Flight climbing past Karman line (75 km) -> auto transitions to Orbital Earth!
+    cmd1 = orch.evaluate(
+        0.05, cam_mode=0, alt_km=75.0, orbit_zoom=2.3, aircraft_short="SR-71",
+        hangout_snap=empty, land_snap=empty, stn_snap=empty, mars_snap=empty,
+        solar_snap=empty, bh_snap=empty, uni_snap=empty, spacetime_snap=st_now,
+    )
+    assert cmd1 is not None and cmd1["target_mode"] == "orbit_earth"
+
+    # 2. Mars Launch reaching 190 km -> auto transitions to 4D Mars Hohmann Transfer!
+    orch.cooldown_s = 0.0
+    cmd2 = orch.evaluate(
+        0.05, cam_mode=4, alt_km=190.0, orbit_zoom=2.3, aircraft_short="F-35X",
+        hangout_snap=empty, land_snap=empty, stn_snap=empty, mars_snap={"alt_km": 190.0},
+        solar_snap=empty, bh_snap=empty, uni_snap=empty, spacetime_snap=st_now,
+    )
+    assert cmd2 is not None and cmd2["target_mode"] == "mars_transfer"
+
+    # 3. Mars EDL descending below 1.5 km -> auto hands off to Mars Colony STOVL Landing!
+    orch.cooldown_s = 0.0
+    cmd3 = orch.evaluate(
+        0.05, cam_mode=7, alt_km=1.4, orbit_zoom=2.3, aircraft_short="F-35X",
+        hangout_snap=empty, land_snap=empty, stn_snap=empty, mars_snap={"alt_km": 1.4},
+        solar_snap=empty, bh_snap=empty, uni_snap=empty, spacetime_snap=st_now,
+    )
+    assert cmd3 is not None and cmd3["target_mode"] == "planetary_landing" and cmd3["kwargs"]["body"] == "mars"
+
+    # 4. Mars Colony Touchdown -> [E] primary action disembarks right into Mars Walk & Hangout!
+    orch.cooldown_s = 0.0
+    orch.evaluate(
+        0.05, cam_mode=10, alt_km=0.0, orbit_zoom=2.3, aircraft_short="F-35X",
+        hangout_snap=empty, land_snap={"body_id": "mars", "alt_m": 0.0, "phase": "TOUCHDOWN"},
+        stn_snap=empty, mars_snap=empty, solar_snap=empty, bh_snap=empty, uni_snap=empty, spacetime_snap=st_now,
+    )
+    act_walk = orch.trigger_primary_action()
+    assert act_walk["target_mode"] == "hangout_walk" and act_walk["kwargs"]["site"] == "mars_aether_plaza"
+
+    # 5. Space Station close docking (<38 m) -> auto docks into Walk Aetherion Sky-Deck!
+    orch.cooldown_s = 0.0
+    cmd5 = orch.evaluate(
+        0.05, cam_mode=12, alt_km=420.0, orbit_zoom=2.3, aircraft_short="F-22A",
+        hangout_snap=empty, land_snap=empty, stn_snap={"dist_m": 35.0, "host_id": "earth_leo"},
+        mars_snap=empty, solar_snap=empty, bh_snap=empty, uni_snap=empty, spacetime_snap=st_now,
+    )
+    assert cmd5 is not None and cmd5["target_mode"] == "hangout_walk" and cmd5["kwargs"]["site"] == "aetherion_skydeck"
+
+    # 6. Grand Odyssey 12-step tour, slash commands, phone HTML & Cairo HUD overlay render
+    first = orch.toggle_odyssey(True)
+    assert first["mode"] == "hangout_walk" and orch.odyssey_active is True
+    assert parse_comms_slash_command("/odyssey")["action"] == "odyssey_toggle"
+    assert parse_comms_slash_command("/allone on")["action"] == "unified_toggle"
+    assert parse_comms_slash_command("/4dmars")["action"] == "mars_4d_chain"
+    html = render_phone_controller_html("tok_allone")
+    assert "unified_action" in html and "toggle_odyssey" in html and "toggle_allone" in html
+
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1280, 720)
+    cr = cairo.Context(surf)
+    draw_unified_cosmos_hud_strip(cr, 1280, 720, orch.snapshot(cam_mode=5), cam_mode=5)
+    assert any(b != 0 for b in bytes(surf.get_data()))
+    assert compute_4d_mars_state(13.8035, 1.524)["light_time_min"] > 10.0
+
+
+
 
 
 

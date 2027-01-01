@@ -87,6 +87,9 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "cycle_weapon",
         "toggle_palantir",
         "cycle_fbw",
+        "unified_action",
+        "toggle_odyssey",
+        "toggle_allone",
     }
 )
 
@@ -843,6 +846,9 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   </div>
 
   <div class="actions">
+    <button class="btn cyan" data-act="unified_action">Seamless [E]</button>
+    <button class="btn lav" data-act="toggle_odyssey">Grand Odyssey</button>
+    <button class="btn mint" data-act="toggle_allone">All-One</button>
     <button class="btn rose" data-act="fire_sim">Fire APN</button>
     <button class="btn cyan" data-act="cycle_weapon">Next Weap</button>
     <button class="btn cyan" data-act="toggle_palantir">Palantir Geo</button>
