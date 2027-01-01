@@ -19,6 +19,9 @@ from caustic.gem_browser import open_gem_browser, webkit2_available
 from caustic.gem_browser_control import (
     GemBrowserControlClient,
     GemBrowserControlServer,
+    build_js_query_selector,
+    build_js_type,
+    build_js_upload_file,
     check_eval_js_policy,
     ensure_control_token,
     resolve_element_target,
@@ -189,6 +192,23 @@ class TestGemBrowserControlCore(unittest.TestCase):
         self.assertFalse(check_eval_js_policy("localStorage.getItem('secret')")["allowed"])
         self.assertTrue(check_eval_js_policy("document.title")["allowed"])
 
+        # upload_file builder + query_selector builder + contenteditable type builder
+        with tempfile.TemporaryDirectory() as td:
+            img = Path(td) / "sample.png"
+            img.write_bytes(b"\x89PNG\r\n\x1a\nfake-png-bytes-verified")
+            js_up, meta = build_js_upload_file(img, selector='input[data-testid="fileInput"]')
+            self.assertEqual(meta["filename"], "sample.png")
+            self.assertEqual(meta["mime_type"], "image/png")
+            self.assertEqual(len(meta["sha384"]), 96)
+            self.assertIn("DataTransfer", js_up)
+            with self.assertRaises(FileNotFoundError):
+                build_js_upload_file(Path(td) / "missing.png")
+        js_q = build_js_query_selector("#compose_box", require_visible=True)
+        self.assertIn("#compose_box", js_q)
+        js_ce = build_js_type("Line 1\nLine 2", selector='[data-testid="tweetTextarea_0"]')
+        self.assertIn("insertText", js_ce)
+        self.assertIn("insertLineBreak", js_ce)
+
     def test_cli_parser_handoff_subcommands(self) -> None:
         ap = build_parser()
         ns_click = ap.parse_args(["browser", "click", "--ref", "R4", "--engine", "webkit", "--json"])
@@ -316,8 +336,11 @@ class TestGemBrowserLiveGtkHandoff(unittest.TestCase):
             "<!doctype html><html><head><title>Handoff Test Page</title></head><body>"
             "<input id='q' type='text' placeholder='Search query' />"
             "<input id='pw' type='password' placeholder='Password' />"
+            "<div id='ce_wrap' data-testid='ce_wrap'><div id='ce' contenteditable='true' style='min-height:24px'>old</div></div>"
+            "<input id='fup' type='file' onchange=\"document.getElementById('fout').textContent='UPLOADED:' + (this.files[0] ? this.files[0].name + ':' + this.files[0].size : 'NONE')\" />"
             "<button id='go' onclick=\"document.getElementById('out').textContent='CLICKED:' + document.getElementById('q').value\">Run Probe</button>"
             "<div id='out'>IDLE</div>"
+            "<div id='fout'>NO_FILE</div>"
             "</body></html>"
         ).encode("utf-8")
         captcha_html = (
@@ -370,9 +393,15 @@ class TestGemBrowserLiveGtkHandoff(unittest.TestCase):
 
                 _pump_for(1.0)
 
+                sample_upload = root / "attach_me.png"
+                sample_upload.write_bytes(b"\x89PNG\r\n\x1a\n" + b"GEM-UPLOAD-PAYLOAD" * 8)
+
                 def _drive() -> None:
                     try:
                         client = GemBrowserControlClient(token_path=tok_path, live_descriptor_path=live_path)
+                        results["ensure_live"] = client.ensure_running(spawn_if_needed=False)
+                        results["wait_css"] = client.wait_for(selector="#go", url_contains="/form", require_visible=True, timeout_s=5.0)
+                        results["query_ok"] = client.query_selector('[data-testid="ce_wrap"]', require_visible=True)
                         snap = client.snapshot()
                         results["snap"] = snap
                         els = snap.get("elements") or []
@@ -380,14 +409,19 @@ class TestGemBrowserLiveGtkHandoff(unittest.TestCase):
                         pw_ref = next((e["ref"] for e in els if e.get("id") == "pw"), None)
                         btn_ref = next((e["ref"] for e in els if e.get("id") == "go"), None)
                         results["type_ok"] = client.type_text("kloster", ref=text_ref)
+                        results["type_ce_ok"] = client.type_text("Hello GEM\nLine 2", selector='[data-testid="ce_wrap"]', clear=True)
+                        results["ce_eval"] = client.eval_js("document.getElementById('ce').innerText")
+                        results["upload_ok"] = client.upload_file(sample_upload, selector="#fup")
+                        results["fout_eval"] = client.eval_js("document.getElementById('fout').textContent")
                         results["type_pw_blocked"] = client.type_text("secret123", ref=pw_ref)
                         results["click_ok"] = client.click(ref=btn_ref)
                         time.sleep(0.2)
                         results["after_eval"] = client.eval_js("document.getElementById('out').textContent")
-                        # Navigate to CAPTCHA fixture and verify click abstains cleanly
+                        # Navigate to CAPTCHA fixture and verify click + upload abstain cleanly
                         client.navigate(f"http://127.0.0.1:{fixture_port}/captcha")
                         time.sleep(0.8)
                         results["captcha_blocked"] = client.click(text="Continue")
+                        results["captcha_upload_blocked"] = client.upload_file(sample_upload, selector="#fup")
                     finally:
                         worker_done.set()
 
@@ -405,13 +439,23 @@ class TestGemBrowserLiveGtkHandoff(unittest.TestCase):
                 session.close()
 
                 self.assertTrue(worker_done.is_set(), "Live click/type worker timed out")
+                self.assertTrue(results["ensure_live"]["ok"] and results["ensure_live"]["already_running"])
+                self.assertTrue(results["wait_css"]["ok"] and results["wait_css"]["matched"] == "selector", results["wait_css"])
+                self.assertTrue(results["query_ok"]["ok"] and results["query_ok"]["found"], results["query_ok"])
                 self.assertTrue(results["type_ok"]["ok"], results["type_ok"])
+                self.assertTrue(results["type_ce_ok"]["ok"], results["type_ce_ok"])
+                self.assertIn("Hello GEM", str(results["ce_eval"].get("value") or ""))
+                self.assertIn("Line 2", str(results["ce_eval"].get("value") or ""))
+                self.assertTrue(results["upload_ok"]["ok"], results["upload_ok"])
+                self.assertEqual(results["fout_eval"].get("value"), f"UPLOADED:attach_me.png:{sample_upload.stat().st_size}")
                 self.assertFalse(results["type_pw_blocked"]["ok"], results["type_pw_blocked"])
                 self.assertEqual(results["type_pw_blocked"]["verdict"], "ABSTAIN_HUMAN_REQUIRED")
                 self.assertTrue(results["click_ok"]["ok"], results["click_ok"])
                 self.assertEqual(results["after_eval"].get("value"), "CLICKED:kloster")
                 self.assertFalse(results["captcha_blocked"]["ok"], results["captcha_blocked"])
                 self.assertEqual(results["captcha_blocked"]["verdict"], "ABSTAIN_HUMAN_REQUIRED")
+                self.assertFalse(results["captcha_upload_blocked"]["ok"], results["captcha_upload_blocked"])
+                self.assertEqual(results["captcha_upload_blocked"]["verdict"], "ABSTAIN_HUMAN_REQUIRED")
         finally:
             httpd.shutdown()
             httpd.server_close()

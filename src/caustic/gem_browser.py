@@ -60,8 +60,10 @@ from .gem_browser_control import (
     _JS_AGENT_SNAPSHOT,
     build_js_click,
     build_js_press_key,
+    build_js_query_selector,
     build_js_scroll,
     build_js_type,
+    build_js_upload_file,
     default_webkit_profile_dir,
     resolve_element_target,
     screen_dom_safety,
@@ -5396,6 +5398,106 @@ def open_gem_browser(
 
                 _snapshot_tab_async(wv, t, _after_snap)
             return _run_on_main_sync(_do_key, timeout_s=12.0)
+
+        if action == "query_selector":
+            selector = str(params.get("selector") or "").strip()
+            req_vis = bool(params.get("require_visible", False))
+            if not selector:
+                return {"ok": False, "error": "query_selector requires params.selector"}
+            js_probe = build_js_query_selector(selector, require_visible=req_vis)
+            def _do_query(finish: Callable[[dict[str, Any]], None]) -> None:
+                t = _select_tab_by_id(tab_id)
+                if t is None:
+                    finish({"ok": False, "error": f"Tab {tab_id!r} not found."})
+                    return
+                wv = t["webview"]
+                def _after(raw: str | None, err: Exception | None) -> None:
+                    if err is not None:
+                        finish({"ok": False, "error": str(err)})
+                        return
+                    try:
+                        out = json.loads(raw or "{}")
+                    except Exception:
+                        out = {"ok": False, "error": f"Invalid query_selector response: {raw}"}
+                    if isinstance(out, dict):
+                        out["loading"] = bool(wv.is_loading())
+                    finish(out if isinstance(out, dict) else {"ok": False, "error": "Unexpected response"})
+                _eval_js_async(wv, js_probe, _after)
+            return _run_on_main_sync(_do_query, timeout_s=8.0)
+
+        if action == "upload_file":
+            file_path_raw = str(params.get("path") or "").strip()
+            if not file_path_raw:
+                return {"ok": False, "error": "upload_file requires params.path"}
+            try:
+                upload_js, upload_meta = build_js_upload_file(
+                    file_path_raw,
+                    ref=params.get("ref"),
+                    selector=params.get("selector"),
+                    mime_type=params.get("mime_type"),
+                )
+            except Exception as exc:
+                return {"ok": False, "error": str(exc)}
+
+            def _do_upload(finish: Callable[[dict[str, Any]], None]) -> None:
+                t = _select_tab_by_id(tab_id)
+                if t is None:
+                    finish({"ok": False, "error": f"Tab {tab_id!r} not found."})
+                    return
+                wv = t["webview"]
+
+                def _after_snap(doc: dict[str, Any]) -> None:
+                    gate = screen_dom_safety(doc, action="upload_file")
+                    if gate["blocked"]:
+                        status_lbl.set_text(f"[HUMAN REQUIRED] {gate['reason']}")
+                        ev = _emit_agent_receipt(
+                            "abstain_human",
+                            gate["reason"],
+                            url=doc.get("url", ""),
+                            extra={"halbwachs_state": "C2_CONTAINED", "verdict": "ABSTAIN_HUMAN_REQUIRED"},
+                        )
+                        finish(
+                            {
+                                "ok": False,
+                                "verdict": "ABSTAIN_HUMAN_REQUIRED",
+                                "reason": gate["reason"],
+                                "signals": gate["signals"],
+                                "url": doc.get("url", ""),
+                                "event": ev,
+                            }
+                        )
+                        return
+
+                    def _after_js(raw: str | None, err: Exception | None) -> None:
+                        if err is not None:
+                            finish({"ok": False, "error": f"DOM upload_file failed: {err}"})
+                            return
+                        try:
+                            out = json.loads(raw or "{}")
+                        except Exception:
+                            out = {"ok": False, "error": f"Invalid DOM upload response: {raw}"}
+                        if isinstance(out, dict) and out.get("ok"):
+                            out["sha384"] = upload_meta["sha384"]
+                            out["selector"] = upload_meta["selector"]
+                            out["url"] = doc.get("url", "")
+                            detail = (
+                                f"Agent attached {upload_meta['filename']} "
+                                f"({upload_meta['size_bytes']:,} B, sha384={upload_meta['sha384'][:12]}) on {doc.get('url', '')}"
+                            )
+                            status_lbl.set_text(f"[AGENT] {detail}")
+                            out["event"] = _emit_agent_receipt(
+                                "upload_file",
+                                detail,
+                                url=doc.get("url", ""),
+                                extra={"file_sha384": upload_meta["sha384"], "size_bytes": upload_meta["size_bytes"]},
+                            )
+                        finish(out if isinstance(out, dict) else {"ok": False, "error": "Unexpected upload response"})
+
+                    _eval_js_async(wv, upload_js, _after_js)
+
+                _snapshot_tab_async(wv, t, _after_snap)
+
+            return _run_on_main_sync(_do_upload, timeout_s=24.0)
 
         if action == "eval_js":
             script = str(params.get("script") or "")

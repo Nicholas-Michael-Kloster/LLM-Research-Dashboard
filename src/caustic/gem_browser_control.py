@@ -15,16 +15,20 @@ human-in-the-loop safety invariants:
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import hmac
 import http.server
 import json
 import math
+import mimetypes
 import os
 import re
 import secrets
 import shutil
 import socketserver
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -37,6 +41,7 @@ from typing import Any, Callable, Mapping
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 KLOSTER_TAU = 0.08
 CONTRACT_VERSION = "gem-browser-control/v1"
+MAX_UPLOAD_FILE_BYTES: int = 24 * 1024 * 1024  # 24 MiB single-call upload cap
 
 CONSTITUTIONAL_INVARIANTS: dict[str, Any] = {
     "advisory_only": True,
@@ -65,6 +70,7 @@ MUTATING_ACTIONS = frozenset(
         "reload",
         "click",
         "type",
+        "upload_file",
         "scroll",
         "press_key",
         "eval_js",
@@ -268,7 +274,7 @@ def screen_dom_safety(
             signals.append(pat)
 
     has_captcha = bool(safety.get("has_captcha")) or bool(signals)
-    if has_captcha and action in ("click", "type", "press_key"):
+    if has_captcha and action in ("click", "type", "press_key", "upload_file"):
         return {
             "blocked": True,
             "verdict": "ABSTAIN_HUMAN_REQUIRED",
@@ -662,9 +668,47 @@ def build_js_type(
       submitted: {submit_js}
     }});
   }}
-  if (el.isContentEditable) {{
-    el.textContent = {clear_js} ? val : ((el.textContent || '') + val);
-    el.dispatchEvent(new Event('input', {{bubbles: true}}));
+  var editable = el.isContentEditable ? el : (el.querySelector ? el.querySelector('[contenteditable="true"]') : null);
+  if (editable && editable.isContentEditable) {{
+    try {{ editable.click(); }} catch (e) {{}}
+    try {{ editable.focus(); }} catch (e) {{}}
+    var ceLines = val.split('\\n');
+    var insertedViaExec = false;
+    try {{
+      var sel = window.getSelection();
+      var rng = document.createRange();
+      rng.selectNodeContents(editable);
+      if ({clear_js}) {{
+        sel.removeAllRanges();
+        sel.addRange(rng);
+        document.execCommand('delete', false);
+      }} else {{
+        rng.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(rng);
+      }}
+      var okExec = true;
+      for (var li = 0; li < ceLines.length; li++) {{
+        if (ceLines[li].length > 0) {{
+          okExec = document.execCommand('insertText', false, ceLines[li]) && okExec;
+        }}
+        if (li < ceLines.length - 1) {{
+          document.execCommand('insertLineBreak', false);
+        }}
+      }}
+      insertedViaExec = Boolean(okExec) && ((editable.innerText || editable.textContent || '').trim().length > 0 || val.length === 0);
+    }} catch (e) {{
+      insertedViaExec = false;
+    }}
+    if (!insertedViaExec) {{
+      editable.textContent = {clear_js} ? val : ((editable.textContent || '') + val);
+      try {{
+        editable.dispatchEvent(new InputEvent('input', {{bubbles: true, data: val, inputType: 'insertText'}}));
+      }} catch (e2) {{
+        editable.dispatchEvent(new Event('input', {{bubbles: true}}));
+      }}
+    }}
+    el = editable;
   }} else {{
     var nextVal = {clear_js} ? val : ((el.value || '') + val);
     var proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
@@ -694,6 +738,156 @@ def build_js_type(
   }});
 }})();
 """
+
+
+def build_js_query_selector(selector: str, *, require_visible: bool = False) -> str:
+    """Build read-only DOM probe checking any CSS selector's existence and visibility."""
+    sel_json = json.dumps(str(selector or "").strip())
+    req_vis = "true" if require_visible else "false"
+    return f"""
+(function() {{
+  var sel = {sel_json};
+  if (!sel) return JSON.stringify({{ok: false, error: 'Empty CSS selector'}});
+  var nodes = [];
+  try {{ nodes = Array.prototype.slice.call(document.querySelectorAll(sel)); }}
+  catch (e) {{ return JSON.stringify({{ok: false, error: 'Invalid CSS selector: ' + String(e)}}); }}
+  var picked = null;
+  var visCount = 0;
+  for (var i = 0; i < nodes.length; i++) {{
+    var n = nodes[i];
+    var cs = window.getComputedStyle(n);
+    var r = n.getBoundingClientRect();
+    var isVis = cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') >= 0.05 && r.width > 0 && r.height > 0;
+    if (isVis) {{
+      visCount += 1;
+      if (!picked) picked = n;
+    }} else if (!picked && !{req_vis}) {{
+      picked = n;
+    }}
+  }}
+  var found = {req_vis} ? (visCount > 0) : (nodes.length > 0);
+  var tag = picked ? (picked.tagName || '').toLowerCase() : '';
+  var txt = picked ? ((picked.innerText || picked.textContent || picked.value || '').replace(/\\s+/g, ' ').trim().slice(0, 200)) : '';
+  var disabled = picked ? Boolean(picked.disabled || picked.getAttribute('aria-disabled') === 'true') : false;
+  return JSON.stringify({{
+    ok: true,
+    selector: sel,
+    found: found,
+    visible: visCount > 0,
+    count: nodes.length,
+    visible_count: visCount,
+    tag: tag,
+    text: txt,
+    disabled: disabled,
+    url: window.location.href || '',
+    title: document.title || ''
+  }});
+}})();
+"""
+
+
+def _guess_upload_mime(path: Path, explicit_mime: str | None = None) -> str:
+    if explicit_mime and "/" in str(explicit_mime):
+        return str(explicit_mime).strip()
+    ext_map = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+        ".svg": "image/svg+xml",
+        ".mp4": "video/mp4",
+        ".webm": "video/webm",
+        ".pdf": "application/pdf",
+        ".txt": "text/plain",
+        ".md": "text/markdown",
+        ".json": "application/json",
+        ".csv": "text/csv",
+    }
+    ext = path.suffix.lower()
+    if ext in ext_map:
+        return ext_map[ext]
+    guessed, _ = mimetypes.guess_type(path.name)
+    return guessed or "application/octet-stream"
+
+
+def build_js_upload_file(
+    file_path: str | Path,
+    *,
+    ref: str | None = None,
+    selector: str | None = None,
+    mime_type: str | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Read a local file (<= 24 MiB) and generate single-call DataTransfer upload JS."""
+    p = Path(file_path).expanduser().resolve()
+    if not p.is_file():
+        raise FileNotFoundError(f"Upload file not found: {p}")
+    raw = p.read_bytes()
+    size_bytes = len(raw)
+    if size_bytes <= 0:
+        raise ValueError(f"Upload file is empty: {p}")
+    if size_bytes > MAX_UPLOAD_FILE_BYTES:
+        raise ValueError(f"Upload file exceeds {MAX_UPLOAD_FILE_BYTES // (1024 * 1024)} MiB cap ({size_bytes} bytes)")
+    digest = hashlib.sha384(raw).hexdigest()
+    mime = _guess_upload_mime(p, explicit_mime=mime_type)
+    b64 = base64.b64encode(raw).decode("ascii")
+    sel = f'[data-gem-ref="{ref}"]' if ref else str(selector or 'input[type="file"]').strip()
+    meta = {
+        "filename": p.name,
+        "path": str(p),
+        "mime_type": mime,
+        "size_bytes": size_bytes,
+        "sha384": digest,
+        "selector": sel,
+    }
+    js = f"""
+(function() {{
+  var sel = {json.dumps(sel)};
+  var target = null;
+  try {{ target = document.querySelector(sel); }} catch (e) {{
+    return JSON.stringify({{ok: false, error: 'Invalid file input selector: ' + String(e)}});
+  }}
+  if (target && (target.tagName || '').toLowerCase() !== 'input') {{
+    var nested = target.querySelector('input[type="file"]');
+    if (!nested) {{
+      var scope = target;
+      while (scope && !scope.querySelector('input[type="file"]')) scope = scope.parentElement;
+      if (scope) {{
+        var scopedAll = scope.querySelectorAll('input[type="file"]');
+        nested = scopedAll.length ? scopedAll[scopedAll.length - 1] : null;
+      }}
+    }}
+    target = nested || target;
+  }}
+  if (!target || (target.tagName || '').toLowerCase() !== 'input' || (target.getAttribute('type') || '').toLowerCase() !== 'file') {{
+    var fallbackAll = document.querySelectorAll('input[type="file"]');
+    if (!sel || sel === 'input[type="file"]') {{
+      target = fallbackAll.length ? fallbackAll[fallbackAll.length - 1] : null;
+    }}
+  }}
+  if (!target || (target.tagName || '').toLowerCase() !== 'input') {{
+    return JSON.stringify({{ok: false, error: 'Target input[type=file] not found for selector: ' + sel}});
+  }}
+  var bstr = atob({json.dumps(b64)});
+  var arr = new Uint8Array(bstr.length);
+  for (var i = 0; i < bstr.length; i++) arr[i] = bstr.charCodeAt(i);
+  var f = new File([arr], {json.dumps(p.name)}, {{type: {json.dumps(mime)}}});
+  var dt = new DataTransfer();
+  dt.items.add(f);
+  target.files = dt.files;
+  target.dispatchEvent(new Event('input', {{bubbles: true}}));
+  target.dispatchEvent(new Event('change', {{bubbles: true}}));
+  return JSON.stringify({{
+    ok: true,
+    uploaded: true,
+    filename: f.name,
+    size_bytes: f.size,
+    mime_type: f.type,
+    files_count: target.files ? target.files.length : 0
+  }});
+}})();
+"""
+    return js, meta
 
 
 def build_js_scroll(*, dx: int = 0, dy: int = 600, to_top: bool = False, to_bottom: bool = False) -> str:
@@ -856,8 +1050,8 @@ class GemBrowserControlServer:
                 length = int(self.headers.get("Content-Length") or "0")
                 if length <= 0:
                     return {}
-                if length > 2_000_000:
-                    raise ValueError("Payload exceeds 2 MB limit")
+                if length > 4_000_000:
+                    raise ValueError("Payload exceeds 4 MB limit")
                 raw = self.rfile.read(length).decode("utf-8", errors="replace")
                 data = json.loads(raw) if raw.strip() else {}
                 return data if isinstance(data, dict) else {}
@@ -1083,6 +1277,52 @@ class GemBrowserControlClient:
         st = self.status(timeout=timeout)
         return bool(st.get("ok") and st.get("connected"))
 
+    def ensure_running(
+        self,
+        *,
+        initial_url: str = "gem://home",
+        timeout_s: float = 18.0,
+        spawn_if_needed: bool = True,
+    ) -> dict[str, Any]:
+        """Connect to the live GEM Browser or auto-launch it cleanly if not running."""
+        st = self.status(timeout=2.0)
+        if st.get("ok") and st.get("connected"):
+            return {"ok": True, "already_running": True, "spawned": False, "status": st}
+        if not spawn_if_needed:
+            return {"ok": False, "already_running": False, "spawned": False, "error": st.get("error") or "GEM Browser not running."}
+        if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+            return {"ok": False, "already_running": False, "spawned": False, "error": "Test guard: skipped auto-launching GEM Browser."}
+        env = dict(os.environ)
+        env.setdefault("DISPLAY", ":0")
+        env.setdefault("WAYLAND_DISPLAY", "wayland-0")
+        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+        gem_bin = shutil.which("gem-dashboard") or "/home/cowboy/bin/gem-dashboard"
+        cmd = (
+            [gem_bin, "browser-window", "--url", str(initial_url or "gem://home")]
+            if Path(gem_bin).is_file() and os.access(gem_bin, os.X_OK)
+            else [sys.executable, "-m", "caustic.cli", "browser-window", "--url", str(initial_url or "gem://home")]
+        )
+        proc = subprocess.Popen(
+            cmd,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        deadline = time.monotonic() + max(2.0, float(timeout_s))
+        while time.monotonic() < deadline:
+            st = self.status(timeout=1.5)
+            if st.get("ok") and st.get("connected"):
+                return {"ok": True, "already_running": False, "spawned": True, "pid": proc.pid, "status": st}
+            time.sleep(0.4)
+        return {
+            "ok": False,
+            "already_running": False,
+            "spawned": True,
+            "pid": proc.pid,
+            "error": f"GEM Browser did not become ready within {timeout_s:.0f}s.",
+        }
+
     def pause(self) -> dict[str, Any]:
         return self.request("/api/browser/pause", method="POST", payload={}, timeout=4.0)
 
@@ -1198,31 +1438,136 @@ class GemBrowserControlClient:
             p["tab_id"] = int(tab_id)
         return self.action("press_key", p)
 
+    def query_selector(
+        self,
+        selector: str,
+        *,
+        require_visible: bool = False,
+        tab_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Probe any CSS selector in the live DOM (returns found, visible, count, tag, text, disabled)."""
+        p: dict[str, Any] = {"selector": str(selector or "").strip(), "require_visible": bool(require_visible)}
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        res = self.action("query_selector", p, timeout=10.0)
+        # Graceful fallback when talking to a pre-upgrade GEM Browser process
+        if not res.get("ok") and "unsupported" in str(res.get("error") or "").lower():
+            ev = self.eval_js(build_js_query_selector(str(selector or ""), require_visible=require_visible), tab_id=tab_id)
+            val = ev.get("value")
+            if isinstance(val, str):
+                try:
+                    return json.loads(val)
+                except Exception:
+                    pass
+            return ev
+        return res
+
+    def upload_file(
+        self,
+        file_path: str | Path,
+        *,
+        ref: str | None = None,
+        selector: str | None = None,
+        mime_type: str | None = None,
+        tab_id: int | None = None,
+        timeout: float = 30.0,
+    ) -> dict[str, Any]:
+        """Attach a local file (<= 24 MiB) to a page <input type='file'> in one atomic RPC call."""
+        p: dict[str, Any] = {"path": str(Path(file_path).expanduser().resolve())}
+        if ref:
+            p["ref"] = ref
+        if selector:
+            p["selector"] = selector
+        if mime_type:
+            p["mime_type"] = mime_type
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        return self.action("upload_file", p, timeout=timeout)
+
     def wait_for(
         self,
         *,
         selector: str | None = None,
         text: str | None = None,
+        url_contains: str | None = None,
+        load_idle: bool = False,
+        require_visible: bool = False,
         timeout_s: float = 10.0,
+        poll_interval_s: float = 0.35,
         tab_id: int | None = None,
     ) -> dict[str, Any]:
-        deadline = time.time() + max(0.5, float(timeout_s))
-        last_snap: dict[str, Any] = {}
-        while time.time() <= deadline:
+        """Wait for a real CSS selector, visible text, URL substring, and/or load idle (fail-fast on CAPTCHA/pause)."""
+        deadline = time.monotonic() + max(0.3, float(timeout_s))
+        poll = max(0.05, float(poll_interval_s))
+        last_url = ""
+        last_title = ""
+        while time.monotonic() <= deadline:
+            if load_idle:
+                t_res = self.tabs()
+                if t_res.get("ok"):
+                    t_list = t_res.get("tabs") or []
+                    cur_t = None
+                    if tab_id is not None:
+                        cur_t = next((t for t in t_list if int(t.get("id", -1)) == int(tab_id)), None)
+                    else:
+                        cur_t = next((t for t in t_list if t.get("active")), t_list[0] if t_list else None)
+                    if cur_t and cur_t.get("loading"):
+                        last_url = str(cur_t.get("url") or last_url)
+                        time.sleep(poll)
+                        continue
+                    if cur_t and not selector and not text and not url_contains:
+                        return {"ok": True, "matched": "load_idle", "url": cur_t.get("url"), "title": cur_t.get("title")}
+
+            if selector and not text:
+                q_res = self.query_selector(selector, require_visible=require_visible, tab_id=tab_id)
+                if q_res.get("http_status") == 423 or q_res.get("verdict") in ("PAUSED_BY_HUMAN", "ABSTAIN_HUMAN_REQUIRED"):
+                    return q_res
+                last_url = str(q_res.get("url") or last_url)
+                last_title = str(q_res.get("title") or last_title)
+                if q_res.get("ok") and q_res.get("found"):
+                    if not url_contains or url_contains.lower() in last_url.lower():
+                        return {
+                            "ok": True,
+                            "matched": "selector",
+                            "selector": selector,
+                            "visible": bool(q_res.get("visible")),
+                            "count": int(q_res.get("count") or 1),
+                            "url": last_url,
+                            "title": last_title,
+                        }
+                time.sleep(poll)
+                continue
+
             snap = self.snapshot(tab_id=tab_id)
-            last_snap = snap
+            if snap.get("http_status") == 423 or snap.get("verdict") in ("PAUSED_BY_HUMAN", "ABSTAIN_HUMAN_REQUIRED"):
+                return snap
             if snap.get("ok"):
-                if text and text.lower() in str(snap.get("visible_text") or "").lower():
-                    return {"ok": True, "matched": "text", "url": snap.get("url"), "title": snap.get("title")}
+                last_url = str(snap.get("url") or "")
+                last_title = str(snap.get("title") or "")
+                safety = snap.get("safety") if isinstance(snap.get("safety"), Mapping) else {}
+                if safety.get("has_captcha"):
+                    return {
+                        "ok": False,
+                        "verdict": "ABSTAIN_HUMAN_REQUIRED",
+                        "reason": "CAPTCHA / human verification gate detected while waiting.",
+                        "signals": safety.get("captcha_signals") or [],
+                        "url": last_url,
+                    }
+                url_ok = (not url_contains) or (url_contains.lower() in last_url.lower())
+                text_ok = (not text) or (text.lower() in str(snap.get("visible_text") or "").lower())
+                sel_ok = True
                 if selector:
-                    els = snap.get("elements") or []
-                    if any(str(e.get("selector") or "") == selector for e in els):
-                        return {"ok": True, "matched": "selector", "url": snap.get("url"), "title": snap.get("title")}
-            time.sleep(0.35)
+                    q_res = self.query_selector(selector, require_visible=require_visible, tab_id=tab_id)
+                    sel_ok = bool(q_res.get("ok") and q_res.get("found"))
+                if url_ok and text_ok and sel_ok:
+                    matched_kind = "selector" if selector else ("text" if text else "url_contains")
+                    return {"ok": True, "matched": matched_kind, "url": last_url, "title": last_title}
+            time.sleep(poll)
         return {
             "ok": False,
             "error": f"Timed out after {timeout_s:.1f}s waiting for target.",
-            "last_url": last_snap.get("url"),
+            "last_url": last_url,
+            "last_title": last_title,
         }
 
     def screenshot(self, *, tab_id: int | None = None) -> dict[str, Any]:
