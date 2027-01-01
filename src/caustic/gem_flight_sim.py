@@ -5806,7 +5806,7 @@ uniform vec4  u_hng_meta;       // x=site_kind(0..2), y=speaking_idx, z=voice_lv
 uniform vec4  u_hng_comp[3];       // xyz=companion pos, w=companion yaw
 uniform vec4  u_hng_comp_col[3];   // rgb=companion accent, w=is_speaking(0/1)
 uniform vec4  u_hng_comp_anim;     // xyz=companion walk speed [0..1], w=wave_back(0/1)
-// In-Game GEM-N World Studio Live Uniforms (VTG v5.8)
+// In-Game GEM-N World Studio Live Uniforms (VTG v5.9)
 uniform vec4  u_studio_acc1;       // xyz=primary triad RGB, w=star_brilliance
 uniform vec4  u_studio_acc2;       // xyz=secondary triad RGB, w=time_flow_mult
 uniform vec4  u_studio_atmo;       // x=sun_elev_off, y=aurora_mult, z=haze_mult, w=floor_wetness
@@ -6778,6 +6778,14 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
                 vec3 oCol = (oi == 0) ? vec3(0.32, 0.72, 1.92) : vec3(1.85, 0.36, 1.08);
                 sky += (vec3(2.0, 2.05, 2.2) * headO + oCol * wakeO * 0.92) * smoothstep(0.0, 0.08, oCyc) * smoothstep(1.0, 0.92, oCyc);
             }
+        }
+        // Subtle Overhead Geodesic Panoramic Cupola Skylight Refraction Sheen catching Earth's sapphire glow!
+        if (rd.y > 0.32) {
+            float cAz = atan(rd.z, rd.x) * 4.5;
+            float cEl = asin(clamp(rd.y, 0.0, 1.0)) * 5.2;
+            float ribA = min(abs(fract(cAz) - 0.5), min(abs(fract(cEl + cAz * 0.5) - 0.5), abs(fract(cEl - cAz * 0.5) - 0.5)));
+            float skyCupola = smoothstep(0.028, 0.004, ribA) * smoothstep(0.32, 0.60, rd.y);
+            sky += mix(vec3(0.24, 0.58, 1.15), vec3(0.92, 0.42, 0.76), smoothstep(0.35, 0.85, rd.y)) * skyCupola * 0.14;
         }
         return sky;
     }
@@ -11539,6 +11547,15 @@ class GemFlightSimulatorView:
                 self.toggle_hangout_follow()
             elif act == "toggle_gather":
                 self.toggle_hangout_gather()
+            elif act == "cycle_site":
+                if self._cam_mode != HANGOUT_MODE_CODE:
+                    self.set_mode("hangout_walk")
+                self._hangout_snap = self._hangout_sim.cycle_site()
+                self._audio.synth.trigger_event("time_jump")
+                self._gl_area.queue_render()
+                self._invalidate_hud(full=True)
+            elif act == "photo_snap":
+                self.capture_photo_mode(hide_hud=False)
             return False
 
         self._GLib.idle_add(_apply)
@@ -12240,6 +12257,7 @@ class GemFlightSimulatorView:
             bh_singularity=float(self._bh_snap.get("singularity_depth", 0.0)) if self._cam_mode == BLACK_HOLE_MODE_CODE else 0.0,
             land_nozzle_deg=float(self._land_snap.get("nozzle_angle_deg", 0.0)) if self._cam_mode == LANDING_MODE_CODE else 0.0,
             beta_c=float(self._spacetime_snap.get("beta_c", 0.0)),
+            hangout_site_idx=int(self._hangout_snap.get("site_index", 0)) if self._cam_mode == HANGOUT_MODE_CODE else 0,
         )
 
     # ------------------------------------------------------------------
@@ -13514,7 +13532,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v5.8 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v5.9 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:

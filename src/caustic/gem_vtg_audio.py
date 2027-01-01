@@ -121,6 +121,7 @@ class VtgAudioSynthesizer:
         self._bh_singularity: float = 0.0
         self._land_nozzle_deg: float = 0.0
         self._beta_c: float = 0.0
+        self._hangout_site_idx: int = 0
 
         # Continuous phase accumulators (zero phase discontinuities between chunks)
         self._eng_phase1: float = 0.0
@@ -195,6 +196,7 @@ class VtgAudioSynthesizer:
         bh_singularity: float | None = None,
         land_nozzle_deg: float | None = None,
         beta_c: float | None = None,
+        hangout_site_idx: int | None = None,
     ) -> None:
         with self._lock:
             if cam_mode is not None:
@@ -251,6 +253,8 @@ class VtgAudioSynthesizer:
                 self._land_nozzle_deg = max(0.0, min(90.0, float(land_nozzle_deg)))
             if beta_c is not None:
                 self._beta_c = max(0.0, min(0.9999, float(beta_c)))
+            if hangout_site_idx is not None:
+                self._hangout_site_idx = max(0, min(2, int(hangout_site_idx)))
 
     def trigger_event(self, event: str, *, sister: str = "", pan: float = 0.0, gate: str = "ANSWER") -> None:
         ev = str(event or "").strip().lower()
@@ -351,6 +355,7 @@ class VtgAudioSynthesizer:
             bh_sing = self._bh_singularity
             land_noz = self._land_nozzle_deg
             beta_c = self._beta_c
+            hng_site = self._hangout_site_idx
 
             # Subtle CERN Geiger / Cosmic-Ray harmonic click proportional to live AMS-02 + belt dose (Mode 8)
             if cam_mode == 8 and cern_dose > 0.2:
@@ -492,13 +497,38 @@ class VtgAudioSynthesizer:
             )
             orb_pulse = orb_pulse + stn_sh
         elif cam_mode == 13:
-            # Mode 13 Walkable Hangout: Lush Twilight Observatory Promenade harmonic warmth + hearth shimmer
-            hng_sh = (
-                0.055 * np.sin(2.0 * math.pi * 293.66 * t_arr)
-                + 0.042 * np.sin(2.0 * math.pi * 440.00 * t_arr)
-                + 0.028 * np.sin(2.0 * math.pi * 587.33 * t_arr)
-            ) * (0.62 + 0.38 * np.sin(2.0 * math.pi * 0.14 * t_arr))
-            orb_pulse = orb_pulse * 0.55 + hng_sh
+            # Mode 13 Walkable Hangout: Per-World Authentic Spatial Ambient Soundscape!
+            if hng_site == 1:
+                # Mars Jezero Bio-Dome Plaza: Warm resonant Martian canyon breeze + crystal bio-dome life-support harmonic
+                breeze_env = 0.14 + 0.10 * np.sin(2.0 * math.pi * 0.09 * t_arr)
+                mars_harm = (
+                    0.048 * np.sin(2.0 * math.pi * 196.00 * t_arr)
+                    + 0.036 * np.sin(2.0 * math.pi * 293.66 * t_arr)
+                    + 0.022 * np.sin(2.0 * math.pi * 440.00 * t_arr)
+                ) * (0.65 + 0.35 * np.sin(2.0 * math.pi * 0.11 * t_arr))
+                orb_pulse = orb_pulse * 0.40 + mars_harm
+                pad_l += wind_l * breeze_env * 0.24
+                pad_r += wind_r * breeze_env * 0.24
+            elif hng_site == 2:
+                # Aetherion Ring Sky-Deck: 1.92 RPM centrifugal habitat resonance + serene orbital crystal choir
+                ring_hum = (
+                    0.052 * np.sin(2.0 * math.pi * 64.00 * t_arr)
+                    + 0.040 * np.sin(2.0 * math.pi * 528.00 * t_arr)
+                    + 0.026 * np.sin(2.0 * math.pi * 792.00 * t_arr)
+                ) * (0.60 + 0.40 * np.sin(2.0 * math.pi * 0.19 * t_arr))
+                orb_pulse = orb_pulse * 0.45 + ring_hum
+            else:
+                # TRAPPIST-1 e Twilight Observatory Promenade: Twilight fifths + rolling exoplanet coastal ocean surf swell
+                surf_l = 0.12 + 0.11 * np.sin(2.0 * math.pi * 0.14 * t_arr)
+                surf_r = 0.12 + 0.11 * np.sin(2.0 * math.pi * 0.14 * t_arr + 0.65)
+                hng_sh = (
+                    0.052 * np.sin(2.0 * math.pi * 293.66 * t_arr)
+                    + 0.040 * np.sin(2.0 * math.pi * 440.00 * t_arr)
+                    + 0.026 * np.sin(2.0 * math.pi * 587.33 * t_arr)
+                ) * (0.62 + 0.38 * np.sin(2.0 * math.pi * 0.14 * t_arr))
+                orb_pulse = orb_pulse * 0.50 + hng_sh
+                pad_l += wind_l * surf_l * 0.22
+                pad_r += wind_r * surf_r * 0.22
         pad_l += orb_pulse
         pad_r += orb_pulse
 

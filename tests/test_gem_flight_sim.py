@@ -1547,8 +1547,8 @@ def test_vtg_v55_coastal_galleries_spatial_footsteps_and_mood_commands() -> None
 
     # 1. Verify VTG v5.5/v5.6/v5.7 GLSL shader features (FXAA 3.11 HDR AA, coastal foam, observatory galleries,
     #    airlock collar, floor bounce glow, horizon mist dissolve, zenith meridian, time-flow stardust)
-    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "exhBounce", "compBounce", "merRing", "VTG v5.8"):
-        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.8 hangout shader marker {marker}"
+    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "exhBounce", "compBounce", "merRing", "VTG v5.9"):
+        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.9 hangout shader marker {marker}"
     for marker in ("fxaaLuma", "edgeMask", "rgbA", "rgbB"):
         assert marker in POST_FRAG_GLSL, f"missing FXAA 3.11 marker {marker}"
     assert "vec3 skyBg = col;" in PLANETARY_FRAG_GLSL
@@ -1640,6 +1640,37 @@ def test_vtg_v58_holo_orrery_volumetric_godrays_and_orion_contrast() -> None:
         for j in range(i + 1, len(cpos)):
             d = math.hypot(cpos[i][0] - cpos[j][0], cpos[i][2] - cpos[j][2])
             assert d >= 1.50, f"companions {i} and {j} overlapped: d={d:.2f}m"
+
+
+def test_vtg_v59_per_site_soundscapes_cupola_sheen_and_phone_world_photo() -> None:
+    import numpy as np
+    from caustic.gem_flight_sim import HANGOUT_FRAG_GLSL
+    from caustic.gem_vtg_audio import VtgAudioSynthesizer
+    from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
+
+    # 1. Aetherion Sky-Deck geodesic skylight cupola sheen marker
+    assert "skyCupola" in HANGOUT_FRAG_GLSL
+    assert "\u2014" not in HANGOUT_FRAG_GLSL
+
+    # 2. All 3 walkable worlds synthesize distinct non-clipping 44.1kHz stereo soundscapes
+    pcms = []
+    for s_idx in (0, 1, 2):
+        synth = VtgAudioSynthesizer(sample_rate=44100, master_gain=0.35)
+        synth.update_telemetry(cam_mode=13, phi4=0.92, hangout_site_idx=s_idx)
+        buf = np.frombuffer(synth.render_chunk_int16(2048), dtype=np.int16)
+        assert int(np.max(np.abs(buf))) > 200
+        assert int(np.max(np.abs(buf))) < 32700
+        pcms.append(buf)
+    assert not np.array_equal(pcms[0], pcms[1])
+    assert not np.array_equal(pcms[1], pcms[2])
+    assert not np.array_equal(pcms[0], pcms[2])
+
+    # 3. Phone controller exposes Next World (cycle_site) & Snap Photo (photo_snap) while keeping CERN RAD
+    assert "cycle_site" in _ALLOWED_PHONE_ACTIONS and "photo_snap" in _ALLOWED_PHONE_ACTIONS
+    html = render_phone_controller_html("testtok59")
+    for tok in ("cycle_site", "photo_snap", "toggle_gather", "solar_toggle_cern"):
+        assert tok in html
+    assert "\u2014" not in html
 
 
 

@@ -79,6 +79,8 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "toggle_tour",
         "toggle_follow",
         "toggle_gather",
+        "cycle_site",
+        "photo_snap",
     }
 )
 
@@ -834,6 +836,8 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
 
   <div class="actions">
     <button id="btnTilt" class="btn mint">Tilt: Off</button>
+    <button class="btn lav" data-act="cycle_site">Next World</button>
+    <button class="btn mint" data-act="photo_snap">Snap Photo</button>
     <button class="btn" data-act="solar_toggle_cern">CERN RAD</button>
     <button class="btn" data-act="toggle_audio">Audio</button>
     <button class="btn lav" data-mode="black_hole">Black Hole</button>
