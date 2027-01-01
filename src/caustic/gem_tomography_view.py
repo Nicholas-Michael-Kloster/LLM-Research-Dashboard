@@ -39,6 +39,15 @@ from .gem_tomography_variants import (
     explain_tomography_target,
     get_variants_catalog,
 )
+from .gem_uniform_graphs import (
+    TOMOGRAPHY_PLATE_BY_ID,
+    TOMOGRAPHY_PLATE_SPECS,
+    TOMOGRAPHY_SWEEP_BY_ID,
+    UNIFORM_GRAPH_CONTRACT,
+    collect_tomography_plate,
+    collect_tomography_sweep_graph,
+    render_uniform_graph_png_bytes,
+)
 
 TOMOGRAPHY_VIEW_CONTRACT: str = "gem-model-tomography-gtk3-view/v1.0"
 TOMOGRAPHY_ASSETS_DIR: Path = Path(__file__).resolve().parent / "tomography_assets"
@@ -240,6 +249,141 @@ class GemTomographyServer:
 
                     if path == "/api/atlas":
                         self._send_json(outer._cached_atlas)
+                        return
+
+                    if path == "/api/plates":
+                        tau = float((qs.get("tau") or ["0.12"])[0]) if qs.get("tau") else 0.12
+                        model = (qs.get("model") or [None])[0]
+                        seq_raw = (qs.get("seq") or [None])[0]
+                        seq_val = int(seq_raw) if (seq_raw and str(seq_raw).isdigit()) else None
+                        snap = outer._current_snapshot(tau=tau, selected_model=model, selected_seq=seq_val)
+                        items = []
+                        for pspec in TOMOGRAPHY_PLATE_SPECS:
+                            ds = collect_tomography_plate(pspec.id, snapshot=snap, atlas=outer._cached_atlas)
+                            q_parts = [f"tau={tau:.3f}", f"v={ds['receipt_sha384'][:12]}"]
+                            if model:
+                                from urllib.parse import quote
+                                q_parts.append(f"model={quote(model)}")
+                            if seq_val is not None:
+                                q_parts.append(f"seq={seq_val}")
+                            items.append({
+                                "id": pspec.id,
+                                "category": pspec.category,
+                                "title": pspec.title,
+                                "headline": ds["title"],
+                                "description": pspec.description,
+                                "graph_type": pspec.graph_type,
+                                "width": pspec.default_width,
+                                "height": pspec.default_height,
+                                "contract": ds["contract"],
+                                "receipt_sha384": ds["receipt_sha384"],
+                                "source_provenance": ds["source_provenance"],
+                                "image_url": f"/api/plate/{pspec.id}.png?{'&'.join(q_parts)}",
+                            })
+                        self._send_json({
+                            "ok": True,
+                            "contract": UNIFORM_GRAPH_CONTRACT,
+                            "engine": "gem_graph_gallery",
+                            "plates": items,
+                            "constitutional": constitutional_metadata(),
+                        })
+                        return
+
+                    if path.startswith("/api/plate/") and path.endswith(".png"):
+                        pid = path[len("/api/plate/"):-len(".png")].strip().lower()
+                        if pid not in TOMOGRAPHY_PLATE_BY_ID:
+                            self._send_json({"ok": False, "error": f"Unknown plate {pid!r}"}, status=404)
+                            return
+                        pspec = TOMOGRAPHY_PLATE_BY_ID[pid]
+                        tau = float((qs.get("tau") or ["0.12"])[0]) if qs.get("tau") else 0.12
+                        model = (qs.get("model") or [None])[0]
+                        seq_raw = (qs.get("seq") or [None])[0]
+                        seq_val = int(seq_raw) if (seq_raw and str(seq_raw).isdigit()) else None
+                        w_req = int((qs.get("w") or [str(pspec.default_width)])[0]) if str((qs.get("w") or [""])[0]).isdigit() else pspec.default_width
+                        h_req = int((qs.get("h") or [str(pspec.default_height)])[0]) if str((qs.get("h") or [""])[0]).isdigit() else pspec.default_height
+                        w_req = max(480, min(1920, w_req))
+                        h_req = max(270, min(1080, h_req))
+                        snap = outer._current_snapshot(tau=tau, selected_model=model, selected_seq=seq_val)
+                        ds = collect_tomography_plate(pid, snapshot=snap, atlas=outer._cached_atlas)
+                        png_bytes, _, sealed = render_uniform_graph_png_bytes(
+                            ds,
+                            {"graph_type": pspec.graph_type},
+                            width=w_req,
+                            height=h_req,
+                            scale=2,
+                        )
+                        self._send_bytes(
+                            png_bytes,
+                            "image/png",
+                            extra_headers={
+                                "X-Uniform-Graph-Contract": UNIFORM_GRAPH_CONTRACT,
+                                "X-Receipt-SHA384": str(sealed.get("receipt_sha384") or ""),
+                            },
+                        )
+                        return
+
+                    if path.startswith("/api/sweeps/") and (path.endswith(".png") or path.endswith(".json")):
+                        is_png = path.endswith(".png")
+                        cid = path[len("/api/sweeps/"):-4 if is_png else -5].strip().lower()
+                        if cid not in TOMOGRAPHY_SWEEP_BY_ID:
+                            self._send_json({"ok": False, "error": f"Unknown sweep chart {cid!r}"}, status=404)
+                            return
+                        sspec = TOMOGRAPHY_SWEEP_BY_ID[cid]
+                        tau = float((qs.get("tau") or ["0.12"])[0]) if qs.get("tau") else 0.12
+                        model = (qs.get("model") or [None])[0]
+                        fk = (qs.get("filter") or ["all"])[0]
+                        xk = (qs.get("x_axis") or ["phi4"])[0]
+                        w_req = sspec.default_width
+                        h_req = sspec.default_height
+                        snap = outer._current_snapshot(tau=tau, selected_model=model)
+                        ds = collect_tomography_sweep_graph(cid, snapshot=snap, filter_kind=fk, x_axis=xk)
+                        png_bytes, hits, sealed = render_uniform_graph_png_bytes(
+                            ds,
+                            {"graph_type": sspec.graph_type},
+                            width=w_req,
+                            height=h_req,
+                            scale=2,
+                        )
+                        if is_png:
+                            self._send_bytes(
+                                png_bytes,
+                                "image/png",
+                                extra_headers={
+                                    "X-Uniform-Graph-Contract": UNIFORM_GRAPH_CONTRACT,
+                                    "X-Receipt-SHA384": str(sealed.get("receipt_sha384") or ""),
+                                },
+                            )
+                        else:
+                            # Attach source sweep point metadata to scatter point hit regions for click-to-3D
+                            sc_pts = list(ds.get("scatter_points") or [])
+                            pt_hits = []
+                            p_i = 0
+                            for h_reg in hits:
+                                if h_reg.get("kind") == "point":
+                                    src_p = sc_pts[p_i] if p_i < len(sc_pts) else {}
+                                    p_i += 1
+                                    pt_hits.append({
+                                        "cx": h_reg.get("cx", 0.0),
+                                        "cy": h_reg.get("cy", 0.0),
+                                        "r": h_reg.get("r", 12.0),
+                                        "title": h_reg.get("title", ""),
+                                        "detail": h_reg.get("detail", ""),
+                                        "seq": src_p.get("seq", 0),
+                                        "model": src_p.get("model", ""),
+                                        "item_id": src_p.get("item_id", ""),
+                                        "a_tau": src_p.get("a_tau", 0),
+                                        "phi4": src_p.get("phi4", 0.0),
+                                        "entropy": src_p.get("entropy", 0.0),
+                                        "overconfident": bool(src_p.get("overconfident", False)),
+                                    })
+                            self._send_json({
+                                "ok": True,
+                                "contract": UNIFORM_GRAPH_CONTRACT,
+                                "receipt_sha384": sealed.get("receipt_sha384", ""),
+                                "logical_width": w_req,
+                                "logical_height": h_req,
+                                "hits": pt_hits,
+                            })
                         return
 
                     if path == "/api/gguf-vault":

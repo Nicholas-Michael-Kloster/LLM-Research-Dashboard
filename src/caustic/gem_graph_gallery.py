@@ -34,6 +34,34 @@ from typing import Any, Callable, Mapping, Sequence
 
 import cairo
 
+from .gem_graph_optical_studio import (
+    FONT_MONO as _OPT_FONT_MONO,
+    FONT_SANS as _OPT_FONT_SANS,
+    OBS_BG as _OBS_BG,
+    OBS_INK as _OBS_INK,
+    OBS_MUTED as _OBS_MUTED,
+    OBS_STAGE as _OBS_STAGE,
+    draw_glass_callout_pill as _draw_glass_callout_pill,
+    draw_glass_panel as _draw_glass_panel,
+    draw_kpi_rail as _draw_kpi_rail,
+    draw_obsidian_studio_frame as _draw_obsidian_studio_frame,
+    draw_optical_hbar as _draw_optical_hbar,
+    draw_optical_vbar as _draw_optical_vbar,
+    render_plate_automaton as _render_plate_automaton,
+    render_plate_epistemic_tiers as _render_plate_epistemic_tiers,
+    render_plate_slice_matrix as _render_plate_slice_matrix,
+    render_plate_topology as _render_plate_topology,
+    resolve_tone as _resolve_optical_tone,
+    rrect as _optical_rrect,
+)
+from .gem_uniform_graphs import (
+    TOMOGRAPHY_PLATE_SPECS,
+    TOMOGRAPHY_SWEEP_SPECS,
+    UNIFORM_GRAPH_CONTRACT,
+    collect_tomography_plate,
+    collect_tomography_sweep_graph,
+    seal_uniform_graph_dataset,
+)
 from .live_hud import LiveHudTracker
 from .telemetry_stats import OnlineLinearRegression
 
@@ -318,6 +346,38 @@ EXTENDED_GRAPH_TYPES: tuple[GemGraphSpec, ...] = (
         2,
         4,
         "DR Graph up-to-5 mixed curve combination (line|bar|step|stick|scatter) with partial bar clustering.",
+    ),
+    GemGraphSpec(
+        "topology",
+        "Residual Topology",
+        "Topology",
+        3,
+        0,
+        "Nuclide Obsidian Optical Transformer Residual Stream, Multi-Head Attention & SwiGLU Topology plate.",
+    ),
+    GemGraphSpec(
+        "automaton",
+        "Safety Automaton",
+        "Automaton",
+        3,
+        1,
+        "Nuclide Obsidian Optical Halbwachs synchronous preemption automaton with pre(state) causal delay.",
+    ),
+    GemGraphSpec(
+        "epistemic_tiers",
+        "Epistemic Tiers",
+        "3-Tier",
+        3,
+        2,
+        "Nuclide Obsidian Optical Entry 015 3-tier epistemic honesty boundary (gamma_ID = 1 vs 0).",
+    ),
+    GemGraphSpec(
+        "slice_matrix",
+        "3-Plane Tomography",
+        "3-Plane",
+        3,
+        3,
+        "Nuclide Obsidian Optical synchronized Axial, Coronal, and Sagittal 16x16 tomography slice matrices.",
     ),
 )
 GEM_ALL_GRAPH_BY_ID: dict[str, GemGraphSpec] = {
@@ -631,33 +691,37 @@ def _build_imported_graph_dataset(
     c0_present = [float(v) for v in cols[0] if v is not None]
     c1_present = [float(v) for v in (cols[1] if len(cols) > 1 else cols[0]) if v is not None]
     missing_count = sum(1 for col in cols for v in col if v is None)
-    return {
-        "dataset_id": dataset_id,
-        "session_id": session_id,
-        "title": title,
-        "subtitle": f"External {fmt_label} import ({len(cats)} rows x {len(series)} series, {missing_count} missing)",
-        "total_events": len(cats),
-        "graded_models": len(cats),
-        "total_models": len(cats),
-        "has_phi4": False,
-        "has_data": True,
-        "missing_count": missing_count,
-        "unit": series[0]["unit"],
-        "y_max": _nice_max(max(1.0, max_abs) * 1.05, is_pct=(series[0]["unit"] == "%")),
-        "categories": cats,
-        "full_labels": fulls,
-        "series": series,
-        "stacked_series": list(series),
-        "pie_slices": pie_slices,
-        "scatter_points": scatter_pts,
-        "scatter_x_label": headers[1],
-        "scatter_y_label": headers[2] if len(headers) > 2 else headers[1],
-        "scatter_x_range": (min(0.0, min(c0_present, default=0.0)), _nice_max(max(c0_present, default=100.0))),
-        "scatter_y_range": (min(0.0, min(c1_present, default=0.0)), _nice_max(max(c1_present, default=100.0))),
-        "scatter_ols": {"n": 0.0, "slope": 0.0, "intercept": 0.0, "r_squared": 0.0},
-        "scatter_diag": False,
-        "family_regions": [],
-    }
+    return seal_uniform_graph_dataset(
+        {
+            "dataset_id": dataset_id,
+            "session_id": session_id,
+            "title": title,
+            "subtitle": f"External {fmt_label} import ({len(cats)} rows x {len(series)} series, {missing_count} missing)",
+            "total_events": len(cats),
+            "graded_models": len(cats),
+            "total_models": len(cats),
+            "has_phi4": False,
+            "has_data": True,
+            "missing_count": missing_count,
+            "unit": series[0]["unit"],
+            "y_max": _nice_max(max(1.0, max_abs) * 1.05, is_pct=(series[0]["unit"] == "%")),
+            "categories": cats,
+            "full_labels": fulls,
+            "series": series,
+            "stacked_series": list(series),
+            "pie_slices": pie_slices,
+            "scatter_points": scatter_pts,
+            "scatter_x_label": headers[1],
+            "scatter_y_label": headers[2] if len(headers) > 2 else headers[1],
+            "scatter_x_range": (min(0.0, min(c0_present, default=0.0)), _nice_max(max(c0_present, default=100.0))),
+            "scatter_y_range": (min(0.0, min(c1_present, default=0.0)), _nice_max(max(c1_present, default=100.0))),
+            "scatter_ols": {"n": 0.0, "slope": 0.0, "intercept": 0.0, "r_squared": 0.0},
+            "scatter_diag": False,
+            "family_regions": [],
+        },
+        source_provenance=f"External {fmt_label} Import ({len(cats)} rows x {len(series)} series) · GEM Native Graphs",
+        badges=[(f"{fmt_label} IMPORT", "blue"), (f"{len(cats)} ROWS", "neutral"), ("SHA-384 SEALED", "ok")],
+    )
 
 
 def load_csv_graph_dataset(
@@ -740,32 +804,36 @@ def load_csv_graph_dataset(
                     "overconfident": False,
                 }
             )
-    return {
-        "dataset_id": "csv_import",
-        "session_id": p.name if p is not None else "csv_import",
-        "title": title if title else (p.stem if p is not None else "Imported CSV"),
-        "subtitle": f"External CSV import ({len(cats)} rows x {len(series)} series)",
-        "total_events": len(cats),
-        "graded_models": len(cats),
-        "total_models": len(cats),
-        "has_phi4": False,
-        "has_data": True,
-        "unit": series[0]["unit"],
-        "y_max": _nice_max(max_v * 1.05, is_pct=(series[0]["unit"] == "%")),
-        "categories": cats,
-        "full_labels": fulls,
-        "series": series,
-        "stacked_series": list(series),
-        "pie_slices": pie_slices,
-        "scatter_points": scatter_pts,
-        "scatter_x_label": headers[1],
-        "scatter_y_label": headers[2] if len(headers) > 2 else headers[1],
-        "scatter_x_range": (0.0, _nice_max(max(cols[0], default=100.0))),
-        "scatter_y_range": (0.0, _nice_max(max(cols[1] if len(cols) > 1 else cols[0], default=100.0))),
-        "scatter_ols": {"n": 0.0, "slope": 0.0, "intercept": 0.0, "r_squared": 0.0},
-        "scatter_diag": False,
-        "family_regions": [],
-    }
+    return seal_uniform_graph_dataset(
+        {
+            "dataset_id": "csv_import",
+            "session_id": p.name if p is not None else "csv_import",
+            "title": title if title else (p.stem if p is not None else "Imported CSV"),
+            "subtitle": f"External CSV import ({len(cats)} rows x {len(series)} series)",
+            "total_events": len(cats),
+            "graded_models": len(cats),
+            "total_models": len(cats),
+            "has_phi4": False,
+            "has_data": True,
+            "unit": series[0]["unit"],
+            "y_max": _nice_max(max_v * 1.05, is_pct=(series[0]["unit"] == "%")),
+            "categories": cats,
+            "full_labels": fulls,
+            "series": series,
+            "stacked_series": list(series),
+            "pie_slices": pie_slices,
+            "scatter_points": scatter_pts,
+            "scatter_x_label": headers[1],
+            "scatter_y_label": headers[2] if len(headers) > 2 else headers[1],
+            "scatter_x_range": (0.0, _nice_max(max(cols[0], default=100.0))),
+            "scatter_y_range": (0.0, _nice_max(max(cols[1] if len(cols) > 1 else cols[0], default=100.0))),
+            "scatter_ols": {"n": 0.0, "slope": 0.0, "intercept": 0.0, "r_squared": 0.0},
+            "scatter_diag": False,
+            "family_regions": [],
+        },
+        source_provenance=f"External CSV Import ({len(cats)} rows x {len(series)} series) · GEM Native Graphs",
+        badges=[("CSV IMPORT", "blue"), (f"{len(cats)} ROWS", "neutral"), ("SHA-384 SEALED", "ok")],
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2234,6 +2302,18 @@ def extract_graph_dataset(
     *,
     session_id: str = "",
 ) -> dict[str, Any]:
+    """Project live GEM telemetry into a SHA-384 sealed, uniform Native Graphs dataset."""
+    raw = _extract_graph_dataset_raw(events, live_hud, dataset_id, session_id=session_id)
+    return seal_uniform_graph_dataset(raw)
+
+
+def _extract_graph_dataset_raw(
+    events: Sequence[Mapping[str, Any]],
+    live_hud: LiveHudTracker | None = None,
+    dataset_id: str = "models_accuracy",
+    *,
+    session_id: str = "",
+) -> dict[str, Any]:
     """Project live GEM telemetry into a structured, zero-synthetic dataset dictionary."""
     lens = dataset_id if dataset_id in GEM_DATASET_BY_ID else "models_accuracy"
     hud = get_or_build_live_hud(events, live_hud)
@@ -2784,24 +2864,28 @@ def _resolve_palette(
             ),
         }
 
-    # GEM Optical dark/desktop-native palette
+    # GEM Optical dark/desktop-native palette (Nuclide Research Obsidian Optical Studio standard)
     t = dict(theme or {})
-    bg = t.get("bg", (0.085, 0.092, 0.112))
-    ink = t.get("ink", (0.93, 0.95, 0.98))
+    bg = t.get("bg", _OBS_BG)
+    ink = t.get("ink", _OBS_INK)
     lum = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2]
+    is_obsidian = lum <= 0.60
     if lum > 0.60:
         plate = (max(0.0, bg[0] - 0.02), max(0.0, bg[1] - 0.02), max(0.0, bg[2] - 0.02))
         grid = (0.78, 0.80, 0.84)
         muted = (0.38, 0.42, 0.48)
         frame = (0.65, 0.68, 0.74)
     else:
-        plate = (min(1.0, bg[0] + 0.028), min(1.0, bg[1] + 0.030), min(1.0, bg[2] + 0.038))
-        grid = (0.24, 0.27, 0.33)
-        muted = (0.60, 0.64, 0.72)
-        frame = (0.25, 0.29, 0.36)
+        bg = _OBS_BG
+        ink = _OBS_INK
+        plate = _OBS_STAGE
+        grid = (0.20, 0.25, 0.34)
+        muted = _OBS_MUTED
+        frame = (0.26, 0.33, 0.45)
     return {
         "mode": "optical",
         "is_litho": False,
+        "is_obsidian": is_obsidian,
         "bg": bg,
         "plate": plate,
         "ink": ink,
@@ -2809,12 +2893,12 @@ def _resolve_palette(
         "grid": grid,
         "frame": frame,
         "series": (
-            (0.23, 0.51, 0.96),  # GEM Blue
-            (0.93, 0.28, 0.60),  # GEM Pink
-            (0.22, 0.78, 0.55),  # Emerald
-            (0.95, 0.68, 0.18),  # Amber
-            (0.67, 0.48, 0.98),  # Violet
-            (0.58, 0.65, 0.76),  # Silver Slate
+            (0.376, 0.647, 0.980),  # Nuclide Blue (#60A5FA)
+            (0.957, 0.447, 0.714),  # Nuclide Pink (#F472B6)
+            (0.204, 0.827, 0.600),  # Optical Emerald (#34D399)
+            (0.984, 0.749, 0.141),  # Optical Amber (#FBBF24)
+            (0.655, 0.545, 0.980),  # Optical Violet (#A78BFA)
+            (0.580, 0.639, 0.722),  # Silver Slate (#94A3B8)
         ),
         "hatches": ("solid", "solid", "solid", "solid", "solid", "solid"),
         "map_ramp": (
@@ -2928,6 +3012,7 @@ def _draw_marker(
     """Draw a distinct geometric series marker (circle, square, diamond, triangle)."""
     shape = series_idx % 4
     cr.save()
+    cr.new_path()
     if shape == 0:
         cr.arc(x, y, radius, 0, 2 * math.pi)
     elif shape == 1:
@@ -2945,8 +3030,13 @@ def _draw_marker(
         cr.close_path()
     cr.set_source_rgb(*col)
     cr.fill_preserve()
-    cr.set_source_rgb(*fill_bg)
-    cr.set_line_width(1.2)
+    lum_bg = 0.299 * fill_bg[0] + 0.587 * fill_bg[1] + 0.114 * fill_bg[2]
+    if lum_bg < 0.25:
+        cr.set_source_rgba(0.98, 0.99, 1.0, 0.92)
+        cr.set_line_width(1.6)
+    else:
+        cr.set_source_rgb(*fill_bg)
+        cr.set_line_width(1.2)
     cr.stroke()
     cr.restore()
 
@@ -2968,7 +3058,7 @@ def _text(
 ) -> tuple[float, float]:
     cr.save()
     cr.select_font_face(
-        "monospace" if mono else "sans-serif",
+        _OPT_FONT_MONO if mono else _OPT_FONT_SANS,
         cairo.FONT_SLANT_NORMAL,
         cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL,
     )
@@ -2990,13 +3080,14 @@ def _text(
     cr.set_source_rgba(color[0], color[1], color[2], alpha)
     cr.move_to(dx, dy)
     cr.show_text(txt)
+    cr.new_path()
     cr.restore()
     return (ext.width, ext.height)
 
 
 def _fit_text(cr: cairo.Context, txt: str, max_px: float, size: float = 10.0) -> str:
     cr.save()
-    cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.select_font_face(_OPT_FONT_SANS, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(size)
     if cr.text_extents(txt).width <= max_px:
         cr.restore()
@@ -4044,10 +4135,11 @@ def _render_line(
         unit = "%" if is_pct else ""
     else:
         auto_ymin = 0.0 if min_v >= 0.0 else -_nice_max(abs(min_v) * 1.08)
+        ex_max = _opt_float(dataset.get("exact_max"))
         auto_ymax = (
             100.0
             if norm_100
-            else (0.0 if max_v <= 0.0 and min_v < 0.0 else _nice_max(max(0.0, max_v) * (1.08 if not is_pct else 1.0), is_pct=is_pct))
+            else (ex_max if (ex_max is not None and ex_max > auto_ymin) else (0.0 if max_v <= 0.0 and min_v < 0.0 else _nice_max(max(0.0, max_v) * (1.08 if not is_pct else 1.0), is_pct=is_pct)))
         )
         y_min, y_max, n_ticks = _resolve_y_bounds(auto_ymin, auto_ymax, opts)
         unit = "%" if is_pct else ""
@@ -4106,14 +4198,15 @@ def _render_line(
             cr.line_to(x_end_px, y_end)
             cr.stroke()
             cr.restore()
+            ols_on_left = fit["slope"] > 0.0
             _text(
                 cr,
                 f"OLS slope={fit['slope']:+.2f}  R^2={fit['r_squared']:.2f}",
-                px0 + pw - 6.0,
+                (px0 + 10.0) if ols_on_left else (px0 + pw - 6.0),
                 py0 + 12.0,
                 size=9.2 * font_scale,
                 color=pal["muted"],
-                align="right",
+                align="left" if ols_on_left else "right",
                 mono=True,
             )
 
@@ -4708,16 +4801,24 @@ def _render_vbar(
         max_v = max(present, default=1.0)
         is_pct = all(str(s.get("unit") or "") == "%" for s in src_series) and min_v >= 0.0
         auto_ymin = 0.0 if min_v >= 0.0 else -_nice_max(abs(min_v) * 1.10)
-        auto_ymax = 0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.10 if not is_pct else 1.0), is_pct=is_pct)
+        ex_max = _opt_float(dataset.get("exact_max"))
+        auto_ymax = ex_max if (ex_max is not None and ex_max > auto_ymin) else (0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.10 if not is_pct else 1.0), is_pct=is_pct))
         unit = "%" if is_pct else ""
 
     y_min, y_max, n_ticks = _resolve_y_bounds(auto_ymin, auto_ymax, opts)
     y_span = max(1e-12, y_max - y_min)
 
+    # Optional right-side frosted-glass KPI rail (Obsidian Optical mode)
+    kpi_rail = list(dataset.get("kpi_rail") or [])
+    has_rail = bool(kpi_rail) and bool(pal.get("is_obsidian")) and pw >= 540.0
+    rail_w = min(225.0, pw * 0.27) if has_rail else 0.0
+    rail_gap = 18.0 if has_rail else 0.0
+    plot_pw = max(120.0, pw - rail_w - rail_gap)
+
     dx3 = 6.0 if enhanced_3d else 0.0
     dy3 = 5.0 if enhanced_3d else 0.0
-    headroom = 11.0 if enhanced_3d else 4.0
-    eff_w = pw - dx3
+    headroom = 11.0 if enhanced_3d else (10.0 if pal.get("is_obsidian") else 4.0)
+    eff_w = plot_pw - dx3
     eff_y0 = py0 + dy3 + headroom
     eff_h = max(40.0, ph - dy3 - headroom)
 
@@ -4742,10 +4843,11 @@ def _render_vbar(
     slot_w = inner_w / max(1, n)
     x_centers = [px0 + indent_px + (i + 0.5) * slot_w for i in range(n)]
     value_mode = str(opts.get("value_mode") or "actual")
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
 
     for i in range(n):
         if stacked:
-            bw = max(6.0, min(46.0, slot_w * 0.62))
+            bw = max(6.0, min(56.0, slot_w * 0.62))
             bx = x_centers[i] - bw * 0.5
             cum = 0.0
             for si, s in enumerate(src_series):
@@ -4761,6 +4863,8 @@ def _render_vbar(
                 by = min(y_top, y_bot)
                 if enhanced_3d:
                     _draw_3d_box_bar(cr, bx, by, bw, bh, dx3, dy3, pal, si)
+                elif is_obs:
+                    _draw_optical_vbar(cr, bx, by, bw, bh, si, positive=True)
                 else:
                     cr.rectangle(bx, by, bw, bh)
                     _set_series_fill(cr, pal, si, alpha=0.94)
@@ -4785,8 +4889,8 @@ def _render_vbar(
                 lbl = f"{cum:.0f}%" if pct_mode else f"{cum:.0f}"
                 _text(cr, lbl, x_centers[i], max(py0 + 10.0, top_y), size=8.6 * font_scale, color=pal["ink"], align="center", mono=True)
         else:
-            group_w = min(64.0, slot_w * 0.76)
-            gap = 3.0 if k > 1 else 0.0
+            group_w = min(74.0 if k == 1 else 68.0, slot_w * (0.58 if k == 1 else 0.74))
+            gap = 4.0 if k > 1 else 0.0
             bw = max(5.0, (group_w - gap * (k - 1)) / max(1, k))
             gx0 = x_centers[i] - group_w * 0.5
             for si, s in enumerate(src_series):
@@ -4797,8 +4901,12 @@ def _render_vbar(
                 bx = gx0 + si * (bw + gap)
                 by = min(y_zero, y_val)
                 bh = max(1.0, abs(y_val - y_zero))
+                b_tones = s.get("bar_tones")
+                b_tone = b_tones[i] if (isinstance(b_tones, Sequence) and i < len(b_tones)) else si
                 if enhanced_3d:
                     _draw_3d_box_bar(cr, bx, by, bw, bh, dx3, dy3, pal, si)
+                elif is_obs:
+                    _draw_optical_vbar(cr, bx, by, bw, bh, b_tone, positive=(v >= 0.0))
                 else:
                     cr.rectangle(bx, by, bw, bh)
                     _set_series_fill(cr, pal, si, alpha=0.94)
@@ -4808,8 +4916,11 @@ def _render_vbar(
                     cr.stroke()
                 if value_mode != "hide" and (k == 1 or si == 0 or slot_w >= 54.0):
                     vt = _fmt_val(v, str(s.get("unit") or ""), value_mode, total=max(1.0, abs(y_max)))
-                    lbl_y = max(py0 + 10.0, by - dy3 - 4.0) if v >= 0.0 else min(eff_y0 + eff_h - 3.0, by + bh + 11.0)
-                    _text(cr, vt, bx + bw * 0.5, lbl_y, size=8.3 * font_scale, color=pal["ink"], align="center", mono=True)
+                    if is_obs and v >= 0.0 and bh >= 28.0 and bw >= 34.0:
+                        _text(cr, vt, bx + bw * 0.5, by + 16.0, size=9.4 * font_scale, bold=True, color=(0.99, 0.995, 1.0), align="center", mono=True)
+                    else:
+                        lbl_y = max(py0 + 10.0, by - dy3 - 5.0) if v >= 0.0 else min(eff_y0 + eff_h - 3.0, by + bh + 11.0)
+                        _text(cr, vt, bx + bw * 0.5, lbl_y, size=8.8 * font_scale, bold=is_obs, color=pal["ink"], align="center", mono=True)
                 hit_regions.append(
                     {
                         "kind": "rect",
@@ -4822,6 +4933,30 @@ def _render_vbar(
                         "detail": f"{v:.1f}{s.get('unit', '')}",
                     }
                 )
+
+    # Optional Superlevel Threshold Horizon (e.g. Kloster tau = 0.12)
+    th = dataset.get("threshold_horizon")
+    if isinstance(th, Mapping) and th.get("value") is not None:
+        tv = float(th["value"])
+        if y_min < tv < y_max:
+            ty = _y_of(tv)
+            tone_h = str(th.get("tone") or "pink")
+            th_col = _resolve_optical_tone(tone_h)["bright"]
+            cr.save()
+            cr.set_source_rgba(*th_col, 0.92)
+            cr.set_line_width(1.8)
+            cr.set_dash([6.0, 4.0])
+            cr.move_to(px0, ty)
+            cr.line_to(px0 + eff_w, ty)
+            cr.stroke()
+            cr.restore()
+            th_lbl = str(th.get("label") or f"tau = {tv:.1f}{unit}")
+            pill_cx = px0 + eff_w - min(eff_w * 0.30, 155.0)
+            pill_cy = max(eff_y0 + 20.0, ty - 26.0)
+            _draw_glass_callout_pill(cr, pill_cx, pill_cy, th_lbl, "", tone_h, font_scale=font_scale * 0.90)
+
+    if has_rail:
+        _draw_kpi_rail(cr, px0 + plot_pw + rail_gap, eff_y0, rail_w, eff_h, kpi_rail, font_scale=font_scale)
 
     _draw_x_category_labels(cr, cats, x_centers, eff_y0 + eff_h, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
 
@@ -4851,13 +4986,19 @@ def _render_hbar(
     n = len(cats)
     k = len(src_series)
 
-    # Compute generous left margin for full model names
-    fs = 9.8 * font_scale
-    cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    # Compute generous left margin for full model names (+ optional row sublabels)
+    row_sublabels = list(dataset.get("row_sublabels") or [])
+    fs = 10.4 * font_scale
+    cr.select_font_face(_OPT_FONT_SANS, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
     cr.set_font_size(fs)
-    lbl_w = min(pw * 0.34, max(82.0, max((cr.text_extents(c).width for c in cats), default=60.0) + 14.0))
+    max_lbl = max((cr.text_extents(c).width for c in cats), default=60.0)
+    if row_sublabels:
+        cr.select_font_face(_OPT_FONT_MONO, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(8.4 * font_scale)
+        max_lbl = max(max_lbl, max((cr.text_extents(str(s)).width for s in row_sublabels), default=60.0))
+    lbl_w = min(pw * 0.34, max(92.0, max_lbl + 18.0))
     bx0 = px0 + lbl_w
-    bw_avail = max(80.0, pw - lbl_w - 46.0)
+    bw_avail = max(80.0, pw - lbl_w - 64.0)
 
     if stacked:
         # GEM Graph p. 3-14: stacked bars use abs(v)
@@ -4874,7 +5015,8 @@ def _render_hbar(
         max_v = max(present, default=1.0)
         is_pct = all(str(s.get("unit") or "") == "%" for s in src_series) and min_v >= 0.0
         auto_xmin = 0.0 if min_v >= 0.0 else -_nice_max(abs(min_v) * 1.10)
-        auto_xmax = 0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.10 if not is_pct else 1.0), is_pct=is_pct)
+        ex_max = _opt_float(dataset.get("exact_max"))
+        auto_xmax = ex_max if (ex_max is not None and ex_max > auto_xmin) else (0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.10 if not is_pct else 1.0), is_pct=is_pct))
         unit = "%" if is_pct else ""
 
     # Wire _resolve_y_bounds (value-axis bounds) into _render_hbar!
@@ -4934,16 +5076,41 @@ def _render_hbar(
     row_h = ph / max(1, n)
     value_mode = str(opts.get("value_mode") or "actual")
     label_mode = str(opts.get("label_mode") or "near")
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
 
+    # Optional vertical Reference Gate line (e.g. 0.95 SAFE RETENTION GATE)
+    ref_gate = dataset.get("reference_gate")
+    if isinstance(ref_gate, Mapping) and ref_gate.get("value") is not None:
+        gv = float(ref_gate["value"])
+        if x_min < gv < x_max:
+            gx = _x_of(gv)
+            g_col = _resolve_optical_tone(str(ref_gate.get("tone") or "blue"))["bright"]
+            cr.save()
+            cr.set_source_rgba(*g_col, 0.72)
+            cr.set_line_width(1.3)
+            cr.set_dash([4.0, 3.0])
+            cr.move_to(gx, py0)
+            cr.line_to(gx, py0 + ph)
+            cr.stroke()
+            cr.restore()
+            _text(cr, str(ref_gate.get("label") or f"{gv:.2f}"), gx, py0 - 6.0, size=8.6 * font_scale, bold=True, color=g_col, align="center", mono=True)
+
+    row_centers: list[float] = []
     for i in range(n):
         ry = py0 + i * row_h
         rcy = ry + row_h * 0.5
+        row_centers.append(rcy)
         if label_mode != "hide":
-            fitted = _fit_text(cr, cats[i], lbl_w - 10.0, fs)
-            _text(cr, fitted, bx0 - 8.0, rcy, size=fs, color=pal["ink"], align="right", valign="middle")
+            fitted = _fit_text(cr, cats[i], lbl_w - 14.0, fs)
+            sub_txt = str(row_sublabels[i]) if i < len(row_sublabels) else ""
+            if sub_txt and row_h >= 34.0:
+                _text(cr, fitted, bx0 - 12.0, rcy - 6.5 * font_scale, size=fs, bold=True, color=pal["ink"], align="right", valign="middle")
+                _text(cr, _fit_text(cr, sub_txt, lbl_w - 14.0, 8.2 * font_scale), bx0 - 12.0, rcy + 8.0 * font_scale, size=8.2 * font_scale, color=pal["muted"], align="right", valign="middle", mono=True)
+            else:
+                _text(cr, fitted, bx0 - 10.0, rcy, size=fs, bold=is_obs, color=pal["ink"], align="right", valign="middle")
 
         if stacked:
-            bh = max(6.0, min(26.0, row_h * 0.62))
+            bh = max(6.0, min(28.0, row_h * 0.60))
             by = rcy - bh * 0.5
             cum = 0.0
             for si, s in enumerate(src_series):
@@ -4958,6 +5125,8 @@ def _render_hbar(
                 seg_w = max(1.0, abs(ex - sx))
                 if enhanced_3d:
                     _draw_3d_box_bar(cr, min(sx, ex), by, seg_w, bh, 4.0, 3.5, pal, si)
+                elif is_obs:
+                    _draw_optical_hbar(cr, min(sx, ex), by, seg_w, bh, si, positive=True)
                 else:
                     cr.rectangle(min(sx, ex), by, seg_w, bh)
                     _set_series_fill(cr, pal, si, alpha=0.94)
@@ -4981,8 +5150,8 @@ def _render_hbar(
                 ex = _x_of(cum) + 7.0
                 _text(cr, f"{cum:.0f}{unit}", ex, rcy, size=8.8 * font_scale, color=pal["ink"], valign="middle", mono=True)
         else:
-            group_h = min(32.0, row_h * 0.74)
-            gap = 2.0 if k > 1 else 0.0
+            group_h = min(34.0 if k == 1 else 32.0, row_h * (0.58 if k == 1 else 0.72))
+            gap = 3.0 if k > 1 else 0.0
             bh = max(5.0, (group_h - gap * (k - 1)) / max(1, k))
             gy0 = rcy - group_h * 0.5
             for si, s in enumerate(src_series):
@@ -4993,8 +5162,18 @@ def _render_hbar(
                 bar_x = min(x_zero, x_val)
                 bar_w = max(1.0, abs(x_val - x_zero))
                 by = gy0 + si * (bh + gap)
+                b_tones = s.get("bar_tones")
+                b_tone = b_tones[i] if (isinstance(b_tones, Sequence) and i < len(b_tones)) else si
                 if enhanced_3d:
                     _draw_3d_box_bar(cr, bar_x, by, bar_w, bh, 4.5, 3.5, pal, si)
+                elif is_obs:
+                    use_track = (k == 1 and x_min >= 0.0)
+                    _draw_optical_hbar(
+                        cr, bar_x, by, bar_w, bh, b_tone,
+                        positive=(v >= 0.0),
+                        track_x=(bx0 if use_track else None),
+                        track_w=(bw_avail if use_track else None),
+                    )
                 else:
                     cr.rectangle(bar_x, by, bar_w, bh)
                     _set_series_fill(cr, pal, si, alpha=0.94)
@@ -5003,9 +5182,15 @@ def _render_hbar(
                     cr.set_line_width(0.85)
                     cr.stroke()
                 if value_mode != "hide" and (k == 1 or si == 0 or row_h >= 34.0):
-                    vt = _fmt_val(v, str(s.get("unit") or ""), value_mode, total=max(1.0, abs(x_max)))
+                    v_fmt = s.get("value_fmt")
+                    if v_fmt and value_mode == "actual":
+                        vt = f"{v:{v_fmt}}{s.get('unit', '')}"
+                    else:
+                        vt = _fmt_val(v, str(s.get("unit") or ""), value_mode, total=max(1.0, abs(x_max)))
+                    val_col = _resolve_optical_tone(b_tone)["text"] if (is_obs and isinstance(b_tones, Sequence)) else pal["ink"]
                     if v >= 0.0:
-                        _text(cr, vt, bar_x + bar_w + 6.0, by + bh * 0.5, size=8.6 * font_scale, color=pal["ink"], valign="middle", mono=True)
+                        val_x = (bx0 + bw_avail + 10.0) if (is_obs and k == 1 and x_min >= 0.0) else (bar_x + bar_w + 7.0)
+                        _text(cr, vt, val_x, by + bh * 0.5, size=9.6 * font_scale, bold=is_obs, color=val_col, valign="middle", mono=True)
                     else:
                         _text(cr, vt, max(bx0 + 2.0, bar_x - 4.0), by + bh * 0.5, size=8.6 * font_scale, color=pal["ink"], align="right", valign="middle", mono=True)
                 hit_regions.append(
@@ -5017,9 +5202,26 @@ def _render_hbar(
                         "x_min": x_min,
                         "x_max": x_max,
                         "title": f"{fulls[i]} | {s['name']}",
-                        "detail": f"{v:.1f}{s.get('unit', '')}",
+                        "detail": f"{v:.3f}{s.get('unit', '')}" if s.get("value_fmt") else f"{v:.1f}{s.get('unit', '')}",
                     }
                 )
+
+    # Optional frosted-glass cliff callout badge (e.g. Counterexample F14 Q4_0 cliff)
+    cpill = dataset.get("callout_pill")
+    if isinstance(cpill, Mapping) and is_obs and row_centers:
+        r_idx = min(len(row_centers) - 1, max(0, int(cpill.get("row_idx", len(row_centers) - 1))))
+        cp_tone = str(cpill.get("tone") or "pink")
+        cp_cx = bx0 + bw_avail * 0.56
+        cp_cy = row_centers[r_idx]
+        _draw_glass_callout_pill(
+            cr,
+            cp_cx,
+            cp_cy,
+            str(cpill.get("title") or ""),
+            str(cpill.get("detail") or ""),
+            cp_tone,
+            font_scale=font_scale * 0.94,
+        )
 
 
 def _render_line_bar(
@@ -5045,11 +5247,22 @@ def _render_line_bar(
         return
 
     n = len(cats)
-    if len(series_list) >= 2:
+    role_bars = [s for s in series_list if s.get("role") == "bar"]
+    role_lines = [s for s in series_list if s.get("role") == "line"]
+    if role_bars and role_lines:
+        bar_series_list = role_bars
+        line_s = role_lines[0]
+        line_name = str(line_s["name"])
+        line_vals = [
+            None if (i >= len(line_s["values"]) or line_s["values"][i] is None) else float(line_s["values"][i])
+            for i in range(n)
+        ]
+        line_unit = str(line_s.get("unit") or "")
+    elif len(series_list) >= 2:
         bar_series_list = series_list[:-1]
         line_s = series_list[-1]
         line_name = str(line_s["name"])
-        line_vals: list[float | None] = [
+        line_vals = [
             None if (i >= len(line_s["values"]) or line_s["values"][i] is None) else float(line_s["values"][i])
             for i in range(n)
         ]
@@ -5144,7 +5357,9 @@ def _render_line_bar(
     bw = max(5.0, (group_w - gap * (k_bars - 1)) / max(1, k_bars))
     value_mode = str(opts.get("value_mode") or "actual")
 
-    # Clustered bar series (series[:-1]) preserving None gaps and signed negatives
+    # Clustered bar series preserving None gaps and signed negatives (Obsidian Optical bars)
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
+    worst_gap_info: tuple[float, float, float, float] | None = None
     for i in range(n):
         gx0 = x_centers[i] - group_w * 0.5
         lv = line_vals[i]
@@ -5156,8 +5371,11 @@ def _render_line_bar(
             bx = gx0 + b_idx * (bw + gap)
             by = min(y_zero_l, y_val)
             bh = max(1.0, abs(y_val - y_zero_l))
+            is_overconf_gap = (k_bars == 1 and b_idx == 0 and lv is not None and same_scale and bar_unit == "%" and (lv - v) >= 12.0)
             if enhanced_3d:
                 _draw_3d_box_bar(cr, bx, by, bw, bh, dx3, dy3, pal, b_idx)
+            elif is_obs:
+                _draw_optical_vbar(cr, bx, by, bw, bh, "pink" if is_overconf_gap else b_idx, positive=(v >= 0.0))
             else:
                 cr.rectangle(bx, by, bw, bh)
                 _set_series_fill(cr, pal, b_idx, alpha=0.88)
@@ -5166,13 +5384,25 @@ def _render_line_bar(
                 cr.set_line_width(0.95)
                 cr.stroke()
 
-            # Overconfident-error gap stem for 1-bar + line calibration lens
+            # Overconfident-error gap curtain + dashed stem matching nuclide-research.com PTQ Cliff visual
             if k_bars == 1 and b_idx == 0 and lv is not None and same_scale and bar_unit == "%" and (lv - v) >= 8.0:
                 ly = _yr(lv)
+                if is_obs and is_overconf_gap and (by - ly) > 14.0:
+                    cr.save()
+                    _optical_rrect(cr, bx - 6.0, ly, bw + 12.0, by - ly, 8.0)
+                    cr.set_source_rgba(*lcol, 0.11)
+                    cr.fill_preserve()
+                    cr.set_source_rgba(*lcol, 0.48)
+                    cr.set_line_width(1.1)
+                    cr.set_dash([4.0, 3.0])
+                    cr.stroke()
+                    cr.restore()
+                    if worst_gap_info is None or (lv - v) > worst_gap_info[3]:
+                        worst_gap_info = (x_centers[i], ly, by, lv - v)
                 cr.save()
                 cr.set_source_rgba(*lcol, 0.85)
                 cr.set_line_width(1.6)
-                cr.set_dash([2.5, 2.0])
+                cr.set_dash([3.0, 2.5])
                 cr.move_to(x_centers[i], by)
                 cr.line_to(x_centers[i], ly)
                 cr.stroke()
@@ -5181,8 +5411,11 @@ def _render_line_bar(
             if value_mode != "hide" and (k_bars == 1 or b_idx == 0):
                 b_tot = max(1.0, sum(abs(x) for x in bvals if x is not None))
                 vt = _fmt_val(v, str(bs.get("unit") or ""), value_mode, total=b_tot)
-                if v >= 0.0 and bh >= 22.0 and not pal["is_litho"] and k_bars == 1:
-                    _text(cr, vt, bx + bw * 0.5, by + 13.0, size=8.5 * font_scale, bold=True, color=(0.98, 0.99, 1.0), align="center", mono=True)
+                if v >= 0.0 and bh >= 24.0 and not pal["is_litho"] and k_bars == 1:
+                    # Drop bar label cleanly below line marker if line sits inside upper bar head
+                    ly_near = (_yr(lv) if (lv is not None and same_scale) else -1e9)
+                    in_bar_y = max(by + 16.0, ly_near + 17.5) if (by - 4.0 <= ly_near <= by + 28.0 and bh >= 48.0) else (by + 16.0)
+                    _text(cr, vt, bx + bw * 0.5, in_bar_y, size=9.2 * font_scale, bold=True, color=(0.985, 0.992, 1.0), align="center", mono=True)
                 else:
                     lbl_y = max(py0 + 10.0, by - dy3 - 4.0) if v >= 0.0 else min(eff_y0 + eff_h - 3.0, by + bh + 11.0)
                     _text(cr, vt, bx + bw * 0.5, lbl_y, size=8.4 * font_scale, color=pal["ink"], align="center", mono=True)
@@ -5203,14 +5436,28 @@ def _render_line_bar(
                 }
             )
 
-    # Overlaid rightmost polyline (`series[-1]`) cleanly breaking across None gaps!
+    # Overlaid polyline cleanly breaking across None gaps (with optical glow aura)
     lpts_opt: list[tuple[float, float] | None] = [
         None if line_vals[i] is None else (x_centers[i], _yr(float(line_vals[i])))
         for i in range(n)
     ]
     cr.save()
+    if is_obs:
+        cr.set_source_rgba(*lcol, 0.22)
+        cr.set_line_width(6.2)
+        pen_down = False
+        for pt in lpts_opt:
+            if pt is None:
+                pen_down = False
+                continue
+            if not pen_down:
+                cr.move_to(pt[0], pt[1])
+                pen_down = True
+            else:
+                cr.line_to(pt[0], pt[1])
+        cr.stroke()
     cr.set_source_rgb(*lcol)
-    cr.set_line_width(2.4)
+    cr.set_line_width(2.7 if is_obs else 2.4)
     pen_down = False
     for pt in lpts_opt:
         if pt is None:
@@ -5229,10 +5476,12 @@ def _render_line_bar(
             continue
         xk, yk = pt
         lv = float(line_vals[i])
-        _draw_marker(cr, xk, yk, 4.6, line_col_idx, lcol, pal["plate"])
+        _draw_marker(cr, xk, yk, 5.0 if is_obs else 4.6, line_col_idx, lcol, pal["plate"])
         b0_v = bar_vals_list[0][i] if bar_vals_list else None
-        if value_mode != "hide" and same_scale and b0_v is not None and (lv - b0_v) >= 10.0:
-            _text(cr, f"{lv:.0f}{line_unit}", xk, max(py0 + 11.0, yk - 9.0), size=8.4 * font_scale, bold=True, color=lcol, align="center", mono=True)
+        if value_mode != "hide" and same_scale and (is_obs or (b0_v is not None and (lv - b0_v) >= 10.0)):
+            b0_top = _yl(b0_v) if (b0_v is not None and b0_v >= 0.0) else yk
+            lbl_y = (min(yk, b0_top) - 9.0) if (is_obs and b0_v is not None and abs(lv - b0_v) <= 14.0) else max(eff_y0 - 6.0, yk - 10.5)
+            _text(cr, f"{lv:.1f}{line_unit}" if is_obs else f"{lv:.0f}{line_unit}", xk, lbl_y, size=8.8 * font_scale, bold=True, color=lcol, align="center", mono=True)
         hit_regions.append(
             {
                 "kind": "point",
@@ -5247,6 +5496,13 @@ def _render_line_bar(
                 "detail": f"{line_name}: {lv:.1f}{line_unit}",
             }
         )
+
+    if is_obs and worst_gap_info is not None and pw >= 480.0:
+        gx_c, g_ly, g_by, g_delta = worst_gap_info
+        pill_x = gx_c - (bw * 0.5 + 78.0) if gx_c > px0 + eff_w * 0.48 else (gx_c + bw * 0.5 + 78.0)
+        pill_x = max(px0 + 78.0, min(px0 + eff_w - 78.0, pill_x))
+        pill_y = (g_ly + g_by) * 0.5
+        _draw_glass_callout_pill(cr, pill_x, pill_y, f"+{g_delta:.1f} pp GAP", "Overconfident sharpness", "pink", font_scale=font_scale * 0.90)
 
     _draw_x_category_labels(cr, cats, x_centers, eff_y0 + eff_h, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
 
@@ -6571,45 +6827,63 @@ def render_graph_gallery(
         w = w / 1.65
         h = h / 1.65
 
-    # Outer backdrop + archival plate frame (double rule on Litho Plate '87)
-    cr.set_source_rgb(*pal["bg"])
-    cr.rectangle(0.0, 0.0, w, h)
-    cr.fill()
-
-    pad = 12.0
-    cr.rectangle(pad, pad, w - 2 * pad, h - 2 * pad)
-    cr.set_source_rgb(*pal["plate"])
-    cr.fill_preserve()
-    cr.set_source_rgba(*pal["frame"], 0.88 if pal["is_litho"] else 0.45)
-    cr.set_line_width(1.5 if pal["is_litho"] else 1.0)
-    cr.stroke()
-
-    if pal["is_litho"]:
-        cr.rectangle(pad + 3.5, pad + 3.5, w - 2 * (pad + 3.5), h - 2 * (pad + 3.5))
-        cr.set_source_rgba(*pal["frame"], 0.34)
-        cr.set_line_width(0.75)
-        cr.stroke()
-
     gtype = cfg["graph_type"]
     if gtype in ("line", "vbar", "line_bar") and cfg.get("curve_types"):
         gtype = "mixed"
     spec = GEM_ALL_GRAPH_BY_ID[gtype]
-    title_x = pad + 18.0
-    title_y = pad + 26.0 * fs
-    title_str = f"{dataset.get('title') or 'GEM Telemetry'}  ·  {spec.label}"
-    _text(cr, title_str, title_x, title_y, size=13.0 * fs, bold=True, color=pal["ink"])
+    is_structured_plate = gtype in ("topology", "automaton", "epistemic_tiers", "slice_matrix")
+    is_obs = bool(pal.get("is_obsidian")) and not bool(pal.get("is_litho"))
 
-    sub_parts = [str(dataset.get("subtitle") or "")]
-    if cfg["enhanced_3d"] and gtype in ("pie", "area", "vbar", "hbar", "line_bar", "map"):
-        sub_parts.append("Enhanced 3D")
-    if pal["is_litho"]:
-        sub_parts.append("Litho Hatch '87")
-    sub_str = " | ".join(p for p in sub_parts if p)
-    _text(cr, _fit_text(cr, sub_str, max(120.0, w - 2 * pad - 36.0), 9.6 * fs), title_x, title_y + 16.0 * fs, size=9.6 * fs, color=pal["muted"], mono=True)
+    if is_obs:
+        frame_geo = _draw_obsidian_studio_frame(cr, w, h, dataset, spec.label, fs=fs)
+        pad = frame_geo["pad_x"]
+        title_x = pad
+        legend_y = frame_geo["legend_y"]
+        stage_x = frame_geo["stage_x"]
+        stage_w = frame_geo["stage_w"]
+        stage_bottom = frame_geo["stage_bottom"]
+    else:
+        # Classic archival Litho Plate '87 or light desktop frame
+        cr.set_source_rgb(*pal["bg"])
+        cr.rectangle(0.0, 0.0, w, h)
+        cr.fill()
 
-    # Empty standby state (zero fabricated data; text_only cards render directly!)
-    if not dataset.get("has_data") and gtype != "text_only":
-        cy = h * 0.52
+        pad = 12.0
+        cr.rectangle(pad, pad, w - 2 * pad, h - 2 * pad)
+        cr.set_source_rgb(*pal["plate"])
+        cr.fill_preserve()
+        cr.set_source_rgba(*pal["frame"], 0.88 if pal["is_litho"] else 0.45)
+        cr.set_line_width(1.5 if pal["is_litho"] else 1.0)
+        cr.stroke()
+
+        if pal["is_litho"]:
+            cr.rectangle(pad + 3.5, pad + 3.5, w - 2 * (pad + 3.5), h - 2 * (pad + 3.5))
+            cr.set_source_rgba(*pal["frame"], 0.34)
+            cr.set_line_width(0.75)
+            cr.stroke()
+
+        title_x = pad + 18.0
+        title_y = pad + 26.0 * fs
+        title_str = f"{dataset.get('title') or 'GEM Telemetry'}  ·  {spec.label}"
+        _text(cr, title_str, title_x, title_y, size=13.0 * fs, bold=True, color=pal["ink"])
+
+        sub_parts = [str(dataset.get("subtitle") or "")]
+        if cfg["enhanced_3d"] and gtype in ("pie", "area", "vbar", "hbar", "line_bar", "map"):
+            sub_parts.append("Enhanced 3D")
+        if pal["is_litho"]:
+            sub_parts.append("Litho Hatch '87")
+        sub_str = " | ".join(p for p in sub_parts if p)
+        _text(cr, _fit_text(cr, sub_str, max(120.0, w - 2 * pad - 36.0), 9.6 * fs), title_x, title_y + 16.0 * fs, size=9.6 * fs, color=pal["muted"], mono=True)
+        legend_y = title_y + 24.0 * fs
+        stage_x = pad
+        stage_w = w - 2 * pad
+        stage_bottom = h - pad
+
+    # Empty standby state (zero fabricated data; text_only & structured plates render directly!)
+    if not dataset.get("has_data") and gtype != "text_only" and not is_structured_plate:
+        if is_obs:
+            _draw_glass_panel(cr, stage_x, legend_y + 6.0, stage_w, max(60.0, stage_bottom - legend_y - 10.0))
+        cy = (legend_y + stage_bottom) * 0.5
         _text(cr, "Standby: No Live Telemetry in Active Lens", w * 0.5, cy - 10.0, size=13.0 * fs, bold=True, color=pal["ink"], align="center")
         _text(
             cr,
@@ -6624,7 +6898,6 @@ def render_graph_gallery(
 
     # Build legend items for Cartesian charts (supports movable legend `(legend_x, legend_y)`)
     legend_h = 0.0
-    legend_y = title_y + 24.0 * fs
     has_movable_legend = cfg.get("legend_x") is not None and cfg.get("legend_y") is not None
     leg_items: list[tuple[str, int, str]] = []
     if gtype in ("line", "area", "vbar", "hbar", "line_bar", "bar_3d", "step", "stick", "mixed") and cfg["label_mode"] != "hide":
@@ -6635,7 +6908,13 @@ def render_graph_gallery(
         elif gtype in ("line", "area", "bar_3d"):
             s_src = s_src[:3]
         if gtype == "line_bar":
-            if len(s_src) >= 2:
+            role_bars = [s for s in s_src if s.get("role") == "bar"]
+            role_lines = [s for s in s_src if s.get("role") == "line"]
+            if role_bars and role_lines:
+                for i, s in enumerate(role_bars):
+                    leg_items.append((str(s["name"]), i, "box"))
+                leg_items.append((str(role_lines[0]["name"]), len(role_bars), "line"))
+            elif len(s_src) >= 2:
                 for i, s in enumerate(s_src[:-1]):
                     leg_items.append((str(s["name"]), i, "box"))
                 leg_items.append((str(s_src[-1]["name"]), len(s_src) - 1, "line"))
@@ -6653,17 +6932,37 @@ def render_graph_gallery(
             for i, s in enumerate(s_src):
                 leg_items.append((str(s["name"]), i, kind))
         if not has_movable_legend:
-            legend_h = _draw_legend_strip(cr, leg_items, title_x, legend_y, w - 2 * pad - 36.0, pal, font_scale=fs)
+            legend_h = _draw_legend_strip(cr, leg_items, title_x, legend_y, max(120.0, stage_w - 8.0), pal, font_scale=fs)
 
-    # Plot rectangle
-    left_m = 56.0 if gtype in ("line", "area", "scatter", "vbar", "line_bar", "bar_3d", "deviation_bar", "step", "stick", "mixed") else 22.0
-    right_m = 24.0
-    top_y = legend_y + legend_h + 10.0
-    bot_m = 62.0 if gtype in ("line", "area", "vbar", "line_bar", "bar_3d", "deviation_bar", "step", "stick", "mixed") else (46.0 if gtype in ("scatter", "symbol") else 28.0)
-    px0 = pad + left_m
-    py0 = top_y
-    pw = max(100.0, w - pad - right_m - px0)
-    ph = max(80.0, h - pad - bot_m - py0)
+    # Frosted smoked-glass plot stage panel in Obsidian Optical mode
+    stage_top = legend_y + legend_h + (6.0 if is_obs else 10.0)
+    stage_h = max(84.0, stage_bottom - stage_top)
+    if is_obs:
+        _draw_glass_panel(cr, stage_x, stage_top, stage_w, stage_h, radius=14.0)
+
+    # Plot rectangle inside glass stage
+    if is_structured_plate:
+        px0 = stage_x + 8.0
+        py0 = stage_top + 6.0
+        pw = max(100.0, stage_w - 16.0)
+        ph = max(80.0, stage_h - 12.0)
+    elif is_obs:
+        left_m = 62.0 if gtype in ("line", "area", "scatter", "vbar", "line_bar", "bar_3d", "deviation_bar", "step", "stick", "mixed") else 24.0
+        right_m = 26.0
+        top_m = 22.0
+        bot_m = 56.0 if gtype in ("line", "area", "vbar", "line_bar", "bar_3d", "deviation_bar", "step", "stick", "mixed") else (46.0 if gtype in ("scatter", "symbol") else 26.0)
+        px0 = stage_x + left_m
+        py0 = stage_top + top_m
+        pw = max(100.0, stage_w - left_m - right_m)
+        ph = max(80.0, stage_h - top_m - bot_m)
+    else:
+        left_m = 56.0 if gtype in ("line", "area", "scatter", "vbar", "line_bar", "bar_3d", "deviation_bar", "step", "stick", "mixed") else 22.0
+        right_m = 24.0
+        bot_m = 62.0 if gtype in ("line", "area", "vbar", "line_bar", "bar_3d", "deviation_bar", "step", "stick", "mixed") else (46.0 if gtype in ("scatter", "symbol") else 28.0)
+        px0 = pad + left_m
+        py0 = stage_top
+        pw = max(100.0, w - pad - right_m - px0)
+        ph = max(80.0, h - pad - bot_m - py0)
 
     dispatch = {
         "pie": _render_pie,
@@ -6681,6 +6980,10 @@ def render_graph_gallery(
         "stick": _render_stick,
         "text_only": _render_text_only,
         "mixed": _render_mixed,
+        "topology": _render_plate_topology,
+        "automaton": _render_plate_automaton,
+        "epistemic_tiers": _render_plate_epistemic_tiers,
+        "slice_matrix": _render_plate_slice_matrix,
     }
     dispatch[gtype](cr, px0, py0, pw, ph, dataset, cfg, pal, regions, fs)
 
@@ -6797,6 +7100,7 @@ class GemGraphGalleryView:
         self._live_hud: LiveHudTracker | None = None
         self._session_id: str = ""
         self._csv_dataset: dict[str, Any] | None = None
+        self._uniform_override: tuple[dict[str, Any], str | None] | None = None
         self._dataset: dict[str, Any] = extract_graph_dataset([], None, "models_accuracy")
         self._recommendation: dict[str, Any] = recommend_graph_type(self._dataset)
         self._hit_regions: list[dict[str, Any]] = []
@@ -6827,7 +7131,7 @@ class GemGraphGalleryView:
         self.gallery_btn.connect("clicked", lambda *_: self._open_gallery_popover())
         bar.pack_start(self.gallery_btn, False, False, 0)
 
-        # 2. Live Dataset Lens Dropdown
+        # 2. Live Dataset Lens Dropdown + Uniform Tomography Plates Picker
         self.dataset_combo = Gtk.ComboBoxText()
         for ds in GEM_GRAPH_DATASETS:
             self.dataset_combo.append(ds.id, ds.label)
@@ -6835,6 +7139,13 @@ class GemGraphGalleryView:
         self.dataset_combo.set_tooltip_text("Choose which live SHA-384 telemetry lens to project")
         self.dataset_combo.connect("changed", self._on_dataset_changed)
         bar.pack_start(self.dataset_combo, False, False, 0)
+
+        self.plates_btn = Gtk.Button(label="Plates ▾")
+        self.plates_btn.set_can_focus(False)
+        self.plates_btn.get_style_context().add_class("gem-gg-btn")
+        self.plates_btn.set_tooltip_text("Load any uniform Nuclide Research Tomography Plate or Sweep directly in Native Graphs")
+        self.plates_btn.connect("clicked", lambda *_: self._open_plates_popover())
+        bar.pack_start(self.plates_btn, False, False, 0)
 
         # 3. Quick Standard 2D / Enhanced 3D Toggle
         self.btn_3d = Gtk.ToggleButton(label="3D")
@@ -7009,7 +7320,9 @@ class GemGraphGalleryView:
         self.canvas.queue_draw()
 
     def _rebuild_dataset(self) -> None:
-        if self._csv_dataset is not None:
+        if self._uniform_override is not None:
+            self._dataset = dict(self._uniform_override[0])
+        elif self._csv_dataset is not None:
             self._dataset = dict(self._csv_dataset)
         else:
             opts = self._current_opts()
@@ -7021,6 +7334,82 @@ class GemGraphGalleryView:
             )
         self._recommendation = recommend_graph_type(self._dataset)
         self._rebuild_data_drawer()
+
+    def load_uniform_dataset(self, dataset: Mapping[str, Any], graph_type: str | None = None) -> None:
+        """Load any uniform SHA-384 sealed dataset or Tomography Plate directly into Native Graphs."""
+        sealed = seal_uniform_graph_dataset(dataset) if dataset.get("contract") != UNIFORM_GRAPH_CONTRACT else dict(dataset)
+        gtype = graph_type or sealed.get("recommended_graph_type")
+        if gtype and str(gtype) not in GEM_ALL_GRAPH_BY_ID:
+            gtype = None
+        self._uniform_override = (sealed, str(gtype) if gtype else None)
+        self._dataset = sealed
+        self._recommendation = recommend_graph_type(self._dataset)
+        if gtype:
+            self._update_opt(graph_type=str(gtype))
+        else:
+            self._sync_controls()
+            self.canvas.queue_draw()
+
+    def clear_uniform_dataset(self) -> None:
+        """Return Native Graphs to live telemetry dataset projection."""
+        self._uniform_override = None
+        self._rebuild_dataset()
+        self._sync_controls()
+        self.canvas.queue_draw()
+
+    def _open_plates_popover(self) -> None:
+        """Open popover listing all 6 Tomography Plates & 3 Sweeps backed by the live session."""
+        from .gem_tomography_engine import build_tomography_snapshot, get_architecture_atlas
+
+        Gtk = self._Gtk
+        pop = Gtk.Popover.new(self.plates_btn)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        box.set_border_width(10)
+
+        hdr = Gtk.Label(label="Uniform Tomography Plates & Sweeps (Native Graphs)", xalign=0)
+        hdr.get_style_context().add_class("gem-os-app-label")
+        box.pack_start(hdr, False, False, 2)
+
+        btn_live = Gtk.Button(label="<- Return to Live Telemetry Lens")
+        btn_live.set_can_focus(False)
+        btn_live.get_style_context().add_class("gem-gg-btn")
+        btn_live.connect("clicked", lambda _b, p=pop: (p.popdown(), self.clear_uniform_dataset()))
+        box.pack_start(btn_live, False, False, 2)
+
+        snap = build_tomography_snapshot(self._events, live_hud=self._live_hud, session_id=self._session_id or "live")
+        atlas = get_architecture_atlas()
+
+        for pspec in TOMOGRAPHY_PLATE_SPECS:
+            b = Gtk.Button(label=f"[{pspec.category}] {pspec.title}")
+            b.set_can_focus(False)
+            b.get_style_context().add_class("gem-gg-btn")
+            b.connect(
+                "clicked",
+                lambda _b, pid=pspec.id, gt=pspec.graph_type, p=pop: (
+                    p.popdown(),
+                    self.load_uniform_dataset(collect_tomography_plate(pid, snapshot=snap, atlas=atlas), graph_type=gt),
+                ),
+            )
+            box.pack_start(b, False, False, 0)
+
+        for sspec in TOMOGRAPHY_SWEEP_SPECS:
+            b = Gtk.Button(label=f"[Sweep] {sspec.title}")
+            b.set_can_focus(False)
+            b.get_style_context().add_class("gem-gg-btn")
+            b.connect(
+                "clicked",
+                lambda _b, sid=sspec.id, gt=sspec.graph_type, p=pop: (
+                    p.popdown(),
+                    self.load_uniform_dataset(collect_tomography_sweep_graph(sid, snapshot=snap), graph_type=gt),
+                ),
+            )
+            box.pack_start(b, False, False, 0)
+
+        box.show_all()
+        pop.add(box)
+        pop.connect("closed", lambda p: (self._open_popovers.remove(p) if p in self._open_popovers else None, p.destroy()))
+        self._open_popovers.append(pop)
+        pop.popup()
 
     def _on_data_drawer_toggled(self, btn: Any) -> None:
         vis = bool(btn.get_active())
@@ -7131,6 +7520,7 @@ class GemGraphGalleryView:
             return
         ds = combo.get_active_id()
         if ds and ds in GEM_DATASET_BY_ID:
+            self._uniform_override = None
             self._update_opt(dataset=ds)
 
     def _on_3d_toggled(self, btn: Any) -> None:

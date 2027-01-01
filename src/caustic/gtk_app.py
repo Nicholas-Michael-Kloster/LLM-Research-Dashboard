@@ -7343,6 +7343,40 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.toggle_bp_raw_drawer(True)
             self._set_bp_chip(chip)
             return {"ok": True, "chip": chip}
+        if action == "open_in_graphs":
+            from .gem_tomography_engine import build_tomography_snapshot, get_architecture_atlas
+            from .gem_uniform_graphs import (
+                TOMOGRAPHY_PLATE_BY_ID,
+                TOMOGRAPHY_SWEEP_BY_ID,
+                collect_tomography_plate,
+                collect_tomography_sweep_graph,
+            )
+            tau = float(payload.get("tau", 0.12))
+            model = payload.get("model")
+            snap = build_tomography_snapshot(
+                self.events,
+                live_hud=getattr(self, "live_hud", None),
+                session_id=str(getattr(self.session, "session_id", "live")),
+                tau=tau,
+                selected_model=model,
+            )
+            pid = str(payload.get("plate_id") or "").strip().lower()
+            sid = str(payload.get("sweep_id") or "").strip().lower()
+            self.activate_shell_app("graphs")
+            if pid and pid in TOMOGRAPHY_PLATE_BY_ID:
+                ds = collect_tomography_plate(pid, snapshot=snap, atlas=get_architecture_atlas())
+                self.gem_graph_gallery.load_uniform_dataset(ds, graph_type=TOMOGRAPHY_PLATE_BY_ID[pid].graph_type)
+                return {"ok": True, "opened": f"plate:{pid}"}
+            if sid and sid in TOMOGRAPHY_SWEEP_BY_ID:
+                ds = collect_tomography_sweep_graph(
+                    sid,
+                    snapshot=snap,
+                    filter_kind=str(payload.get("filter") or "all"),
+                    x_axis=str(payload.get("x_axis") or "phi4"),
+                )
+                self.gem_graph_gallery.load_uniform_dataset(ds, graph_type=TOMOGRAPHY_SWEEP_BY_ID[sid].graph_type)
+                return {"ok": True, "opened": f"sweep:{sid}"}
+            return {"ok": True, "opened": "graphs"}
         if action == "open_app":
             aid = str(payload.get("app_id") or "")
             if aid:

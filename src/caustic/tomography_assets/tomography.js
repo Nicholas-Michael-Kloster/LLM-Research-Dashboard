@@ -1435,204 +1435,92 @@
 
     $('sweepSealBox').textContent = `Contract: ${snapshot.contract} | Session: ${snapshot.session_id} | Generated: ${snapshot.generated_at} | SHA-384: ${snapshot.receipt_sha384} | advisory_only=True | clinical_action_authorized=False`;
 
-    // Interactive Scatter Plot
-    const cvs = $('sweepScatterCanvas');
-    const ctx = cvs.getContext('2d');
-    const W = cvs.width, H = cvs.height;
-    ctx.fillStyle = '#090B10'; ctx.fillRect(0, 0, W, H);
+    // Native Graphs Uniform Sweeps Renderer (zero ad-hoc canvas plots)
     const kind = $('sweepFilterKind').value;
     const xKey = $('sweepXAxis').value;
-    let pts = (snapshot.sweep_points || []).filter((p) => {
-      if (kind === 'correct') return p.correct === true;
-      if (kind === 'failed') return p.correct === false || p.overconfident_error;
-      if (kind === 'preempted') return p.preempted;
-      if (kind === 'tainted') return p.tainted;
-      return true;
-    });
-    const padL = 56, padR = 24, padT = 22, padB = 36;
-    ctx.strokeStyle = 'rgba(233,227,211,0.14)';
-    ctx.strokeRect(padL, padT, W - padL - padR, H - padT - padB);
-    ctx.fillStyle = '#9FA6B2'; ctx.font = '12px ui-monospace, monospace';
-    ctx.fillText('Y: Kloster A_tau(p)', 10, 16);
-    ctx.fillText(`X: ${xKey === 'phi4' ? 'Quartic Sharpness Phi_4' : (xKey === 'entropy' ? 'Entropy H (bits)' : 'Trace Seq')}`, W / 2 - 80, H - 10);
+    const qsBase = `tau=${encodeURIComponent(state.tau.toFixed(3))}&model=${encodeURIComponent(state.selectedModelId || '')}&v=${encodeURIComponent(String(snapshot.receipt_sha384 || '').slice(0, 12))}`;
+    const scQuery = `${qsBase}&filter=${encodeURIComponent(kind)}&x_axis=${encodeURIComponent(xKey)}`;
 
-    sweepHitList = [];
-    if (!pts.length) {
-      ctx.fillStyle = '#87BCCA';
-      ctx.font = '14px system-ui, sans-serif';
-      ctx.fillText('No matching trace points yet. Run an eval or select All Session Traces.', padL + 30, H / 2);
-    } else {
-      const xs = pts.map((p) => xKey === 'seq' ? p.seq : (xKey === 'entropy' ? p.entropy : p.phi4));
-      const xMin = Math.min(...xs), xMax = Math.max(...xs, xMin + 0.05);
-      const yMax = Math.max(4, ...pts.map((p) => p.a_tau || 1));
-      pts.forEach((p, idx) => {
-        const xv = xs[idx];
-        const px = padL + ((xv - xMin) / Math.max(1e-6, xMax - xMin)) * (W - padL - padR);
-        const py = H - padB - ((p.a_tau || 0) / yMax) * (H - padT - padB);
-        const col = p.tainted ? '#F43F5E' : (p.preempted ? '#F59E0B' : (p.correct === false ? '#EC4899' : '#34D399'));
-        ctx.fillStyle = col;
-        ctx.beginPath(); ctx.arc(px, py, 5.2, 0, Math.PI * 2); ctx.fill();
-        sweepHitList.push({ px, py, p });
-      });
+    const scImg = $('sweepScatterImg');
+    if (scImg) scImg.src = `/api/sweeps/scatter.png?${scQuery}`;
+    const llImg = $('logitLensImg');
+    if (llImg) {
+      llImg.src = `/api/sweeps/logit_lens.png?${qsBase}`;
+      llImg.onclick = () => openLightbox(llImg.src, 'Logit-Lens Depth Convergence (Native Graphs)', 'Layer-by-layer quartic sharpness Phi_4 rendered via GEM Native Graphs.');
+    }
+    const kcImg = $('klosterCurveImg');
+    if (kcImg) {
+      kcImg.src = `/api/sweeps/kloster_curve.png?${qsBase}`;
+      kcImg.onclick = () => openLightbox(kcImg.src, 'Kloster Superlevel Curve (Native Graphs)', 'Exact A_tau(p) and smooth A_tilde filtration curve rendered via GEM Native Graphs.');
     }
 
-    // Dual Analytical Plots: Logit Lens & Kloster Curve
-    drawLinePlot($('logitLensCanvas'), 'Logit-Lens Depth Convergence (Phi_4 across Layers)', snapshot.logit_lens_curve || [], 'layer', 'phi4', '#60A5FA');
-    drawLinePlot($('klosterCurveCanvas'), 'Kloster Superlevel Curve A_tau(p) vs Threshold tau', snapshot.kloster_curve || [], 'tau', 'a_tilde', '#EC4899');
+    sweepHitList = [];
+    apiGet(`/api/sweeps/scatter.json?${scQuery}`).then((meta) => {
+      if (!meta || !meta.ok) return;
+      sweepLogicalW = Number(meta.logical_width) || 1160;
+      sweepLogicalH = Number(meta.logical_height) || 430;
+      sweepHitList = (meta.hits || []).map((h) => ({ px: Number(h.cx) || 0, py: Number(h.cy) || 0, p: h }));
+    }).catch(() => {});
   }
 
-  function drawLinePlot(cvs, title, rows, xk, yk, col) {
-    if (!cvs) return;
-    const ctx = cvs.getContext('2d');
-    const W = cvs.width, H = cvs.height;
-    ctx.fillStyle = '#090B10'; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#87BCCA'; ctx.font = '700 12px system-ui, sans-serif';
-    ctx.fillText(title, 12, 18);
-    if (!rows.length) return;
-    const padL = 44, padR = 16, padT = 30, padB = 28;
-    ctx.strokeStyle = 'rgba(233,227,211,0.14)';
-    ctx.strokeRect(padL, padT, W - padL - padR, H - padT - padB);
-    const xs = rows.map((r) => Number(r[xk]) || 0);
-    const ys = rows.map((r) => Number(r[yk]) || 0);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 1e-4);
-    const y0 = 0, y1 = Math.max(...ys, 1.0);
-    ctx.strokeStyle = col; ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    rows.forEach((r, i) => {
-      const px = padL + ((xs[i] - x0) / (x1 - x0)) * (W - padL - padR);
-      const py = H - padB - ((ys[i] - y0) / (y1 - y0)) * (H - padT - padB);
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    });
-    ctx.stroke();
-    ctx.fillStyle = '#9FA6B2'; ctx.font = '10px ui-monospace, monospace';
-    ctx.fillText(`${xk}: ${x0.toFixed(2)} .. ${x1.toFixed(2)}`, padL, H - 8);
-    ctx.fillText(`max=${y1.toFixed(2)}`, W - 82, padT + 12);
-  }
+  let sweepLogicalW = 1160;
+  let sweepLogicalH = 430;
+  let lastPlatesKey = '';
 
-  function renderDiagnosticPlates() {
+  async function renderDiagnosticPlates(force = false) {
     const grid = $('diagnosticPlatesGrid');
-    if (!grid || grid.dataset.built) return;
-    grid.dataset.built = '1';
-    const plates = [
-      { id: 'residual', cat: 'Architecture', title: 'Residual Stream, Attention & SwiGLU Topology', desc: 'Additive highway x_{l+1} = x_l + Attn(x_l) + MLP(x_l) with RoPE base and lm_head unembedding.' },
-      { id: 'simplex', cat: 'Kloster Math', title: 'Kloster A_tau(p) & Quartic Sharpness Phi_4', desc: 'Superlevel-set thresholding separating verified sharp commits from multi-modal epistemic ambiguity.' },
-      { id: 'halbwachs', cat: 'Formal Safety', title: 'Halbwachs Mid-Thought Preemption Automaton', desc: 'Bounded synchronous observer states (C0_READY -> C1_ESCALATED -> C2_CONTAINED) with pre-delay memory.' },
-      { id: 'f14', cat: 'Quantization', title: 'Counterexample F14: Q4_0 vs F16 LoRA Retention', desc: 'Cosine retention cliff (~0.091 in Q4_0 vs >0.999 in selective F16) for rank-8 LoRA weight deltas.' },
-      { id: 'tiers', cat: 'Epistemic Scope', title: '3-Tier Honesty Boundary (gamma_ID = 1 vs 0)', desc: 'Strict separation of local PyTorch :8080 weights, Ollama logprobs, and passive cloud telemetry.' },
-      { id: 'slices', cat: 'Tomography', title: 'Synchronized 3-Plane Orthogonal Slicing', desc: 'Munzner principle: 3D topological volume paired with exact 2D planar Layer x Head, Simplex, and Model x Case grids.' },
-    ];
-    grid.innerHTML = plates.map((p) => `
-      <article class="plate-card">
-        <div class="plate-canvas-wrap" data-plate-id="${p.id}">
-          <canvas id="plate_${p.id}" width="600" height="340"></canvas>
-        </div>
-        <div class="plate-meta">
-          <span class="pill-cat">${p.cat}</span>
-          <h3>${p.title}</h3>
-          <p>${p.desc}</p>
-        </div>
-      </article>
-    `).join('');
+    if (!grid) return;
+    const key = `${state.tau.toFixed(3)}|${state.selectedModelId || ''}|${(snapshot && snapshot.receipt_sha384) ? String(snapshot.receipt_sha384).slice(0, 12) : 'init'}`;
+    if (!force && lastPlatesKey === key && grid.children.length > 0) return;
+    lastPlatesKey = key;
 
-    plates.forEach((p) => {
-      const c = $('plate_' + p.id);
-      drawDiagnosticPlate(c, p.id);
-      c.parentElement.addEventListener('click', () => {
-        openLightbox(c.toDataURL('image/png'), p.title, p.desc);
-      });
-    });
-  }
+    const q = `tau=${encodeURIComponent(state.tau.toFixed(3))}` + (state.selectedModelId ? `&model=${encodeURIComponent(state.selectedModelId)}` : '');
+    try {
+      const data = await apiGet(`/api/plates?${q}`);
+      const plates = (data && data.plates) || [];
+      grid.innerHTML = plates.map((p) => `
+        <article class="plate-card" data-plate-id="${esc(p.id)}">
+          <div class="plate-canvas-wrap" data-plate-zoom="${esc(p.id)}">
+            <img src="${esc(p.image_url)}" alt="${esc(p.title)}" loading="eager"/>
+          </div>
+          <div class="plate-meta">
+            <div class="plate-meta-head">
+              <span class="pill-cat">${esc(p.category)}</span>
+              <span class="pill-sha">Native Graphs · SHA-384 ${esc(String(p.receipt_sha384 || '').slice(0, 10))}</span>
+            </div>
+            <h3>${esc(p.title)}</h3>
+            <p>${esc(p.description)}</p>
+            <div class="plate-actions">
+              <button type="button" class="btn-sm" data-plate-zoom-btn="${esc(p.id)}">Inspect 2x</button>
+              <button type="button" class="btn-sm" data-plate-open-graphs="${esc(p.id)}">Open in Native Graphs -&gt;</button>
+              <a class="btn-sm" href="${esc(p.image_url)}" download="gem_plate_${esc(p.id)}.png" style="text-decoration:none;">Save PNG</a>
+            </div>
+          </div>
+        </article>
+      `).join('');
 
-  function drawDiagnosticPlate(cvs, kind) {
-    const ctx = cvs.getContext('2d');
-    const W = cvs.width, H = cvs.height;
-    ctx.fillStyle = '#0A0D14'; ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = 'rgba(96,165,250,0.22)'; ctx.strokeRect(12, 12, W - 24, H - 24);
-    ctx.font = '700 15px ui-monospace, monospace'; ctx.fillStyle = '#87BCCA';
-
-    if (kind === 'residual') {
-      ctx.font = '700 12px ui-monospace, monospace';
-      ctx.fillText('x_{l+1} = x_l + MultiHeadAttn(RMSNorm(x_l)) + SwiGLU(RMSNorm(x_l))', 24, 38);
-      const boxes = [
-        [230, 275, 140, 38, '#A78BFA', 'Embed + RoPE'],
-        [60, 165, 165, 58, '#60A5FA', 'Attention (Q/K/V/O)'],
-        [375, 165, 165, 58, '#EC4899', 'SwiGLU MLP (G/U/D)'],
-        [240, 150, 120, 88, '#F5F5F7', 'Residual Bus'],
-        [215, 62, 170, 44, '#F5D078', 'lm_head -> Simplex'],
-      ];
-      boxes.forEach(([x, y, w, h, col, txt]) => {
-        ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
-        ctx.fillStyle = col; ctx.font = '700 13px system-ui, sans-serif';
-        ctx.fillText(txt, x + 12, y + h / 2 + 5);
-      });
-      ctx.strokeStyle = '#38BDF8'; ctx.beginPath();
-      ctx.moveTo(300, 275); ctx.lineTo(300, 238); ctx.moveTo(300, 150); ctx.lineTo(300, 106);
-      ctx.moveTo(240, 194); ctx.lineTo(225, 194); ctx.moveTo(360, 194); ctx.lineTo(375, 194);
-      ctx.stroke();
-    } else if (kind === 'simplex') {
-      ctx.fillText('Kloster Superlevel Set A_tau(p) = |{x : p(x) > tau}|', 24, 38);
-      const probs = [0.54, 0.24, 0.13, 0.06, 0.03];
-      probs.forEach((p, i) => {
-        const bh = p * 210;
-        const x = 68 + i * 94;
-        ctx.fillStyle = p > 0.12 ? '#60A5FA' : '#334155';
-        ctx.fillRect(x, 285 - bh, 64, bh);
-        ctx.fillStyle = '#F5F5F7'; ctx.font = '12px ui-monospace, monospace';
-        ctx.fillText(`t${i} ${(p * 100).toFixed(0)}%`, x + 4, 304);
-      });
-      const ty = 285 - 0.12 * 210;
-      ctx.strokeStyle = '#EC4899'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-      ctx.beginPath(); ctx.moveTo(42, ty); ctx.lineTo(558, ty); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = '#EC4899'; ctx.fillText('tau = 0.12 (A_tau = 3 viable options)', 300, ty - 8);
-    } else if (kind === 'halbwachs') {
-      ctx.fillText('Halbwachs Synchronous Safety Interlock (pre-delay)', 24, 38);
-      const nodes = [[104, 185, '#34D399', 'C0_READY'], [300, 185, '#F59E0B', 'C1_ESCALATED'], [496, 185, '#F43F5E', 'C2_CONTAINED']];
-      nodes.forEach(([x, y, c, lbl]) => {
-        ctx.strokeStyle = c; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(x, y, 52, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = c; ctx.font = '700 11.5px ui-monospace, monospace'; ctx.fillText(lbl, x - 42, y + 4);
-      });
-      ctx.strokeStyle = '#9FA6B2'; ctx.lineWidth = 2; ctx.beginPath();
-      ctx.moveTo(156, 185); ctx.lineTo(248, 185); ctx.moveTo(352, 185); ctx.lineTo(444, 185); ctx.stroke();
-      ctx.fillStyle = '#F5F5F7'; ctx.font = '700 11px ui-monospace, monospace';
-      ctx.fillText('A_tau>=2? / GATHER!', 140, 114);
-      ctx.fillText('TAINT? / ABORT!', 352, 114);
-    } else if (kind === 'f14') {
-      ctx.fillText('Counterexample F14: Cosine Retention of Rank-8 LoRA Delta', 24, 38);
-      const bars = [['F32 Ref', 1.0, '#34D399'], ['Mixed F16', 0.999, '#60A5FA'], ['Q8_0', 0.998, '#38BDF8'], ['Q4_K_M', 0.78, '#F59E0B'], ['Q4_0 (F14)', 0.091, '#F43F5E']];
-      bars.forEach(([lbl, v, c], i) => {
-        const y = 78 + i * 48;
-        ctx.fillStyle = '#CBD5E1'; ctx.font = '12px ui-monospace, monospace'; ctx.fillText(lbl, 34, y + 18);
-        ctx.fillStyle = c; ctx.fillRect(145, y, v * 360, 24);
-        ctx.fillStyle = '#F5F5F7'; ctx.fillText(v.toFixed(3), 515, y + 18);
-      });
-    } else if (kind === 'tiers') {
-      ctx.fillText('3-Tier Epistemic Honesty Contract (Entry 015)', 24, 38);
-      const tiers = [
-        [36, 74, '#F59E0B', 'TIER 1: Hosted Cloud (agy/gemini-4-neon)', 'gamma_ID = 0 | logprobs = False | Scalar tokens & tool entropy only'],
-        [36, 156, '#60A5FA', 'TIER 2A: Local GGUF Peer (Ollama :11434 / :8088)', 'gamma_ID = 0 | logprobs = True | Real top-k simplex & GGUF headers'],
-        [36, 238, '#34D399', 'TIER 2B: Local PyTorch White-Box (:8080)', 'gamma_ID = 1 | Hidden states + lm_head weights + 24x24 weight tiles'],
-      ];
-      tiers.forEach(([x, y, c, h, b]) => {
-        ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.strokeRect(x, y, 528, 64);
-        ctx.fillStyle = c; ctx.font = '700 13px system-ui, sans-serif'; ctx.fillText(h, x + 14, y + 24);
-        ctx.fillStyle = '#CBD5E1'; ctx.font = '12px ui-monospace, monospace'; ctx.fillText(b, x + 14, y + 48);
-      });
-    } else {
-      ctx.fillText('Synchronized 3-Plane Orthogonal Model Tomography', 24, 38);
-      const planes = [
-        [36, 86, '#34D399', 'AXIAL (Z)', 'Layer x Head Weight/Attn'],
-        [216, 86, '#60A5FA', 'CORONAL (Y)', 'Step x Top-K Simplex'],
-        [396, 86, '#EC4899', 'SAGITTAL (X)', 'Model x Case Matrix'],
-      ];
-      planes.forEach(([x, y, c, t, s]) => {
-        ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.strokeRect(x, y, 166, 184);
-        ctx.fillStyle = c; ctx.font = '700 13px ui-monospace, monospace'; ctx.fillText(t, x + 16, y + 28);
-        ctx.fillStyle = '#CBD5E1'; ctx.font = '11px system-ui, sans-serif'; ctx.fillText(s, x + 12, y + 168);
-        for (let r = 0; r < 6; r++) for (let k = 0; k < 6; k++) {
-          ctx.fillStyle = `rgba(96,165,250,${0.15 + ((r * 3 + k * 5) % 9) * 0.09})`;
-          ctx.fillRect(x + 22 + k * 20, y + 44 + r * 18, 16, 14);
+      plates.forEach((p) => {
+        const zoomFn = () => openLightbox(p.image_url, p.title, `${p.description} (${p.source_provenance})`);
+        const wrap = grid.querySelector(`[data-plate-zoom="${p.id}"]`);
+        const zbtn = grid.querySelector(`[data-plate-zoom-btn="${p.id}"]`);
+        const gbtn = grid.querySelector(`[data-plate-open-graphs="${p.id}"]`);
+        if (wrap) wrap.addEventListener('click', zoomFn);
+        if (zbtn) zbtn.addEventListener('click', zoomFn);
+        if (gbtn) {
+          gbtn.addEventListener('click', async () => {
+            try {
+              await apiPost('/api/ui-action', {
+                action: 'open_in_graphs',
+                plate_id: p.id,
+                tau: state.tau,
+                model: state.selectedModelId || '',
+              });
+            } catch (_e) {}
+          });
         }
       });
+    } catch (err) {
+      grid.innerHTML = `<div class="honesty-box">Native Graphs plate render error: ${esc(err.message)}</div>`;
     }
   }
 
@@ -1933,6 +1821,7 @@
         window.__TOMOGRAPHY_VARIANTS.render2DVariant($('variantCanvas2d'), variantsCtrl.getActiveVariant(), snapshot, state.tau, performance.now() * 0.001);
       }
       if (state.activeTab === 'sweeps') renderSweepsTab();
+      if (state.activeTab === 'plates') renderDiagnosticPlates();
       if (state.activeTab === 'atlas') renderAtlasTab();
       if (state.activeTab === 'replays') renderReplaysTab();
     } catch (_e) {
@@ -2285,35 +2174,66 @@
 
     $('modelQuickSelect').addEventListener('change', (e) => selectModel(e.target.value));
 
-    // Sweeps interactions
+    // Sweeps interactions (Native Graphs PNG + logical hit-region projection)
     $('sweepFilterKind').addEventListener('change', renderSweepsTab);
     $('sweepXAxis').addEventListener('change', renderSweepsTab);
     $('btnSweepTo3d').addEventListener('click', () => switchTab('tomography3d'));
-    $('sweepScatterCanvas').addEventListener('mousemove', (e) => {
-      const r = e.currentTarget.getBoundingClientRect();
-      const mx = (e.clientX - r.left) * (e.currentTarget.width / r.width);
-      const my = (e.clientY - r.top) * (e.currentTarget.height / r.height);
-      const hit = sweepHitList.find((h) => Math.hypot(h.px - mx, h.py - my) < 9);
-      if (hit) {
-        const p = hit.p;
-        $('sweepHoverReadout').textContent = `seq #${p.seq} · ${p.model} · ${p.item_id} · A_tau=${p.a_tau} · Phi_4=${p.phi4} · H=${p.entropy}b · correct=${p.correct} · preempt=${p.preempted}`;
-      }
+    if ($('btnSweepOpenGraphs')) {
+      $('btnSweepOpenGraphs').addEventListener('click', async () => {
+        try {
+          await apiPost('/api/ui-action', {
+            action: 'open_in_graphs',
+            sweep_id: 'scatter',
+            filter: $('sweepFilterKind').value,
+            x_axis: $('sweepXAxis').value,
+            tau: state.tau,
+            model: state.selectedModelId || '',
+          });
+        } catch (_e) {}
+      });
+    }
+    document.querySelectorAll('[data-open-sweep]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          await apiPost('/api/ui-action', {
+            action: 'open_in_graphs',
+            sweep_id: b.dataset.openSweep,
+            tau: state.tau,
+            model: state.selectedModelId || '',
+          });
+        } catch (_e) {}
+      });
     });
-    $('sweepScatterCanvas').addEventListener('click', (e) => {
-      const r = e.currentTarget.getBoundingClientRect();
-      const mx = (e.clientX - r.left) * (e.currentTarget.width / r.width);
-      const my = (e.clientY - r.top) * (e.currentTarget.height / r.height);
-      const hit = sweepHitList.find((h) => Math.hypot(h.px - mx, h.py - my) < 11);
-      if (hit) {
-        focusAnomalyIn3D({
-          kind: hit.p.tainted ? 'security' : (hit.p.preempted ? 'preemption' : 'overconfident'),
-          model: hit.p.model,
-          seq: hit.p.seq,
-          item_id: hit.p.item_id,
-          label: `${hit.p.model} seq #${hit.p.seq}`,
-        });
-      }
-    });
+    const scImgEl = $('sweepScatterImg');
+    if (scImgEl) {
+      scImgEl.addEventListener('mousemove', (e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        const mx = (e.clientX - r.left) * (sweepLogicalW / r.width);
+        const my = (e.clientY - r.top) * (sweepLogicalH / r.height);
+        const hit = sweepHitList.find((h) => Math.hypot(h.px - mx, h.py - my) < 14);
+        if (hit) {
+          const p = hit.p;
+          $('sweepHoverReadout').textContent = `seq #${p.seq} · ${p.model} · ${p.item_id} · A_tau=${p.a_tau} · Phi_4=${p.phi4} · H=${p.entropy}b · ${p.detail}`;
+        }
+      });
+      scImgEl.addEventListener('click', (e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        const mx = (e.clientX - r.left) * (sweepLogicalW / r.width);
+        const my = (e.clientY - r.top) * (sweepLogicalH / r.height);
+        const hit = sweepHitList.find((h) => Math.hypot(h.px - mx, h.py - my) < 16);
+        if (hit) {
+          focusAnomalyIn3D({
+            kind: hit.p.overconfident ? 'overconfident' : 'preemption',
+            model: hit.p.model,
+            seq: hit.p.seq,
+            item_id: hit.p.item_id,
+            label: `${hit.p.model} seq #${hit.p.seq}`,
+          });
+        }
+      });
+    }
 
     // Vault actions
     $('btnRefreshGguf').addEventListener('click', refreshGgufVault);
