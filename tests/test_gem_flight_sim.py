@@ -407,6 +407,9 @@ def test_vtg_phone_qr_controller_http_ws_security_and_hud() -> None:
             html = r.read().decode("utf-8")
             assert "Nuclide Research" in html
             assert "FLIGHT STICK" in html
+            assert "btnTilt" in html
+            assert "deviceorientation" in html
+            assert "USB <1ms" in html
             assert "https://" not in html  # zero external CDN links
             assert "\u2014" not in html
 
@@ -488,3 +491,60 @@ def test_vtg_phone_qr_controller_http_ws_security_and_hud() -> None:
         assert any(b != 0 for b in bytes(surf.get_data()))
     finally:
         srv.stop()
+
+
+def test_vtg_phone_usb_adb_bridge_fail_closed_and_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+    from caustic import gem_vtg_phone as phone_mod
+    from caustic.gem_vtg_telemetry import send_vtg_bridge_command
+
+    # 1. Fail-closed when ADB is missing
+    r_miss = phone_mod.pair_usb_adb_phone(8795, "tok123", adb_bin="/nonexistent-adb-xyz")
+    assert r_miss["ok"] is False
+    assert r_miss["status"] == "adb_missing"
+
+    # 2. Fail-closed when phone is plugged in but unauthorized (never bypasses USB prompt)
+    def _fake_unauth(cmd, **_kw):
+        return subprocess.CompletedProcess(cmd, 0, stdout="List of devices attached\nPIXEL123 unauthorized usb:3-5\n", stderr="")
+
+    monkeypatch.setattr(phone_mod, "_find_adb_bin", lambda _b=None: "/usr/local/bin/adb")
+    monkeypatch.setattr(phone_mod.subprocess, "run", _fake_unauth)
+    r_unauth = phone_mod.pair_usb_adb_phone(8795, "tok123")
+    assert r_unauth["ok"] is False
+    assert r_unauth["status"] == "unauthorized"
+
+    # 3. Clean success with authorized GrapheneOS Pixel 7 over USB-C
+    calls: list[list[str]] = []
+
+    def _fake_ok(cmd, **_kw):
+        calls.append(list(cmd))
+        if cmd[1:3] == ["devices", "-l"]:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout="List of devices attached\n2A111FDH200CZY device usb:3-5 product:panther model:Pixel_7 device:panther\n",
+                stderr="",
+            )
+        return subprocess.CompletedProcess(cmd, 0, stdout="Starting: Intent { act=android.intent.action.VIEW }\n", stderr="")
+
+    monkeypatch.setattr(phone_mod.subprocess, "run", _fake_ok)
+    r_ok = phone_mod.pair_usb_adb_phone(8795, "tokABC", launch_browser=True)
+    assert r_ok["ok"] is True
+    assert r_ok["status"] == "paired_usb_adb"
+    assert r_ok["model"] == "Pixel_7"
+    assert r_ok["usb_url"] == "http://127.0.0.1:8795/c/tokABC"
+    assert r_ok["secure_context"] is True
+    assert r_ok["launched"] is True
+    assert len(r_ok["sha384"]) == 96
+    assert any(c[-3:] == ["reverse", "tcp:8795", "tcp:8795"] for c in calls)
+    assert any("android.intent.action.VIEW" in c for c in calls)
+
+    # 4. CLI --phone-usb flag & pair_usb_phone VTG bridge allowlist
+    p = build_parser()
+    ns = p.parse_args(["flight-sim", "--phone-usb", "--phone-qr", "--phone-port", "8795"])
+    assert ns.phone_usb is True
+    assert ns.phone_qr is True
+    assert ns.phone_port == 8795
+    cmd_res = send_vtg_bridge_command("pair_usb_phone", {"launch": True}, cmd_path=Path("/tmp/test_vtg_usb_cmd.json"))
+    assert cmd_res["ok"] is True
+    Path("/tmp/test_vtg_usb_cmd.json").unlink(missing_ok=True)

@@ -36,8 +36,10 @@ import json
 import math
 import secrets
 import select
+import shutil
 import socket
 import struct
+import subprocess
 import threading
 import time
 from typing import Any, Callable, Mapping
@@ -394,6 +396,184 @@ def build_qr_matrix(data: str) -> list[list[bool]]:
         return encode_qr_pure_python(data, border=2)
 
 
+def _find_adb_bin(adb_bin: str | None = None) -> str | None:
+    if adb_bin:
+        return shutil.which(adb_bin)
+    for cand in ("adb", "/usr/local/bin/adb", "/usr/bin/adb"):
+        found = shutil.which(cand)
+        if found:
+            return found
+    return None
+
+
+def list_adb_devices(*, adb_bin: str | None = None, timeout: float = 4.0) -> list[dict[str, str]]:
+    """List USB-attached Android / GrapheneOS phones reported by `adb devices -l`."""
+    exe = _find_adb_bin(adb_bin)
+    if not exe:
+        return []
+    try:
+        proc = subprocess.run(
+            [exe, "devices", "-l"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    devices: list[dict[str, str]] = []
+    for raw_ln in (proc.stdout or "").splitlines():
+        ln = raw_ln.strip()
+        if not ln or ln.startswith("List of devices") or ln.startswith("*"):
+            continue
+        parts = ln.split()
+        if len(parts) < 2:
+            continue
+        info: dict[str, str] = {"serial": parts[0], "state": parts[1], "model": "", "product": "", "device": ""}
+        for tok in parts[2:]:
+            if ":" in tok:
+                k, _, v = tok.partition(":")
+                if k in ("model", "product", "device"):
+                    info[k] = v
+        devices.append(info)
+    return devices
+
+
+def pair_usb_adb_phone(
+    port: int,
+    token: str,
+    *,
+    serial: str | None = None,
+    launch_browser: bool = True,
+    adb_bin: str | None = None,
+    timeout: float = 6.0,
+) -> dict[str, Any]:
+    """Bridge a USB-C Android / GrapheneOS phone to the VTG server via `adb reverse`.
+
+    Tunneling `tcp:<port> -> tcp:<port>` gives the phone a W3C Secure Context at
+    `http://127.0.0.1:<port>/c/<token>` (< 1 ms USB-C latency, works offline/airplane mode,
+    and unlocks hardware Gyroscope / Tilt steering in GrapheneOS Vanadium & Chrome).
+    Strictly fail-closed: never bypasses USB debugging authorization prompts.
+    """
+    exe = _find_adb_bin(adb_bin)
+    if not exe:
+        return {
+            "ok": False,
+            "contract": VTG_PHONE_CONTRACT,
+            "status": "adb_missing",
+            "error": "ADB binary not found. Install android-tools-adb or scan the QR code.",
+            **constitutional_metadata(),
+        }
+    if int(port) <= 0 or not str(token).strip():
+        return {
+            "ok": False,
+            "contract": VTG_PHONE_CONTRACT,
+            "status": "server_not_ready",
+            "error": "VTG phone controller server is not running yet.",
+            **constitutional_metadata(),
+        }
+
+    devs = list_adb_devices(adb_bin=exe, timeout=min(4.0, timeout))
+    if not devs:
+        return {
+            "ok": False,
+            "contract": VTG_PHONE_CONTRACT,
+            "status": "no_device",
+            "devices": [],
+            "error": "No USB phone detected. Plug in USB-C cable and enable USB Debugging (or use Camera QR mode).",
+            **constitutional_metadata(),
+        }
+
+    ready = [d for d in devs if d.get("state") == "device"]
+    if serial:
+        ready = [d for d in ready if d.get("serial") == serial]
+    if not ready:
+        unauth = [d for d in devs if d.get("state") == "unauthorized"]
+        if unauth:
+            return {
+                "ok": False,
+                "contract": VTG_PHONE_CONTRACT,
+                "status": "unauthorized",
+                "devices": devs,
+                "error": "Phone plugged in over USB but waiting for authorization: tap Allow USB Debugging on your phone.",
+                **constitutional_metadata(),
+            }
+        return {
+            "ok": False,
+            "contract": VTG_PHONE_CONTRACT,
+            "status": "offline",
+            "devices": devs,
+            "error": "USB phone detected but offline/unavailable. Unlock phone and reconnect USB-C.",
+            **constitutional_metadata(),
+        }
+
+    target = ready[0]
+    ser = target["serial"]
+    model = target.get("model") or target.get("device") or "Android"
+    usb_url = f"http://127.0.0.1:{int(port)}/c/{str(token).strip()}"
+
+    try:
+        rev = subprocess.run(
+            [exe, "-s", ser, "reverse", f"tcp:{int(port)}", f"tcp:{int(port)}"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {
+            "ok": False,
+            "contract": VTG_PHONE_CONTRACT,
+            "status": "reverse_failed",
+            "serial": ser,
+            "model": model,
+            "error": f"adb reverse failed: {exc}",
+            **constitutional_metadata(),
+        }
+    if rev.returncode != 0:
+        return {
+            "ok": False,
+            "contract": VTG_PHONE_CONTRACT,
+            "status": "reverse_failed",
+            "serial": ser,
+            "model": model,
+            "error": (rev.stderr or rev.stdout or "adb reverse returned non-zero").strip(),
+            **constitutional_metadata(),
+        }
+
+    launched = False
+    launch_detail = ""
+    if launch_browser:
+        try:
+            am = subprocess.run(
+                [exe, "-s", ser, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", usb_url],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            launched = am.returncode == 0
+            launch_detail = (am.stdout or am.stderr or "").strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            launch_detail = str(exc)
+
+    payload: dict[str, Any] = {
+        "ok": True,
+        "contract": VTG_PHONE_CONTRACT,
+        "status": "paired_usb_adb",
+        "serial": ser,
+        "model": model,
+        "port": int(port),
+        "usb_url": usb_url,
+        "secure_context": True,
+        "launched": launched,
+        "launch_detail": launch_detail,
+        **constitutional_metadata(),
+    }
+    payload["sha384"] = canonical_sha384(payload)
+    return payload
+
+
 def render_qr_ascii(matrix: list[list[bool]]) -> str:
     """Render a QR matrix compactly using half-block UTF-8 characters for terminal display."""
     if not matrix:
@@ -537,12 +717,15 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
 .thr-thumb{{position:absolute;left:4px;right:4px;height:18px;border-radius:999px;background:#F0F9FF;top:50%;margin-top:-9px;box-shadow:0 0 12px rgba(45,212,191,.75);pointer-events:none}}
 .yaw-row{{display:grid;grid-template-columns:1fr 1fr;gap:6px}}
 .yaw-btn{{padding:11px 4px;font-size:12px}}
-.actions{{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}}
+.actions{{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}}
+.actions .btn{{min-height:42px;display:flex;align-items:center;justify-content:center}}
 @media (orientation:landscape) and (max-height:520px){{
   .wrap{{gap:5px;padding:6px 10px}}
   .telem{{grid-template-columns:repeat(4,1fr)}}
   .kpi{{padding:3px 5px}} .kpi .v{{font-size:12px}}
   .btn{{padding:6px 3px;font-size:10px}}
+  .actions{{grid-template-columns:repeat(6,1fr)}}
+  .actions .btn{{min-height:34px}}
   .ring{{width:min(38vh,175px);height:min(38vh,175px)}}
   .knob{{width:52px;height:52px;margin:-26px 0 0 -26px}}
 }}
@@ -602,6 +785,7 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     <button class="btn" data-act="probe_ai">AI Probe</button>
     <button class="btn" data-act="cycle_time">Sky</button>
     <button class="btn" data-act="toggle_audio">Audio</button>
+    <button id="btnTilt" class="btn mint">Tilt: Off</button>
     <button id="btnInv" class="btn">Inv-Y: Off</button>
   </div>
 </div>
@@ -609,6 +793,8 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
 <script>
 (function(){{
   const TOKEN = {safe_tok};
+  const IS_USB = (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+  const LINK_PREFIX = IS_USB ? 'USB <1ms · ' : 'WIFI · ';
   const pill = document.getElementById('linkPill');
   const kHdg = document.getElementById('kHdg');
   const kAlt = document.getElementById('kAlt');
@@ -618,12 +804,14 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   const stickRing = document.getElementById('stickRing');
   const stickKnob = document.getElementById('stickKnob');
   const stickLbl = document.getElementById('stickLbl');
+  const stickSub = document.getElementById('stickSub');
   const thrBox = document.getElementById('thrBox');
   const thrTrack = document.getElementById('thrTrack');
   const thrFill = document.getElementById('thrFill');
   const thrThumb = document.getElementById('thrThumb');
   const thrLbl = document.getElementById('thrLbl');
   const thrVal = document.getElementById('thrVal');
+  const btnTilt = document.getElementById('btnTilt');
   const btnInv = document.getElementById('btnInv');
 
   const st = {{pitch:0, roll:0, yaw:0, throttle:0, level:0, invertY:false, active:false, mode:'orbit'}};
@@ -631,6 +819,11 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   let wsOk = false;
   let stickTid = null;
   let thrTid = null;
+  let tiltOn = false;
+  let tiltZero = null;
+  let tiltEvents = 0;
+  let tiltRoll = 0;
+  let tiltPitch = 0;
 
   function vib(ms){{ try{{ if(navigator.vibrate) navigator.vibrate(ms); }}catch(_e){{}} }}
 
@@ -644,8 +837,8 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     const url = proto + '//' + location.host + '/ws?token=' + encodeURIComponent(TOKEN);
     try{{
       ws = new WebSocket(url);
-      ws.onopen = function(){{ wsOk = true; setStatus('WS LINKED', true); sendPacket(); }};
-      ws.onclose = function(){{ wsOk = false; setStatus('HTTP FALLBACK', false); setTimeout(connectWS, 1800); }};
+      ws.onopen = function(){{ wsOk = true; setStatus(LINK_PREFIX + 'WS LIVE', true); sendPacket(); }};
+      ws.onclose = function(){{ wsOk = false; setStatus(LINK_PREFIX + 'HTTP', false); setTimeout(connectWS, 1800); }};
       ws.onerror = function(){{ wsOk = false; }};
       ws.onmessage = function(ev){{
         try{{
@@ -655,7 +848,7 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
       }};
     }}catch(_e){{
       wsOk = false;
-      setStatus('HTTP MODE', false);
+      setStatus(LINK_PREFIX + 'HTTP', false);
     }}
   }}
 
@@ -779,7 +972,77 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   }}
   bindHold(document.getElementById('yawL'), function(){{ st.yaw = -1; }}, function(){{ st.yaw = 0; }});
   bindHold(document.getElementById('yawR'), function(){{ st.yaw = 1; }}, function(){{ st.yaw = 0; }});
-  bindHold(document.getElementById('btnLevel'), function(){{ st.level = 1; }}, function(){{ st.level = 0; }});
+  bindHold(document.getElementById('btnLevel'), function(){{ st.level = 1; if(tiltOn) tiltZero = null; }}, function(){{ st.level = 0; }});
+
+  // Hardware Gyroscope / Tilt Steering (W3C Secure Context over USB 127.0.0.1 or HTTPS)
+  function onDeviceOrient(ev){{
+    if(!tiltOn) return;
+    if(typeof ev.beta !== 'number' || typeof ev.gamma !== 'number') return;
+    tiltEvents++;
+    const ang = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+    let rRaw = ev.gamma, pRaw = ev.beta;
+    if(ang === 90){{ rRaw = ev.beta; pRaw = -ev.gamma; }}
+    else if(ang === 270 || ang === -90){{ rRaw = -ev.beta; pRaw = ev.gamma; }}
+    if(tiltZero === null){{
+      tiltZero = {{r: rRaw, p: pRaw}};
+      stickSub.textContent = 'GYRO TILT LIVE · Tap LEVEL WINGS to re-zero';
+    }}
+    let dr = (rRaw - tiltZero.r) / 30.0;
+    let dp = (pRaw - tiltZero.p) / 26.0;
+    dr = Math.max(-1, Math.min(1, dr));
+    dp = Math.max(-1, Math.min(1, dp));
+    if(Math.abs(dr) < 0.08) dr = 0;
+    if(Math.abs(dp) < 0.08) dp = 0;
+    tiltRoll = tiltRoll * 0.72 + dr * 0.28;
+    tiltPitch = tiltPitch * 0.72 + dp * 0.28;
+    if(stickTid === null){{
+      st.roll = Math.abs(tiltRoll) < 0.05 ? 0 : tiltRoll;
+      st.pitch = Math.abs(tiltPitch) < 0.05 ? 0 : tiltPitch;
+      const r = stickRing.getBoundingClientRect();
+      const maxR = Math.max(24, r.width * 0.44);
+      stickKnob.style.transform = 'translate(' + (st.roll * maxR * 0.78).toFixed(1) + 'px,' + (st.pitch * maxR * 0.78).toFixed(1) + 'px)';
+    }}
+  }}
+  function enableTilt(){{
+    tiltOn = true;
+    tiltZero = null;
+    tiltEvents = 0;
+    tiltRoll = 0;
+    tiltPitch = 0;
+    btnTilt.textContent = 'Tilt: On';
+    btnTilt.classList.add('on');
+    stickSub.textContent = 'Calibrating gyro neutral... hold steady';
+    window.addEventListener('deviceorientation', onDeviceOrient, true);
+    setTimeout(function(){{
+      if(tiltOn && tiltEvents === 0){{
+        stickSub.textContent = 'No gyro sensor event (enable Sensors in browser) · Touch stick ready';
+      }}
+    }}, 1600);
+  }}
+  function disableTilt(){{
+    tiltOn = false;
+    tiltZero = null;
+    tiltRoll = 0;
+    tiltPitch = 0;
+    window.removeEventListener('deviceorientation', onDeviceOrient, true);
+    btnTilt.textContent = 'Tilt: Off';
+    btnTilt.classList.remove('on');
+    if(stickTid === null) resetStick();
+    stickSub.textContent = 'Touch & drag to fly · Release to center';
+    sendPacket();
+  }}
+  btnTilt.addEventListener('click', function(){{
+    vib(10);
+    if(tiltOn){{ disableTilt(); return; }}
+    if(typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){{
+      DeviceOrientationEvent.requestPermission().then(function(res){{
+        if(res === 'granted') enableTilt();
+        else stickSub.textContent = 'Motion sensor permission denied · Touch stick ready';
+      }}).catch(function(){{ stickSub.textContent = 'Motion sensor unavailable · Touch stick ready'; }});
+    }}else{{
+      enableTilt();
+    }}
+  }});
 
   document.querySelectorAll('[data-mode]').forEach(function(b){{
     b.addEventListener('click', function(){{

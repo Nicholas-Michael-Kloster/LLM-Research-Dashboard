@@ -48,7 +48,7 @@ from typing import Any, Callable, Mapping
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
 from .gem_vtg_audio import VtgAudioEngine
-from .gem_vtg_phone import VtgPhoneControllerServer
+from .gem_vtg_phone import VtgPhoneControllerServer, pair_usb_adb_phone
 from .gem_vtg_telemetry import (
     VTG_BEACON_BY_ID,
     VTG_BEACON_ORDER,
@@ -2660,9 +2660,9 @@ def draw_glass_cockpit_hud(
             cr.fill()
 
         host_s = str(pinfo.get("short_host") or "LAN:8795")
-        st_lbl = f"LINKED · {p_cnt} PHONE LIVE" if p_cnt > 0 else "SCAN WITH PHONE CAMERA"
-        _txt(qx + qw * 0.5, by0 + box_sz + 18.0, st_lbl, 9.4, MINT if p_cnt > 0 else FROST, 0.98, bold=True, align="center")
-        _txt(qx + qw * 0.5, by0 + box_sz + 32.0, f"{host_s} · Same Wi-Fi · K:Hide", 8.4, CYAN, 0.86, align="center")
+        st_lbl = f"LINKED · {p_cnt} PHONE LIVE" if p_cnt > 0 else "SCAN QR OR PRESS U (USB-C)"
+        _txt(qx + qw * 0.5, by0 + box_sz + 18.0, st_lbl, 9.2, MINT if p_cnt > 0 else FROST, 0.98, bold=True, align="center")
+        _txt(qx + qw * 0.5, by0 + box_sz + 32.0, f"{host_s} · GrapheneOS: QR Tab / USB", 8.0, CYAN, 0.86, align="center")
     elif p_cnt > 0:
         pw = 186.0
         px = w - pw - 14.0
@@ -2764,6 +2764,7 @@ class GemFlightSimulatorView:
         auto_drs: bool = True,
         enable_audio: bool = True,
         enable_phone_qr: bool = False,
+        enable_phone_usb: bool = False,
         phone_port: int = 8795,
     ) -> None:
         import gi
@@ -2827,6 +2828,8 @@ class GemFlightSimulatorView:
         self._phone_qr_visible: bool = False
         self._phone_prev_count: int = 0
         self._initial_phone_qr: bool = bool(enable_phone_qr)
+        self._initial_phone_usb: bool = bool(enable_phone_usb)
+        self._usb_phone_info: dict[str, Any] = {}
         self._gpu_info: dict[str, Any] = {
             "renderer": "Probing Intel Iris Xe OpenGL 4.6...",
             "version": "",
@@ -2955,6 +2958,14 @@ class GemFlightSimulatorView:
         self._phone_btn.set_tooltip_text("Show QR code to fly VTG from any smartphone on your Wi-Fi (Key: K)")
         self._phone_btn.connect("clicked", lambda *_: self.toggle_phone_qr())
         bar.pack_start(self._phone_btn, False, False, 0)
+
+        self._usb_phone_btn = Gtk.Button(label="USB Phone")
+        self._usb_phone_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._usb_phone_btn.set_can_focus(False)
+        self._usb_phone_btn.get_style_context().add_class("gem-flt-chip")
+        self._usb_phone_btn.set_tooltip_text("Bridge plugged-in Android / GrapheneOS phone over USB-C ADB (<1ms + Gyro Tilt, Key: U)")
+        self._usb_phone_btn.connect("clicked", lambda *_: self.pair_usb_phone())
+        bar.pack_start(self._usb_phone_btn, False, False, 0)
 
         self._silicon_btn = Gtk.Button(label="\u26a1 Core-3 + CP/M")
         self._silicon_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -3396,6 +3407,48 @@ class GemFlightSimulatorView:
             self._on_status(f"Phone QR Controller ready: {st.get('url')}")
         return st
 
+    def pair_usb_phone(self, *, launch_browser: bool = True, on_done: Callable[[dict[str, Any]], None] | None = None) -> None:
+        """Auto-bridge a plugged-in USB-C Android / GrapheneOS phone via `adb reverse`."""
+        st = self.ensure_phone_server()
+        port = int(st.get("port") or 0)
+        tok = self._phone_srv.token if self._phone_srv is not None else ""
+        self._usb_phone_btn.set_label("USB Linking...")
+
+        def _worker() -> None:
+            res = pair_usb_adb_phone(port, tok, launch_browser=launch_browser)
+            self._usb_phone_info = res
+            if on_done is not None:
+                try:
+                    on_done(res)
+                except Exception:
+                    pass
+            if self._disposed:
+                return
+
+            def _ui() -> bool:
+                if self._disposed:
+                    return False
+                ctx = self._usb_phone_btn.get_style_context()
+                if res.get("ok"):
+                    mdl = str(res.get("model") or "Phone").replace("_", " ")
+                    self._usb_phone_btn.set_label(f"USB: {mdl}")
+                    ctx.add_class("gem-flt-chip-active")
+                    self._audio.synth.trigger_event("phone_connect")
+                    if self._on_status:
+                        self._on_status(f"USB-C phone bridged ({mdl}): {res.get('usb_url')} (Secure Context -> Gyro Tilt unlocked)")
+                else:
+                    self._usb_phone_btn.set_label("USB Phone")
+                    ctx.remove_class("gem-flt-chip-active")
+                    if self._on_status:
+                        self._on_status(f"USB Phone: {res.get('error', 'not connected')}")
+                self._hud_dirty_force = True
+                self._invalidate_hud(full=False)
+                return False
+
+            self._GLib.idle_add(_ui)
+
+        threading.Thread(target=_worker, daemon=True, name="gem-vtg-usb-adb").start()
+
     def _build_vtg_ctx(self) -> dict[str, Any]:
         return {
             "host_info": dict(self._host_info),
@@ -3464,6 +3517,24 @@ class GemFlightSimulatorView:
                 )
                 detail = f"phone_qr_visible={self._phone_qr_visible} url={st_p.get('url', '')}"
                 extra = {"phone": st_p}
+            elif act == "pair_usb_phone":
+                st_p = self.ensure_phone_server()
+                res_u = pair_usb_adb_phone(
+                    int(st_p.get("port") or 0),
+                    self._phone_srv.token if self._phone_srv is not None else "",
+                    launch_browser=bool(params.get("launch", True)),
+                )
+                self._usb_phone_info = res_u
+                ok = bool(res_u.get("ok"))
+                if ok:
+                    mdl = str(res_u.get("model") or "Phone").replace("_", " ")
+                    self._usb_phone_btn.set_label(f"USB: {mdl}")
+                    self._usb_phone_btn.get_style_context().add_class("gem-flt-chip-active")
+                    self._audio.synth.trigger_event("phone_connect")
+                    detail = f"usb_paired={mdl} url={res_u.get('usb_url', '')}"
+                else:
+                    detail = str(res_u.get("error") or "usb_pair_failed")
+                extra = {"usb_phone": res_u}
             elif act == "engage_core3":
                 self.engage_core3_silicon(run_vtx_ring0=bool(params.get("vtx", True)))
                 detail = "core3_engaged"
@@ -3560,6 +3631,8 @@ class GemFlightSimulatorView:
             self._audio.start()
         if self._initial_phone_qr and self._phone_srv is None:
             self.toggle_phone_qr(force_show=True)
+        if self._initial_phone_usb:
+            self.pair_usb_phone(launch_browser=True)
         if self._vtg_cmd_timer_id == 0:
             self._vtg_cmd_timer_id = self._GLib.timeout_add(400, self._poll_vtg_commands)
 
@@ -3797,6 +3870,9 @@ class GemFlightSimulatorView:
             return True
         if kv in (Gdk.KEY_k, Gdk.KEY_K):
             self.toggle_phone_qr()
+            return True
+        if kv in (Gdk.KEY_u, Gdk.KEY_U):
+            self.pair_usb_phone()
             return True
         if kv in (Gdk.KEY_h, Gdk.KEY_H):
             self._show_hud = not self._show_hud
@@ -4325,6 +4401,7 @@ def launch_gem_flight_simulator(
     probe_ai: bool = False,
     enable_audio: bool = True,
     enable_phone_qr: bool = False,
+    enable_phone_usb: bool = False,
     phone_port: int = 8795,
     screenshot_out: str | None = None,
     screenshot_delay_ms: int = 1500,
@@ -4351,6 +4428,7 @@ def launch_gem_flight_simulator(
         auto_drs=auto_drs,
         enable_audio=bool(enable_audio and not screenshot_out),
         enable_phone_qr=bool(enable_phone_qr),
+        enable_phone_usb=bool(enable_phone_usb),
         phone_port=int(phone_port),
     )
     if focus_beacon and focus_beacon != "all":

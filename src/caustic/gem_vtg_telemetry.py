@@ -197,6 +197,7 @@ _ALLOWED_VTG_ACTIONS: frozenset[str] = frozenset(
         "toggle_audio",
         "set_audio_volume",
         "toggle_phone_qr",
+        "pair_usb_phone",
         "engage_core3",
         "capture_frame",
     }
