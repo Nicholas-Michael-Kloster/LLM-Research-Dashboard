@@ -47,6 +47,12 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+from .gem_release_signing import (
+    MAX_SIG_BYTES,
+    PINNED_RELEASE_PUBKEY_B64,
+    verify_detached_ed25519_bytes,
+    verify_detached_ed25519_file,
+)
 from .speedstart_bundle import (
     CONSTITUTIONAL_FLAGS,
     build_speedstart_bundle,
@@ -560,6 +566,12 @@ class GemAppStoreRegistry:
     def _load_verified_catalog_file(self, path: Path, *, origin: str) -> tuple[int, list[StoreAppEntry]]:
         if not path.is_file():
             return 0, []
+        sig_path = Path(f"{path}.sig")
+        is_default_bundled = path.resolve(strict=False) == BUNDLED_CATALOG_PATH.resolve(strict=False)
+        if is_default_bundled or sig_path.is_file():
+            sig_ver = verify_detached_ed25519_file(path, sig_path=sig_path)
+            if not sig_ver.get("ok"):
+                return 0, []
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
@@ -626,25 +638,86 @@ class GemAppStoreRegistry:
 
     # ---- Remote / Local Catalog Sync ----
 
-    def sync_catalog(self, feed_url: str | None = None, *, timeout_s: float = 15.0) -> dict[str, Any]:
-        """Download and verify a remote/local store_catalog.json with anti-rollback epoch guard."""
+    def sync_catalog(
+        self,
+        feed_url: str | None = None,
+        *,
+        timeout_s: float = 15.0,
+        require_signature: bool | None = None,
+        trusted_pubkey_b64: str | None = None,
+        allow_custom_pubkey: bool = False,
+    ) -> dict[str, Any]:
+        """Download and verify a remote/local store_catalog.json with detached Ed25519 + epoch guard."""
         st = self.load_state()
         url = str(feed_url or st.get("feed_url") or DEFAULT_REMOTE_CATALOG_URL).strip()
+        parsed = urllib.parse.urlparse(url)
+        is_remote = parsed.scheme.lower() in ("https", "http")
+        sig_url = (
+            urllib.parse.urlunparse(parsed._replace(path=parsed.path + ".sig"))
+            if parsed.scheme
+            else f"{url}.sig"
+        )
+        local_p = _resolve_local_path(url)
+        local_sig_exists = bool(local_p is not None and Path(f"{local_p}.sig").is_file())
+        must_verify_sig = is_remote or (require_signature is True) or local_sig_exists
+
         self.staging_dir.mkdir(parents=True, exist_ok=True)
         staged = self.staging_dir / f"catalog-sync-{os.getpid()}.json"
+        staged_sig = self.staging_dir / f"catalog-sync-{os.getpid()}.json.sig"
+        sig_verified = False
+        sig_meta: dict[str, Any] = {}
         try:
             byte_len, digest = _download_to_staging(url, staged, max_bytes=MAX_CATALOG_BYTES, timeout_s=timeout_s)
-            raw = json.loads(staged.read_text(encoding="utf-8"))
+            raw_bytes = staged.read_bytes()
+
+            if must_verify_sig:
+                try:
+                    _download_to_staging(sig_url, staged_sig, max_bytes=MAX_SIG_BYTES, timeout_s=timeout_s)
+                except Exception as sig_exc:
+                    return {
+                        "ok": False,
+                        "url": url,
+                        "sig_url": sig_url,
+                        "errors": [f"Detached Ed25519 signature fetch failed: {sig_exc}"],
+                        "ed25519_verified": False,
+                        "bytes": byte_len,
+                        "sha384": digest,
+                    }
+                sig_meta = verify_detached_ed25519_bytes(
+                    raw_bytes,
+                    staged_sig.read_bytes(),
+                    expected_pubkey_b64=trusted_pubkey_b64,
+                    allow_custom_pubkey=allow_custom_pubkey,
+                )
+                if not sig_meta.get("ok"):
+                    return {
+                        "ok": False,
+                        "url": url,
+                        "sig_url": sig_url,
+                        "errors": list(sig_meta.get("errors") or [sig_meta.get("error") or "Ed25519 verification failed"]),
+                        "ed25519_verified": False,
+                        "bytes": byte_len,
+                        "sha384": digest,
+                    }
+                sig_verified = True
+
+            raw = json.loads(raw_bytes.decode("utf-8"))
             ver = verify_catalog_document(raw, min_epoch=int(st.get("catalog_epoch") or 0))
             if not ver["ok"]:
                 return {
                     "ok": False,
                     "url": url,
                     "errors": ver["errors"],
+                    "ed25519_verified": sig_verified,
                     "bytes": byte_len,
                     "sha384": digest,
                 }
             os.replace(str(staged), str(self.synced_catalog_path))
+            synced_sig_path = Path(f"{self.synced_catalog_path}.sig")
+            if sig_verified and staged_sig.is_file():
+                os.replace(str(staged_sig), str(synced_sig_path))
+            else:
+                synced_sig_path.unlink(missing_ok=True)
             _fsync_dir(self.synced_catalog_path.parent)
             st["catalog_epoch"] = max(int(st.get("catalog_epoch") or 0), int(ver["epoch"]))
             st["feed_url"] = url
@@ -655,15 +728,18 @@ class GemAppStoreRegistry:
                 "epoch": int(ver["epoch"]),
                 "app_count": len(ver["entries"]),
                 "catalog_sha384": ver["catalog_sha384"],
+                "ed25519_verified": sig_verified,
+                "key_id": str(sig_meta.get("key_id") or "") if sig_verified else "",
                 "bytes": byte_len,
             }
         except Exception as exc:
-            return {"ok": False, "url": url, "errors": [str(exc)]}
+            return {"ok": False, "url": url, "errors": [str(exc)], "ed25519_verified": False}
         finally:
-            try:
-                staged.unlink(missing_ok=True)
-            except Exception:
-                pass
+            for tmp_f in (staged, staged_sig):
+                try:
+                    tmp_f.unlink(missing_ok=True)
+                except Exception:
+                    pass
 
     # ---- Atomic Install / Download / Re-Download ----
 
@@ -1081,8 +1157,14 @@ class GemAppStoreRegistry:
             })
         return rows
 
-    def verify_integrity(self) -> dict[str, Any]:
-        """Audit bundled, synced, and publisher catalogs plus installed package directories."""
+    def verify_integrity(
+        self,
+        *,
+        require_signature: bool | None = None,
+        trusted_pubkey_b64: str | None = None,
+        allow_custom_pubkey: bool = False,
+    ) -> dict[str, Any]:
+        """Audit bundled, synced, and publisher catalogs with detached Ed25519 verification."""
         checks: dict[str, Any] = {}
         overall_ok = True
         for key, path in (
@@ -1090,23 +1172,67 @@ class GemAppStoreRegistry:
             ("synced_catalog", self.synced_catalog_path),
             ("publisher_catalog", self.publisher_catalog_path),
         ):
+            is_default_bundled = (
+                key == "bundled_catalog"
+                and path.resolve(strict=False) == BUNDLED_CATALOG_PATH.resolve(strict=False)
+            )
+            must_sig = (
+                (key == "bundled_catalog" and (is_default_bundled or require_signature is True))
+                or (key == "synced_catalog" and require_signature is True)
+            )
+            sig_path = Path(f"{path}.sig")
             if not path.is_file():
-                checks[key] = {"present": False, "ok": True}
+                if must_sig:
+                    checks[key] = {
+                        "present": False,
+                        "ok": False,
+                        "ed25519_verified": False,
+                        "ed25519_required": True,
+                        "errors": [f"Required catalog file missing: {path}"],
+                    }
+                    overall_ok = False
+                else:
+                    checks[key] = {"present": False, "ok": True, "ed25519_verified": False}
                 continue
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
                 ver = verify_catalog_document(raw)
+                errors = list(ver["errors"])
+                check_ok = bool(ver["ok"])
+                sig_verified = False
+                sig_key_id = ""
+                if must_sig or sig_path.is_file():
+                    sig_res = verify_detached_ed25519_file(
+                        path,
+                        sig_path=sig_path,
+                        expected_pubkey_b64=trusted_pubkey_b64,
+                        allow_custom_pubkey=allow_custom_pubkey,
+                    )
+                    sig_verified = bool(sig_res.get("ok"))
+                    sig_key_id = str(sig_res.get("key_id") or "")
+                    if not sig_verified:
+                        check_ok = False
+                        errors.extend(list(sig_res.get("errors") or [sig_res.get("error") or "Ed25519 verification failed"]))
                 checks[key] = {
                     "present": True,
-                    "ok": bool(ver["ok"]),
+                    "ok": check_ok,
                     "epoch": ver["epoch"],
                     "app_count": len(ver["entries"]),
-                    "errors": ver["errors"],
+                    "ed25519_verified": sig_verified,
+                    "ed25519_required": must_sig,
+                    "ed25519_key_id": sig_key_id,
+                    "errors": errors,
                 }
-                if not ver["ok"]:
+                if not check_ok:
                     overall_ok = False
             except Exception as exc:
-                checks[key] = {"present": True, "ok": False, "errors": [str(exc)]}
+                checks[key] = {
+                    "present": True,
+                    "ok": False,
+                    "ed25519_verified": False,
+                    "ed25519_required": must_sig,
+                    "errors": [str(exc)],
+                }
                 overall_ok = False
         st = self.load_state()
         return {
@@ -1115,6 +1241,10 @@ class GemAppStoreRegistry:
             "catalog_epoch": st["catalog_epoch"],
             "installed_store_count": len(st["installed"]),
             "offloaded_count": len(st["offloaded"]),
+            "pinned_pubkey_b64": PINNED_RELEASE_PUBKEY_B64,
+            "bundled_catalog_ed25519_verified": bool(
+                checks.get("bundled_catalog", {}).get("ed25519_verified", False)
+            ),
             "checks": checks,
             "constitutional": dict(CONSTITUTIONAL_FLAGS),
         }

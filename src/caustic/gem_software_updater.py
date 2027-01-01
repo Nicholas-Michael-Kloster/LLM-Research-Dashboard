@@ -65,8 +65,16 @@ from .ccpm_kernel import constitutional_metadata
 from .gem_app_store_registry import (
     BUNDLED_CATALOG_PATH,
     GemAppStoreRegistry,
+    _resolve_local_path,
     _validate_remote_url,
     atomic_write_json,
+)
+from .gem_release_signing import (
+    MAX_SIG_BYTES,
+    PINNED_RELEASE_PUBKEY_B64,
+    verify_detached_ed25519_bytes,
+    verify_detached_ed25519_file,
+    verify_ed25519_bytes,
 )
 from .speedstart_bundle import canonical_sha384, file_sha384
 
@@ -245,19 +253,16 @@ def verify_ed25519_signature(
     sig_b64: str,
     pubkey_b64: str,
 ) -> tuple[bool, str]:
-    """Verify a base64-encoded Ed25519 signature over canonical bytes."""
+    """Verify a base64-encoded Ed25519 signature over canonical bytes (cryptography or pure-Python)."""
     if not sig_b64 or not pubkey_b64:
         return False, "Missing Ed25519 signature or public key"
     try:
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    except Exception:
-        return False, "cryptography package not installed for Ed25519 verification"
-    try:
         raw_pk = base64.b64decode(pubkey_b64.strip())
         raw_sig = base64.b64decode(sig_b64.strip())
-        pk = Ed25519PublicKey.from_public_bytes(raw_pk)
-        pk.verify(raw_sig, payload_bytes)
-        return True, "Ed25519 signature valid"
+        ok, backend = verify_ed25519_bytes(raw_pk, payload_bytes, raw_sig)
+        if ok:
+            return True, f"Ed25519 signature valid ({backend})"
+        return False, f"Ed25519 verification failed ({backend})"
     except Exception as exc:
         return False, f"Ed25519 verification failed: {exc}"
 
@@ -547,7 +552,8 @@ class GemSoftwareUpdater:
             "auto_check_on_launch": True,
             "include_store_updates": True,
             "remote_url": DEFAULT_REMOTE_CHANNEL_URL,
-            "trusted_pubkey_b64": "",
+            "trusted_pubkey_b64": PINNED_RELEASE_PUBKEY_B64,
+            "allow_custom_pubkey": False,
             "require_signature": False,
             "last_verified_epoch": 0,
             "last_checked_at": "",
@@ -567,6 +573,9 @@ class GemSoftwareUpdater:
                 base.update(raw)
         except Exception:
             pass
+        if not str(base.get("trusted_pubkey_b64") or "").strip():
+            base["trusted_pubkey_b64"] = PINNED_RELEASE_PUBKEY_B64
+        base["allow_custom_pubkey"] = bool(base.get("allow_custom_pubkey", False))
         if base.get("channel") not in VALID_CHANNELS:
             base["channel"] = "stable"
         if base.get("cadence") not in VALID_CADENCES:
@@ -603,7 +612,8 @@ class GemSoftwareUpdater:
             "auto_check_on_launch": bool(self._state.get("auto_check_on_launch", True)),
             "include_store_updates": bool(self._state.get("include_store_updates", True)),
             "remote_url": str(self._state.get("remote_url") or DEFAULT_REMOTE_CHANNEL_URL),
-            "trusted_pubkey_b64": str(self._state.get("trusted_pubkey_b64") or ""),
+            "trusted_pubkey_b64": str(self._state.get("trusted_pubkey_b64") or PINNED_RELEASE_PUBKEY_B64),
+            "allow_custom_pubkey": bool(self._state.get("allow_custom_pubkey", False)),
             "require_signature": bool(self._state.get("require_signature", False)),
             "last_verified_epoch": int(self._state.get("last_verified_epoch") or 0),
             "last_checked_at": str(self._state.get("last_checked_at") or ""),
@@ -618,6 +628,7 @@ class GemSoftwareUpdater:
         include_store_updates: bool | None = None,
         remote_url: str | None = None,
         trusted_pubkey_b64: str | None = None,
+        allow_custom_pubkey: bool | None = None,
         require_signature: bool | None = None,
     ) -> dict[str, Any]:
         if channel is not None:
@@ -644,7 +655,10 @@ class GemSoftwareUpdater:
             else:
                 self._state["remote_url"] = DEFAULT_REMOTE_CHANNEL_URL
         if trusted_pubkey_b64 is not None:
-            self._state["trusted_pubkey_b64"] = str(trusted_pubkey_b64).strip()
+            cleaned_pk = str(trusted_pubkey_b64).strip()
+            self._state["trusted_pubkey_b64"] = cleaned_pk or PINNED_RELEASE_PUBKEY_B64
+        if allow_custom_pubkey is not None:
+            self._state["allow_custom_pubkey"] = bool(allow_custom_pubkey)
         if require_signature is not None:
             self._state["require_signature"] = bool(require_signature)
         self._save_state()
@@ -665,14 +679,20 @@ class GemSoftwareUpdater:
         except Exception:
             return None
 
-    def _fetch_manifest_bytes(self, source: str, *, timeout: float = 10.0) -> tuple[bytes, str]:
+    def _fetch_manifest_bytes(self, source: str, *, timeout: float = 10.0, max_bytes: int = MAX_MANIFEST_BYTES) -> tuple[bytes, str]:
         src = str(source or "").strip()
-        p = Path(src).expanduser()
-        if p.is_file():
-            raw = p.read_bytes()
-            if len(raw) > MAX_MANIFEST_BYTES:
-                raise ValueError(f"Manifest exceeds {MAX_MANIFEST_BYTES} byte limit.")
-            return raw, str(p.resolve())
+        if src.lower().startswith("file://"):
+            ok_u, u_err = _validate_remote_url(src, allow_local_file=True)
+            if not ok_u:
+                raise ValueError(u_err)
+        local_p = _resolve_local_path(src)
+        if local_p is not None:
+            if not local_p.is_file():
+                raise FileNotFoundError(f"Manifest file not found: {local_p}")
+            raw = local_p.read_bytes()
+            if len(raw) > max_bytes:
+                raise ValueError(f"Manifest exceeds {max_bytes} byte limit.")
+            return raw, str(local_p.resolve())
         ok_u, u_err = _validate_remote_url(src, allow_local_file=True)
         if not ok_u:
             raise ValueError(u_err)
@@ -685,29 +705,36 @@ class GemSoftwareUpdater:
                 if not buf:
                     break
                 total += len(buf)
-                if total > MAX_MANIFEST_BYTES:
-                    raise ValueError(f"Remote manifest exceeds {MAX_MANIFEST_BYTES} byte cap.")
+                if total > max_bytes:
+                    raise ValueError(f"Remote payload exceeds {max_bytes} byte cap.")
                 chunks.append(buf)
         return b"".join(chunks), src
+
+    def verify_bundled_signature(self) -> dict[str, Any]:
+        """Verify bundled update_channel.json + .sig against PINNED_RELEASE_PUBKEY_B64."""
+        return verify_detached_ed25519_file(self.bundled_manifest_path)
 
     def _check_store_updates(self) -> dict[str, Any]:
         if not bool(self._state.get("include_store_updates", True)):
             return {"enabled": False, "upgradable_apps": [], "count": 0}
         try:
             reg = GemAppStoreRegistry(store_root=self.store_root)
+            catalog = reg.load_store_catalog()
+            installed = reg.get_installed_store_apps()
+            offloaded = reg.get_offloaded_ids()
             upgradable: list[dict[str, Any]] = []
-            for item in reg.list_store_entries():
-                aid = str(item.get("app_id") or "")
-                st = reg.get_app_state(aid)
-                if st != "installed":
+            for aid, rec in installed.items():
+                if aid in offloaded:
                     continue
-                rec = reg._state.get("apps", {}).get(aid, {})
-                inst_ver = str(rec.get("version") or "0.0.0")
-                cat_ver = str(item.get("version") or "0.0.0")
+                entry = catalog.get(aid)
+                if entry is None:
+                    continue
+                inst_ver = str((rec or {}).get("version") or "0.0.0")
+                cat_ver = str(entry.version or "0.0.0")
                 if compare_versions(inst_ver, cat_ver) < 0:
                     upgradable.append({
                         "app_id": aid,
-                        "title": str(item.get("title") or aid),
+                        "title": str(entry.title or aid),
                         "installed_version": inst_ver,
                         "available_version": cat_ver,
                     })
@@ -745,23 +772,29 @@ class GemSoftwareUpdater:
         """Fetch, verify, and compare the release channel manifest against the local GEM install."""
         install = detect_gem_install_info(self.repo_root)
         src = str(manifest_source) if manifest_source else str(self._state.get("remote_url") or DEFAULT_REMOTE_CHANNEL_URL)
+        is_remote_src = src.lower().startswith(("https://", "http://"))
         source_used = src
         used_fallback = False
+        remote_http_ok = False
         fetch_error = ""
-        manifest: dict[str, Any] | None = None
+        raw: bytes | None = None
 
         try:
             raw, source_used = self._fetch_manifest_bytes(src, timeout=timeout)
-            manifest = json.loads(raw.decode("utf-8"))
+            if is_remote_src:
+                remote_http_ok = True
         except Exception as exc:
             fetch_error = str(exc)
-            if offline_fallback:
-                manifest = self.load_bundled_manifest()
-                if manifest is not None:
-                    used_fallback = True
-                    source_used = str(self.bundled_manifest_path)
+            if offline_fallback and not remote_http_ok:
+                if self.bundled_manifest_path.is_file():
+                    try:
+                        raw = self.bundled_manifest_path.read_bytes()
+                        used_fallback = True
+                        source_used = str(self.bundled_manifest_path)
+                    except Exception:
+                        raw = None
 
-        if manifest is None:
+        if raw is None:
             return {
                 "ok": False,
                 "contract": UPDATER_CONTRACT,
@@ -770,11 +803,112 @@ class GemSoftwareUpdater:
                 "constitutional": constitutional_metadata(),
             }
 
+        try:
+            manifest = json.loads(raw.decode("utf-8"))
+        except Exception as exc:
+            return {
+                "ok": False,
+                "contract": UPDATER_CONTRACT,
+                "error": f"Malformed update channel manifest JSON: {exc}",
+                "source": source_used,
+                "installed": install,
+                "constitutional": constitutional_metadata(),
+            }
+
+        eff_pubkey = str(self._state.get("trusted_pubkey_b64") or "").strip() or PINNED_RELEASE_PUBKEY_B64
+        allow_custom = bool(self._state.get("allow_custom_pubkey", False))
+        require_sig_setting = bool(self._state.get("require_signature", False))
+        local_resolved = None if remote_http_ok else _resolve_local_path(source_used)
+        is_bundled_source = (
+            not remote_http_ok
+            and local_resolved is not None
+            and local_resolved.resolve(strict=False) == BUNDLED_CHANNEL_MANIFEST_PATH.resolve(strict=False)
+        )
+        local_sig_path = Path(f"{local_resolved}.sig") if local_resolved is not None else None
+        has_local_sig = bool(local_sig_path is not None and local_sig_path.is_file())
+
+        detached_sig_verified = False
+        inline_sig_required = False
+
+        if is_bundled_source or has_local_sig:
+            sig_raw = local_sig_path.read_bytes() if (local_sig_path is not None and local_sig_path.is_file()) else None
+            sig_res = verify_detached_ed25519_bytes(
+                raw,
+                sig_raw,
+                expected_pubkey_b64=eff_pubkey,
+                allow_custom_pubkey=allow_custom,
+            )
+            if not sig_res.get("ok"):
+                return {
+                    "ok": False,
+                    "contract": UPDATER_CONTRACT,
+                    "error": str(sig_res.get("error") or "Detached Ed25519 verification failed"),
+                    "validation_errors": list(sig_res.get("errors") or []),
+                    "source": source_used,
+                    "installed": install,
+                    "constitutional": constitutional_metadata(),
+                }
+            detached_sig_verified = True
+        elif remote_http_ok:
+            parsed_src = urllib.parse.urlparse(source_used)
+            sig_url = (
+                urllib.parse.urlunparse(parsed_src._replace(path=parsed_src.path + ".sig"))
+                if parsed_src.scheme
+                else f"{source_used}.sig"
+            )
+            sig_raw: bytes | None = None
+            sig_fetch_err = ""
+            try:
+                sig_raw, _ = self._fetch_manifest_bytes(sig_url, timeout=timeout, max_bytes=MAX_SIG_BYTES)
+            except Exception as sig_exc:
+                sig_fetch_err = str(sig_exc)
+
+            if sig_raw is not None:
+                sig_res = verify_detached_ed25519_bytes(
+                    raw,
+                    sig_raw,
+                    expected_pubkey_b64=eff_pubkey,
+                    allow_custom_pubkey=allow_custom,
+                )
+                if not sig_res.get("ok"):
+                    return {
+                        "ok": False,
+                        "contract": UPDATER_CONTRACT,
+                        "error": str(sig_res.get("error") or "Remote detached Ed25519 verification failed"),
+                        "validation_errors": list(sig_res.get("errors") or []),
+                        "source": source_used,
+                        "installed": install,
+                        "constitutional": constitutional_metadata(),
+                    }
+                detached_sig_verified = True
+            elif isinstance(manifest, Mapping) and str(manifest.get("ed25519_sig") or "").strip():
+                if eff_pubkey != PINNED_RELEASE_PUBKEY_B64 and not allow_custom:
+                    return {
+                        "ok": False,
+                        "contract": UPDATER_CONTRACT,
+                        "error": "Unpinned Ed25519 public key rejected for remote update feed",
+                        "validation_errors": ["Unpinned Ed25519 public key rejected"],
+                        "source": source_used,
+                        "installed": install,
+                        "constitutional": constitutional_metadata(),
+                    }
+                inline_sig_required = True
+            else:
+                return {
+                    "ok": False,
+                    "contract": UPDATER_CONTRACT,
+                    "error": f"Remote update feed lacks valid detached .sig ({sig_fetch_err or 'missing'}) and inline ed25519_sig",
+                    "validation_errors": [f"Missing remote Ed25519 signature for {source_used}"],
+                    "source": source_used,
+                    "installed": install,
+                    "constitutional": constitutional_metadata(),
+                }
+
         ok_m, errs, m_summary = validate_channel_manifest(
             manifest,
             min_epoch=int(self._state.get("last_verified_epoch") or 0),
-            trusted_pubkey_b64=str(self._state.get("trusted_pubkey_b64") or ""),
-            require_signature=bool(self._state.get("require_signature", False)),
+            trusted_pubkey_b64=eff_pubkey,
+            require_signature=bool(require_sig_setting or inline_sig_required),
         )
         if not ok_m:
             return {
@@ -786,6 +920,8 @@ class GemSoftwareUpdater:
                 "installed": install,
                 "constitutional": constitutional_metadata(),
             }
+        m_summary["detached_sig_verified"] = detached_sig_verified
+        m_summary["ed25519_verified"] = bool(m_summary.get("ed25519_verified") or detached_sig_verified)
 
         cur_ver = str(install.get("version") or "0.0.0")
         cur_sha = str(install.get("git_sha") or "").lower()

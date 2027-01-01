@@ -16,18 +16,23 @@ permissions:
 
 jobs:
   linux:
-    name: Linux Native GTK3 (.deb, .whl, .tar.gz)
+    name: Linux Native GTK3 (.deb, .AppImage, static, .whl, .tar.gz)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
       - name: Install system packaging deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y dpkg-dev libegl1 libxkbcommon0 libdbus-1-3 libcairo2-dev pkg-config python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 python3-cairo
+          sudo apt-get install -y dpkg-dev squashfs-tools desktop-file-utils gcc make libegl1 libxkbcommon0 libdbus-1-3 libcairo2-dev pkg-config python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 python3-cairo
           python3 -m pip install --upgrade pip build wheel setuptools PySide6 sympy numpy pycairo
+      - name: Build C99 shared libraries
+        run: make -C native/c99 shared
       - name: Run unit tests (core + optimizer + starter kits)
         env:
           PYTHONPATH: src
@@ -57,8 +62,12 @@ jobs:
             tests/test_garak_realtime_streaming.py \
             tests/test_session_binding.py \
             tests/test_zero_corruption_session_ui.py -v
-      - name: Build wheel, sdist, and .deb
+      - name: Build wheel, sdist, .deb, .AppImage, and standalone launchers
         run: python3 scripts/build_linux_packages.py
+      - name: Verify Linux hermetic packages in isolated environment
+        run: |
+          python3 scripts/verify_linux_hermetic.py --json
+          PYTHONPATH=src python3 -m unittest tests/test_linux_hermetic_packaging.py -v
       - uses: actions/upload-artifact@v4
         with:
           name: linux-artifacts
@@ -66,6 +75,9 @@ jobs:
             dist/*.whl
             dist/*.tar.gz
             dist/*.deb
+            dist/*.AppImage
+            dist/*-linux-x86_64
+            dist/SHA384SUMS.release.txt
 
   windows:
     name: Windows Native C# WPF + ConPTY (.exe & .zip)
@@ -139,7 +151,7 @@ jobs:
       - name: Seal SHA384SUMS.release.txt & SHA256SUMS.release.txt
         run: |
           cd release_assets
-          sha384sum * > SHA384SUMS.release.txt
+          sha384sum $(ls | grep -v '^SHA') > SHA384SUMS.release.txt
           sha384sum -c SHA384SUMS.release.txt
           sha256sum $(ls | grep -v '^SHA') > SHA256SUMS.release.txt
           sha256sum -c SHA256SUMS.release.txt

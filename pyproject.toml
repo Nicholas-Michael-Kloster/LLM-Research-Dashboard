@@ -65,6 +65,8 @@ caustic = [
   "icons/brands/ATTRIBUTION.md",
   "data/*.npz",
   "data/*.json",
+  "data/*.sig",
+  "data/*.pub",
   "dr_suite/**/*",
   "safeconvert_web/*",
   "tomography_assets/*",
