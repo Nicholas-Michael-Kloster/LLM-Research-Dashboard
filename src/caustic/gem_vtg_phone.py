@@ -107,6 +107,11 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "select_ag_x1",
         "select_helios",
         "brach_launch",
+        "dock_station",
+        "autodock_toggle",
+        "cycle_formation",
+        "porkchop_toggle",
+        "select_v5_carrier",
     }
 )
 
@@ -905,6 +910,10 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     <button class="btn cyan" data-act="select_helios">Helios</button>
     <button class="btn mars" data-act="brach_launch">1g Flip-Burn</button>
     <button class="btn mint" data-act="cycle_nasa_mission">NASA DSN</button>
+    <button class="btn cyan" data-act="dock_station">3D Dock</button>
+    <button class="btn rose" data-act="cycle_formation">4-Ship Wing</button>
+    <button class="btn lav" data-act="porkchop_toggle">Porkchop</button>
+    <button class="btn rose" data-act="select_v5_carrier">AG-V5</button>
     <button class="btn" data-act="toggle_minimal_hud">Min HUD</button>
   </div>
 

@@ -88,7 +88,17 @@ AIRCRAFT_REAL_SPECS_M: dict[str, dict[str, float]] = {
     "b52j":         {"length_m": 48.60, "span_m": 56.40, "height_m": 12.40, "visual_len": 3.74},
     "c17a":         {"length_m": 53.00, "span_m": 51.75, "height_m": 16.79, "visual_len": 3.78},
     "b737_10":      {"length_m": 43.79, "span_m": 35.92, "height_m": 12.30, "visual_len": 3.48},
-    "bird_of_prey": {"length_m": 14.22, "span_m": 6.91,  "height_m": 2.82, "visual_len": 2.78},
+    "bird_of_prey": {"length_m": 14.22, "span_m": 6.91,  "height_m": 2.82,  "visual_len": 2.78},
+    "cmv22b":       {"length_m": 17.50, "span_m": 25.78, "height_m": 6.73,  "visual_len": 3.06},
+    "ea18g":        {"length_m": 18.31, "span_m": 13.62, "height_m": 4.88,  "visual_len": 2.86},
+    "p8a":          {"length_m": 39.47, "span_m": 37.64, "height_m": 12.83, "visual_len": 3.46},
+    "f4j":          {"length_m": 17.76, "span_m": 11.71, "height_m": 5.02,  "visual_len": 2.86},
+    "f4u4":         {"length_m": 10.26, "span_m": 12.50, "height_m": 4.50,  "visual_len": 2.74},
+    "a12_oxcart":   {"length_m": 30.97, "span_m": 16.95, "height_m": 5.62,  "visual_len": 3.62},
+    "have_blue":    {"length_m": 14.40, "span_m": 6.86,  "height_m": 2.29,  "visual_len": 2.76},
+    "b17g":         {"length_m": 22.66, "span_m": 31.62, "height_m": 5.82,  "visual_len": 3.38},
+    "x48b":         {"length_m": 4.65,  "span_m": 6.22,  "height_m": 0.92,  "visual_len": 2.70},
+    "ah64e":        {"length_m": 17.73, "span_m": 14.63, "height_m": 4.95,  "visual_len": 2.98},
 }
 
 _MESH_CACHE_LOCK = threading.Lock()
@@ -2389,6 +2399,475 @@ def _build_bird_of_prey(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuild
     _add_vortex_ribbon(plume, 3.455, -0.62, 5.65, 3.0)
 
 
+def _build_cmv22b(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """31. Bell Boeing CMV-22B Osprey (17.50 m L x 25.78 m rotor-tip span): live tilting nacelles, twin 11.6m 3-blade proprotors, H-tail!"""
+    # Squared-off COD cargo tiltrotor fuselage with aft ramp & enlarged CMV-22B sponsons (-8.75m to +8.75m)
+    _loft_fuselage(mb, [
+        (-8.75, 0.18, 0.18, 0.16, 2.2, 2.4, -0.22, 0.0, 0.25),
+        (-7.40, 1.05, 1.02, 0.86, 2.4, 2.6, -0.10, 0.0, 0.25),
+        (-4.80, 1.56, 1.48, 1.24, 2.8, 3.0,  0.00, 0.0, 0.0),
+        ( 1.80, 1.60, 1.52, 1.26, 2.8, 3.0,  0.00, 0.0, 0.5),
+        ( 5.40, 1.02, 1.18, 0.72, 2.6, 2.8,  0.38, 0.0, 0.0),
+        ( 8.75, 0.28, 0.36, 0.24, 2.2, 2.4,  0.72, 0.0, 0.5),
+    ], n_ring=36)
+
+    # Enlarged CMV-22B extended-range side fuel sponsons (signature Navy COD feature!)
+    _loft_fuselage(mb, [
+        (-4.20, 0.22, 0.20, 0.18, 2.4, 2.4, -0.82, 0.0, 0.25),
+        (-2.20, 0.54, 0.42, 0.36, 2.6, 2.6, -0.82, 0.0, 0.0),
+        ( 2.80, 0.54, 0.42, 0.36, 2.6, 2.6, -0.82, 0.0, 0.0),
+        ( 4.10, 0.20, 0.18, 0.16, 2.4, 2.4, -0.82, 0.0, 0.5),
+    ], n_ring=16, x_offset=1.68, mirror_x=True)
+
+    # High-mounted straight forward-swept (-6 deg) Osprey wing (tip-to-tip wingbox +/-7.10m!)
+    _add_naca_wing(mb, [
+        (1.45, 1.38, -2.25,  0.35, 0.210),
+        (4.30, 1.48, -2.45,  0.15, 0.200),
+        (7.10, 1.58, -2.65, -0.05, 0.185),
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # Iconic CMV-22B H-tail (horizontal tailplane + twin outward-endplate vertical fins!)
+    _add_naca_wing(mb, [
+        (0.42, 0.88, 6.45, 8.45, 0.105),
+        (2.85, 0.88, 6.55, 8.55, 0.095),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+    _add_naca_vertical_tail(mb, 2.85, 0.55, 6.20, 8.65, 2.95, 0.0, 6.95, 8.75, thick_root=0.075, thick_tip=0.055, mirror_x=True, n_chord=12)
+
+    # TWIN TILTING T406 NACELLES (at x=+/-7.35m, z=-1.35m, y=1.58m; aux=0.88 marks tilting assembly in GLSL!)
+    _loft_fuselage(mb, [
+        (-4.10, 0.42, 0.44, 0.42, 2.2, 2.2, 1.58, 0.0, 0.88),
+        (-2.60, 0.68, 0.72, 0.66, 2.4, 2.4, 1.58, 0.0, 0.88),
+        ( 0.40, 0.66, 0.70, 0.62, 2.4, 2.4, 1.58, 0.0, 0.88),
+        ( 2.15, 0.44, 0.46, 0.40, 2.2, 2.2, 1.58, 0.0, 0.88),
+    ], n_ring=20, x_offset=7.35, mirror_x=True)
+
+    # TWIN 11.6m DIAMETER (radius 5.54m -> exact outer tip x = 7.35 + 5.54 = 12.89m -> 25.78m span!) 3-BLADE PROPROTORS!
+    for sgn in (1.0, -1.0):
+        hx, hy, hz = 7.35 * sgn, 1.58, -4.15
+        mb.add_sphere((hx, hy, hz), (0.38, 0.38, 0.56), MAT_NOZZLE_TI, 0.88, n_lat=8, n_lon=14)
+        for bi in range(3):
+            ang = bi * (2.0 * math.pi / 3.0) + (0.25 if sgn > 0 else 0.75)
+            dx, dy = math.cos(ang), math.sin(ang)
+            # Blade chord along tip radius 0.35 -> 5.54m
+            p_in = np.array([hx + dx * 0.35, hy + dy * 0.35, hz], dtype=np.float64)
+            p_out = np.array([hx + dx * 5.54, hy + dy * 5.54, hz], dtype=np.float64)
+            perp = np.array([-dy * 0.28, dx * 0.28, 0.06], dtype=np.float64)
+            perp_t = np.array([-dy * 0.16, dx * 0.16, 0.03], dtype=np.float64)
+            # Upper & lower crisp 3D blade prism faces (aux=0.88 tilts with nacelle in GLSL!)
+            v0, v1, v2, v3 = p_in - perp, p_in + perp, p_out + perp_t, p_out - perp_t
+            dz_t = np.array([0.0, 0.0, 0.05], dtype=np.float64)
+            mb.add_flat_quad(v0 + dz_t, v1 + dz_t, v2 + dz_t, v3 + dz_t, (0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), MAT_NOZZLE_TI, 0.88)
+            mb.add_flat_quad(v0 - dz_t, v3 - dz_t, v2 - dz_t, v1 - dz_t, (0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), MAT_NOZZLE_TI, 0.88)
+            mb.add_flat_quad(v0 - dz_t, v0 + dz_t, v3 + dz_t, v3 - dz_t, (0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), MAT_NOZZLE_TI, 0.88)
+            mb.add_flat_quad(v1 + dz_t, v1 - dz_t, v2 - dz_t, v2 + dz_t, (0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), MAT_NOZZLE_TI, 0.88)
+        # Translucent spinning proprotor tip blur ring (glass material, aux=0.88!)
+        glass.add_sphere((hx, hy, hz - 0.04), (5.50, 5.50, 0.05), MAT_CANOPY, 0.88, n_lat=6, n_lon=24)
+
+    # Twin nacelle turboshaft exhaust plumes + flight deck glass
+    _add_nozzle_and_plume(mb, plume, 7.35, 1.58, 1.85, 0.45, 0.30, style="round", mirror_x=True, plume_len=2.6, petals=14)
+    _add_airliner_cockpit_glass(mb, glass, -7.45, -5.35, 1.18, 0.56, 0.92)
+    _add_nav_strobes_and_triad(mb, 7.05, 1.62, -1.35, 1.85, 0.50)
+    _add_vortex_ribbon(plume, 12.85, 1.58, -4.15, 4.5)
+
+
+def _build_ea18g(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """32. Boeing / US Navy EA-18G Growler (18.31 m L x 13.62 m b): Super Hornet + AN/ALQ-218 wingtip ESM pods & 3x ALQ-99 jammer pods!"""
+    # Start from authentic Super Hornet fuselage + LERX + caret intakes + canted tails!
+    _loft_fuselage(mb, [
+        (-9.155, 0.04, 0.04, 0.04, 2.0, 2.0, -0.06, 0.0, 0.25),
+        (-7.40,  0.54, 0.50, 0.44, 2.0, 2.2, -0.03, 0.0, 0.25),
+        (-4.50,  0.86, 0.78, 0.58, 2.0, 2.4,  0.00, 0.0, 0.0),
+        (-1.20,  1.26, 0.90, 0.66, 2.2, 2.6,  0.02, 0.0, 0.5),
+        ( 3.20,  1.38, 0.88, 0.64, 2.4, 2.6,  0.02, 0.0, 0.5),
+        ( 7.65,  1.22, 0.72, 0.56, 2.4, 2.4,  0.00, 0.0, 0.0),
+    ], n_ring=34)
+
+    # Signature F/A-18E/EA-18G huge curved LERX strakes + rectangular caret side intakes
+    _add_naca_wing(mb, [
+        (0.84, 0.16, -5.65, -0.40, 0.052),
+        (1.68, 0.16, -3.20, -0.10, 0.044),
+    ], mirror_x=True, aux=0.0, n_chord=12)
+    _add_intake_duct(mb, 0.96, 1.82, -0.46, 0.48, -2.55, -1.85, 5.40, rake_in_out=0.32, mirror_x=True)
+
+    # Super Hornet carrier wings (exact span including AN/ALQ-218 wingtip receiver pods = 13.62 m -> +/-6.81 m!)
+    _add_naca_wing(mb, [
+        (1.55, 0.02, -1.30, 3.05, 0.068),
+        (4.15, 0.00, -0.10, 2.85, 0.056),
+        (6.62, -0.04, 1.15, 2.95, 0.044),
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # UNMISTAKABLE EA-18G GROWLER WINGTIP AN/ALQ-218 WIDEBAND ESM PODS (x = +/-6.81m exact!)
+    _loft_fuselage(mb, [
+        ( 0.40, 0.06, 0.06, 0.06, 2.0, 2.0, -0.04, 0.0, 0.25),
+        ( 1.05, 0.19, 0.19, 0.19, 2.0, 2.0, -0.04, 0.0, 0.5),
+        ( 3.15, 0.19, 0.19, 0.19, 2.0, 2.0, -0.04, 0.0, 0.5),
+        ( 3.75, 0.05, 0.05, 0.05, 2.0, 2.0, -0.04, 0.0, 0.25),
+    ], n_ring=14, x_offset=6.62, mirror_x=True)
+
+    # 3x UNDERWING & CENTERLINE AN/ALQ-99 / NEXT-GEN JAMMER (NGJ-MB) TACTICAL JAMMING PODS!
+    for px, py in ((0.0, -0.82), (3.15, -0.58), (-3.15, -0.58)):
+        _loft_fuselage(mb, [
+            (-1.90, 0.07, 0.07, 0.07, 2.0, 2.0, py, 0.0, 0.25),
+            (-1.10, 0.28, 0.26, 0.26, 2.0, 2.0, py, 0.0, 0.0),
+            ( 1.60, 0.28, 0.26, 0.26, 2.0, 2.0, py, 0.0, 0.0),
+            ( 2.25, 0.08, 0.08, 0.08, 2.0, 2.0, py, 0.0, 0.5),
+        ], n_ring=14, x_offset=px, mirror_x=False)
+
+    # Horizontal stabilators + iconic 20-deg outward-canted twin Hornet vertical tails
+    _add_naca_wing(mb, [
+        (1.22, -0.06, 4.90, 7.65, 0.052),
+        (3.85, -0.10, 6.45, 8.35, 0.036),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+    _add_naca_vertical_tail(mb, 0.88, 0.68, 3.65, 7.15, 3.05, 20.0, 5.45, 7.85, thick_root=0.054, thick_tip=0.036, mirror_x=True, n_chord=12)
+
+    # Tandem 2-seat EA-18G Pilot + Electronic Warfare Officer (EWO) bubble canopy
+    _add_canopy_and_cockpit(mb, glass, -6.25, -1.65, 0.64, 0.72, 0.68, tandem=True, framed=True, peak_t=0.38)
+
+    # Twin F414-GE-400 nozzles (reach +9.155m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.64, -0.02, 7.60, 1.555, 0.52, style="round", mirror_x=True, plume_len=5.2, petals=18)
+    _add_nav_strobes_and_triad(mb, 6.76, -0.04, 2.05, 0.94, 0.50)
+    _add_vortex_ribbon(plume, 6.81, -0.04, 3.65, 4.4)
+
+
+def _build_p8a(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """33. Boeing / US Navy P-8A Poseidon (39.47 m L x 37.64 m b): 737-800ERX + RAKED wingtips, AN/APY-10 ventral radome & sonobuoy bay!"""
+    # 737-800ERX Maritime Patrol fuselage (-19.735m to +19.735m)
+    _loft_fuselage(mb, [
+        (-19.735, 0.12, 0.12, 0.12, 2.0, 2.0, -0.35, 0.0, 0.25),
+        (-18.00,  1.12, 1.08, 0.92, 2.0, 2.0, -0.18, 0.0, 0.25),
+        (-15.20,  1.88, 2.00, 1.92, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 11.40,  1.88, 2.00, 1.92, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 16.20,  1.12, 1.38, 0.88, 2.0, 2.0,  0.42, 0.0, 0.0),
+        ( 19.735, 0.22, 0.30, 0.20, 2.0, 2.0,  0.82, 0.0, 0.5),
+    ], n_ring=34)
+
+    # Signature P-8A Poseidon ventral AN/APY-10 maritime radar blister + dorsal SATCOM radome + aft torpedo bay fairing!
+    mb.add_sphere((0.0, -1.96, -12.60), (0.86, 0.42, 1.95), MAT_AIRFRAME, 0.25, n_lat=10, n_lon=16)
+    mb.add_sphere((0.0,  2.12,  -4.80), (0.58, 0.34, 2.15), MAT_AIRFRAME, 0.25, n_lat=10, n_lon=16)
+    mb.add_box_oriented((0.0, -1.78, 8.20), (0.78, 0.26, 2.95), MAT_AIRFRAME, 0.5)
+
+    # UNMISTAKABLE P-8A RAKED 767-STYLE WINGTIPS (NO winglets! Exact span = 37.64 m -> +/-18.82 m!)
+    _add_naca_wing(mb, [
+        ( 1.75, -0.78, -4.10, 2.65, 0.118),
+        ( 7.80, -0.25, -0.60, 4.05, 0.102),
+        (15.60,  0.42,  3.85, 6.45, 0.084),
+        (18.82,  0.76,  6.85, 7.85, 0.058),  # Swept raked anti-icing Poseidon wingtips!
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # Twin CFM56-7B27A underwing turbofans + 4 underwing Harpoon/SLAM-ER pylons
+    _add_underwing_turbofan(mb, plume, 5.45, -1.52, -5.20, 4.35, 1.08, -0.40, chevron=False, mirror_x=True)
+    mb.add_box_oriented((10.40, -0.45, 2.10), (0.14, 0.38, 1.45), MAT_ORDNANCE, 0.0, mirror_x=True)
+
+    # Horizontal stabilizers & classic 737 dorsal-strake swept vertical fin
+    _add_naca_wing(mb, [
+        (0.85, 0.65, 13.80, 17.85, 0.090),
+        (7.15, 1.35, 17.75, 19.45, 0.068),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+    _add_naca_vertical_tail(mb, 0.0, 1.35, 10.80, 18.65, 8.65, 0.0, 16.85, 19.65, thick_root=0.092, thick_tip=0.068, mirror_x=False, n_chord=12)
+
+    _add_airliner_cockpit_glass(mb, glass, -17.65, -15.15, 1.52, 0.62, 1.18)
+    _add_nav_strobes_and_triad(mb, 18.78, 0.76, 7.35, 2.04, 1.00)
+    _add_vortex_ribbon(plume, 18.82, 0.76, 7.85, 10.5)
+
+
+def _build_f4j(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """34. US Navy F-4J Phantom II (17.76 m L x 11.71 m b): +12-deg upturned wingtips, -23-deg drooped anhedral tailplane, twin J79!"""
+    # Classic rugged Phantom II stepped fuselage with aft overhanging tail boom (-8.88m nose to +8.88m tail!)
+    _loft_fuselage(mb, [
+        (-8.88, 0.04, 0.04, 0.04, 2.0, 2.0, -0.14, 0.0, 0.25),  # Long AN/AWG-10 radome
+        (-6.85, 0.56, 0.54, 0.46, 2.0, 2.2, -0.06, 0.0, 0.25),
+        (-3.90, 0.88, 0.86, 0.64, 2.2, 2.4,  0.00, 0.0, 0.0),
+        ( 0.40, 1.24, 0.96, 0.74, 2.4, 2.6,  0.04, 0.0, 0.5),
+        ( 4.40, 1.16, 0.92, 0.68, 2.4, 2.6,  0.08, 0.0, 0.5),
+        ( 6.60, 0.62, 0.76, 0.22, 2.2, 2.4,  0.48, 0.0, 0.0),   # Overhanging tailcone above recessed twin J79s!
+        ( 8.88, 0.16, 0.28, 0.16, 2.0, 2.2,  0.62, 0.0, 0.0),
+    ], n_ring=34)
+
+    # Boxy F-4 side splitter-plate variable-ramp air intakes
+    _add_intake_duct(mb, 0.92, 1.66, -0.44, 0.58, -3.20, -2.55, 5.80, rake_in_out=0.22, mirror_x=True)
+
+    # UNMISTAKABLE F-4 PHANTOM II +12-DEG UPTURNED DIHEDRAL OUTER WINGTIPS (exact span = 11.71 m -> +/-5.855 m!)
+    _add_naca_wing(mb, [
+        (1.18, -0.46, -1.55, 3.65, 0.064),   # Low flat inboard wing
+        (3.85, -0.46,  0.55, 3.55, 0.056),   # Dogtooth fold kink!
+        (5.855, 0.02,  2.15, 3.85, 0.042),   # Signature +12-deg upturned outer wing panels!
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # UNMISTAKABLE F-4 PHANTOM II -23-DEG DROOPED ANHEDRAL STABILATORS + SINGLE TALL SWEPT FIN!
+    _add_naca_wing(mb, [
+        (0.55,  0.48, 5.75, 8.20, 0.055),
+        (2.82, -0.48, 7.25, 8.75, 0.038),    # Signature -23-deg downward anhedral droop!
+    ], mirror_x=True, aux=0.75, n_chord=12)
+    _add_naca_vertical_tail(mb, 0.0, 0.72, 4.45, 8.45, 3.72, 0.0, 7.05, 8.82, thick_root=0.058, thick_tip=0.040, mirror_x=False, n_chord=14)
+
+    # Iconic heavy-framed tandem Pilot + RIO Phantom canopy
+    _add_canopy_and_cockpit(mb, glass, -5.85, -1.15, 0.62, 0.76, 0.74, tandem=True, framed=True, peak_t=0.35)
+
+    # Recessed twin J79-GE-10 afterburners tucked beneath overhanging tailcone!
+    _add_nozzle_and_plume(mb, plume, 0.56, -0.20, 4.45, 1.45, 0.48, style="round", mirror_x=True, plume_len=5.4, petals=18)
+    _add_nav_strobes_and_triad(mb, 5.82, 0.02, 2.95, 1.00, 0.40)
+    _add_vortex_ribbon(plume, 5.855, 0.02, 3.85, 4.0)
+
+
+def _build_f4u4(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """35. US Navy Vought F4U-4 Corsair (10.26 m L x 12.50 m b): unmistakable inverted-gull W-wings, long R-2800 nose, 4-blade prop!"""
+    # Classic long-nose radial-engine carrier fighter fuselage (-5.13m prop hub to +5.13m rudder!)
+    _loft_fuselage(mb, [
+        (-5.13, 0.68, 0.68, 0.68, 2.0, 2.0,  0.00, 0.0, 0.25),  # Blunt cylindrical R-2800 radial cowling!
+        (-3.65, 0.76, 0.76, 0.74, 2.0, 2.0,  0.00, 0.0, 0.0),
+        (-1.40, 0.74, 0.80, 0.72, 2.0, 2.1,  0.00, 0.0, 0.0),
+        ( 0.85, 0.64, 0.74, 0.60, 2.0, 2.1,  0.04, 0.0, 0.5),
+        ( 3.25, 0.36, 0.54, 0.38, 2.0, 2.0,  0.14, 0.0, 0.5),
+        ( 4.95, 0.14, 0.30, 0.18, 2.0, 2.0,  0.22, 0.0, 0.0),
+    ], n_ring=36)
+
+    # Dark radial engine cooling throat + spinning 4-blade Hamilton Standard propeller disc!
+    mb.add_sphere((0.0, 0.0, -5.06), (0.58, 0.58, 0.16), MAT_INTAKE_DARK, 0.0, n_lat=8, n_lon=16)
+    mb.add_sphere((0.0, 0.0, -5.18), (0.18, 0.18, 0.28), MAT_NOZZLE_TI, 0.5, n_lat=8, n_lon=12)
+    glass.add_sphere((0.0, 0.0, -5.12), (2.00, 2.00, 0.04), MAT_CANOPY, 0.0, n_lat=6, n_lon=20)
+
+    # UNMISTAKABLE F4U CORSAIR INVERTED-GULL (W-SHAPED) WINGS (exact span = 12.50 m -> +/-6.25 m!)
+    _add_naca_wing(mb, [
+        (0.68, -0.22, -2.15, 0.45, 0.145),   # Wing root
+        (2.15, -0.92, -2.05, 0.38, 0.135),   # Deep downward gull-wing knuckle (shortens landing gear!)
+        (4.25, -0.18, -1.80, 0.25, 0.115),   # Sharp upward outer dihedral!
+        (6.25,  0.55, -1.45, 0.05, 0.088),   # Rounded Corsair wingtip
+    ], mirror_x=True, aux=0.0, n_chord=18)
+
+    # Classic Corsair horizontal tailplane & tall rounded vertical fin
+    _add_naca_wing(mb, [
+        (0.24, 0.28, 3.65, 4.92, 0.092),
+        (2.12, 0.28, 3.85, 4.88, 0.070),
+    ], mirror_x=True, aux=0.75, n_chord=12)
+    _add_naca_vertical_tail(mb, 0.0, 0.32, 3.25, 5.05, 2.28, 0.0, 3.95, 5.13, thick_root=0.085, thick_tip=0.058, mirror_x=False, n_chord=14)
+
+    # Signature aft-set blown bubble Corsair canopy (behind the giant fuel tank!)
+    _add_canopy_and_cockpit(mb, glass, -0.55, 1.45, 0.48, 0.72, 0.56, tandem=False, framed=True, peak_t=0.40)
+
+    # Twin R-2800 side exhaust collector stacks + heat plume
+    _add_nozzle_and_plume(mb, plume, 0.76, -0.28, -3.25, 0.32, 0.14, style="round", mirror_x=True, plume_len=1.8, petals=12)
+    _add_nav_strobes_and_triad(mb, 6.22, 0.55, -0.70, 0.86, 0.60)
+    _add_vortex_ribbon(plume, 6.25, 0.55, 0.05, 3.4)
+
+
+def _build_a12_oxcart(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """36. Lockheed A-12 Oxcart (30.97 m L x 16.95 m b): single-seat Mach 3.35 CIA Skunk Works blackbird predecessor + J58 spikes!"""
+    # Razor-chined Mach 3.35 A-12 fuselage (-15.485m nose to +15.485m beaver tail)
+    _loft_fuselage(mb, [
+        (-15.485, 0.03, 0.02, 0.02, 1.5, 2.6, -0.02, 0.96, 0.25),
+        (-12.20,  0.65, 0.32, 0.22, 1.6, 2.8,  0.00, 0.96, 0.25),
+        ( -7.80,  1.25, 0.64, 0.40, 1.7, 3.0,  0.02, 0.95, 0.0),
+        ( -1.20,  1.42, 0.78, 0.48, 1.8, 3.0,  0.02, 0.94, 0.5),
+        (  6.80,  1.52, 0.80, 0.50, 1.8, 3.0,  0.02, 0.92, 0.5),
+        ( 14.80,  1.10, 0.42, 0.28, 1.9, 2.8,  0.00, 0.88, 0.0),
+    ], n_ring=36)
+
+    # Full-span Mach 3.35 double-delta ogee wings (exact span = 16.95 m -> +/-8.475 m!)
+    _add_naca_wing(mb, [
+        (1.35, 0.00, -5.80, 13.80, 0.044),
+        (4.20, 0.00,  0.80, 13.60, 0.038),
+        (8.475, 0.00, 8.65, 13.50, 0.028),
+    ], mirror_x=True, aux=0.0, n_chord=16, supersonic_diamond=True)
+
+    # Twin mid-wing J58-P4 turboramjet nacelles + translating conical inlet shock-spikes!
+    _loft_fuselage(mb, [
+        (-1.40, 0.04, 0.04, 0.04, 2.0, 2.0, 0.02, 0.0, 0.25),  # Translating conical shock-spike tip!
+        ( 0.45, 0.72, 0.72, 0.72, 2.0, 2.0, 0.02, 0.0, 0.0),
+        ( 6.80, 0.92, 0.92, 0.92, 2.0, 2.0, 0.02, 0.0, 0.5),
+        (12.60, 0.84, 0.84, 0.84, 2.0, 2.0, 0.02, 0.0, 0.0),
+    ], n_ring=24, x_offset=4.22, mirror_x=True)
+
+    # Inward-canted (-15 deg) twin A-12 vertical rudders mounted on top of J58 nacelles!
+    _add_naca_vertical_tail(mb, 4.22, 0.86, 6.85, 12.95, 3.85, -15.0, 10.60, 13.65, thick_root=0.046, thick_tip=0.030, mirror_x=True, n_chord=12)
+
+    # Single-seat A-12 Oxcart canopy (distinguishes it cleanly from 2-seat SR-71!)
+    _add_canopy_and_cockpit(mb, glass, -9.85, -6.75, 0.52, 0.64, 0.56, tandem=False, framed=True, peak_t=0.40)
+
+    # Twin J58 ejector nozzles (reach +15.485m exact!)
+    _add_nozzle_and_plume(mb, plume, 4.22, 0.02, 12.55, 2.935, 0.72, style="round", mirror_x=True, plume_len=7.2, petals=20)
+    _add_nav_strobes_and_triad(mb, 8.44, 0.00, 11.10, 0.92, 3.00)
+    _add_vortex_ribbon(plume, 8.475, 0.00, 13.50, 5.8)
+
+
+def _build_have_blue(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """37. Lockheed Have Blue XST (14.40 m L x 6.86 m b): 1977 Skunk Works faceted Hopeless Diamond + INWARD-CANTED V-tail!"""
+    # Sharp faceted low-polygon-normal-aesthetic Hopeless Diamond fuselage (-7.20m to +7.20m)
+    _loft_fuselage(mb, [
+        (-7.20, 0.04, 0.02, 0.02, 1.0, 1.2, -0.08, 0.98, 0.25),
+        (-5.20, 0.72, 0.36, 0.14, 1.0, 1.4, -0.04, 0.98, 0.25),
+        (-2.60, 1.38, 0.78, 0.22, 1.0, 1.5,  0.00, 0.98, 0.0),
+        ( 0.40, 1.72, 0.92, 0.26, 1.0, 1.6,  0.02, 0.98, 0.5),
+        ( 3.60, 1.65, 0.74, 0.24, 1.0, 1.6,  0.02, 0.96, 0.5),
+        ( 6.60, 1.18, 0.38, 0.18, 1.0, 1.4,  0.00, 0.94, 0.0),
+    ], n_ring=40)
+
+    # Flush dorsal wire-grid J85 intakes
+    _add_intake_duct(mb, 0.54, 1.26, 0.32, 0.74, -2.05, -1.45, 3.80, rake_in_out=0.45, mirror_x=True)
+
+    # Extreme 72.5-deg swept faceted delta Have Blue wings (exact span = 6.86 m -> +/-3.43 m!)
+    _add_naca_wing(mb, [
+        (1.45, -0.04, -3.20, 6.20, 0.056),
+        (2.45, -0.06,  0.85, 6.45, 0.044),
+        (3.43, -0.08,  4.45, 6.65, 0.032),
+    ], mirror_x=True, aux=0.0, n_chord=18, supersonic_diamond=True)
+
+    # UNMISTAKABLE HAVE BLUE INWARD-CANTED (-35 deg!) TWIN V-TAILS (shielding exhaust heat!)
+    _add_naca_vertical_tail(mb, 1.24, 0.46, 3.65, 6.75, 1.92, -35.0, 5.15, 7.05, thick_root=0.050, thick_tip=0.032, mirror_x=True, n_chord=14)
+
+    # Flat-pane faceted XST cockpit
+    _add_canopy_and_cockpit(mb, glass, -4.15, -1.15, 0.58, 0.72, 0.58, tandem=False, framed=True, peak_t=0.38)
+
+    # Twin recessed shrouded J85 exhaust slits (reach +7.20m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.54, 0.04, 6.50, 0.70, 0.34, style="recessed_slit", mirror_x=True, plume_len=3.2, petals=16)
+    _add_nav_strobes_and_triad(mb, 3.40, -0.08, 5.55, 0.96, 1.60)
+    _add_vortex_ribbon(plume, 3.43, -0.08, 6.65, 3.2)
+
+
+def _build_b17g(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """38. Boeing B-17G Flying Fortress (22.66 m L x 31.62 m b): 4x R-1820 radials + spinning props, chin turret, iconic dorsal fin!"""
+    # Classic WWII heavy-bomber tubular fuselage (-11.33m glazed nose to +11.33m tail gun!)
+    _loft_fuselage(mb, [
+        (-11.33, 0.38, 0.38, 0.36, 2.0, 2.0, -0.15, 0.0, 0.25),  # Plexiglas bombardier nose dome!
+        ( -9.60, 1.05, 1.15, 1.02, 2.0, 2.0, -0.05, 0.0, 0.0),
+        ( -6.20, 1.24, 1.52, 1.22, 2.1, 2.2,  0.00, 0.0, 0.0),
+        (  1.80, 1.24, 1.52, 1.22, 2.1, 2.2,  0.00, 0.0, 0.0),
+        (  7.80, 0.68, 0.96, 0.62, 2.0, 2.0,  0.18, 0.0, 0.0),
+        ( 11.33, 0.24, 0.38, 0.24, 2.0, 2.0,  0.32, 0.0, 0.5),   # Tail gunner turret!
+    ], n_ring=34)
+
+    # Signature B-17G Bendix chin turret + dorsal & Sperry ventral ball turrets!
+    mb.add_sphere((0.0, -0.96, -9.95), (0.46, 0.38, 0.54), MAT_ORDNANCE, 0.5, n_lat=8, n_lon=12)
+    mb.add_sphere((0.0,  1.62, -4.45), (0.44, 0.34, 0.44), MAT_CANOPY, 0.0, n_lat=8, n_lon=12)
+    mb.add_sphere((0.0, -1.36,  0.85), (0.44, 0.44, 0.44), MAT_ORDNANCE, 0.5, n_lat=8, n_lon=12)
+
+    # Broad-chord slightly tapered B-17 wing (exact span = 31.62 m -> +/-15.81 m!)
+    _add_naca_wing(mb, [
+        ( 1.15, -0.45, -5.60, 0.20, 0.165),
+        ( 5.80, -0.10, -4.90, 0.05, 0.145),
+        (11.40,  0.35, -3.95, -0.25, 0.120),
+        (15.81,  0.72, -3.15, -0.65, 0.092),
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # 4 ICONIC WRIGHT R-1820 RADIAL NACELLES + 4 SPINNING PROPELLER DISCS (+/-4.35m & +/-8.65m)!
+    for nx, ny, nz in ((4.35, -0.22, -6.45), (8.65, 0.12, -5.75)):
+        _add_underwing_turbofan(mb, plume, nx, ny, nz, 3.65, 0.64, ny + 0.12, chevron=False, mirror_x=True)
+        for sgn in (1.0, -1.0):
+            glass.add_sphere((nx * sgn, ny, nz - 0.12), (1.76, 1.76, 0.04), MAT_CANOPY, 0.0, n_lat=6, n_lon=18)
+
+    # Broad B-17 horizontal tailplane + UNMISTAKABLE SWEEPING B-17 DORSAL FIN FILLET!
+    _add_naca_wing(mb, [
+        (0.38, 0.38, 7.65, 10.65, 0.102),
+        (5.45, 0.42, 8.65, 10.55, 0.072),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+    _add_naca_vertical_tail(mb, 0.0, 0.72, 3.85, 10.85, 4.75, 0.0, 8.65, 11.15, thick_root=0.088, thick_tip=0.060, mirror_x=False, n_chord=14)
+
+    _add_airliner_cockpit_glass(mb, glass, -7.85, -5.65, 1.15, 0.92, 0.88)
+    _add_nav_strobes_and_triad(mb, 15.76, 0.72, -1.90, 1.62, 0.00)
+    _add_vortex_ribbon(plume, 15.81, 0.72, -0.65, 5.2)
+
+
+def _build_x48b(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """39. Boeing / NASA X-48B Blended Wing Body (4.65 m L x 6.22 m b): manta-ray lifting body, 3 dorsal jets, wingtip rudders!"""
+    # Seamless wide Blended Wing Body centerbody (-2.325m to +2.325m)
+    _loft_fuselage(mb, [
+        (-2.325, 0.04, 0.02, 0.02, 1.6, 2.8, -0.02, 0.94, 0.25),
+        (-1.75,  0.64, 0.24, 0.14, 1.6, 3.0,  0.00, 0.94, 0.25),
+        (-0.85,  1.24, 0.42, 0.22, 1.8, 3.4,  0.02, 0.94, 0.0),
+        ( 0.25,  1.45, 0.46, 0.24, 1.8, 3.4,  0.02, 0.94, 0.5),
+        ( 1.25,  1.32, 0.36, 0.18, 1.8, 3.2,  0.02, 0.92, 0.5),
+        ( 2.15,  0.88, 0.18, 0.10, 1.9, 3.0,  0.00, 0.90, 0.0),
+    ], n_ring=42)
+
+    # Smooth manta-ray blended supercritical wing (exact span = 6.22 m -> +/-3.11 m!)
+    _add_naca_wing(mb, [
+        (1.15, 0.02, -1.10, 2.15, 0.088),
+        (1.95, 0.06, -0.05, 1.92, 0.074),
+        (2.58, 0.12,  0.75, 1.82, 0.062),
+        (3.11, 0.18,  1.38, 2.12, 0.048),
+    ], mirror_x=True, aux=0.0, n_chord=20)
+
+    # Iconic X-48B upturned wingtip rudders (exact span <= 6.22m!)
+    _add_naca_vertical_tail(mb, 3.04, 0.18, 1.42, 2.10, 0.56, 12.0, 1.72, 2.14, thick_root=0.048, thick_tip=0.032, mirror_x=True, n_chord=12)
+
+    # UNMISTAKABLE 3x AFT DORSAL-MOUNTED JETCAT TURBOJET TRIAD (center x=0 & outboard x=+/-0.34m)!
+    for jx in (0.0, 0.34, -0.34):
+        _loft_fuselage(mb, [
+            (1.18, 0.11, 0.11, 0.11, 2.0, 2.0, 0.38, 0.0, 0.25),
+            (1.55, 0.13, 0.13, 0.13, 2.0, 2.0, 0.38, 0.0, 0.5),
+            (2.12, 0.10, 0.10, 0.10, 2.0, 2.0, 0.38, 0.0, 0.0),
+        ], n_ring=14, x_offset=jx, mirror_x=False)
+        _add_nozzle_and_plume(mb, plume, jx, 0.38, 2.08, 0.245, 0.09, style="round", mirror_x=False, plume_len=1.4, petals=12)
+
+    # Flush remote-pilot telemetry optical window
+    _add_airliner_cockpit_glass(mb, glass, -1.55, -0.95, 0.36, 0.28, 0.12)
+    _add_nav_strobes_and_triad(mb, 3.06, 0.18, 1.75, 0.50, 0.10)
+    _add_vortex_ribbon(plume, 3.11, 0.18, 2.12, 2.2)
+
+
+def _build_ah64e(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """40. Boeing AH-64E Apache Guardian (17.73 m L x 14.63 m rotor dia): live spinning 4-blade rotor, Longbow mast dome, stub wings!"""
+    # Angular armored twin-tandem Apache fuselage + long tailboom (-7.45m nose TADS to +8.865m tail rotor fin!)
+    _loft_fuselage(mb, [
+        (-7.45, 0.42, 0.44, 0.38, 2.6, 2.8, -0.35, 0.0, 0.25),  # Nose TADS/PNVS FLIR turret!
+        (-5.60, 0.72, 0.92, 0.64, 2.8, 3.0, -0.10, 0.0, 0.0),   # Forward Gunner armored bay
+        (-2.20, 0.92, 1.18, 0.82, 2.8, 3.0,  0.00, 0.0, 0.5),   # Pilot + transmission deck
+        ( 0.85, 0.82, 1.05, 0.74, 2.6, 2.8,  0.06, 0.0, 0.5),
+        ( 3.80, 0.38, 0.54, 0.36, 2.4, 2.6,  0.35, 0.0, 0.0),   # Slender tailboom
+        ( 8.55, 0.24, 0.44, 0.24, 2.2, 2.4,  0.55, 0.0, 0.0),
+    ], n_ring=34)
+
+    # Twin side-mounted GE T700-GE-701D turboshaft engine nacelles + Black Hole IR suppressors
+    _loft_fuselage(mb, [
+        (-2.40, 0.32, 0.34, 0.30, 2.2, 2.2, 0.38, 0.0, 0.25),
+        (-0.80, 0.44, 0.46, 0.40, 2.4, 2.4, 0.38, 0.0, 0.5),
+        ( 1.25, 0.36, 0.38, 0.34, 2.2, 2.2, 0.38, 0.0, 0.0),
+    ], n_ring=16, x_offset=1.18, mirror_x=True)
+
+    # Armored stub weapon wings (span 5.22m) + 4x Hellfire missile quad-rails + M230 30mm chin chain gun!
+    _add_naca_wing(mb, [
+        (0.86, -0.35, -1.65, -0.15, 0.140),
+        (2.62, -0.52, -1.35, -0.25, 0.110),
+    ], mirror_x=True, aux=0.0, n_chord=12)
+    for hx in (1.55, 2.35):
+        mb.add_box_oriented((hx, -0.78, -0.95), (0.14, 0.14, 0.85), MAT_ORDNANCE, 0.5, mirror_x=True)
+    mb.add_box_oriented((0.0, -1.08, -4.85), (0.10, 0.10, 1.35), MAT_NOZZLE_TI, 0.5)
+
+    # Tail pylon + high stabilator + scissor 4-blade tail rotor disc
+    _add_naca_vertical_tail(mb, 0.0, 0.58, 7.25, 8.75, 2.35, 0.0, 7.95, 8.865, thick_root=0.080, thick_tip=0.055, mirror_x=False, n_chord=10)
+    _add_naca_wing(mb, [
+        (0.18, 0.82, 7.95, 8.80, 0.085),
+        (1.68, 0.82, 8.05, 8.82, 0.068),
+    ], mirror_x=True, aux=0.75, n_chord=8)
+    glass.add_sphere((-0.42, 2.55, 8.35), (0.06, 1.38, 1.38), MAT_CANOPY, 0.0, n_lat=6, n_lon=16)
+
+    # MAIN ROTOR MAST + LIVE SPINNING 4-BLADE 14.63m ROTOR (radius 7.315m exact! aux=0.88 spins in GLSL!) + LONGBOW MAST DOME!
+    mb.add_box_oriented((0.0, 1.65, -0.85), (0.26, 0.65, 0.26), MAT_NOZZLE_TI, 0.5)
+    # Iconic AN/APG-78 Longbow cheese-wheel millimeter-wave radar dome atop mast!
+    mb.add_sphere((0.0, 2.68, -0.85), (0.72, 0.34, 0.72), MAT_AIRFRAME, 0.25, n_lat=10, n_lon=20)
+    for bi in range(4):
+        ang = bi * (0.5 * math.pi) + 0.35
+        dx, dz = math.cos(ang), math.sin(ang)
+        p_in = np.array([dx * 0.45, 2.12, -0.85 + dz * 0.45], dtype=np.float64)
+        p_out = np.array([dx * 7.315, 2.12, -0.85 + dz * 7.315], dtype=np.float64)
+        perp = np.array([-dz * 0.26, 0.04, dx * 0.26], dtype=np.float64)
+        v0, v1, v2, v3 = p_in - perp, p_in + perp, p_out + perp, p_out - perp
+        dy_t = np.array([0.0, 0.045, 0.0], dtype=np.float64)
+        mb.add_flat_quad(v0 + dy_t, v1 + dy_t, v2 + dy_t, v3 + dy_t, (0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), MAT_NOZZLE_TI, 0.88)
+        mb.add_flat_quad(v0 - dy_t, v3 - dy_t, v2 - dy_t, v1 - dy_t, (0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), MAT_NOZZLE_TI, 0.88)
+        mb.add_flat_quad(v0 - dy_t, v0 + dy_t, v3 + dy_t, v3 - dy_t, (0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), MAT_NOZZLE_TI, 0.88)
+        mb.add_flat_quad(v1 + dy_t, v1 - dy_t, v2 - dy_t, v2 + dy_t, (0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), MAT_NOZZLE_TI, 0.88)
+    # Spinning translucent main rotor blur disc
+    glass.add_sphere((0.0, 2.12, -0.85), (7.28, 0.05, 7.28), MAT_CANOPY, 0.88, n_lat=6, n_lon=24)
+
+    # Angular stepped flat-glass tandem Gunner + Pilot Apache canopy
+    _add_canopy_and_cockpit(mb, glass, -5.45, -1.55, 0.56, 0.94, 0.76, tandem=True, framed=True, peak_t=0.45)
+
+    # Twin suppressed T700 exhaust plumes + nose-to-tail bounds (-8.865..+8.865 exact 17.73m with rotor front tip!)
+    _add_nozzle_and_plume(mb, plume, 1.18, 0.38, 1.15, 0.42, 0.24, style="round", mirror_x=True, plume_len=2.2, petals=14)
+    _add_nav_strobes_and_triad(mb, 2.60, -0.52, -0.80, 1.38, -0.85)
+    _add_vortex_ribbon(plume, 2.62, -0.52, -0.25, 2.8)
+
+
 _BUILDERS = {
     "f15ex": _build_f15ex,
     "f16v": _build_f16v,
@@ -2421,6 +2900,16 @@ _BUILDERS = {
     "c17a": _build_c17a,
     "b737_10": _build_b737_10,
     "bird_of_prey": _build_bird_of_prey,
+    "cmv22b": _build_cmv22b,
+    "ea18g": _build_ea18g,
+    "p8a": _build_p8a,
+    "f4j": _build_f4j,
+    "f4u4": _build_f4u4,
+    "a12_oxcart": _build_a12_oxcart,
+    "have_blue": _build_have_blue,
+    "b17g": _build_b17g,
+    "x48b": _build_x48b,
+    "ah64e": _build_ah64e,
 }
 
 

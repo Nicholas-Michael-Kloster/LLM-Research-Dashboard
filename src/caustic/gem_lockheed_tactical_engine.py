@@ -452,6 +452,14 @@ class LockheedFlyByWireController:
             "carrier": "navy_f35c_dfp_carrier",
             "ebf": "boeing_c17_ebf_stol",
             "stol": "boeing_c17_ebf_stol",
+            "tiltrotor": "navy_v22_tiltrotor_afcs",
+            "v22": "navy_v22_tiltrotor_afcs",
+            "osprey": "navy_v22_tiltrotor_afcs",
+            "afcs": "navy_v22_tiltrotor_afcs",
+            "rotor": "boeing_ah64_fmc_rotorcraft",
+            "apache": "boeing_ah64_fmc_rotorcraft",
+            "ah64": "boeing_ah64_fmc_rotorcraft",
+            "fmc": "boeing_ah64_fmc_rotorcraft",
         }
         key = alias.get(raw, raw)
         if key in FBW_LAW_ORDER:

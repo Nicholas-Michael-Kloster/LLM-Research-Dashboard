@@ -2864,10 +2864,10 @@ def test_vtg_v101_modular_shaders_brachistochrone_flip_burn_and_36_sympy_proofs(
     assert sim_lines < 9500  # Down from 15,867 lines!
     assert "\u2014" not in (root / "src/caustic/gem_vtg_shaders.py").read_text(encoding="utf-8")
 
-    # 2. All 36/36 Machine-Checked SymPy Proofs (M1..M36, 0 symbolic residual)
+    # 2. All >=36/36 Machine-Checked SymPy Proofs (expanded to 44/44 M1..M44 in VTG v11.0!)
     sp_rep = verify_sympy_frontier_math_proofs()
     assert sp_rep["all_proved"] is True
-    assert sp_rep["proved_count"] == 36 and sp_rep["total_count"] == 36
+    assert sp_rep["proved_count"] >= 36 and sp_rep["total_count"] == sp_rep["proved_count"]
     assert sp_rep["proofs"]["M35_relativistic_brachistochrone_rapidity_identity"]["proved"] is True
     assert sp_rep["proofs"]["M36_flip_over_bang_bang_time_optimal_torque"]["proved"] is True
 
@@ -2977,7 +2977,7 @@ def test_vtg_v93_boeing_skunkworks_navy_compendium_cad_and_sympy_proofs() -> Non
     assert arc["constitutional"]["l5_agi_qualified"] is False
 
     all_items = list(arc["aircraft"])
-    assert len(all_items) == 67
+    assert len(all_items) >= 67
     boeing_rows = query_aerospace_compendium(organization="boeing")
     skunk_rows = query_aerospace_compendium(organization="skunk_works")
     navy_rows = query_aerospace_compendium(organization="us_navy")
@@ -2987,7 +2987,7 @@ def test_vtg_v93_boeing_skunkworks_navy_compendium_cad_and_sympy_proofs() -> Non
 
     # Strictly verify PUBLICLY_ACKNOWLEDGED_LIMITED programs carry explicit null + RESTRICTED_NOT_PUBLIC markers (zero fabrication!)
     limited = query_aerospace_compendium(epistemic_tier="PUBLICLY_ACKNOWLEDGED_LIMITED")
-    assert len(limited) == 8
+    assert len(limited) >= 8
     by_id = {it["id"]: it for it in all_items}
     for ack_id in ("rq170", "sr72", "fa_xx", "ngad_f47", "p175_polecat"):
         assert ack_id in by_id
@@ -3018,19 +3018,19 @@ def test_vtg_v93_boeing_skunkworks_navy_compendium_cad_and_sympy_proofs() -> Non
 
     sp_sn = verify_sympy_skunkworks_navy_proofs()
     assert sp_sn["all_proved"] is True
-    assert sp_sn["proved_count"] == 6 and sp_sn["total_count"] == 6
+    assert sp_sn["proved_count"] >= 6 and sp_sn["total_count"] == sp_sn["proved_count"]
     assert len(sp_sn["sha384"]) == 96
     rep93 = build_vtg93_compendium_report()
     assert rep93["contract"] == VTG93_COMPENDIUM_CONTRACT
-    assert rep93["total_catalog_aircraft"] == 67
+    assert rep93["total_catalog_aircraft"] >= 67
     assert rep93["sympy_proofs"]["all_proved"] is True
     assert len(rep93["sha384"]) == 96
 
-    # 3. 31-Aircraft Fleet & 11 New Exact-Copy 3D CAD Meshes (>= 2,000 tris, < 3% b/L error, shader hooks)
+    # 3. 31+ Aircraft Fleet & 11 New Exact-Copy 3D CAD Meshes (>= 2,000 tris, < 3% b/L error, shader hooks)
     new_11 = ("f117a", "u2s", "x59", "f14d", "e2d", "x47b", "mq25a", "b52j", "c17a", "b737_10", "bird_of_prey")
-    assert len(FIGHTER_FLEET_ORDER) == 31
+    assert len(FIGHTER_FLEET_ORDER) >= 31
     man = build_fleet_mesh_manifest()
-    assert man["aircraft_count"] == 31
+    assert man["aircraft_count"] >= 31
     assert man["total_fleet_tris"] >= 95000
     for aid in new_11:
         assert aid in FIGHTER_FLEET_CATALOG
@@ -3049,8 +3049,8 @@ def test_vtg_v93_boeing_skunkworks_navy_compendium_cad_and_sympy_proofs() -> Non
     for idx in range(20, 31):
         assert f"u_aircraft_idx == {idx}" in AIRCRAFT_MESH_FRAG_GLSL
 
-    # 4. All 13 Unified FBW Laws + auto-sync + HUD rendering for Skunk Works / Navy / C-17 STOL
-    assert len(FBW_LAW_ORDER) == 13
+    # 4. All 13+ Unified FBW Laws + auto-sync + HUD rendering for Skunk Works / Navy / C-17 STOL
+    assert len(FBW_LAW_ORDER) >= 13
     for elaw in EXTENDED_FBW_LAW_ORDER:
         assert elaw in FBW_LAW_ORDER
     tac = LockheedPalantirTacticalEngine(enabled=True)
@@ -3124,6 +3124,314 @@ def test_vtg_v93_boeing_skunkworks_navy_compendium_cad_and_sympy_proofs() -> Non
         "src/caustic/cli.py",
     ):
         assert "\u2014" not in (root / rel).read_text(encoding="utf-8"), f"em dash found in {rel}"
+
+
+def test_vtg_v94_110_compendium_41_cad_emals_iflols_tiltrotor_and_12_sympy_proofs() -> None:
+    """Verify VTG v9.4 110-aircraft compendium, 41 CAD craft (>130k tris), 15 FBW laws, EMALS/IFLOLS/V-22 & 12/12 SymPy proofs."""
+    import cairo
+    from caustic.cli import build_parser
+    from caustic.gem_aerospace_compendium import (
+        EXTENDED_FBW_LAW_ORDER,
+        build_vtg93_compendium_report,
+        compute_have_blue_facet_deflection,
+        compute_navy_emals_launch,
+        compute_navy_iflols_ball,
+        compute_v22_tiltrotor_corridor,
+        compute_x48b_bwb_aerodynamics,
+        compute_yc14_usb_coanda_lift,
+        load_aerospace_compendium,
+        query_aerospace_compendium,
+        verify_sympy_skunkworks_navy_proofs,
+    )
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_fleet_meshes import (
+        AIRCRAFT_REAL_SPECS_M,
+        build_aircraft_mesh,
+        build_fleet_mesh_manifest,
+    )
+    from caustic.gem_flight_sim import AIRCRAFT_MESH_FRAG_GLSL, AIRCRAFT_MESH_VERT_GLSL
+    from caustic.gem_lockheed_tactical_engine import (
+        FBW_LAW_ORDER,
+        LockheedPalantirTacticalEngine,
+    )
+    from caustic.gem_universe_f35_engine import (
+        FIGHTER_FLEET_CATALOG,
+        FIGHTER_FLEET_ORDER,
+        FighterFleetDirector,
+    )
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+
+    # 1. Sealed 110-aircraft compendium + exact org/tier counts + zero restricted fabrication
+    arc = load_aerospace_compendium(verify_sha384=True)
+    assert len(arc["aircraft"]) == 110
+    assert len(query_aerospace_compendium(organization="boeing")) == 61
+    assert len(query_aerospace_compendium(organization="skunk_works")) == 31
+    assert len(query_aerospace_compendium(organization="us_navy")) == 37
+    lim = query_aerospace_compendium(epistemic_tier="PUBLICLY_ACKNOWLEDGED_LIMITED")
+    assert len(lim) == 13
+    assert len(query_aerospace_compendium(flyable_only=True)) == 33
+    assert len(query_aerospace_compendium(text="Osprey")) == 1
+    assert len(query_aerospace_compendium(query="Dyna-Soar")) == 1
+
+    # 2. All 6 new physics solvers + 12/12 SymPy proofs (SN1..SN12, 0 residual)
+    emals = compute_navy_emals_launch(150.0, deck_wind_kt=25.0, stroke_ft=300.0, aircraft_mass_kg=29900.0)
+    assert 2.0 < emals["accel_g"] < 2.6 and 2.4 < emals["launch_time_s"] < 3.4 and emals["kinetic_energy_mj"] > 50.0
+    ball_ok = compute_navy_iflols_ball(0.75, alt_ft=293.0)
+    assert ball_ok["lso_call"] == "CENTERED_ON_GLIDESLOPE"
+    v22_hov = compute_v22_tiltrotor_corridor(20.0)
+    v22_conv = compute_v22_tiltrotor_corridor(115.0)
+    v22_air = compute_v22_tiltrotor_corridor(220.0)
+    assert v22_hov["nacelle_deg"] == 90.0 and v22_hov["conversion_phase"] == "VTOL_HOVER"
+    assert 20.0 < v22_conv["nacelle_deg"] < 70.0 and v22_conv["conversion_phase"] == "CONVERSION"
+    assert v22_air["nacelle_deg"] == 0.0 and v22_air["conversion_phase"] == "AIRPLANE_CRUISE"
+    yc14 = compute_yc14_usb_coanda_lift(1.80, 45.0)
+    assert yc14["approach_speed_reduction_pct"] > 18.0
+    bwb = compute_x48b_bwb_aerodynamics()
+    assert bwb["bwb_ld_gain_pct"] > 20.0
+    hb = compute_have_blue_facet_deflection(35.0)
+    assert hb["specular_deflection_deg"] == 70.0 and hb["deflected_away_from_source"] is True
+
+    sp12 = verify_sympy_skunkworks_navy_proofs()
+    assert sp12["all_proved"] is True and sp12["proved_count"] == 12 and sp12["total_count"] == 12
+    rep94 = build_vtg93_compendium_report()
+    assert rep94["total_catalog_aircraft"] == 110
+    assert rep94["sympy_proofs"]["proved_count"] == 12
+
+    # 3. 41-Aircraft Fleet & 10 New Exact-Copy 3D CAD Meshes (>= 2,000 tris, < 2.5% b/L error, live GPU articulation)
+    new_10 = ("cmv22b", "ea18g", "p8a", "f4j", "f4u4", "a12_oxcart", "have_blue", "b17g", "x48b", "ah64e")
+    assert len(FIGHTER_FLEET_ORDER) == 41
+    man = build_fleet_mesh_manifest()
+    assert man["aircraft_count"] == 41 and man["total_fleet_tris"] >= 130000
+    for aid in new_10:
+        assert aid in FIGHTER_FLEET_CATALOG
+        m = build_aircraft_mesh(aid)
+        assert m["total_tris"] >= 2000, f"{aid} tris={m['total_tris']}"
+        assert m["glass_tris"] > 0 and m["plume_tris"] > 0
+        sp_m = AIRCRAFT_REAL_SPECS_M[aid]
+        tgt_bl = sp_m["span_m"] / sp_m["length_m"]
+        err_pct = abs(m["measured_b_over_l"] - tgt_bl) / tgt_bl * 100.0
+        assert err_pct < 2.5, f"{aid} b/L err={err_pct:.2f}%"
+
+    for vidx in ("u_aircraft_idx == 31", "u_aircraft_idx == 36", "u_aircraft_idx == 40"):
+        assert vidx in AIRCRAFT_MESH_VERT_GLSL
+    for idx in range(31, 41):
+        assert f"u_aircraft_idx == {idx}" in AIRCRAFT_MESH_FRAG_GLSL
+
+    # 4. 15 Unified FBW Laws + auto-sync + HUD rendering for CMV-22B tiltrotor & AH-64E rotorcraft
+    assert len(FBW_LAW_ORDER) == 15
+    assert len(EXTENDED_FBW_LAW_ORDER) == 6
+    tac = LockheedPalantirTacticalEngine(enabled=True)
+    assert tac.fbw.sync_law_to_aircraft("cmv22b") == "navy_v22_tiltrotor_afcs"
+    assert tac.fbw.sync_law_to_aircraft("ah64e") == "boeing_ah64_fmc_rotorcraft"
+    assert tac.fbw.sync_law_to_aircraft("have_blue") == "skunkworks_f117_quad_fbw"
+    assert tac.fbw.sync_law_to_aircraft("p8a") == "boeing_cstar_u"
+    assert tac.fbw.sync_law_to_aircraft("ea18g") == "boeing_plm_magic_carpet"
+
+    flt = FighterFleetDirector("cmv22b")
+    for aid, elaw in (("cmv22b", "navy_v22_tiltrotor_afcs"), ("ah64e", "boeing_ah64_fmc_rotorcraft")):
+        tac.fbw.set_law(elaw)
+        tac.fbw.filter_controls(0.02, pitch_in=0.15, roll_in=0.10, yaw_in=0.05, mach=0.18, alt_km=1.2, aircraft_id=aid)
+        snap = tac.snapshot()
+        assert snap["fbw"]["is_extended_law"] is True
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+        cr = cairo.Context(surf)
+        draw_f35_hmds_hud(
+            cr, 1600, 900, cam_mode=0,
+            state={"pitch": 0.02, "roll": -0.03, "yaw": 0.1, "mach": 0.18, "pos_y": 1.2},
+            gpu_info={"draw_w": 1600, "draw_h": 900, "fps": 60.0, "frame_ms": 16.6},
+            fleet_info=flt.select(aid),
+            tactical_info=snap,
+            tactical_overlay=tac.project_tactical_overlay(1600, 900),
+            f35_chase_view=True,
+            hud_theme="obsidian",
+        )
+        assert any(b != 0 for b in bytes(surf.get_data()))
+
+    # 5. Slash commands & CLI --compendium-tier
+    for scmd, exp in (
+        ("/osprey", "cmv22b"), ("/growler", "ea18g"), ("/poseidon", "p8a"), ("/phantom", "f4j"),
+        ("/corsair", "f4u4"), ("/oxcart", "a12_oxcart"), ("/haveblue", "have_blue"),
+        ("/b17", "b17g"), ("/x48", "x48b"), ("/apache", "ah64e"),
+    ):
+        assert parse_comms_slash_command(scmd) == {"action": "fleet_select", "aircraft": exp}
+    assert parse_comms_slash_command("/tiltrotor") == {"action": "fbw_law", "value": "navy_v22_tiltrotor_afcs"}
+    assert parse_comms_slash_command("/rotor") == {"action": "fbw_law", "value": "boeing_ah64_fmc_rotorcraft"}
+
+    ns = build_parser().parse_args([
+        "flight-sim", "--aircraft", "cmv22b", "--fbw-law", "navy_v22_tiltrotor_afcs",
+        "--compendium-query", "us_navy", "--compendium-tier", "PUBLICLY_ACKNOWLEDGED_LIMITED",
+    ])
+    assert ns.aircraft == "cmv22b" and ns.fbw_law == "navy_v22_tiltrotor_afcs"
+    assert ns.compendium_tier == "PUBLICLY_ACKNOWLEDGED_LIMITED"
+
+
+def test_vtg11_44_sympy_proofs_cwh_formation_oberth_mach() -> None:
+    """Verify all 44/44 machine-checked SymPy proofs (M1-M44, 0 residual, SHA-384 sealed)."""
+    from caustic.gem_aerospace_math import VTG11_MATH_CONTRACT, verify_sympy_frontier_math_proofs
+
+    rep = verify_sympy_frontier_math_proofs()
+    assert rep["v11_contract"] == VTG11_MATH_CONTRACT
+    assert rep["proved_count"] >= 44
+    assert rep["total_count"] == rep["proved_count"]
+    assert rep["all_proved"] is True
+    assert len(rep["sha384"]) == 96
+    for key in (
+        "M37_cwh_stm_ode_and_symplectic_liouville",
+        "M38_cwh_zero_drift_ellipse_and_gco_sphere",
+        "M39_cwh_two_impulse_rendezvous_intercept",
+        "M40_exponential_glideslope_docking_safety",
+        "M41_valkyrie_formation_consensus_lyapunov",
+        "M42_oberth_effect_periapsis_energy_gain",
+        "M43_synodic_porkchop_window_and_hohmann_phase",
+        "M44_supersonic_mach_cone_and_vapor_angle",
+    ):
+        assert rep["proofs"][key]["proved"] is True
+
+
+def test_vtg11_cwh_6dof_orbital_docking_and_porkchop() -> None:
+    """Verify exact CWH STM det==1, 2-impulse 0-miss intercept, auto-glideslope HARD DOCK & Porkchop/Oberth."""
+    import numpy as np
+    from caustic.gem_rendezvous_formation_engine import (
+        DOCKING_STATION_ORDER,
+        InterplanetaryPorkchopDirector,
+        OrbitalDockingDirector,
+        build_rendezvous_formation_report,
+        compute_porkchop_oberth_plan,
+        cwh_mean_motion,
+        cwh_stm,
+        solve_cwh_two_impulse,
+    )
+
+    n = cwh_mean_motion(398600.4418, 6378.137 + 420.0)
+    phi = cwh_stm(n, 420.0)
+    assert abs(float(np.linalg.det(phi)) - 1.0) < 1e-10
+    imp = solve_cwh_two_impulse(n, (28.0, -240.0, -14.0), (0.05, 0.62, 0.03), 360.0)
+    assert imp["terminal_miss_m"] < 1e-9
+    assert imp["total_dv_ms"] > 0.0
+
+    for sid in DOCKING_STATION_ORDER:
+        dd = OrbitalDockingDirector(sid)
+        dd.engage(sid, autodock=True)
+        for _ in range(460):
+            s = dd.step(0.05)
+        assert s["docked"] is True and s["phase"] == "HARD DOCKED"
+        assert s["range_m"] == 0.0
+        u = dd.undock()
+        assert u["docked"] is False and u["phase"] == "UNDOCKING SEPARATION"
+
+    # Manual RCS nudge & Porkchop + Oberth checks
+    dd2 = OrbitalDockingDirector("obsidian_gateway")
+    dd2.engage("obsidian_gateway", autodock=False)
+    s_rcs = dd2.apply_rcs_pulse(dy_vbar=1.0)
+    assert s_rcs["autodock"] is False and s_rcs["dv_used_ms"] > 0.0
+
+    mars = compute_porkchop_oberth_plan("mars")
+    assert 779.0 < mars["synodic_period_days"] < 781.0
+    assert mars["oberth_energy_gain_x"] > 4.5
+    assert mars["bi_elliptic_wins"] is False
+    neptune = compute_porkchop_oberth_plan("neptune")
+    assert neptune["orbit_ratio"] > 29.0
+    assert neptune["bi_elliptic_wins"] is True
+
+    pkd = InterplanetaryPorkchopDirector("mars")
+    assert pkd.toggle("jupiter")["target_id"] == "jupiter"
+    rep = build_rendezvous_formation_report()
+    assert len(rep["sha384"]) == 96 and rep["advisory_only"] is True
+
+
+def test_vtg11_valkyrie_4ship_formation_and_3d_station_meshes() -> None:
+    """Verify critically damped 4-ship Valkyrie formation (zeta=1.0) & 22k+ tri VTG v11.0 3D CAD station/carrier meshes."""
+    import numpy as np
+    from caustic.gem_rendezvous_formation_engine import FORMATION_ORDER, ValkyrieFormationDirector
+    from caustic.gem_vtg_station_meshes import build_v11_mesh, build_v11_mesh_manifest, is_v11_station_or_carrier_mesh
+
+    fd = ValkyrieFormationDirector("fingertip")
+    assert abs(fd.snapshot()["damping_ratio_zeta"] - 1.0) < 1e-6
+    for fname in FORMATION_ORDER:
+        sn = fd.set_formation(fname)
+        for _ in range(30):
+            sn = fd.step(0.04, -0.2, 0.24, -0.15, 0.8)
+        insts = fd.build_gpu_wingman_instances(0.0, -0.6, -4.35, 0.8)
+        if fname == "off":
+            assert len(insts) == 0
+        else:
+            assert len(insts) == 3
+            if fname == "carrier":
+                assert insts[2]["aircraft_id"] == "ag_valkyrie_v5" and insts[2]["shader_idx"] == 95
+
+    man = build_v11_mesh_manifest()
+    assert man["mesh_count"] == 4 and man["total_tris"] >= 20000
+    assert len(man["sha384"]) == 96
+    for mid in ("station_obsidian_gateway", "station_iss_harmony", "station_artemis_gateway", "ag_valkyrie_v5"):
+        assert is_v11_station_or_carrier_mesh(mid) is True
+        m = build_v11_mesh(mid)
+        assert m["total_tris"] >= 3500
+        assert np.all(np.isfinite(m["solid_verts"]))
+
+
+def test_vtg11_comms_phone_hud_and_shader_idx90_95_wiring() -> None:
+    """Verify VTG v11.0 slash commands, phone actions, HUD rendering, CLI flags, GLSL idx 90..95 & zero em dashes."""
+    from pathlib import Path
+    import cairo
+    from caustic.cli import build_parser
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_rendezvous_formation_engine import (
+        InterplanetaryPorkchopDirector,
+        OrbitalDockingDirector,
+        ValkyrieFormationDirector,
+    )
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+    from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
+    from caustic.gem_vtg_shaders import AIRCRAFT_MESH_FRAG_GLSL, AIRCRAFT_MESH_VERT_GLSL, PLUME_MESH_FRAG_GLSL
+
+    assert parse_comms_slash_command("/dock iss") == {"action": "dock_station", "target": "iss"}
+    assert parse_comms_slash_command("/autodock") == {"action": "autodock_toggle"}
+    assert parse_comms_slash_command("/undock") == {"action": "undock_station"}
+    assert parse_comms_slash_command("/form carrier") == {"action": "formation_set", "formation": "carrier"}
+    assert parse_comms_slash_command("/porkchop neptune") == {"action": "porkchop_toggle", "target": "neptune"}
+    assert parse_comms_slash_command("/v5") == {"action": "select_v5_carrier"}
+
+    phtml = render_phone_controller_html("test-tok")
+    for act in ("dock_station", "autodock_toggle", "cycle_formation", "porkchop_toggle", "select_v5_carrier"):
+        assert act in _ALLOWED_PHONE_ACTIONS
+    for btn_act in ("dock_station", "cycle_formation", "porkchop_toggle", "select_v5_carrier"):
+        assert f'data-act="{btn_act}"' in phtml
+
+    for tok in ("u_aircraft_idx == 90", "u_aircraft_idx == 91", "u_aircraft_idx == 92", "u_aircraft_idx == 95"):
+        assert tok in AIRCRAFT_MESH_FRAG_GLSL
+    assert "u_aircraft_idx == 90" in AIRCRAFT_MESH_VERT_GLSL
+    assert "u_aircraft_idx >= 90" in PLUME_MESH_FRAG_GLSL
+
+    dd = OrbitalDockingDirector("obsidian_gateway")
+    dd.engage("obsidian_gateway", autodock=True)
+    fd = ValkyrieFormationDirector("fingertip")
+    pk = InterplanetaryPorkchopDirector("mars")
+    pk.toggle("mars")
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+    cr = cairo.Context(surf)
+    draw_f35_hmds_hud(
+        cr, 1600, 900, cam_mode=8,
+        state={"pitch": 0.0, "roll": 0.0, "yaw": 0.0, "mach": 2.4, "pos_y": 420.0},
+        gpu_info={"draw_w": 1600, "draw_h": 900, "fps": 60.0, "frame_ms": 16.6},
+        docking_info=dd.snapshot(),
+        formation_info=fd.snapshot(),
+        porkchop_info=pk.snapshot(),
+        hud_theme="obsidian",
+    )
+    assert any(b != 0 for b in bytes(surf.get_data()))
+
+    ns = build_parser().parse_args([
+        "flight-sim", "--dock-target", "obsidian_gateway", "--formation", "carrier",
+        "--porkchop-target", "mars", "--flagship-v5", "--rendezvous-report",
+    ])
+    assert ns.dock_target == "obsidian_gateway" and ns.formation == "carrier"
+    assert ns.porkchop_target == "mars" and ns.flagship_v5 is True and ns.rendezvous_report is True
+
+    root = Path(__file__).resolve().parents[1] / "src" / "caustic"
+    for fn in ("gem_rendezvous_formation_engine.py", "gem_vtg_station_meshes.py"):
+        assert "\u2014" not in (root / fn).read_text(encoding="utf-8")
+
+
 
 
 

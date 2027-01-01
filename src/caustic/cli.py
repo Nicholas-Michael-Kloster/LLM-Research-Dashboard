@@ -5018,8 +5018,9 @@ def build_parser() -> argparse.ArgumentParser:
             "b747_8", "b787_9", "b777_9", "x37b", "x51a", "mq28",
             "ag_seraph_x1", "ag_lancer_a2", "ag_helios_s3", "ag_kronos_s4", "x15_nasa",
             "f117a", "u2s", "x59", "f14d", "e2d", "x47b", "mq25a", "b52j", "c17a", "b737_10", "bird_of_prey",
+            "cmv22b", "ea18g", "p8a", "f4j", "f4u4", "a12_oxcart", "have_blue", "b17g", "x48b", "ah64e",
         ],
-        help="Active 31-craft fleet: Gen 4++ to Gen 7 fighters, Boeing, Skunk Works, U.S. Navy, NASA X-15A-2 & Antigravity craft.",
+        help="Active 41-craft fleet: Gen 4++ to Gen 7 fighters, Boeing, Skunk Works, U.S. Navy, NASA X-15A-2 & Antigravity craft.",
     )
     st_flt.add_argument("--helmet-visor", action="store_true", help="Enable ZSh-10X / HMDS panoramic AR helmet visor overlay on launch.")
     st_flt.add_argument(
@@ -5038,20 +5039,27 @@ def build_parser() -> argparse.ArgumentParser:
             "cas_9g", "high_alpha", "raw_6dof", "ag_intuition",
             "boeing_cstar_u", "boeing_plm_magic_carpet", "boeing_ifcs_adaptive", "boeing_secondary", "boeing_direct",
             "skunkworks_f117_quad_fbw", "navy_f14_cadc_sweep", "navy_f35c_dfp_carrier", "boeing_c17_ebf_stol",
+            "navy_v22_tiltrotor_afcs", "boeing_ah64_fmc_rotorcraft",
         ],
-        help="Initial 6-DOF Fly-By-Wire flight control law (13 laws across Lockheed TP-1538, Antigravity, Boeing PFC/EBF, Skunk Works & U.S. Navy).",
+        help="Initial 6-DOF Fly-By-Wire flight control law (15 laws across Lockheed TP-1538, Antigravity, Boeing PFC/EBF/FMC, Skunk Works & U.S. Navy).",
     )
     st_flt.add_argument("--no-palantir-geo", action="store_true", help="Hide Palantir-style 3D geometric sensor-fusion overlay on startup.")
     st_flt.add_argument("--lockheed-report", action="store_true", help="Compute & seal VTG v7.0 public Lockheed aerospace + Palantir geometric fusion report and exit.")
     st_flt.add_argument("--boeing-report", action="store_true", help="Compute & seal VTG v9.0 public Boeing flight data, C*U / PLM / IFCS controls & 6/6 SymPy proof packet and exit.")
-    st_flt.add_argument("--compendium-report", action="store_true", help="Compute & seal VTG v9.3 67-aircraft Boeing + Skunk Works + U.S. Navy public/declassified compendium & 6/6 SymPy proof packet and exit.")
-    st_flt.add_argument("--compendium-query", default="", help="Query the 67-aircraft Boeing + Skunk Works + U.S. Navy public/declassified compendium by org (boeing|skunk_works|us_navy) or keyword and exit.")
+    st_flt.add_argument("--compendium-report", action="store_true", help="Compute & seal VTG v9.4 110-aircraft Boeing + Skunk Works + U.S. Navy public/declassified compendium & 12/12 SymPy proof packet and exit.")
+    st_flt.add_argument("--compendium-query", default="", help="Query the 110-aircraft Boeing + Skunk Works + U.S. Navy public/declassified compendium by org (boeing|skunk_works|us_navy) or keyword and exit.")
+    st_flt.add_argument("--compendium-tier", default="", help="Filter --compendium-query by epistemic tier (DECLASSIFIED_PUBLIC_ARCHIVE|PUBLIC_UNCLASSIFIED|PUBLICLY_ACKNOWLEDGED_LIMITED).")
     st_flt.add_argument("--nasa-report", action="store_true", help="Compute & seal VTG v10.0 public NASA/JPL DSN, Flagship Missions, CR3BP & Brachistochrone report and exit.")
     st_flt.add_argument("--shader-manifest", action="store_true", help="Compute & seal VTG v10.1 modular 10-shader GLSL corpus SHA-384 manifest and exit.")
     st_flt.add_argument("--brach-target", default="", help="Launch directly into a live 64-bit Brachistochrone Flip-and-Burn transfer toward a planet (e.g. mars, jupiter, saturn).")
     st_flt.add_argument("--brach-accel", type=float, default=1.0, help="Constant proper acceleration in Earth g for Brachistochrone flip-and-burn leg (default 1.0g).")
+    st_flt.add_argument("--dock-target", default="", help="Engage VTG v11.0 6-DOF CWH Orbital Rendezvous & 3D Space Station Docking (obsidian_gateway|iss_harmony|artemis_gateway).")
+    st_flt.add_argument("--formation", default="fingertip", help="Initial VTG v11.0 4-Ship Valkyrie 3D formation (fingertip|diamond|echelon|vic|trail|carrier|off).")
+    st_flt.add_argument("--porkchop-target", default="", help="Open VTG v11.0 Interplanetary Porkchop & Oberth Mission Ops Card for a planet (mars|venus|jupiter|saturn|uranus|neptune).")
+    st_flt.add_argument("--flagship-v5", action="store_true", help="Fly the VTG v11.0 AG-V5 Valkyrie Sovereign 38.4m BWB Hypersonic Orbital Carrier.")
+    st_flt.add_argument("--rendezvous-report", action="store_true", help="Compute & seal VTG v11.0 CWH Docking, 4-Ship Formation, Porkchop/Oberth & 3D Station Mesh manifest and exit.")
     st_flt.add_argument("--minimal-hud", action="store_true", help="Start with Decluttered Tactical Minimal HUD (Ctrl+H to toggle full HUD).")
-    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 36 machine-checked SymPy formal aerospace/NASA/relativistic/VR/BFM/Brachistochrone proofs (M1-M36) and exit.")
+    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 44 machine-checked SymPy formal aerospace/NASA/CWH/formation/Oberth proofs (M1-M44) and exit.")
     st_flt.add_argument("--vr-hud", action="store_true", help="Enable Phone 3D VR Headset MiG-41 HUD sync server & display QR code on startup.")
     st_flt.add_argument("--dogfight", action="store_true", help="Start directly inside the VTG v9.2 All-Female Valkyrie Wing 3D Air-to-Air Dogfighting arena.")
     st_flt.add_argument("--dogfight-report", action="store_true", help="Compute & seal VTG v9.2 All-Female Valkyrie Wing + BFM Dogfight verification packet and exit.")
@@ -10333,14 +10341,15 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         return 0
 
     comp_q = str(getattr(args, "compendium_query", "") or "").strip()
-    if comp_q:
+    comp_tier = str(getattr(args, "compendium_tier", "") or "").strip()
+    if comp_q or comp_tier:
         from .gem_aerospace_compendium import query_aerospace_compendium
         ql = comp_q.lower().replace("-", "_").replace(" ", "_")
         if ql in ("boeing", "skunk_works", "us_navy"):
-            rows = query_aerospace_compendium(organization=ql)
+            rows = query_aerospace_compendium(organization=ql, epistemic_tier=comp_tier)
         else:
-            rows = query_aerospace_compendium(text=comp_q)
-        print(json.dumps({"query": comp_q, "count": len(rows), "aircraft": rows}, indent=2, ensure_ascii=True))
+            rows = query_aerospace_compendium(query=comp_q, epistemic_tier=comp_tier)
+        print(json.dumps({"query": comp_q, "epistemic_tier": comp_tier, "count": len(rows), "aircraft": rows}, indent=2, ensure_ascii=True))
         return 0
 
     if getattr(args, "nasa_report", False):
@@ -10353,6 +10362,16 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         from .gem_vtg_shaders import build_shader_corpus_manifest
         rep_s = build_shader_corpus_manifest()
         print(json.dumps(rep_s, indent=2, ensure_ascii=True))
+        return 0
+
+    if getattr(args, "rendezvous_report", False):
+        from .gem_rendezvous_formation_engine import build_rendezvous_formation_report
+        from .gem_vtg_station_meshes import build_v11_mesh_manifest
+        rep_v11 = {
+            "ops": build_rendezvous_formation_report(),
+            "meshes": build_v11_mesh_manifest(),
+        }
+        print(json.dumps(rep_v11, indent=2, ensure_ascii=True))
         return 0
 
     if getattr(args, "dogfight_report", False):
@@ -10401,6 +10420,10 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         minimal_hud=bool(getattr(args, "minimal_hud", False)),
         brach_target=str(getattr(args, "brach_target", "") or ""),
         brach_accel_g=float(getattr(args, "brach_accel", 1.0) or 1.0),
+        dock_target=str(getattr(args, "dock_target", "") or ""),
+        formation=str(getattr(args, "formation", "fingertip") or "fingertip"),
+        porkchop_target=str(getattr(args, "porkchop_target", "") or ""),
+        flagship_v5=bool(getattr(args, "flagship_v5", False)),
         cinematic_tour=bool(getattr(args, "tour", False)),
         companion_follow=bool(getattr(args, "follow", False)),
         companion_gather=bool(getattr(args, "gather", False)),

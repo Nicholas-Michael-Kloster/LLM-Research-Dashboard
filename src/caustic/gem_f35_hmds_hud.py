@@ -58,6 +58,9 @@ def draw_f35_hmds_hud(
     dogfight_info: Mapping[str, Any] | None = None,
     dogfight_overlay: Mapping[str, Any] | None = None,
     nasa_info: Mapping[str, Any] | None = None,
+    docking_info: Mapping[str, Any] | None = None,
+    formation_info: Mapping[str, Any] | None = None,
+    porkchop_info: Mapping[str, Any] | None = None,
     minimal_hud: bool = False,
     phone_info: Mapping[str, Any] | None = None,
     phone_qr_matrix: list[list[bool]] | None = None,
@@ -908,12 +911,16 @@ def draw_f35_hmds_hud(
             lm_e = str(fbw_s.get("law_mode") or "skunkworks_f117_quad_fbw")
             if lm_e == "navy_f14_cadc_sweep":
                 dlc_s = "DLC ON" if ext_fbw.get("f14_dlc_active") else "CADC AUTO"
-                ext_line = f"NAVY   : F-14D SWEEP {float(ext_fbw.get('f14_sweep_deg', 20.0)):.1f}\u00b0 · {dlc_s} · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0"
+                ext_line = f"NAVY   : F-14D SWEEP {float(ext_fbw.get('f14_sweep_deg', 20.0)):.1f}\u00b0 · {dlc_s} · IFLOLS {float(ext_fbw.get('iflols_ball_deg', 0.0)):+.1f}\u00b0"
             elif lm_e == "skunkworks_f117_quad_fbw":
                 ext_line = f"SKUNK  : QUAD-FBW · U-2 +{float(ext_fbw.get('u2_coffin_margin_kt', 18.0)):.0f}kt · X-59 {float(ext_fbw.get('x59_pldb', 75.0)):.0f}PLdB"
             elif lm_e == "navy_f35c_dfp_carrier":
                 dfp_s = "GLIDE LOCK" if ext_fbw.get("dfp_glideslope_locked") else "PATH CMD"
-                ext_line = f"NAVY   : DFP CARRIER {dfp_s} · E-2D 6RPM · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0"
+                ext_line = f"NAVY   : DFP {dfp_s} · EMALS {float(ext_fbw.get('emals_launch_g', 2.94)):.1f}g · BALL {float(ext_fbw.get('iflols_ball_deg', 0.0)):+.1f}\u00b0"
+            elif lm_e == "navy_v22_tiltrotor_afcs":
+                ext_line = f"NAVY   : V-22 NACELLE {float(ext_fbw.get('v22_nacelle_deg', 45.0)):.0f}\u00b0 · {str(ext_fbw.get('v22_phase', 'CONV'))[:11]} · AoA {float(fbw_s.get('alpha_deg', 2.8)):.1f}\u00b0"
+            elif lm_e == "boeing_ah64_fmc_rotorcraft":
+                ext_line = f"BOEING : AH-64E FMC ROTOR · LONGBOW MMW · AoA {float(fbw_s.get('alpha_deg', 1.5)):.1f}\u00b0"
             else:
                 ebf_s = f"EBF -{float(ext_fbw.get('c17_speed_reduction_pct', 0.0)):.1f}% V_APP" if ext_fbw.get("c17_ebf_active") else "EBF CRUISE"
                 ext_line = f"BOEING : C-17A {ebf_s} · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0"
@@ -921,8 +928,8 @@ def draw_f35_hmds_hud(
             _txt(
                 pg_x + 12.0,
                 pg_y + 94.0,
-                "COMP   : 67 AIRCRAFT · 37 BOEING · 19 SKUNK · 22 NAVY (PUBLIC)",
-                7.1,
+                "COMP   : 110 AIRCRAFT · 61 BOEING · 31 SKUNK · 37 NAVY (PUBLIC)",
+                7.0,
                 HMDS_D,
                 0.90,
             )
@@ -1743,12 +1750,120 @@ def draw_f35_hmds_hud(
         _txt(np_x + 11.0, np_y + 63.0, f"1g BRACH MARS: {float(n_br.get('newtonian_hours', 50.89)):.1f}h · {str(n_inf.get('orbit_regime', ''))[:26]}", 7.1, HMDS_D, 0.90)
         _txt(np_x + 11.0, np_y + 77.0, "SHIFT+N: CYCLE NASA MISSION · CTRL+H: MINIMAL HUD", 6.6, HMDS_D, 0.84)
 
+    # VTG v11.0 Live 6-DOF CWH Orbital Docking COAS Optical Reticle & Glideslope Telemetry Bar (M37-M40!)
+    if docking_info and docking_info.get("active") and cam_mode != 13:
+        dk = dict(docking_info)
+        cwh2 = dict(dk.get("cwh_two_impulse") or {})
+        dk_phase = str(dk.get("phase") or "APPROACH (V-BAR)")
+        is_docked = bool(dk.get("docked", False))
+        in_cone = bool(dk.get("in_keep_in_cone", True))
+        dk_col = SAGE if is_docked else (CYAN if in_cone else AMBER)
+        # Central COAS (Crew Optical Alignment Sight) concentric docking ring + live relative-offset diamond
+        if not minimal_hud:
+            coas_r = 74.0
+            cr.set_source_rgba(dk_col[0], dk_col[1], dk_col[2], 0.42)
+            cr.set_line_width(1.3)
+            cr.arc(cx, cy, coas_r, 0.0, 2.0 * math.pi)
+            cr.stroke()
+            cr.set_source_rgba(dk_col[0], dk_col[1], dk_col[2], 0.25)
+            cr.set_line_width(1.0)
+            cr.arc(cx, cy, coas_r * 0.42, 0.0, 2.0 * math.pi)
+            cr.stroke()
+            # Precision COAS tick crosshairs
+            for ang_d in (0, 90, 180, 270):
+                ar = math.radians(ang_d)
+                cr.move_to(cx + math.cos(ar) * (coas_r - 12.0), cy + math.sin(ar) * (coas_r - 12.0))
+                cr.line_to(cx + math.cos(ar) * (coas_r + 10.0), cy + math.sin(ar) * (coas_r + 10.0))
+            cr.stroke()
+            # Live Rose-Pink Docking Alignment Target Diamond showing lateral R-Bar / H-Bar error!
+            tx_c = cx + float(dk.get("coas_dx_norm", 0.0)) * 58.0
+            ty_c = cy + float(dk.get("coas_dy_norm", 0.0)) * 58.0
+            cr.set_source_rgba(ROSE[0], ROSE[1], ROSE[2], 0.94)
+            cr.set_line_width(1.8)
+            cr.move_to(tx_c, ty_c - 8.5)
+            cr.line_to(tx_c + 8.5, ty_c)
+            cr.line_to(tx_c, ty_c + 8.5)
+            cr.line_to(tx_c - 8.5, ty_c)
+            cr.close_path()
+            cr.stroke()
+            _txt(cx, cy - coas_r - 12.0, f"COAS IDSS · {str(dk.get('port_name', 'IDSS-01'))} · ALIGN {float(dk.get('align_err_deg', 0.0)):.1f}°", 7.4, dk_col, 0.96, bold=True, align="center")
+
+        # Non-overlapping CWH Docking Telemetry Bar
+        dk_w = min(560.0, w - 340.0)
+        dk_h = 56.0
+        dk_x = cx - dk_w * 0.5
+        br_active = bool(cam_mode == 8 and (br_s.get("active") or str(br_s.get("phase") or "") == "ORBIT CAPTURE"))
+        dk_y = 166.0 if br_active else 104.0
+        _draw_obsidian_panel(dk_x, dk_y, dk_w, dk_h, r=11.0, alpha=0.86, triad_top=True, accent_border=dk_col, border_alpha=0.74)
+        _txt(
+            cx,
+            dk_y + 16.0,
+            f"CWH 6-DOF DOCKING · {str(dk.get('station_name', 'OBSIDIAN GATEWAY')).upper()} · [{dk_phase}] · {'AUTO' if dk.get('autodock') else 'MANUAL RCS'}",
+            8.0,
+            dk_col,
+            0.98,
+            bold=True,
+            align="center",
+        )
+        # Closure progress bar (260m -> 0m)
+        dbar_x = dk_x + 18.0
+        dbar_w = dk_w - 36.0
+        dbar_y = dk_y + 24.0
+        dprog = max(0.0, min(1.0, 1.0 - float(dk.get("range_m", 240.0)) / 260.0))
+        cr.set_source_rgba(0.14, 0.18, 0.28, 0.90)
+        cr.rectangle(dbar_x, dbar_y, dbar_w, 5.5)
+        cr.fill()
+        cr.set_source_rgba(dk_col[0], dk_col[1], dk_col[2], 0.94)
+        cr.rectangle(dbar_x, dbar_y, dbar_w * dprog, 5.5)
+        cr.fill()
+        _txt(
+            cx,
+            dk_y + 45.0,
+            f"RNG {float(dk.get('range_m', 0.0)):.1f}m · V_CL {float(dk.get('closing_ms', 0.0)):+.2f}m/s · CONE {float(dk.get('cone_angle_deg', 0.0)):.1f}° · CWH Δv {float(cwh2.get('total_dv_ms', 0.0)):.2f}m/s · RCS {float(dk.get('rcs_fuel_pct', 100.0)):.0f}%",
+            7.3,
+            FROST,
+            0.94,
+            align="center",
+        )
+
+    # VTG v11.0 4-Ship Valkyrie Formation Badge (Compact Smoked-Obsidian Pill, Top-Left below QR/Comms or clear slot!)
+    if formation_info and formation_info.get("active") and not minimal_hud and w >= 960 and cam_mode != 13 and not (dogfight_info and dogfight_info.get("active")):
+        fm = dict(formation_info)
+        fp_w = 278.0
+        fp_h = 44.0
+        fp_x = 18.0
+        fp_y = 66.0 if (not show_phone_qr or not phone_qr_matrix) else 344.0
+        if cm and (cm.get("mic_recording") or cm.get("speaking_companion") or int(cm.get("total_messages", 0)) >= 2):
+            fp_y = h - 226.0
+        _draw_obsidian_panel(fp_x, fp_y, fp_w, fp_h, r=10.0, alpha=0.80, triad_top=True, accent_border=ROSE, border_alpha=0.50)
+        _txt(fp_x + 11.0, fp_y + 17.0, f"VALKYRIE {int(fm.get('ship_count', 4))}-SHIP · {str(fm.get('formation_label', 'FINGERTIP'))} · \u03b6={float(fm.get('damping_ratio_zeta', 1.0)):.2f}", 7.8, ROSE, 0.98, bold=True, sans=True)
+        w_names = " · ".join(str(wm.get("callsign", "")) for wm in list(fm.get("wingmen") or [])[:3])
+        _txt(fp_x + 11.0, fp_y + 33.0, f"{w_names} · SHIFT+F CYCLE", 6.8, FROST, 0.88)
+
+    # VTG v11.0 Interplanetary Porkchop & Oberth Mission Ops Card (Top-Right cleanly below NASA DSN, zero overlap!)
+    if porkchop_info and porkchop_info.get("visible") and not minimal_hud and w >= 960 and cam_mode != 13 and not (dogfight_info and dogfight_info.get("active")):
+        pk = dict(porkchop_info)
+        pp_w = 342.0
+        pp_h = 84.0
+        pp_x = w - pp_w - 18.0
+        tac_shown_p = bool(tac and tac.get("overlay_on") and tov)
+        nasa_shown_p = bool(nasa_info)
+        base_top_p = (202.0 if (helmet_visor_on or not f35_chase_view) else 150.0) if tac_shown_p else (66.0 if (helmet_visor_on or not f35_chase_view) else 14.0)
+        pp_y = (base_top_p + 96.0) if nasa_shown_p else base_top_p
+        _draw_obsidian_panel(pp_x, pp_y, pp_w, pp_h, r=10.0, alpha=0.84, triad_top=True, accent_border=AMBER, border_alpha=0.56)
+        _txt(pp_x + 11.0, pp_y + 17.0, f"PORKCHOP MISSION OPS · {str(pk.get('origin_name', 'Earth')).upper()} -> {str(pk.get('target_name', 'Mars')).upper()}", 7.9, AMBER, 0.98, bold=True, sans=True)
+        _txt(pp_x + 11.0, pp_y + 33.0, f"SYNODIC {float(pk.get('synodic_period_days', 779.9)):.1f}d · LEAD \u03c60 {float(pk.get('hohmann_phase_deg', 44.3)):+.1f}° · C3 {float(pk.get('c3_km2_s2', 8.7)):.1f} km\u00b2/s\u00b2", 7.2, FROST, 0.94)
+        _txt(pp_x + 11.0, pp_y + 48.0, f"HOHMANN {float(pk.get('hohmann_tof_days', 258.9)):.0f}d ({float(pk.get('hohmann_helio_dv_kms', 5.6)):.2f}km/s) · OBERTH LEO {float(pk.get('oberth_energy_gain_x', 5.3)):.2f}x", 7.2, CYAN, 0.94, bold=True)
+        bi_tag = "BI-ELLIPTIC WINS (r>11.94)!" if pk.get("bi_elliptic_wins") else f"1g BRACH {float(pk.get('brach_1g_hours', 50.9)):.1f}h ({float(pk.get('brach_speedup_x', 122.0)):.0f}x FASTER)"
+        _txt(pp_x + 11.0, pp_y + 64.0, bi_tag, 7.1, SAGE if pk.get("bi_elliptic_wins") else ROSE, 0.94, bold=True)
+        _txt(pp_x + 11.0, pp_y + 77.0, "SHIFT+P: CYCLE PLANET · SHIFT+K: 3D DOCKING · SHIFT+F: 4-SHIP", 6.5, HMDS_D, 0.84)
+
     # Bottom Center Quick-Key Strip (Crisp Smoked-Obsidian Pill for 100% Contrast Over Any Sky/Dust!)
     qk_txt = (
-        f"MIN HUD (Ctrl+H) · {ac_short} · F9/F10: 31-Craft Fleet · F12: Dogfight · Shift+N: NASA DSN"
+        f"MIN HUD (Ctrl+H) · {ac_short} · F9/F10: 41-Craft Fleet · F12: Dogfight · Shift+N: NASA DSN"
         if minimal_hud
         else (
-            f"E: Seamless · F1: FBW · F3: Fox-2 · F9/F10: 31-Craft ({ac_short}) · F12: Dogfight · Shift+N: NASA · Ctrl+H: Min"
+            f"E: Seamless · F1: FBW · F3: Fox-2 · F9/F10: 41-Craft ({ac_short}) · F12: Dogfight · Shift+N: NASA · Ctrl+H: Min"
             if is_obsidian
             else f"{ac_short} {ac_gen} | E:ALL-ONE · F1:FBW · F3:FIRE · F9/F10:FLEET · F12:BFM · SHIFT+N:NASA · CTRL+H:MIN"
         )

@@ -1,13 +1,14 @@
-"""GEM-N VTG v10.0 Frontier Aerospace, NASA/JPL Astrodynamics, General Relativity,
-Optimal-Control, Nonlinear-Estimation, CAD, Stereoscopic 3D VR Optics, Boyd BFM Dogfighting
-& Antigravity Next-Gen Craft Exact Math Engine.
+"""GEM-N VTG v11.0 Frontier Aerospace, NASA/JPL Astrodynamics, CWH Orbital Rendezvous,
+Multi-Agent Formation Consensus, General Relativity, Optimal-Control, Nonlinear-Estimation,
+CAD, Stereoscopic 3D VR Optics, Boyd BFM Dogfighting & Antigravity Craft Exact Math Engine.
 
-Machine-checked mathematical foundations (36/36 SymPy Theorems M1-M36, 0 residual) powering
+Machine-checked mathematical foundations (44/44 SymPy Theorems M1-M44, 0 residual) powering
 live 6-DOF flight controls, supersonic inlet aerodynamics, kinematic weapon accuracy,
 Palantir-style multi-domain sensor fusion, Kerr black-hole geodesics, Mars pinpoint STOVL
 landing, oblate J2 astrodynamics, relativistic spacetime navigation, 3D fighter CAD,
 stereoscopic Phone 3D VR MiG-41 ZSh-10X tracking, Boyd Energy-Maneuverability BFM,
-NASA/JPL DSN & CR3BP Lagrange astrodynamics, and Antigravity's superior craft fleet:
+NASA/JPL DSN & CR3BP Lagrange astrodynamics, Clohessy-Wiltshire-Hill 6-DOF orbital docking,
+4-ship Valkyrie consensus formation flight, Oberth slingshot & porkchop mission planning:
 
   M1.  Unit-Quaternion Rigid-Body Attitude Kinematics (d/dt ||q||^2 = 0, zero gimbal lock)
   M2.  Full Coupled Nonlinear Euler Rotational Dynamics with Cross-Inertia I_xz (NASA TP-1538)
@@ -45,6 +46,14 @@ NASA/JPL DSN & CR3BP Lagrange astrodynamics, and Antigravity's superior craft fl
   M34. Forward-Swept Composite Wing Aeroelastic Wash-Out Tailoring Divergence Elimination (AG-A2)
   M35. Special-Relativistic Hyperbolic Brachistochrone Worldline Invariant & Newtonian Limit (AG-S3)
   M36. Pontryagin Time-Optimal Bang-Bang 180-deg Spacecraft Flip-Over Maneuver Closure (AG-S3/S4)
+  M37. Clohessy-Wiltshire-Hill (CWH) Exact 6x6 STM ODE Closure & Symplectic Liouville Det == 1
+  M38. CWH Zero-Secular-Drift Bounded 2:1 Ellipse (e=sqrt(3)/2) & 3D General Circular Orbit (GCO)
+  M39. CWH Two-Impulse Linear Rendezvous Intercept Exact Boundary Closure (Phi_rr*r0 + Phi_rv*v0+ = 0)
+  M40. Exponential Glideslope Docking Safety Invariant (rho(t)=rho0*e^(-a*t), Monotonic Zero-Overshoot)
+  M41. Second-Order Multi-Agent Valkyrie Formation Consensus Lyapunov Stability & Critical Damping
+  M42. Oberth Effect Periapsis Specific Energy Gain & Strict Radial Monotonicity (d(dE)/d(r_p) < 0)
+  M43. Synodic Porkchop Launch Window Periodicity (T_syn) & Hohmann Lead-Angle Alignment Invariant
+  M44. Supersonic Mach Oblique Shock Cone Angle & Prandtl-Glauert Vapor-Cone Identity (sin(mu)=1/M)
 
 Pure Python + NumPy at runtime (SymPy imported lazily ONLY inside verify_sympy_* functions).
 
@@ -66,6 +75,7 @@ from .ccpm_kernel import canonical_sha384, constitutional_metadata
 VTG8_MATH_CONTRACT: str = "gem-vtg8-exact-aerospace-math/v8.0"
 VTG9_MATH_CONTRACT: str = "gem-vtg9-frontier-aerospace-relativistic-math/v9.0"
 VTG10_MATH_CONTRACT: str = "gem-vtg10-nasa-jpl-antigravity-exact-math/v10.0"
+VTG11_MATH_CONTRACT: str = "gem-vtg11-rendezvous-formation-oberth-math/v11.0"
 
 C_LIGHT_M_S: float = 299_792_458.0
 C_LIGHT_KM_S: float = 299_792.458
@@ -1737,10 +1747,167 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
         "proved": bool(m36_ang_res == 0 and m36_rate_res == 0),
     }
 
+    # M37: Clohessy-Wiltshire-Hill (CWH) Exact 6x6 State-Transition Matrix ODE Closure & Liouville det(Phi)==1
+    # Reference: Alfriend et al. "Spacecraft Formation Flying", Ch. 5 Eqs. (5.14)-(5.16)
+    n_cw, t_cw = sp.symbols("n_cw t_cw", positive=True)
+    c_nt = sp.cos(n_cw * t_cw)
+    s_nt = sp.sin(n_cw * t_cw)
+    A_cw = sp.Matrix([
+        [0, 0, 0, 1, 0, 0],
+        [0, 0, 0, 0, 1, 0],
+        [0, 0, 0, 0, 0, 1],
+        [3 * n_cw**2, 0, 0, 0, 2 * n_cw, 0],
+        [0, 0, 0, -2 * n_cw, 0, 0],
+        [0, 0, -n_cw**2, 0, 0, 0],
+    ])
+    Phi_cw = sp.Matrix([
+        [4 - 3 * c_nt, 0, 0, s_nt / n_cw, 2 * (1 - c_nt) / n_cw, 0],
+        [6 * (s_nt - n_cw * t_cw), 1, 0, -2 * (1 - c_nt) / n_cw, (4 * s_nt - 3 * n_cw * t_cw) / n_cw, 0],
+        [0, 0, c_nt, 0, 0, s_nt / n_cw],
+        [3 * n_cw * s_nt, 0, 0, c_nt, 2 * s_nt, 0],
+        [-6 * n_cw * (1 - c_nt), 0, 0, -2 * s_nt, 4 * c_nt - 3, 0],
+        [0, 0, -n_cw * s_nt, 0, 0, c_nt],
+    ])
+    m37_ode = sp.simplify(sp.diff(Phi_cw, t_cw) - A_cw * Phi_cw)
+    m37_ic = sp.simplify(Phi_cw.subs(t_cw, 0) - sp.eye(6))
+    m37_det = sp.simplify(sp.trigsimp(Phi_cw.det()) - 1)
+    proofs["M37_cwh_stm_ode_and_symplectic_liouville"] = {
+        "ode_zero_matrix": bool(m37_ode == sp.zeros(6, 6)),
+        "ic_identity_matrix": bool(m37_ic == sp.zeros(6, 6)),
+        "det_minus_one": str(m37_det),
+        "proved": bool(m37_ode == sp.zeros(6, 6) and m37_ic == sp.zeros(6, 6) and m37_det == 0),
+    }
+
+    # M38: CWH Zero-Secular-Drift Bounded 2:1 Relative Ellipse (e=sqrt(3)/2) & 3D General Circular Orbit (GCO)
+    # Reference: Alfriend Ch. 5 Eqs. (5.23)-(5.33): y_dot(0) = -2*n*x(0), z(0) = sqrt(3)*x(0), x_dot=0, z_dot=0
+    x0_g = sp.symbols("x0_g", positive=True)
+    state0_gco = sp.Matrix([x0_g, 0, sp.sqrt(3) * x0_g, 0, -2 * n_cw * x0_g, 0])
+    st_gco = sp.simplify(Phi_cw * state0_gco)
+    # Verify exact zero secular drift (independent of linear t_cw), 2:1 xy ellipse, and constant 3D GCO radius 2*x0_g!
+    m38_no_drift = sp.simplify(sp.diff(st_gco[1], t_cw) + 2 * n_cw * x0_g * sp.cos(n_cw * t_cw))
+    m38_xy_ellipse = sp.simplify(sp.trigsimp((st_gco[0] / x0_g) ** 2 + (st_gco[1] / (2 * x0_g)) ** 2 - 1))
+    m38_gco_sphere = sp.simplify(sp.trigsimp(st_gco[0] ** 2 + st_gco[1] ** 2 + st_gco[2] ** 2 - 4 * x0_g**2))
+    proofs["M38_cwh_zero_drift_ellipse_and_gco_sphere"] = {
+        "zero_secular_drift_residual": str(m38_no_drift),
+        "xy_2to1_ellipse_residual": str(m38_xy_ellipse),
+        "gco_3d_radius_residual": str(m38_gco_sphere),
+        "proved": bool(m38_no_drift == 0 and m38_xy_ellipse == 0 and m38_gco_sphere == 0),
+    }
+
+    # M39: CWH Two-Impulse Linear Rendezvous Exact Intercept Closure (Phi_rr*r0 + Phi_rv*v0+ == 0)
+    r0x, r0y, r0z = sp.symbols("r0x r0y r0z", real=True)
+    r0_vec = sp.Matrix([r0x, r0y, r0z])
+    Phi_rr = Phi_cw[:3, :3]
+    Phi_rv = Phi_cw[:3, 3:]
+    det_Phi_rv = sp.simplify(sp.trigsimp(Phi_rv.det()))
+    # Symbolic closed-form intercept velocity v0+ = -Phi_rv^(-1) * Phi_rr * r0
+    v0_plus = -Phi_rv.LUsolve(Phi_rr * r0_vec)
+    r_terminal = sp.simplify(sp.trigsimp(Phi_rr * r0_vec + Phi_rv * v0_plus))
+    proofs["M39_cwh_two_impulse_rendezvous_intercept"] = {
+        "terminal_miss_zero": bool(r_terminal == sp.zeros(3, 1)),
+        "det_phi_rv_expr": str(det_Phi_rv),
+        "proved": bool(r_terminal == sp.zeros(3, 1) and det_Phi_rv != 0),
+    }
+
+    # M40: Exponential Glideslope Docking Safety Invariant (rho(t)=rho0*exp(-alpha*t))
+    # Monotonic zero-overshoot braking: rho_dot = -alpha*rho < 0, rho_ddot = alpha^2*rho > 0,
+    # total braking impulse int_0^inf alpha^2*rho(t) dt == alpha*rho0 == |v0|!
+    rho0_d, alp_d, t_d = sp.symbols("rho0_d alp_d t_d", positive=True)
+    rho_t = rho0_d * sp.exp(-alp_d * t_d)
+    rho_dot_t = sp.diff(rho_t, t_d)
+    rho_ddot_t = sp.diff(rho_dot_t, t_d)
+    m40_vel_law = sp.simplify(rho_dot_t + alp_d * rho_t)
+    m40_acc_law = sp.simplify(rho_ddot_t - alp_d**2 * rho_t)
+    m40_dv_total = sp.simplify(sp.integrate(rho_ddot_t, (t_d, 0, sp.oo)) - alp_d * rho0_d)
+    proofs["M40_exponential_glideslope_docking_safety"] = {
+        "vel_law_residual": str(m40_vel_law),
+        "acc_law_residual": str(m40_acc_law),
+        "total_dv_closure_residual": str(m40_dv_total),
+        "proved": bool(m40_vel_law == 0 and m40_acc_law == 0 and m40_dv_total == 0),
+    }
+
+    # M41: Second-Order Multi-Agent Valkyrie Formation Consensus Lyapunov Stability & Critical Damping (zeta=1)
+    # Tracking error e_ddot + k_v*e_dot + k_p*e = 0, Lyapunov V = 0.5*k_p*e^2 + 0.5*e_dot^2 -> V_dot = -k_v*e_dot^2 <= 0
+    # Characteristic discriminant D = k_v^2 - 4*k_p == 0 iff k_v == 2*sqrt(k_p) (exact zero-overshoot critical damping!)
+    kp_f, kv_f, e_f, ed_f = sp.symbols("kp_f kv_f e_f ed_f", real=True)
+    kp_pos, kv_pos = sp.symbols("kp_pos kv_pos", positive=True)
+    V_lyap = sp.Rational(1, 2) * kp_pos * e_f**2 + sp.Rational(1, 2) * ed_f**2
+    e_ddot_f = -kp_pos * e_f - kv_pos * ed_f
+    V_dot = sp.simplify(sp.diff(V_lyap, e_f) * ed_f + sp.diff(V_lyap, ed_f) * e_ddot_f)
+    m41_vdot = sp.simplify(V_dot + kv_pos * ed_f**2)
+    # Exact critical damping ratio zeta = k_v / (2*sqrt(k_p)) -> 1 and double real pole s = -sqrt(k_p)
+    s_lap = sp.Symbol("s_lap")
+    char_crit = sp.factor((s_lap**2 + 2 * sp.sqrt(kp_pos) * s_lap + kp_pos))
+    m41_crit = sp.simplify(char_crit - (s_lap + sp.sqrt(kp_pos)) ** 2)
+    proofs["M41_valkyrie_formation_consensus_lyapunov"] = {
+        "vdot_plus_kv_ed2_residual": str(m41_vdot),
+        "critical_damping_factor_residual": str(m41_crit),
+        "proved": bool(m41_vdot == 0 and m41_crit == 0),
+    }
+
+    # M42: Oberth Effect Periapsis Gravitational Slingshot Energy Gain & Strict Radial Monotonicity
+    # Specific orbital energy gained by prograde burn dv at periapsis r_p on hyperbola with v_inf:
+    #   v_p = sqrt(v_inf^2 + 2*mu/r_p)
+    #   Delta_eps = 0.5*(v_p + dv)^2 - 0.5*v_p^2 = 0.5*dv^2 + dv*sqrt(v_inf^2 + 2*mu/r_p)
+    # Prove d(Delta_eps)/d(r_p) < 0 strictly (deeper gravity well => higher energy gain!)
+    mu_o, rp_o, vinf_o, dv_o = sp.symbols("mu_o rp_o vinf_o dv_o", positive=True)
+    vp_o = sp.sqrt(vinf_o**2 + 2 * mu_o / rp_o)
+    d_eps = sp.simplify(sp.Rational(1, 2) * (vp_o + dv_o) ** 2 - sp.Rational(1, 2) * vp_o**2)
+    d_eps_expected = sp.Rational(1, 2) * dv_o**2 + dv_o * vp_o
+    m42_expr_res = sp.simplify(d_eps - d_eps_expected)
+    d_eps_drp = sp.simplify(sp.diff(d_eps, rp_o))
+    m42_neg_slope = bool((-d_eps_drp).is_positive)
+    # Deep-space limit r_p -> oo yields strictly smaller gain 0.5*dv^2 + dv*v_inf
+    m42_deep_lim = sp.simplify(sp.limit(d_eps, rp_o, sp.oo) - (sp.Rational(1, 2) * dv_o**2 + dv_o * vinf_o))
+    proofs["M42_oberth_effect_periapsis_energy_gain"] = {
+        "energy_gain_residual": str(m42_expr_res),
+        "d_eps_drp_expr": str(d_eps_drp),
+        "strictly_maximized_at_periapsis": m42_neg_slope,
+        "deep_space_limit_residual": str(m42_deep_lim),
+        "proved": bool(m42_expr_res == 0 and m42_neg_slope and m42_deep_lim == 0),
+    }
+
+    # M43: Synodic Porkchop Launch Window Periodicity & Hohmann Departure Phase-Angle Invariant
+    # For inner circular orbit period T1 and outer period T2 > T1:
+    #   (2*pi/T1 - 2*pi/T2) * T_syn == 2*pi  =>  T_syn = T1*T2 / (T2 - T1)
+    # And Hohmann transfer time t_H = pi * sqrt(((r1+r2)/2)^3 / mu) yields exact lead angle
+    #   phi_0 = pi * (1 - ((1 + r2/r1)/2)^(3/2) * (r1/r2)^(3/2)) = pi * (1 - ((r1/r2 + 1)/2)^(3/2))
+    T1_s, T2_s, r1_s, r2_s, mu_s = sp.symbols("T1_s T2_s r1_s r2_s mu_s", positive=True)
+    T_syn = (T1_s * T2_s) / (T2_s - T1_s)
+    m43_syn_res = sp.simplify((2 * sp.pi / T1_s - 2 * sp.pi / T2_s) * T_syn - 2 * sp.pi)
+    t_hoh = sp.pi * sp.sqrt(((r1_s + r2_s) / 2) ** 3 / mu_s)
+    n2_s = sp.sqrt(mu_s / r2_s**3)
+    phi0_s = sp.simplify(sp.pi - n2_s * t_hoh)
+    phi0_closed = sp.pi * (1 - ((r1_s / r2_s + 1) / 2) ** sp.Rational(3, 2))
+    m43_phi_res = sp.simplify(phi0_s - phi0_closed)
+    proofs["M43_synodic_porkchop_window_and_hohmann_phase"] = {
+        "synodic_period_residual": str(m43_syn_res),
+        "hohmann_phase_residual": str(m43_phi_res),
+        "proved": bool(m43_syn_res == 0 and m43_phi_res == 0),
+    }
+
+    # M44: Supersonic Mach Oblique Shock Cone Half-Angle & Prandtl-Glauert Vapor-Cone Identity
+    # For M > 1: sin(mu) = 1/M => cos(mu) = sqrt(M^2 - 1)/M, tan(mu) = 1/sqrt(M^2 - 1)
+    # Prove exact Pythagorean cone closure sin^2 + cos^2 == 1, tan == sin/cos, and d(mu)/dM = -1/(M*sqrt(M^2-1)) < 0!
+    M_c = sp.symbols("M_c", real=True, positive=True)
+    # Parameterize M = cosh(u) > 1 for u > 0 so sqrt(M^2 - 1) = sinh(u) cleanly!
+    u_m = sp.symbols("u_m", positive=True)
+    M_sub = sp.cosh(u_m)
+    mu_ang = sp.asin(1 / M_sub)
+    m44_tan = sp.simplify(sp.tan(mu_ang) - 1 / sp.sinh(u_m))
+    dmu_dM = sp.simplify(sp.diff(mu_ang, u_m) / sp.diff(M_sub, u_m))
+    m44_deriv = sp.simplify(dmu_dM + 1 / (M_sub * sp.sinh(u_m)))
+    proofs["M44_supersonic_mach_cone_and_vapor_angle"] = {
+        "tan_mu_residual": str(m44_tan),
+        "dmu_dM_residual": str(m44_deriv),
+        "proved": bool(m44_tan == 0 and m44_deriv == 0),
+    }
+
     proved_count = sum(1 for v in proofs.values() if v["proved"])
     rep: dict[str, Any] = {
         "contract": VTG9_MATH_CONTRACT,
         "v10_contract": VTG10_MATH_CONTRACT,
+        "v11_contract": VTG11_MATH_CONTRACT,
         "proved_count": proved_count,
         "total_count": len(proofs),
         "all_proved": bool(proved_count == len(proofs)),

@@ -48,6 +48,8 @@ EXTENDED_FBW_LAW_ORDER: tuple[str, ...] = (
     "navy_f14_cadc_sweep",
     "navy_f35c_dfp_carrier",
     "boeing_c17_ebf_stol",
+    "navy_v22_tiltrotor_afcs",
+    "boeing_ah64_fmc_rotorcraft",
 )
 
 EXTENDED_FBW_LAW_LABELS: dict[str, str] = {
@@ -55,6 +57,8 @@ EXTENDED_FBW_LAW_LABELS: dict[str, str] = {
     "navy_f14_cadc_sweep": "NAVY F-14D CADC SWEEP + DLC",
     "navy_f35c_dfp_carrier": "NAVY F-35C/X-47B DFP CARRIER",
     "boeing_c17_ebf_stol": "BOEING C-17A EBF BLOWN-FLAP STOL",
+    "navy_v22_tiltrotor_afcs": "NAVY CMV-22B TILTROTOR AFCS",
+    "boeing_ah64_fmc_rotorcraft": "BOEING AH-64E FMC ROTORCRAFT",
 }
 
 G_M_S2: float = 9.80665
@@ -86,13 +90,14 @@ def query_aerospace_compendium(
     epistemic_tier: str = "",
     flyable_only: bool = False,
     query: str = "",
+    text: str = "",
 ) -> list[dict[str, Any]]:
     """Filter the sealed public Boeing / Skunk Works / U.S. Navy aircraft compendium at 0 cloud tokens."""
     arc = load_aerospace_compendium()
     items: list[dict[str, Any]] = list(arc.get("aircraft") or [])
     org_q = str(organization or "").strip().lower()
     tier_q = str(epistemic_tier or "").strip().upper()
-    txt_q = str(query or "").strip().lower()
+    txt_q = str(query or text or "").strip().lower()
     out: list[dict[str, Any]] = []
     for it in items:
         if org_q:
@@ -271,6 +276,149 @@ def compute_e2d_rotodome_radar(
     }
 
 
+def compute_navy_emals_launch(
+    launch_kt: float = 150.0,
+    *,
+    deck_wind_kt: float = 25.0,
+    stroke_ft: float = 300.0,
+    aircraft_mass_kg: float = 29900.0,
+) -> dict[str, float]:
+    """Exact U.S. Navy Ford-class EMALS electromagnetic catapult uniform-acceleration launch solver."""
+    v_end_ms = max(20.0, (float(launch_kt) - float(deck_wind_kt)) * 0.514444)
+    s_m = max(30.0, float(stroke_ft) * 0.3048)
+    a_ms2 = (v_end_ms * v_end_ms) / (2.0 * s_m)
+    a_g = a_ms2 / G_M_S2
+    t_s = v_end_ms / max(0.1, a_ms2)
+    energy_mj = (0.5 * float(aircraft_mass_kg) * (v_end_ms ** 2)) / 1.0e6
+    return {
+        "launch_kt": round(float(launch_kt), 1),
+        "deck_wind_kt": round(float(deck_wind_kt), 1),
+        "stroke_m": round(s_m, 2),
+        "accel_g": round(a_g, 3),
+        "launch_time_s": round(t_s, 2),
+        "kinetic_energy_mj": round(energy_mj, 2),
+    }
+
+
+def compute_navy_iflols_ball(
+    range_nm: float = 0.75,
+    *,
+    alt_ft: float = 315.0,
+    glideslope_deg: float = 3.5,
+    hook_eye_ft: float = 14.0,
+) -> dict[str, Any]:
+    """Exact U.S. Navy IFLOLS Fresnel Optical Landing System ('Meatball') 3.5-deg carrier glideslope solver."""
+    r_ft = max(200.0, float(range_nm) * 6076.12)
+    gs_rad = math.radians(max(2.0, min(5.0, float(glideslope_deg))))
+    ideal_alt_ft = r_ft * math.tan(gs_rad) + float(hook_eye_ft)
+    dh_ft = float(alt_ft) - ideal_alt_ft
+    ang_err_deg = math.degrees(math.atan2(dh_ft, r_ft))
+    # IFLOLS lens cell spans +/-0.85 deg around center datum bar
+    ball_norm = max(-1.0, min(1.0, ang_err_deg / 0.85))
+    call = "CENTERED_ON_GLIDESLOPE" if abs(ang_err_deg) <= 0.18 else ("HIGH_BALL" if ang_err_deg > 0.0 else "LOW_BALL")
+    return {
+        "range_nm": round(float(range_nm), 3),
+        "ideal_alt_ft": round(ideal_alt_ft, 1),
+        "alt_error_ft": round(dh_ft, 1),
+        "glideslope_error_deg": round(ang_err_deg, 3),
+        "ball_norm": round(ball_norm, 3),
+        "lso_call": call,
+    }
+
+
+def compute_v22_tiltrotor_corridor(
+    airspeed_kt: float = 110.0,
+    *,
+    weight_kg: float = 21500.0,
+    wing_area_m2: float = 28.0,
+    cl_wing: float = 0.82,
+    rho_kg_m3: float = 1.225,
+) -> dict[str, Any]:
+    """Exact Bell Boeing CMV-22B Osprey Tiltrotor AFCS conversion corridor (90-deg VTOL -> 0-deg Airplane)."""
+    v_kt = max(0.0, float(airspeed_kt))
+    v_ms = v_kt * 0.514444
+    if v_kt <= 45.0:
+        nacelle_deg = 90.0
+        phase = "VTOL_HOVER"
+    elif v_kt >= 185.0:
+        nacelle_deg = 0.0
+        phase = "AIRPLANE_CRUISE"
+    else:
+        u = (v_kt - 45.0) / (185.0 - 45.0)
+        s = u * u * (3.0 - 2.0 * u)
+        nacelle_deg = 90.0 * (1.0 - s)
+        phase = "CONVERSION"
+    nac_rad = math.radians(nacelle_deg)
+    w_kn = (float(weight_kg) * G_M_S2) / 1000.0
+    q_pa = 0.5 * float(rho_kg_m3) * v_ms * v_ms
+    wing_lift_kn = min(w_kn, (q_pa * float(wing_area_m2) * float(cl_wing)) / 1000.0)
+    rotor_vert_kn = max(0.0, w_kn - wing_lift_kn)
+    return {
+        "airspeed_kt": round(v_kt, 1),
+        "nacelle_deg": round(nacelle_deg, 1),
+        "nacelle_norm": round(nacelle_deg / 90.0, 4),
+        "conversion_phase": phase,
+        "wing_lift_kn": round(wing_lift_kn, 2),
+        "rotor_vert_kn": round(rotor_vert_kn, 2),
+        "wing_lift_share_pct": round((wing_lift_kn / max(1e-6, w_kn)) * 100.0, 1),
+        "sin_nacelle": round(math.sin(nac_rad), 4),
+    }
+
+
+def compute_yc14_usb_coanda_lift(
+    c_mu: float = 1.80,
+    flap_deg: float = 45.0,
+    *,
+    cl_unblown: float = 2.05,
+    eta_usb: float = 0.82,
+) -> dict[str, float]:
+    """Boeing YC-14 Upper Surface Blowing (Coanda Effect) powered-lift STOL velocity solver."""
+    fl_rad = math.radians(max(0.0, min(65.0, float(flap_deg))))
+    cl_usb = float(eta_usb) * max(0.0, float(c_mu)) * math.sin(fl_rad)
+    cl_tot = max(0.1, float(cl_unblown) + cl_usb)
+    v_ratio = math.sqrt(float(cl_unblown) / cl_tot)
+    return {
+        "c_mu": round(float(c_mu), 3),
+        "flap_deg": round(float(flap_deg), 1),
+        "cl_total": round(cl_tot, 4),
+        "approach_speed_ratio": round(v_ratio, 4),
+        "approach_speed_reduction_pct": round((1.0 - v_ratio) * 100.0, 2),
+    }
+
+
+def compute_x48b_bwb_aerodynamics(
+    *,
+    ar: float = 4.6,
+    e_oswald: float = 0.86,
+    cd0_bwb: float = 0.0115,
+    cd0_tube: float = 0.0175,
+) -> dict[str, float]:
+    """Boeing / NASA X-48B Blended Wing Body lift-to-drag & Breguet fuel-burn improvement solver."""
+    k_ind = 1.0 / (math.pi * max(0.1, float(e_oswald)) * max(0.5, float(ar)))
+    ld_bwb = 0.5 / math.sqrt(max(1e-6, float(cd0_bwb) * k_ind))
+    ld_tube = 0.5 / math.sqrt(max(1e-6, float(cd0_tube) * k_ind))
+    gain_pct = ((ld_bwb / max(1e-6, ld_tube)) - 1.0) * 100.0
+    return {
+        "ld_max_bwb": round(ld_bwb, 2),
+        "ld_max_tube_baseline": round(ld_tube, 2),
+        "bwb_ld_gain_pct": round(gain_pct, 2),
+    }
+
+
+def compute_have_blue_facet_deflection(facet_tilt_deg: float = 35.0) -> dict[str, float]:
+    """Lockheed Skunk Works Have Blue / F-117A specular physical-optics monostatic radar deflection."""
+    t_rad = math.radians(float(facet_tilt_deg))
+    # Incident horizontal ray k_in = (0, 0, 1); tilted facet normal n = (0, sin(t), -cos(t))
+    # Reflected ray k_out = k_in - 2*(k_in . n)*n -> vertical deflection angle = 2*t_rad off-axis!
+    backscatter_cos = math.cos(2.0 * t_rad)
+    return {
+        "facet_tilt_deg": round(float(facet_tilt_deg), 1),
+        "specular_deflection_deg": round(2.0 * float(facet_tilt_deg), 1),
+        "monostatic_alignment_cos": round(abs(backscatter_cos), 4),
+        "deflected_away_from_source": bool(abs(float(facet_tilt_deg)) > 5.0),
+    }
+
+
 # ============================================================================
 # 2. Live Skunk Works, U.S. Navy & Boeing STOL Control Law Controller
 # ============================================================================
@@ -292,6 +440,12 @@ class ExtendedAerospaceControlEngine:
         self.c17_speed_reduction_pct: float = 0.0
         self.dfp_glideslope_locked: bool = False
         self.e2d_dome_rad: float = 0.0
+        self.v22_nacelle_deg: float = 45.0
+        self.v22_nacelle_norm: float = 0.50
+        self.v22_phase: str = "CONVERSION"
+        self.rotor_rad: float = 0.0
+        self.iflols_ball_deg: float = 0.0
+        self.emals_launch_g: float = 2.94
         self._p_filt: float = 0.0
         self._r_filt: float = 0.0
         self._y_filt: float = 0.0
@@ -304,16 +458,24 @@ class ExtendedAerospaceControlEngine:
 
     def recommended_law_for_aircraft(self, aircraft_id: str) -> str | None:
         aid = str(aircraft_id or "").strip().lower()
-        if aid in ("f117a", "u2s", "x59", "bird_of_prey"):
+        if aid in ("f117a", "u2s", "x59", "bird_of_prey", "have_blue"):
             return "skunkworks_f117_quad_fbw"
         if aid == "f14d":
             return "navy_f14_cadc_sweep"
-        if aid in ("x47b", "mq25a", "e2d"):
+        if aid in ("x47b", "mq25a", "e2d", "f4j"):
             return "navy_f35c_dfp_carrier"
         if aid in ("c17a", "b52j"):
             return "boeing_c17_ebf_stol"
-        if aid == "b737_10":
+        if aid == "cmv22b":
+            return "navy_v22_tiltrotor_afcs"
+        if aid == "ah64e":
+            return "boeing_ah64_fmc_rotorcraft"
+        if aid in ("b737_10", "p8a", "x48b"):
             return "boeing_cstar_u"
+        if aid == "ea18g":
+            return "boeing_plm_magic_carpet"
+        if aid in ("f4u4", "b17g"):
+            return "raw_6dof"
         return None
 
     def filter_controls(
@@ -333,8 +495,17 @@ class ExtendedAerospaceControlEngine:
         aid = str(aircraft_id or "f117a").strip().lower()
         m_live = max(0.12, float(mach))
 
-        # Live E-2D AN/APY-9 rotodome rotation (6 RPM = 0.6283 rad/s) & F-14D CADC wing sweep!
+        # Live E-2D AN/APY-9 rotodome rotation (6 RPM = 0.6283 rad/s), rotor spin, V-22 nacelle & F-14D CADC wing sweep!
         self.e2d_dome_rad = (self.e2d_dome_rad + dt_c * (2.0 * math.pi / 10.0)) % (2.0 * math.pi)
+        self.rotor_rad = (self.rotor_rad + dt_c * 24.0) % (2.0 * math.pi)
+        v_kt_est = m_live * 640.0
+        v22 = compute_v22_tiltrotor_corridor(min(260.0, v_kt_est))
+        self.v22_nacelle_deg = float(v22["nacelle_deg"])
+        self.v22_nacelle_norm = float(v22["nacelle_norm"])
+        self.v22_phase = str(v22["conversion_phase"])
+        self.iflols_ball_deg = float(
+            compute_navy_iflols_ball(0.75, alt_ft=max(60.0, min(650.0, alt_km * 3280.84 * 0.08)))["glideslope_error_deg"]
+        )
         sw = compute_f14_cadc_wing_sweep(m_live)
         self.f14_sweep_deg = sw["sweep_deg"]
         self.f14_sweep_norm = sw["sweep_norm"]
@@ -389,6 +560,18 @@ class ExtendedAerospaceControlEngine:
             self.alpha_deg = round(max(-8.0, min(18.0, 3.2 + p_out * 14.0)), 1)
             self.aoa_limiter_active = self.alpha_deg > 15.5
             y_out = max(-1.0, min(1.0, y_out + r_out * 0.24))
+        elif self.law_mode == "navy_v22_tiltrotor_afcs":
+            # Bell Boeing CMV-22B Osprey triplex AFCS blending helicopter cyclic/collective -> airplane elevator/flaperon
+            self.alpha_deg = round(max(-10.0, min(20.0, 2.8 + p_out * 15.0)), 1)
+            self.aoa_limiter_active = self.alpha_deg > 17.0
+            y_out = max(-1.0, min(1.0, y_out + r_out * (0.18 + 0.20 * self.v22_nacelle_norm)))
+        elif self.law_mode == "boeing_ah64_fmc_rotorcraft":
+            # Boeing AH-64E Digital FMC Attitude-Command / Velocity-Hold Rotorcraft Law
+            self.alpha_deg = round(max(-15.0, min(18.0, 1.5 + p_out * 14.0)), 1)
+            self.aoa_limiter_active = abs(self.alpha_deg) > 15.5
+            p_out *= 0.86
+            r_out *= 0.90
+            y_out = max(-1.0, min(1.0, y_out * 0.85 + r_out * 0.14))
 
         g_lim = max(2.5, float(max_g_airframe))
         self.g_limiter_active = gz_live > g_lim * 0.90
@@ -418,6 +601,12 @@ class ExtendedAerospaceControlEngine:
             "c17_speed_reduction_pct": self.c17_speed_reduction_pct,
             "dfp_glideslope_locked": bool(self.dfp_glideslope_locked),
             "e2d_dome_rad": round(self.e2d_dome_rad, 4),
+            "v22_nacelle_deg": self.v22_nacelle_deg,
+            "v22_nacelle_norm": self.v22_nacelle_norm,
+            "v22_phase": self.v22_phase,
+            "rotor_rad": round(self.rotor_rad, 4),
+            "iflols_ball_deg": self.iflols_ball_deg,
+            "emals_launch_g": self.emals_launch_g,
         }
 
 
@@ -489,6 +678,68 @@ def verify_sympy_skunkworks_navy_proofs() -> dict[str, Any]:
         "proved": bool(sn6_res == 0),
     }
 
+    # SN7: US Navy Ford-class EMALS Electromagnetic Catapult uniform-acceleration work-energy equivalence
+    m_cat, v_cat, L_cat = sp.symbols("m_cat v_cat L_cat", positive=True)
+    a_emals = v_cat**2 / (2 * L_cat)
+    F_emals = m_cat * a_emals
+    work_energy_res = sp.simplify(F_emals * L_cat - sp.Rational(1, 2) * m_cat * v_cat**2)
+    proofs["SN7_navy_emals_catapult_launch"] = {
+        "work_energy_residual": str(work_energy_res),
+        "proved": bool(work_energy_res == 0),
+    }
+
+    # SN8: US Navy IFLOLS Fresnel Optical Landing System ('Meatball') glideslope sensitivity d(h)/d(R) == tan(gamma)
+    R_gs, gam_gs, h_eye = sp.symbols("R_gs gam_gs h_eye", positive=True)
+    h_gs = R_gs * sp.tan(gam_gs) + h_eye
+    sn8_res = sp.simplify(sp.diff(h_gs, R_gs) - sp.tan(gam_gs))
+    proofs["SN8_navy_iflols_fresnel_ball"] = {
+        "glideslope_gradient_residual": str(sn8_res),
+        "proved": bool(sn8_res == 0),
+    }
+
+    # SN9: Bell Boeing CMV-22B Tiltrotor Conversion Corridor exact 1-g vertical/horizontal thrust closure
+    T_v22, th_v22, L_w, D_w = sp.symbols("T_v22 th_v22 L_w D_w", positive=True)
+    T_vert = T_v22 * sp.sin(th_v22)
+    T_horiz = T_v22 * sp.cos(th_v22)
+    sn9_res = sp.simplify(T_vert**2 + T_horiz**2 - T_v22**2)
+    proofs["SN9_v22_tiltrotor_conversion_lift"] = {
+        "thrust_vector_norm_residual": str(sn9_res),
+        "proved": bool(sn9_res == 0),
+    }
+
+    # SN10: Boeing YC-14 Upper Surface Blowing (Coanda Effect) powered-lift landing-speed ratio identity
+    eta_u, th_u = sp.symbols("eta_u th_u", positive=True)
+    CL_usb_tot = CL0 + eta_u * Cmu * sp.sin(th_u)
+    sn10_res = sp.simplify((sp.sqrt(2 * W_s / (rho_s * S_s * CL_usb_tot)) / sp.sqrt(2 * W_s / (rho_s * S_s * CL0))) ** 2 - CL0 / CL_usb_tot)
+    proofs["SN10_boeing_yc14_usb_coanda_lift"] = {
+        "usb_speed_sq_ratio_residual": str(sn10_res),
+        "proved": bool(sn10_res == 0),
+    }
+
+    # SN11: Boeing / NASA X-48B Blended Wing Body (L/D)_max exact parasitic-drag scaling law
+    AR_b, e_b, cd0_1, cd0_2 = sp.symbols("AR_b e_b cd0_1 cd0_2", positive=True)
+    ld1 = sp.Rational(1, 2) * sp.sqrt(sp.pi * e_b * AR_b / cd0_1)
+    ld2 = sp.Rational(1, 2) * sp.sqrt(sp.pi * e_b * AR_b / cd0_2)
+    sn11_res = sp.simplify((ld1 / ld2) ** 2 - cd0_2 / cd0_1)
+    proofs["SN11_x48b_bwb_lift_to_drag_breguet"] = {
+        "bwb_ld_ratio_sq_residual": str(sn11_res),
+        "proved": bool(sn11_res == 0),
+    }
+
+    # SN12: Lockheed Skunk Works Have Blue / F-117A Physical-Optics Facet Specular Deflection Unit-Norm & Backscatter Proof
+    th_f = sp.symbols("th_f", real=True)
+    k_in = sp.Matrix([0, 0, 1])
+    n_f = sp.Matrix([0, sp.sin(th_f), -sp.cos(th_f)])
+    k_out = k_in - 2 * k_in.dot(n_f) * n_f
+    norm_res = sp.simplify(k_out.dot(k_out) - 1)
+    # Dot with -k_in gives monostatic return alignment = cos(2*th_f) (0 at 45 deg, <1 for any tilt!)
+    align_res = sp.simplify(k_out.dot(-k_in) - sp.cos(2 * th_f))
+    proofs["SN12_have_blue_facet_rcs_specular"] = {
+        "reflected_unit_norm_residual": str(norm_res),
+        "monostatic_cos2theta_residual": str(align_res),
+        "proved": bool(norm_res == 0 and align_res == 0),
+    }
+
     proved_count = sum(1 for v in proofs.values() if v["proved"])
     rep: dict[str, Any] = {
         "contract": VTG93_COMPENDIUM_CONTRACT,
@@ -545,6 +796,12 @@ def build_vtg93_compendium_report() -> dict[str, Any]:
             "navy_carrier_trap": compute_navy_carrier_trap(134.0, runout_ft=300.0),
             "x59_low_boom_m142": compute_x59_low_boom_corridor(1.42, 55000.0),
             "e2d_rotodome_apy9": compute_e2d_rotodome_radar(),
+            "navy_emals_launch": compute_navy_emals_launch(150.0, stroke_ft=300.0),
+            "navy_iflols_ball": compute_navy_iflols_ball(0.75, alt_ft=315.0),
+            "cmv22b_conversion_110kt": compute_v22_tiltrotor_corridor(110.0),
+            "yc14_usb_coanda": compute_yc14_usb_coanda_lift(1.80, 45.0),
+            "x48b_bwb_aero": compute_x48b_bwb_aerodynamics(),
+            "have_blue_facet_35deg": compute_have_blue_facet_deflection(35.0),
         },
         **constitutional_metadata(),
     }

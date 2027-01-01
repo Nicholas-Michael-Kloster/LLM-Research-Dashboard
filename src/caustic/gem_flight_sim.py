@@ -83,6 +83,12 @@ from .gem_universe_f35_engine import (
 from .gem_aerospace_math import compute_multi_sensor_crlb_gdop, evaluate_lyapunov_flight_margin
 from .gem_dogfight_engine import AirToAirDogfightEngine
 from .gem_nasa_jpl_engine import NasaJplMissionEngine
+from .gem_rendezvous_formation_engine import (
+    InterplanetaryPorkchopDirector,
+    OrbitalDockingDirector,
+    ValkyrieFormationDirector,
+)
+from .gem_vtg_station_meshes import build_v11_mesh, is_v11_station_or_carrier_mesh
 from .gem_f35_hmds_hud import draw_f35_hmds_hud, draw_unified_cosmos_hud_strip
 from .gem_fleet_meshes import VERTEX_STRIDE_FLOATS, build_aircraft_mesh
 from .gem_lockheed_tactical_engine import (
@@ -3052,6 +3058,13 @@ class GemFlightSimulatorView:
         self._dogfight_snap: dict[str, Any] = self._dogfight.snapshot()
         self._nasa_jpl = NasaJplMissionEngine(initial_mission="jwst")
         self._nasa_jpl_snap: dict[str, Any] = self._nasa_jpl.snapshot()
+        self._docking = OrbitalDockingDirector(station_id="obsidian_gateway")
+        self._docking_snap: dict[str, Any] = self._docking.snapshot()
+        self._formation = ValkyrieFormationDirector(formation="fingertip")
+        self._formation_snap: dict[str, Any] = self._formation.snapshot()
+        self._porkchop = InterplanetaryPorkchopDirector(target_id="mars")
+        self._porkchop_snap: dict[str, Any] = self._porkchop.snapshot()
+        self._override_flagship_v5: bool = False
         self._minimal_hud: bool = bool(initial_minimal_hud)
         self._hud_style: str = str(initial_hud_style or "obsidian").strip().lower()
         if self._hud_style not in ("obsidian", "f35", "cern"):
@@ -3329,7 +3342,7 @@ class GemFlightSimulatorView:
         self._fleet_btn.set_can_focus(False)
         self._fleet_btn.get_style_context().add_class("gem-flt-chip")
         self._fleet_btn.get_style_context().add_class("gem-flt-chip-active")
-        self._fleet_btn.set_tooltip_text("Cycle Full 31-Aircraft Fleet: Gen 4++..7 Fighters, Boeing, Skunk Works & U.S. Navy Compendium (Keys: F9/F10)")
+        self._fleet_btn.set_tooltip_text("Cycle Full 41-Aircraft Fleet: Gen 4++..7 Fighters, Boeing, Skunk Works & U.S. Navy Compendium (Keys: F9/F10)")
         self._fleet_btn.connect("clicked", lambda *_: self.cycle_aircraft(1))
         bar.pack_end(self._fleet_btn, False, False, 2)
 
@@ -3635,7 +3648,7 @@ class GemFlightSimulatorView:
         self._fbw_btn.set_can_focus(False)
         self._fbw_btn.get_style_context().add_class("gem-flt-chip")
         self._fbw_btn.get_style_context().add_class("gem-flt-chip-active")
-        self._fbw_btn.set_tooltip_text("Cycle 13 6-DOF Fly-By-Wire Laws: Lockheed TP-1538, Antigravity, Boeing PFC (C*U / PLM / IFCS / C-17 EBF), Skunk Works Quad-FBW & U.S. Navy F-14D CADC / DFP (Key: F1 / /fbw)")
+        self._fbw_btn.set_tooltip_text("Cycle 15 6-DOF Fly-By-Wire Laws: Lockheed TP-1538, Antigravity, Boeing PFC/EBF/AH-64 FMC, Skunk Works Quad-FBW & U.S. Navy F-14D CADC / DFP / V-22 Tiltrotor AFCS (Key: F1 / /fbw)")
         self._fbw_btn.connect("clicked", lambda *_: self.cycle_fbw_law())
         subbar.pack_end(self._fbw_btn, False, False, 0)
 
@@ -5424,6 +5437,22 @@ class GemFlightSimulatorView:
                 self.toggle_minimal_hud(True if v_arg in ("on", "1", "true") else (False if v_arg in ("off", "0", "false") else None))
             elif act == "brach_launch":
                 self.engage_brachistochrone_leg(str(cmd.get("target") or "").strip() or None)
+            elif act == "dock_station":
+                self.engage_orbital_docking(str(cmd.get("target") or "").strip() or None)
+            elif act == "autodock_toggle":
+                self.toggle_autodock()
+            elif act == "undock_station":
+                self.undock_orbital_station()
+            elif act == "formation_set":
+                f_arg = str(cmd.get("formation") or "").strip()
+                if f_arg:
+                    self.set_valkyrie_formation(f_arg)
+                else:
+                    self.cycle_valkyrie_formation()
+            elif act == "porkchop_toggle":
+                self.toggle_porkchop_planner(str(cmd.get("target") or "").strip() or None)
+            elif act == "select_v5_carrier":
+                self.toggle_flagship_v5_carrier(True)
             elif act == "cycle_target":
                 self.cycle_tactical_target(1)
             elif act == "studio_toggle":
@@ -6089,6 +6118,16 @@ class GemFlightSimulatorView:
                 self.select_aircraft("ag_helios_s3", auto_helmet=False)
             elif act == "brach_launch":
                 self.engage_brachistochrone_leg(None)
+            elif act == "dock_station":
+                self.cycle_orbital_docking_station()
+            elif act == "autodock_toggle":
+                self.toggle_autodock()
+            elif act == "cycle_formation":
+                self.cycle_valkyrie_formation()
+            elif act == "porkchop_toggle":
+                self.cycle_porkchop_target()
+            elif act == "select_v5_carrier":
+                self.toggle_flagship_v5_carrier()
             elif act == "toggle_vr_sync":
                 self._vr_sync_enabled = not self._vr_sync_enabled
             elif act == "unified_toggle":
@@ -6212,6 +6251,97 @@ class GemFlightSimulatorView:
         self._gl_area.queue_render()
         self._invalidate_hud(full=True)
         return b_info
+
+    def engage_orbital_docking(self, target: str | None = None, *, autodock: bool = True) -> dict[str, Any]:
+        """Engage VTG v11.0 6-DOF Clohessy-Wiltshire-Hill (CWH) Orbital Rendezvous & 3D Station Docking."""
+        if self._cam_mode not in (SOLAR_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, 0, 2, 3):
+            self.set_mode("solar_flight")
+        snap = self._docking.engage(target, autodock=autodock)
+        self._docking_snap = snap
+        self._comms_hub.post_system_notice(
+            f"CWH 6-DOF DOCKING ENGAGED: {snap['station_name']} ({snap['port_name']}) · Range {snap['range_m']:.0f}m · "
+            f"Auto-Glideslope {'ON' if snap['autodock'] else 'MANUAL'} · Shift+G toggle, Alt+IJKL RCS."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return snap
+
+    def cycle_orbital_docking_station(self) -> dict[str, Any]:
+        snap = self._docking.cycle_station()
+        self._docking_snap = snap
+        self._comms_hub.post_system_notice(
+            f"CWH Orbital Docking Target: {snap['station_name']} ({snap['orbit_body']} · {snap['port_name']})."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return snap
+
+    def toggle_autodock(self) -> dict[str, Any]:
+        snap = self._docking.toggle_autodock()
+        self._docking_snap = snap
+        self._comms_hub.post_system_notice(
+            f"Exponential Glideslope Auto-Docking (M40): {'ENGAGED' if snap['autodock'] else 'MANUAL 6-DOF RCS'}."
+        )
+        self._invalidate_hud(full=True)
+        return snap
+
+    def undock_orbital_station(self) -> dict[str, Any]:
+        snap = self._docking.undock()
+        self._docking_snap = snap
+        self._comms_hub.post_system_notice(f"Orbital Docking Status: {snap['phase']}.")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return snap
+
+    def set_valkyrie_formation(self, formation: str) -> dict[str, Any]:
+        snap = self._formation.set_formation(formation)
+        self._formation_snap = snap
+        self._comms_hub.post_system_notice(
+            f"Valkyrie 4-Ship 3D Formation: {snap['formation_label']} ({snap['ship_count']} ships · zeta={snap['damping_ratio_zeta']:.2f} M41)."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return snap
+
+    def cycle_valkyrie_formation(self) -> dict[str, Any]:
+        snap = self._formation.cycle_formation()
+        self._formation_snap = snap
+        self._comms_hub.post_system_notice(
+            f"Valkyrie 4-Ship 3D Formation: {snap['formation_label']} ({snap['ship_count']} ships · Shift+F to cycle)."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return snap
+
+    def toggle_porkchop_planner(self, target_id: str | None = None) -> dict[str, Any]:
+        snap = self._porkchop.toggle(target_id)
+        self._porkchop_snap = snap
+        self._comms_hub.post_system_notice(
+            f"Interplanetary Porkchop & Oberth Planner: Earth -> {snap['target_name']} "
+            f"(Synodic {snap['synodic_period_days']:.1f}d · Oberth {snap['oberth_energy_gain_x']:.2f}x · 1g Brach {snap['brach_1g_hours']:.1f}h)."
+        )
+        self._invalidate_hud(full=True)
+        return snap
+
+    def cycle_porkchop_target(self) -> dict[str, Any]:
+        snap = self._porkchop.cycle_target()
+        self._porkchop_snap = snap
+        self._comms_hub.post_system_notice(
+            f"Porkchop Mission Target: Earth -> {snap['target_name']} (Hohmann {snap['hohmann_tof_days']:.0f}d vs 1g Brach {snap['brach_1g_hours']:.1f}h)."
+        )
+        self._invalidate_hud(full=True)
+        return snap
+
+    def toggle_flagship_v5_carrier(self, enable: bool | None = None) -> bool:
+        self._override_flagship_v5 = (not self._override_flagship_v5) if enable is None else bool(enable)
+        self._comms_hub.post_system_notice(
+            "Lead Craft: AG-V5 Valkyrie Sovereign (38.4m Obsidian BWB Hypersonic Orbital Carrier, idx=95)."
+            if self._override_flagship_v5
+            else f"Lead Craft restored to fleet catalog: {self._fleet_snap.get('name', 'F-35X')}."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._override_flagship_v5
 
     def _on_phone_client_change(self, count: int) -> None:
         if self._disposed:
@@ -6949,6 +7079,15 @@ class GemFlightSimulatorView:
             ),
             aircraft_id=self._fleet_dir.aircraft_id,
         )
+        # Step VTG v11.0 6-DOF CWH Orbital Docking & 4-Ship Valkyrie Formation Consensus
+        self._docking_snap = self._docking.step(dt)
+        self._formation_snap = self._formation.step(
+            dt,
+            lead_yaw=-0.20 + float(self._look_yaw) * 1.45,
+            lead_pitch=0.24 - float(self._c_state.pitch) * 0.34 + float(self._look_pitch) * 0.95,
+            lead_roll=-float(self._c_state.roll) * 0.62,
+            lead_throttle=max(0.35, float(self._c_state.throttle)),
+        )
         # Step VTG v8.2 Unified All-in-One Seamless Cosmos Orchestrator (auto boundary transitions + 4D Mars!)
         auto_cmd = self._unified.evaluate(
             dt,
@@ -7291,6 +7430,31 @@ class GemFlightSimulatorView:
         if kv == Gdk.KEY_N and bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
             self.cycle_nasa_mission(1)
             return True
+        if kv == Gdk.KEY_K and bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
+            self.cycle_orbital_docking_station()
+            return True
+        if kv == Gdk.KEY_G and bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
+            self.toggle_autodock()
+            return True
+        if kv == Gdk.KEY_F and bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
+            self.cycle_valkyrie_formation()
+            return True
+        if kv == Gdk.KEY_P and bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
+            self.cycle_porkchop_target()
+            return True
+        if self._docking.active and bool(ev.state & Gdk.ModifierType.MOD1_MASK):
+            if kv in (Gdk.KEY_i, Gdk.KEY_I):
+                self._docking_snap = self._docking.apply_rcs_pulse(dy_vbar=1.0)
+                return True
+            if kv in (Gdk.KEY_k, Gdk.KEY_K):
+                self._docking_snap = self._docking.apply_rcs_pulse(dy_vbar=-1.0)
+                return True
+            if kv in (Gdk.KEY_j, Gdk.KEY_J):
+                self._docking_snap = self._docking.apply_rcs_pulse(dz_hbar=-1.0)
+                return True
+            if kv in (Gdk.KEY_l, Gdk.KEY_L):
+                self._docking_snap = self._docking.apply_rcs_pulse(dz_hbar=1.0)
+                return True
         return False
 
     def _on_key_release(self, _w: Any, ev: Any) -> bool:
@@ -7910,7 +8074,7 @@ class GemFlightSimulatorView:
         cached = self._gl_fleet_gpu.get(aircraft_id)
         if cached is not None:
             return cached
-        mesh = build_aircraft_mesh(aircraft_id)
+        mesh = build_v11_mesh(aircraft_id) if is_v11_station_or_carrier_mesh(aircraft_id) else build_aircraft_mesh(aircraft_id)
         stride = VERTEX_STRIDE_FLOATS * 4
         out: dict[str, Any] = {}
         for key, arr_key in (("solid", "solid_verts"), ("glass", "glass_verts"), ("plume", "plume_verts")):
@@ -7976,11 +8140,11 @@ class GemFlightSimulatorView:
             return
 
         s = self._c_state
-        aid = self._fleet_dir.aircraft_id
+        aid = "ag_valkyrie_v5" if self._override_flagship_v5 else self._fleet_dir.aircraft_id
         gbuf = self._ensure_aircraft_gpu_mesh(GL, aid)
         fpkt = self._fleet_dir.build_gpu_uniforms()
         st_pkt = self._studio.build_gpu_uniform_packet()
-        a_idx = int(round(fpkt["spec"][0]))
+        a_idx = 95 if self._override_flagship_v5 else int(round(fpkt["spec"][0]))
         use_fleet_col = fpkt["exhaust"][3] > 0.5
         hull_rgb = fpkt["hull"] if use_fleet_col else (st_pkt["ship"] if st_pkt["exhaust"][3] > 0.5 else fpkt["hull"])
         exh_rgb = fpkt["exhaust"][:3] if use_fleet_col else (st_pkt["exhaust"][:3] if st_pkt["exhaust"][3] > 0.5 else fpkt["exhaust"][:3])
@@ -8004,6 +8168,15 @@ class GemFlightSimulatorView:
         elif aid == "e2d":
             dome_r = float(ext_d.get("e2d_dome_rad", 0.0))
             spike_world = dome_r if dome_r > 1e-4 else ((float(s.sim_time) * (2.0 * math.pi / 10.0)) % (2.0 * math.pi))
+        elif aid == "cmv22b":
+            if fbw_d.get("is_extended_law") and "v22_nacelle_norm" in ext_d:
+                spike_world = float(ext_d.get("v22_nacelle_norm", 0.45))
+            else:
+                # Smooth VTOL (90 deg) -> Airplane (0 deg) tilt vs airspeed
+                spike_world = max(0.0, min(1.0, 1.0 - (float(s.mach) * 640.0 - 45.0) / 140.0))
+        elif aid == "ah64e":
+            rot_r = float(ext_d.get("rotor_rad", 0.0))
+            spike_world = rot_r if rot_r > 1e-4 else ((float(s.sim_time) * 18.0) % (2.0 * math.pi))
         else:
             spike_world = (spike_in / 26.0) * 0.085
 
@@ -8043,10 +8216,11 @@ class GemFlightSimulatorView:
             sway_x = math.sin(sim_t * 1.35) * 0.032 - roll_a * 0.14
             sway_y = math.cos(sim_t * 1.75) * 0.020 + pitch_a * 0.08 - g_str * 0.03
             dist_base = (
-                -5.70 if aid in ("b747_8", "b787_9", "b777_9", "u2s", "b52j", "c17a", "e2d", "ag_helios_s3")
-                else (-5.20 if aid in ("b737_10", "x59", "f14d", "mq25a", "x47b")
-                else (-4.95 if aid in ("sr71", "ag_kronos_s4")
-                else (-4.70 if aid in ("mig41", "f117a", "bird_of_prey", "ag_lancer_a2") else -4.35)))
+                -6.25 if aid == "ag_valkyrie_v5"
+                else (-5.75 if aid in ("b747_8", "b787_9", "b777_9", "u2s", "b52j", "c17a", "e2d", "ag_helios_s3", "b17g", "cmv22b")
+                else (-5.25 if aid in ("b737_10", "x59", "f14d", "mq25a", "x47b", "p8a", "x48b")
+                else (-4.95 if aid in ("sr71", "ag_kronos_s4", "a12_oxcart", "ah64e")
+                else (-4.70 if aid in ("mig41", "f117a", "bird_of_prey", "ag_lancer_a2", "f4u4", "have_blue") else -4.35))))
             )
             tx, ty, tz = sway_x, -0.62 + sway_y, dist_base
             # Elevated 3/4 dorsal chase framing + live M36 180-deg Brachistochrone midpoint flip animation!
@@ -8054,16 +8228,10 @@ class GemFlightSimulatorView:
             pitch_v = 0.24 - pitch_a * 0.34 + float(self._look_pitch) * 0.95
             roll_v = -roll_a * 0.62
 
-        # Assemble draw instances: Lead Jet + optional Co-Pilot Wing-2 Escort Jet
+        # Assemble draw instances: Lead Jet (4-ship Valkyrie Wingmen handled cleanly in Stage D0!)
         instances: list[tuple[Any, Any, float]] = []
         mvp0, mod0 = self._build_mesh_matrices(aspect, tx, ty, tz, yaw_v, pitch_v, roll_v)
         instances.append((mvp0, mod0, 0.0))
-        if self._mesh_inspect_angles is None and (self._copilot_snap or {}).get("enabled"):
-            wx = tx + 2.38 + math.sin(sim_t * 0.95) * 0.08
-            wy = ty + 0.42 + math.cos(sim_t * 1.25) * 0.06
-            wz = tz - 2.35
-            mvp1, mod1 = self._build_mesh_matrices(aspect, wx, wy, wz, yaw_v + 0.05, pitch_v + 0.02, roll_v - 0.08)
-            instances.append((mvp1, mod1, 1.0))
 
         # Depth-tested HDR rasterization right on top of the planetary/cosmic background in _gl_fbo!
         GL.glClear(GL.GL_DEPTH_BUFFER_BIT)
@@ -8122,6 +8290,112 @@ class GemFlightSimulatorView:
                 GL.glUniformMatrix4fv(up["u_mvp"], 1, GL.GL_TRUE, mvp)
                 GL.glUniformMatrix4fv(up["u_model"], 1, GL.GL_TRUE, mod)
                 GL.glDrawArrays(GL.GL_TRIANGLES, 0, p_cnt)
+
+        # Stage D0: Live 4-Ship Heterogeneous Valkyrie Wingman Formation (3D CAD Wingmen + AG-V5 Carrier, M41)!
+        if self._mesh_inspect_angles is None and self._formation.formation != "off" and not self._dogfight.active and self._cam_mode != LANDING_MODE_CODE:
+            wm_insts = self._formation.build_gpu_wingman_instances(tx, ty, tz, lead_throttle=f_thr)
+            for wi in wm_insts:
+                waid = str(wi["aircraft_id"])
+                wgbuf = self._ensure_aircraft_gpu_mesh(GL, waid)
+                wmvp, wmod = self._build_mesh_matrices(
+                    aspect,
+                    float(wi["tx"]),
+                    float(wi["ty"]),
+                    float(wi["tz"]),
+                    float(wi["yaw"]) + brach_flip_rad,
+                    float(wi["pitch"]),
+                    float(wi["roll"]),
+                )
+                w_idx = int(wi["shader_idx"])
+                wh = wi["hull_rgb"]
+                we = wi["exhaust_rgb"]
+                w_thr = float(wi["throttle"])
+                GL.glUseProgram(self._gl_prog_mesh)
+                GL.glDisable(GL.GL_BLEND)
+                GL.glDepthMask(GL.GL_TRUE)
+                GL.glUniform1i(um["u_aircraft_idx"], w_idx)
+                GL.glUniform4f(um["u_mesh_fx"], w_thr, 0.0, 0.0, sim_t)
+                GL.glUniform4f(um["u_hull_rgb"], float(wh[0]), float(wh[1]), float(wh[2]), float(wh[3]))
+                GL.glUniform4f(um["u_exhaust_rgb"], float(we[0]), float(we[1]), float(we[2]), 0.35)
+                GL.glUniformMatrix4fv(um["u_mvp"], 1, GL.GL_TRUE, wmvp)
+                GL.glUniformMatrix4fv(um["u_model"], 1, GL.GL_TRUE, wmod)
+                GL.glUniform1f(um["u_is_wingman"], 1.0)
+                ws_vao, _, ws_cnt = wgbuf["solid"]
+                GL.glBindVertexArray(ws_vao)
+                GL.glDrawArrays(GL.GL_TRIANGLES, 0, ws_cnt)
+                wg_vao, _, wg_cnt = wgbuf["glass"]
+                if wg_cnt > 0:
+                    GL.glEnable(GL.GL_BLEND)
+                    GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+                    GL.glDepthMask(GL.GL_FALSE)
+                    GL.glBindVertexArray(wg_vao)
+                    GL.glDrawArrays(GL.GL_TRIANGLES, 0, wg_cnt)
+                wp_vao, _, wp_cnt = wgbuf["plume"]
+                if wp_cnt > 0:
+                    up = self._gl_u_plume
+                    GL.glUseProgram(self._gl_prog_plume)
+                    GL.glEnable(GL.GL_BLEND)
+                    GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE)
+                    GL.glDepthMask(GL.GL_FALSE)
+                    GL.glUniform1i(up["u_aircraft_idx"], w_idx)
+                    GL.glUniform4f(up["u_mesh_fx"], w_thr, 0.0, 0.0, sim_t)
+                    GL.glUniform4f(up["u_exhaust_rgb"], float(we[0]), float(we[1]), float(we[2]), 0.35)
+                    GL.glUniformMatrix4fv(up["u_mvp"], 1, GL.GL_TRUE, wmvp)
+                    GL.glUniformMatrix4fv(up["u_model"], 1, GL.GL_TRUE, wmod)
+                    GL.glBindVertexArray(wp_vao)
+                    GL.glDrawArrays(GL.GL_TRIANGLES, 0, wp_cnt)
+
+        # Stage E: Live 3D Hardware-Rasterized Dockable Orbital Space Station (CWH 6-DOF Rendezvous, M37-M40)!
+        if self._mesh_inspect_angles is None and self._docking.active:
+            st_inst = self._docking.build_gpu_station_instance(self._look_yaw, self._look_pitch)
+            if st_inst is not None:
+                sgbuf = self._ensure_aircraft_gpu_mesh(GL, str(st_inst["mesh_id"]))
+                smvp, smod = self._build_mesh_matrices(
+                    aspect,
+                    float(st_inst["tx"]),
+                    float(st_inst["ty"]),
+                    float(st_inst["tz"]),
+                    float(st_inst["yaw"]),
+                    float(st_inst["pitch"]),
+                    float(st_inst["roll"]),
+                )
+                s_idx = int(st_inst["shader_idx"])
+                sh_rgb = st_inst["hull_rgb"]
+                sa_rgb = st_inst["accent_rgb"]
+                GL.glUseProgram(self._gl_prog_mesh)
+                GL.glDisable(GL.GL_BLEND)
+                GL.glDepthMask(GL.GL_TRUE)
+                GL.glUniform1i(um["u_aircraft_idx"], s_idx)
+                GL.glUniform4f(um["u_mesh_fx"], 0.85, 0.0, float(st_inst["ring_spin_rad"]), sim_t)
+                GL.glUniform4f(um["u_hull_rgb"], float(sh_rgb[0]), float(sh_rgb[1]), float(sh_rgb[2]), 2.0)
+                GL.glUniform4f(um["u_exhaust_rgb"], float(sa_rgb[0]), float(sa_rgb[1]), float(sa_rgb[2]), 0.4)
+                GL.glUniformMatrix4fv(um["u_mvp"], 1, GL.GL_TRUE, smvp)
+                GL.glUniformMatrix4fv(um["u_model"], 1, GL.GL_TRUE, smod)
+                GL.glUniform1f(um["u_is_wingman"], 0.0)
+                ss_vao, _, ss_cnt = sgbuf["solid"]
+                GL.glBindVertexArray(ss_vao)
+                GL.glDrawArrays(GL.GL_TRIANGLES, 0, ss_cnt)
+                sg_vao, _, sg_cnt = sgbuf["glass"]
+                if sg_cnt > 0:
+                    GL.glEnable(GL.GL_BLEND)
+                    GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+                    GL.glDepthMask(GL.GL_FALSE)
+                    GL.glBindVertexArray(sg_vao)
+                    GL.glDrawArrays(GL.GL_TRIANGLES, 0, sg_cnt)
+                sp_vao, _, sp_cnt = sgbuf["plume"]
+                if sp_cnt > 0:
+                    up = self._gl_u_plume
+                    GL.glUseProgram(self._gl_prog_plume)
+                    GL.glEnable(GL.GL_BLEND)
+                    GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE)
+                    GL.glDepthMask(GL.GL_FALSE)
+                    GL.glUniform1i(up["u_aircraft_idx"], s_idx)
+                    GL.glUniform4f(up["u_mesh_fx"], 0.85, 0.0, float(st_inst["ring_spin_rad"]), sim_t)
+                    GL.glUniform4f(up["u_exhaust_rgb"], float(sa_rgb[0]), float(sa_rgb[1]), float(sa_rgb[2]), 0.4)
+                    GL.glUniformMatrix4fv(up["u_mvp"], 1, GL.GL_TRUE, smvp)
+                    GL.glUniformMatrix4fv(up["u_model"], 1, GL.GL_TRUE, smod)
+                    GL.glBindVertexArray(sp_vao)
+                    GL.glDrawArrays(GL.GL_TRIANGLES, 0, sp_cnt)
 
         # Stage D: Live 3D Hardware-Rasterized Enemy Dogfight Bandits (Exact-Copy CAD Su-57 / MiG-41 / F-22A / F-47)!
         if self._mesh_inspect_angles is None and self._dogfight.active:
@@ -8448,7 +8722,21 @@ class GemFlightSimulatorView:
                 hangout_tags=self._hangout_sim.project_hangout_tags(w, h, speaking_companion=str(cms_now.get("speaking_companion") or "")) if self._cam_mode == HANGOUT_MODE_CODE else None,
                 comms_info=cms_now,
                 copilot_info=self._copilot_snap,
-                fleet_info=self._fleet_snap,
+                fleet_info=(
+                    {
+                        **self._fleet_snap,
+                        "name": "AG-V5 Valkyrie Sovereign",
+                        "short_name": "AG-V5",
+                        "generation": "Antigravity Orbital Carrier",
+                        "engines": "Quad Variable-Cycle MPD Carrier Drives",
+                        "helmet": "Sovereign Tactical Fleet Command Visor",
+                        "max_mach": 18.0,
+                        "ceiling_km": 420.0,
+                        "max_g": 12.0,
+                    }
+                    if self._override_flagship_v5
+                    else self._fleet_snap
+                ),
                 tactical_info=self._tactical_snap,
                 tactical_overlay=self._tactical.project_tactical_overlay(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
                 unified_info=self._unified_snap,
@@ -8456,6 +8744,9 @@ class GemFlightSimulatorView:
                 dogfight_info=self._dogfight_snap,
                 dogfight_overlay=self._dogfight.project_dogfight_hud(w, h) if self._dogfight.active else None,
                 nasa_info=self._nasa_jpl_snap,
+                docking_info=self._docking_snap,
+                formation_info=self._formation_snap,
+                porkchop_info=self._porkchop_snap,
                 minimal_hud=self._minimal_hud,
                 phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
                 phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
@@ -8571,7 +8862,21 @@ class GemFlightSimulatorView:
                 hangout_tags=self._hangout_sim.project_hangout_tags(w, h, speaking_companion=str(cms_now.get("speaking_companion") or "")) if self._cam_mode == HANGOUT_MODE_CODE else None,
                 comms_info=cms_now,
                 copilot_info=self._copilot_snap,
-                fleet_info=self._fleet_snap,
+                fleet_info=(
+                    {
+                        **self._fleet_snap,
+                        "name": "AG-V5 Valkyrie Sovereign",
+                        "short_name": "AG-V5",
+                        "generation": "Antigravity Orbital Carrier",
+                        "engines": "Quad Variable-Cycle MPD Carrier Drives",
+                        "helmet": "Sovereign Tactical Fleet Command Visor",
+                        "max_mach": 18.0,
+                        "ceiling_km": 420.0,
+                        "max_g": 12.0,
+                    }
+                    if self._override_flagship_v5
+                    else self._fleet_snap
+                ),
                 tactical_info=self._tactical_snap,
                 tactical_overlay=self._tactical.project_tactical_overlay(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
                 unified_info=self._unified_snap,
@@ -8579,6 +8884,9 @@ class GemFlightSimulatorView:
                 dogfight_info=self._dogfight_snap,
                 dogfight_overlay=self._dogfight.project_dogfight_hud(w, h) if self._dogfight.active else None,
                 nasa_info=self._nasa_jpl_snap,
+                docking_info=self._docking_snap,
+                formation_info=self._formation_snap,
+                porkchop_info=self._porkchop_snap,
                 minimal_hud=self._minimal_hud,
                 phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
                 phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
@@ -8678,6 +8986,10 @@ def launch_gem_flight_simulator(
     minimal_hud: bool = False,
     brach_target: str = "",
     brach_accel_g: float = 1.0,
+    dock_target: str = "",
+    formation: str = "fingertip",
+    porkchop_target: str = "",
+    flagship_v5: bool = False,
     cinematic_tour: bool = False,
     companion_follow: bool = False,
     companion_gather: bool = False,
@@ -8705,7 +9017,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v10.0 (NASA/JPL DSN + Antigravity Superior Fleet AG-X1/A2/S3/S4 + X-15A-2 + 20-Craft PBR CAD · 34/34 SymPy · Valkyrie BFM · 3D VR)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v11.0 (CWH 6-DOF 3D Orbital Docking + 4-Ship Valkyrie Formation + AG-V5 Carrier + NASA/JPL DSN · 44/44 SymPy)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
@@ -8752,6 +9064,14 @@ def launch_gem_flight_simulator(
         view.toggle_hangout_tour(True)
     if brach_target:
         view.engage_brachistochrone_leg(brach_target, accel_g=float(brach_accel_g))
+    if formation:
+        view.set_valkyrie_formation(formation)
+    if dock_target:
+        view.engage_orbital_docking(dock_target, autodock=True)
+    if porkchop_target:
+        view.toggle_porkchop_planner(porkchop_target)
+    if flagship_v5:
+        view.toggle_flagship_v5_carrier(True)
     if companion_follow and mode == "hangout_walk":
         view.toggle_hangout_follow(True)
     if companion_gather and mode == "hangout_walk":

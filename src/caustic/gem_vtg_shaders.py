@@ -6558,8 +6558,62 @@ void main() {
         nrm = vec3(nrm.x * cd - nrm.z * sd, nrm.y, nrm.x * sd + nrm.z * cd);
     }
 
-    // Dynamic afterburner plume length + supersonic Mach-diamond flicker
-    if (mid > 7.5 && a_mat.y < 1.5) {
+    // Live Bell Boeing CMV-22B Osprey tilting nacelles (0..90 deg, u_mesh_fx.z = v22_nacelle_norm) & spinning 11.6m proprotors!
+    if (u_aircraft_idx == 31 && a_mat.y > 0.85 && a_mat.y < 0.91) {
+        float sgnX = (pos.x >= 0.0) ? 1.0 : -1.0;
+        float hubX = 1.2852 * sgnX;
+        float pivY = 0.2763;
+        float pivZ = -0.2361;
+        // Spin 3-blade proprotor assembly around local nacelle hub before tilting!
+        if (mid > 1.5 && mid < 2.5) {
+            float spinA = u_mesh_fx.w * 14.0 * sgnX;
+            float cs = cos(spinA), ss = sin(spinA);
+            float bx = pos.x - hubX;
+            float by = pos.y - pivY;
+            pos.x = hubX + bx * cs - by * ss;
+            pos.y = pivY + bx * ss + by * cs;
+            nrm = vec3(nrm.x * cs - nrm.y * ss, nrm.x * ss + nrm.y * cs, nrm.z);
+        }
+        // Tilt entire nacelle + spinning proprotor smoothly from 0 deg (airplane) -> 90 deg (VTOL hover)!
+        float angT = clamp(u_mesh_fx.z, 0.0, 1.0) * 1.570796;
+        float ct = cos(angT), st = sin(angT);
+        float ry = pos.y - pivY;
+        float rz = pos.z - pivZ;
+        pos.y = pivY + ry * ct - rz * st;
+        pos.z = pivZ + ry * st + rz * ct;
+        nrm = vec3(nrm.x, nrm.y * ct - nrm.z * st, nrm.y * st + nrm.z * ct);
+    }
+
+    // Live Lockheed A-12 Oxcart Mach 3.35 translating conical J58 inlet shock-spikes!
+    if (u_aircraft_idx == 36 && mid < 0.5 && abs(pos.x) > 0.36 && pos.z < 0.10 && pos.z > -0.24) {
+        pos.z += clamp(u_mesh_fx.z, 0.0, 0.10);
+    }
+
+    // Live Boeing AH-64E Apache Guardian spinning 14.63m 4-blade main rotor (u_mesh_fx.z = rotor_rad)!
+    if (u_aircraft_idx == 40 && a_mat.y > 0.85 && a_mat.y < 0.91) {
+        float angR = u_mesh_fx.z;
+        float cr = cos(angR), sr = sin(angR);
+        float dz = pos.z + 0.1429;
+        float ox = pos.x;
+        pos.x = ox * cr - dz * sr;
+        pos.z = -0.1429 + ox * sr + dz * cr;
+        nrm = vec3(nrm.x * cr - nrm.z * sr, nrm.y, nrm.x * sr + nrm.z * cr);
+    }
+
+    // Live Nuclide Obsidian Gateway counter-rotating 1.0g habitation centrifuge rings (u_mesh_fx.z = ring_spin_rad)!
+    if (u_aircraft_idx == 90 && ((mid < 0.5 && a_mat.y > 0.68 && a_mat.y < 0.76) || (mid > 5.5 && mid < 6.5 && length(pos.xy) > 1.15))) {
+        float dirSign = (pos.z < 0.0) ? 1.0 : -1.18;
+        float angC = u_mesh_fx.z * dirSign;
+        float cc = cos(angC), sc = sin(angC);
+        float ox = pos.x;
+        float oy = pos.y;
+        pos.x = ox * cc - oy * sc;
+        pos.y = ox * sc + oy * cc;
+        nrm = vec3(nrm.x * cc - nrm.y * sc, nrm.x * sc + nrm.y * cc, nrm.z);
+    }
+
+    // Dynamic afterburner plume length + supersonic Mach-diamond flicker (skip orbital station ion rings 90..94)
+    if (mid > 7.5 && a_mat.y < 1.5 && (u_aircraft_idx < 90 || u_aircraft_idx >= 95)) {
         float thr = clamp(u_mesh_fx.x, 0.12, 1.0);
         float zTail = max(0.75, pos.z - a_uv.y * 0.85);
         float pulse = 1.0 + 0.055 * sin(u_mesh_fx.w * 38.0 + a_uv.y * 12.0);
@@ -6586,7 +6640,7 @@ in vec2 v_mat;
 
 out vec4 fragColor;
 
-uniform int   u_aircraft_idx;  // 0..8 Fighters, 9..14 Boeing, 15..19 AG+X15, 20..30 Skunk Works / US Navy / Boeing Compendium
+uniform int   u_aircraft_idx;  // 0..8 Fighters, 9..14 Boeing, 15..19 AG+X15, 20..40 Skunk Works / US Navy / Boeing Compendium
 uniform vec3  u_cam_world;
 uniform vec3  u_sun_dir;
 uniform vec3  u_env_tint;
@@ -7006,6 +7060,200 @@ void main() {
             if (aux > 0.70) baseCol = vec3(0.28, 0.31, 0.36);
             metallic = 0.36;
             rough = 0.28;
+        } else if (u_aircraft_idx == 31) {
+            // Bell Boeing CMV-22B Osprey (US Navy VRM-30): Tactical Navy Blue-Grey + High-Vis White/Gold COD Nacelle Stripe!
+            vec3 vrmTop = vec3(0.20, 0.23, 0.27);
+            vec3 vrmBot = vec3(0.34, 0.37, 0.41);
+            baseCol = mix(vrmBot, vrmTop, smoothstep(-0.10, 0.25, N.y));
+            if (aux > 0.85 && aux < 0.91) {
+                baseCol = vec3(0.16, 0.19, 0.24);
+                float codBand = smoothstep(0.025, 0.005, abs(v_local.z + 0.18));
+                baseCol = mix(baseCol, vec3(0.92, 0.74, 0.14), codBand * 0.88);
+            }
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.06, 0.07, 0.09);
+            metallic = 0.30;
+            rough = 0.34;
+        } else if (u_aircraft_idx == 32) {
+            // Boeing / US Navy EA-18G Growler (VAQ-132 Scorpions): Navy TPS Grey + Black Dorsal Spine & Red Lightning Fin Flash!
+            vec3 vaqTop = vec3(0.16, 0.185, 0.215);
+            vec3 vaqBot = vec3(0.28, 0.305, 0.34);
+            baseCol = mix(vaqBot, vaqTop, smoothstep(-0.10, 0.30, N.y));
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.075, 0.085, 0.105);
+            bool isTail = (v_local.y > 0.14 && v_local.z > 0.56 && abs(v_local.x) > 0.10);
+            if (isTail) {
+                baseCol = vec3(0.035, 0.040, 0.052);
+                float bolt = smoothstep(0.024, 0.005, abs(v_local.y - 0.38));
+                baseCol = mix(baseCol, vec3(0.86, 0.18, 0.14), bolt * 0.92);
+            }
+            metallic = 0.30;
+            rough = 0.32;
+        } else if (u_aircraft_idx == 33) {
+            // Boeing / US Navy P-8A Poseidon: Iconic US Navy Matte Gull-Grey Patrol Livery + Dark Radome & Blue Squadron Tail!
+            baseCol = vec3(0.56, 0.60, 0.64);
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.12, 0.14, 0.17);
+            bool isTail = (v_local.z > 0.96 && v_local.y > 0.14 && abs(v_local.x) < 0.12);
+            if (isTail) {
+                float sqBand = smoothstep(0.030, 0.006, abs(v_local.y - 0.54));
+                baseCol = mix(baseCol, vec3(0.06, 0.18, 0.44), sqBand * 0.90);
+            }
+            metallic = 0.26;
+            rough = 0.34;
+        } else if (u_aircraft_idx == 34) {
+            // US Navy F-4J Phantom II (VF-84 Jolly Rogers): Light Gull Grey Top + Insignia White Belly + Black/Gold Tail!
+            vec3 gullG = vec3(0.38, 0.41, 0.44);
+            vec3 navW = vec3(0.82, 0.84, 0.87);
+            baseCol = mix(navW, gullG, smoothstep(-0.04, 0.16, N.y));
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.055, 0.060, 0.072);
+            bool isFin = (v_local.z > 0.72 && v_local.y > 0.16 && abs(v_local.x) < 0.09);
+            if (isFin) {
+                baseCol = vec3(0.028, 0.030, 0.036);
+                float goldCap = smoothstep(0.026, 0.005, abs(v_local.y - 0.64));
+                baseCol = mix(baseCol, vec3(0.94, 0.74, 0.10), goldCap * 0.95);
+            }
+            metallic = 0.34;
+            rough = 0.30;
+        } else if (u_aircraft_idx == 35) {
+            // US Navy Vought F4U-4 Corsair: Iconic WWII Glossy Sea Blue (ANA 623) + Crisp White National Wing Stripe!
+            baseCol = vec3(0.032, 0.072, 0.165);
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.025, 0.055, 0.130);
+            float whiteBar = smoothstep(0.028, 0.006, abs(abs(v_local.x) - 1.15)) * step(abs(v_local.z + 0.18), 0.16) * step(0.30, N.y);
+            baseCol = mix(baseCol, vec3(0.88, 0.90, 0.94), whiteBar * 0.92);
+            metallic = 0.28;
+            rough = 0.22;
+        } else if (u_aircraft_idx == 36) {
+            // Lockheed A-12 Oxcart (Skunk Works / CIA): Bare Satin Beta-Titanium Center + Iron-Ball Black Chines & Rudders!
+            float corrug = 0.88 + 0.12 * sin(v_local.x * 88.0);
+            bool isBareTi = (abs(v_local.x) < 0.16 && v_local.z > -0.75 && v_local.z < 0.85);
+            baseCol = isBareTi ? (vec3(0.24, 0.26, 0.30) * corrug) : (vec3(0.024, 0.027, 0.036) * corrug);
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.042, 0.046, 0.058);
+            metallic = isBareTi ? 0.78 : 0.48;
+            rough = isBareTi ? 0.22 : 0.28;
+        } else if (u_aircraft_idx == 37) {
+            // Lockheed Have Blue XST (Skunk Works 1977): Faceted 3-Tone Ghost-Grey / Sand-Slate Desert Test Camo!
+            float facet = step(0.48, sin(v_local.x * 6.5 + v_local.z * 4.2) * 0.5 + 0.5);
+            baseCol = mix(vec3(0.14, 0.155, 0.175), vec3(0.28, 0.30, 0.33), facet);
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.10, 0.11, 0.13);
+            metallic = 0.24;
+            rough = 0.40;
+        } else if (u_aircraft_idx == 38) {
+            // Boeing B-17G Flying Fortress: Iconic WWII Polished Bare Aluminum + Olive-Drab Anti-Glare Nose & Red Squadron Tail!
+            baseCol = vec3(0.68, 0.72, 0.77);
+            bool isAntiGlare = (v_local.z < -0.75 && v_local.y > 0.02 && abs(v_local.x) < 0.18);
+            bool isRedTail = (v_local.z > 1.05 && v_local.y > 0.26 && abs(v_local.x) < 0.12);
+            if (isAntiGlare) baseCol = vec3(0.12, 0.16, 0.10);
+            if (isRedTail) baseCol = vec3(0.74, 0.11, 0.12);
+            metallic = (isAntiGlare || isRedTail) ? 0.20 : 0.84;
+            rough = (isAntiGlare || isRedTail) ? 0.42 : 0.20;
+        } else if (u_aircraft_idx == 39) {
+            // Boeing / NASA X-48B Blended Wing Body: Crisp NASA Test White + Cobalt Wing Stripes & Gold Trim!
+            vec3 bwbW = vec3(0.88, 0.90, 0.94);
+            vec3 bwbB = vec3(0.04, 0.18, 0.50);
+            vec3 bwbG = vec3(0.92, 0.70, 0.12);
+            baseCol = (N.y < -0.05) ? bwbB : bwbW;
+            float wingB = smoothstep(0.032, 0.006, abs(abs(v_local.x) - 0.95));
+            float wingG = smoothstep(0.018, 0.004, abs(abs(v_local.x) - 1.04));
+            baseCol = mix(baseCol, bwbB, wingB * 0.90);
+            baseCol = mix(baseCol, bwbG, wingG * 0.90);
+            metallic = 0.24;
+            rough = 0.22;
+        } else if (u_aircraft_idx == 40) {
+            // Boeing AH-64E Apache Guardian: Matte US Army CARC Helo-Drab Olive-Charcoal + Dark Longbow Radar Dome!
+            baseCol = vec3(0.115, 0.132, 0.095);
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.055, 0.062, 0.052);
+            metallic = 0.22;
+            rough = 0.48;
+        } else if (u_aircraft_idx == 90) {
+            // Nuclide Obsidian Gateway Orbital Starport: Obsidian-Titanium Core, Illuminated Centrifuge Rings & Blue Solar Wings!
+            if (aux > 0.88) {
+                float cellX = smoothstep(0.04, 0.12, abs(fract(v_local.x * 11.0) - 0.5));
+                float cellY = smoothstep(0.04, 0.12, abs(fract(v_local.y * 14.0) - 0.5));
+                float grid = cellX * cellY;
+                baseCol = mix(vec3(0.45, 0.52, 0.64), vec3(0.035, 0.115, 0.34), grid);
+                metallic = 0.62;
+                rough = 0.15;
+            } else if (aux > 0.68 && aux < 0.76) {
+                baseCol = vec3(0.048, 0.056, 0.078);
+                float ang = atan(v_local.y, v_local.x);
+                float winSeg = smoothstep(0.32, 0.72, sin(ang * 28.0));
+                float winBand = smoothstep(0.12, 0.03, abs(fract(v_local.z * 2.2) - 0.5));
+                float wMask = winSeg * winBand;
+                vec3 wCol = mix(vec3(0.38, 0.76, 1.45), vec3(1.15, 0.86, 0.56), step(0.0, sin(ang * 7.0)));
+                emit += wCol * wMask * 0.78;
+                metallic = 0.68;
+                rough = 0.20;
+            } else if (aux > 0.30 && aux < 0.42) {
+                baseCol = vec3(0.24, 0.27, 0.33);
+                metallic = 0.80;
+                rough = 0.20;
+            } else {
+                float rib = 0.90 + 0.10 * sin(v_local.z * 32.0);
+                baseCol = vec3(0.052, 0.060, 0.082) * rib;
+                metallic = 0.66;
+                rough = 0.24;
+            }
+        } else if (u_aircraft_idx == 91) {
+            // ISS Harmony Node-2 (IDA-2): NASA White Whipple Modules, Crinkled Gold Kapton MLI & Iconic Gold Solar Array Wings!
+            if (aux > 0.86) {
+                float cX = smoothstep(0.04, 0.11, abs(fract(v_local.x * 12.0) - 0.5));
+                float cZ = smoothstep(0.04, 0.11, abs(fract(v_local.z * 16.0) - 0.5));
+                baseCol = mix(vec3(0.24, 0.17, 0.06), vec3(0.82, 0.54, 0.15), cX * cZ);
+                metallic = 0.66;
+                rough = 0.18;
+            } else if (aux > 0.55 && aux < 0.66) {
+                baseCol = vec3(0.86, 0.88, 0.92);
+                metallic = 0.28;
+                rough = 0.22;
+            } else if (aux > 0.30 && aux < 0.42) {
+                float crinkle = 0.82 + 0.18 * sin(v_local.x * 65.0 + sin(v_local.z * 52.0) * 3.0);
+                baseCol = vec3(0.95, 0.72, 0.18) * crinkle;
+                metallic = 0.88;
+                rough = 0.24;
+            } else {
+                float weld = 0.94 + 0.06 * sin(v_local.z * 28.0);
+                baseCol = vec3(0.76, 0.79, 0.84) * weld;
+                metallic = 0.34;
+                rough = 0.28;
+            }
+        } else if (u_aircraft_idx == 92) {
+            // Artemis Lunar Gateway (PPE + HALO + i-Hab): Lunar White, Gold MLI Bus & Deep Blue ROSA Roll-Out Solar Arrays!
+            if (aux > 0.88) {
+                float cX = smoothstep(0.035, 0.11, abs(fract(v_local.x * 14.0) - 0.5));
+                float cZ = smoothstep(0.035, 0.11, abs(fract(v_local.z * 14.0) - 0.5));
+                baseCol = mix(vec3(0.42, 0.48, 0.62), vec3(0.05, 0.14, 0.42), cX * cZ);
+                metallic = 0.60;
+                rough = 0.16;
+            } else if (aux > 0.68 && aux < 0.76) {
+                baseCol = vec3(0.68, 0.72, 0.78);
+                float portW = smoothstep(0.86, 0.96, sin(v_local.z * 16.0)) * step(0.15, abs(N.x));
+                emit += vec3(0.85, 0.92, 1.15) * portW * 0.55;
+                metallic = 0.48;
+                rough = 0.24;
+            } else if (aux > 0.30 && aux < 0.42) {
+                float crinkle = 0.84 + 0.16 * sin(v_local.z * 58.0 + v_local.y * 44.0);
+                baseCol = vec3(0.94, 0.70, 0.16) * crinkle;
+                metallic = 0.86;
+                rough = 0.24;
+            } else {
+                baseCol = vec3(0.84, 0.86, 0.90);
+                metallic = 0.30;
+                rough = 0.26;
+            }
+        } else if (u_aircraft_idx == 95) {
+            // AG-V5 Valkyrie Sovereign Hypersonic BWB Carrier: Anisotropic Obsidian Carbon + Cobalt Deck + Rose Plasma Leading Edge!
+            float weave = 0.94 + 0.06 * sin(v_local.x * 74.0) * sin(v_local.z * 74.0);
+            baseCol = vec3(0.030, 0.036, 0.052) * weave;
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.018, 0.022, 0.034);
+            if (aux > 0.45 && aux < 0.58) {
+                baseCol = vec3(0.042, 0.050, 0.074);
+                float seam = smoothstep(0.92, 0.99, sin(v_local.z * 14.0));
+                emit += vec3(0.18, 0.52, 1.35) * seam * 0.28;
+            }
+            if (aux > 0.94) {
+                baseCol = vec3(0.22, 0.11, 0.18);
+                emit += vec3(1.25, 0.36, 0.78) * (0.25 + 0.75 * thr);
+            }
+            metallic = 0.62;
+            rough = 0.18;
         } else {
             // Fallback Catalog Hull Livery + Crisp Metallic Finish
             baseCol = max(vec3(0.035), u_hull_rgb.rgb);
@@ -7143,6 +7391,7 @@ in vec2 v_mat;
 
 out vec4 fragColor;
 
+uniform int   u_aircraft_idx;
 uniform vec3  u_cam_world;
 uniform vec4  u_exhaust_rgb;   // xyz=exhaust RGB, w=plasma_level
 uniform vec4  u_mesh_fx;       // x=throttle, y=nozzle_rad, z=spike_retract, w=time
@@ -7156,23 +7405,36 @@ void main() {
     float thr = clamp(u_mesh_fx.x, 0.12, 1.0);
     float tNow = u_mesh_fx.w;
 
-    // Wingtip aerodynamic condensation vortex ribbon (aux > 1.5)
-    if (aux > 1.5) {
-        float fade = smoothstep(0.0, 0.12, t) * pow(1.0 - t, 1.8) * edgeFade;
-        float alpha = fade * (0.10 + 0.16 * thr);
-        fragColor = vec4(vec3(0.75, 0.86, 1.0) * alpha, alpha);
+    // Orbital Station Xenon Hall-Effect Ion Ring / Attitude-Control Plasma Glow (idx 90..94)
+    if (u_aircraft_idx >= 90 && u_aircraft_idx < 95) {
+        float halo = 0.75 + 0.25 * sin(tNow * 6.0 + v_uv.x * 18.0);
+        vec3 ionCol = (u_aircraft_idx == 92) ? vec3(0.28, 0.82, 2.85) : vec3(0.36, 0.68, 2.40);
+        float a = clamp((0.35 + 0.55 * edgeFade) * halo, 0.0, 0.92);
+        fragColor = vec4(ionCol * a * 1.35, a);
         return;
     }
 
-    // Standing Supersonic Mach Shock-Diamond Cones!
+    // Wingtip aerodynamic condensation vortex ribbon & transonic Prandtl-Glauert vapor shimmer (aux > 1.5)
+    if (aux > 1.5) {
+        float shimmer = 0.82 + 0.18 * sin(tNow * 22.0 - t * 28.0);
+        float fade = smoothstep(0.0, 0.10, t) * pow(1.0 - t, 1.65) * edgeFade * shimmer;
+        float alpha = fade * (0.12 + 0.20 * thr);
+        vec3 vapCol = mix(vec3(0.76, 0.88, 1.05), vec3(0.95, 0.78, 0.98), clamp(u_exhaust_rgb.w * 0.45, 0.0, 0.55));
+        fragColor = vec4(vapCol * alpha, alpha);
+        return;
+    }
+
+    // Dual-Regime Standing Supersonic Prandtl-Meyer Mach Shock-Diamond Expansion Cones (M44)!
     vec3 exh = max(u_exhaust_rgb.xyz, vec3(0.35, 0.72, 2.2));
-    float diamonds = pow(max(0.0, 0.5 + 0.5 * sin(t * 22.0 - 0.8)), 3.2);
-    float flicker = 0.88 + 0.12 * sin(tNow * 48.0 - t * 18.0);
-    float axialFade = smoothstep(0.0, 0.08, t) * pow(1.0 - t, 1.45);
+    float freq = 22.0 + 8.0 * thr;
+    float diamonds = pow(max(0.0, 0.5 + 0.5 * sin(t * freq - 0.8)), 3.4);
+    float fineHarm = pow(max(0.0, 0.5 + 0.5 * sin(t * freq * 2.0 + 0.4)), 4.0) * 0.35;
+    float flicker = 0.90 + 0.10 * sin(tNow * 52.0 - t * 21.0);
+    float axialFade = smoothstep(0.0, 0.06, t) * pow(1.0 - t, 1.35);
     float isCore = step(0.5, aux);
-    vec3 coreWhite = vec3(2.4, 2.5, 2.8) * (0.55 + 1.15 * diamonds) * (1.0 - t * 0.65);
-    vec3 col = mix(exh * (0.95 + 0.90 * diamonds), exh * 0.65 + coreWhite, isCore);
-    float intensity = axialFade * edgeFade * (0.42 + 1.05 * thr) * flicker * (isCore > 0.5 ? 1.15 : 0.62);
+    vec3 coreWhite = vec3(2.55, 2.65, 2.95) * (0.52 + 1.25 * (diamonds + fineHarm)) * (1.0 - t * 0.62);
+    vec3 col = mix(exh * (0.92 + 0.98 * diamonds), exh * 0.62 + coreWhite, isCore);
+    float intensity = axialFade * edgeFade * (0.44 + 1.12 * thr) * flicker * (isCore > 0.5 ? 1.22 : 0.66);
     fragColor = vec4(col * intensity, clamp(intensity, 0.0, 1.0));
 }
 """
