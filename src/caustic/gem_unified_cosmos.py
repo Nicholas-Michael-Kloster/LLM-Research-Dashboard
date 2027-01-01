@@ -46,6 +46,7 @@ import math
 from typing import Any, Mapping
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
+from .gem_aerospace_math import relativistic_rocket_dv, solve_optimal_orbital_transfer
 
 VTG82_UNIFIED_COSMOS_CONTRACT: str = "gem-vtg82-unified-all-in-one-cosmos/v8.2"
 
@@ -137,6 +138,9 @@ def compute_4d_mars_state(cosmic_age_gyr: float, earth_mars_dist_au: float = 1.5
         era = "DEEP FUTURE MARS (+12G)"
         p_pa, t_k, ocean_pct = 4_200.0, 348.0, 0.0
 
+    # VTG v9.0 exact Hohmann vs Bi-Elliptic Earth-Mars transfer & relativistic Ackeret check
+    opt_tx = solve_optimal_orbital_transfer(149_597_870.7, 227_939_200.0, 1.3271244e11)
+    rel_dv = relativistic_rocket_dv(3.73, 12.5)
     return {
         "cosmic_age_gyr": round(age, 4),
         "mars_4d_era": era,
@@ -146,6 +150,9 @@ def compute_4d_mars_state(cosmic_age_gyr: float, earth_mars_dist_au: float = 1.5
         "earth_mars_dist_au": round(dist_au, 4),
         "earth_mars_dist_km": round(dist_km, 1),
         "light_time_min": round(light_min, 2),
+        "optimal_transfer": opt_tx["optimal_transfer"],
+        "hohmann_dv_kms": opt_tx["hohmann_dv_kms"],
+        "rel_starship_dv_kms": rel_dv["v_relativistic_kms"],
     }
 
 

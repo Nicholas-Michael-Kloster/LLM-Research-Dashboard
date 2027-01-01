@@ -493,6 +493,93 @@ def test_vtg_phone_qr_controller_http_ws_security_and_hud() -> None:
         srv.stop()
 
 
+def test_vtg_v92_all_female_valkyrie_wing_intuition_and_3d_dogfight() -> None:
+    """Verify All-Female Valkyrie Wing roster, Kloster Precision Intuition & 3D Air-to-Air Dogfight."""
+    import math
+    import cairo
+    from caustic.cli import build_parser
+    from caustic.gem_aerospace_math import compute_bfm_turn_kinematics, compute_boyd_em_state
+    from caustic.gem_dogfight_engine import (
+        AGGRESSOR_PILOT_ROSTER,
+        VALKYRIE_PILOT_ROSTER,
+        VTG92_DOGFIGHT_CONTRACT,
+        AirToAirDogfightEngine,
+        build_dogfight_valkyrie_report,
+        evaluate_pilot_precision_intuition,
+    )
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_universe_f35_engine import COPILOT_ROSTER
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+    from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
+
+    # 1. 100% All-Female Pilot Squadron across Valkyrie Wing, Co-Pilot Roster & Red-Air Aggressor Aces
+    rep = build_dogfight_valkyrie_report()
+    assert rep["contract"] == VTG92_DOGFIGHT_CONTRACT
+    assert rep["all_female_verified"] is True
+    assert len(VALKYRIE_PILOT_ROSTER) == 10 and all(p["gender"] == "female" for p in VALKYRIE_PILOT_ROSTER)
+    assert len(AGGRESSOR_PILOT_ROSTER) == 4 and all(p["gender"] == "female" for p in AGGRESSOR_PILOT_ROSTER)
+    assert all(c["gender"] == "female" for c in COPILOT_ROSTER)
+    assert len(rep["sha384"]) == 96
+
+    # 2. Boyd Energy-Maneuverability (M27) & Coordinated Turn Kinematics (M28) + Precision Intuition
+    em = compute_boyd_em_state(280.0, 4000.0, load_factor_g=5.0)
+    assert em["v_corner_kt"] > 200.0 and em["turn_rate_deg_s"] > 8.0
+    tk = compute_bfm_turn_kinematics(250.0, 5.0)
+    assert abs(tk["turn_radius_m"] * tk["turn_rate_rad_s"] - 250.0) < 0.2
+    intu_gun = evaluate_pilot_precision_intuition(player_ps_ms=18.0, bandit_range_m=800.0, bandit_ata_deg=8.0, bandit_closure_ms=35.0)
+    assert intu_gun["recommended_bfm"] == "GUNS_LEAD_SNAPSHOT" and intu_gun["phi4"] > 0.7
+    intu_def = evaluate_pilot_precision_intuition(player_ps_ms=0.0, bandit_range_m=1200.0, bandit_ata_deg=40.0, bandit_closure_ms=0.0, incoming_missile=True)
+    assert intu_def["recommended_bfm"] == "DEFENSIVE_BREAK_FLARE" and intu_def["a_tau"] == 1
+
+    # 3. Live 3D Air-to-Air Dogfighting: Guns, Fox-2 HOBS, Flares, GPU Bandits & Wave Kills
+    df = AirToAirDogfightEngine(active=True, pilot_id="astrid")
+    snap = df.step(0.05, player_speed_ms=300.0, player_alt_m=4800.0, player_g=3.2)
+    assert snap["active"] is True and snap["alive_bandits"] >= 2
+    gpu_insts = df.build_gpu_bandit_instances()
+    assert len(gpu_insts) >= 2 and all(g["tz"] < -8.0 for g in gpu_insts)
+
+    # Fire HOBS Fox-2 missile and step until bandit is splashed!
+    f2 = df.fire_fox2(gaze_yaw_deg=0.0, gaze_pitch_deg=0.0)
+    assert f2["ok"] is True
+    for _ in range(120):
+        df.step(0.04, player_speed_ms=300.0, player_alt_m=4800.0)
+    assert df.kills >= 1 and df.missile_hits >= 1
+
+    # Fire 20mm/30mm cannon burst and deploy Chaff/IR Flares against hostile missile
+    g_res = df.fire_guns(aim_yaw_deg=0.0, aim_pitch_deg=0.0)
+    assert g_res["ok"] is True and df.gun_ammo < 940
+    df.missiles.append({
+        "id": "H-TEST", "friendly": False, "label": "BANDIT FOX-2", "target_id": "PLAYER",
+        "pos": [0.0, 0.0, 600.0], "vel": [0.0, 0.0, -400.0], "speed_ms": 400.0,
+        "trail": [(0.0, 0.0, 600.0)], "age": 0.8, "alive": True, "spoofed": False,
+    })
+    fl_res = df.deploy_countermeasures(player_g=6.5)
+    assert fl_res["ok"] is True and fl_res["spoofed_count"] >= 1
+
+    # 4. Phone VR controls, Slash commands, CLI flags & PyCairo Dogfight HUD render
+    for act in ("toggle_dogfight", "dogfight_guns", "dogfight_fox2", "dogfight_flare", "cycle_pilot"):
+        assert act in _ALLOWED_PHONE_ACTIONS
+    html = render_phone_controller_html("tok_df92", initial_view="vr_sbs")
+    assert "toggle_dogfight" in html and "dogfight_guns" in html and "dogfight_flare" in html
+    assert parse_comms_slash_command("/dogfight on") == {"action": "dogfight_toggle", "value": "on"}
+    assert parse_comms_slash_command("/guns") == {"action": "dogfight_guns"}
+    assert parse_comms_slash_command("/flare") == {"action": "dogfight_flare"}
+    assert parse_comms_slash_command("/pilot") == {"action": "cycle_pilot"}
+    ns = build_parser().parse_args(["flight-sim", "--dogfight", "--vr-hud", "--aircraft", "mig41"])
+    assert ns.dogfight is True and ns.vr_hud is True
+
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1440, 810)
+    cr = cairo.Context(surf)
+    draw_f35_hmds_hud(
+        cr, 1440, 810, cam_mode=0,
+        state={"yaw": 4.71, "pitch": 0.05, "roll": 0.0, "pos_y": 5.2, "agl_km": 5.2, "mach": 1.35, "speed_km_s": 0.42, "a_tau": 1, "phi4": 0.94},
+        gpu_info={"draw_w": 1440, "draw_h": 810, "fps": 60.0, "frame_ms": 14.5},
+        dogfight_info=df.snapshot(),
+        dogfight_overlay=df.project_dogfight_hud(1440, 810),
+    )
+    assert any(b != 0 for b in bytes(surf.get_data()))
+
+
 def test_vtg_phone_usb_adb_bridge_fail_closed_and_success(monkeypatch: pytest.MonkeyPatch) -> None:
     import subprocess
     from caustic import gem_vtg_phone as phone_mod
@@ -1710,9 +1797,9 @@ def test_vtg_v61_full_multi_gen_fleet_mig41_capabilities_hud_and_zsh10x_helmet()
     from caustic.gem_vtg_comms import parse_comms_slash_command
     from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
 
-    # 1. Full 9-generation/platform fleet catalog from Gen 4++ F-15EX through Gen 6+ MiG-41 PAK DP + Lockheed SR-71 Blackbird
-    assert FIGHTER_FLEET_ORDER == ("f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41", "sr71")
-    assert len(FIGHTER_FLEET_CATALOG) == 9
+    # 1. Full multi-generation fleet catalog including core 9 fighters (F-15EX..MiG-41 + SR-71) & Boeing expansions
+    assert FIGHTER_FLEET_ORDER[:9] == ("f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41", "sr71")
+    assert len(FIGHTER_FLEET_CATALOG) >= 9
 
     fleet = FighterFleetDirector("f15ex")
     seen_ids = []
@@ -1776,7 +1863,7 @@ def test_vtg_v61_full_multi_gen_fleet_mig41_capabilities_hud_and_zsh10x_helmet()
     ns = build_parser().parse_args(["flight-sim", "--aircraft", "mig41", "--helmet-visor"])
     assert ns.aircraft == "mig41" and ns.helmet_visor is True
     rep = build_vtg5_diagnostic_report()
-    assert rep["fighter_fleet"]["count"] == 9
+    assert rep["fighter_fleet"]["count"] >= 9
     assert rep["fighter_fleet"]["mig41_sample"]["is_mig41"] is True
 
 
@@ -1832,7 +1919,7 @@ def test_vtg_v70_lockheed_tp1538_wez_cep_apn_and_palantir_fusion() -> None:
     assert arc["nasa_tp1538_f16_6dof"]["inertia_slug_ft2"]["Ixx"] == 9496.0
     assert arc["nasa_dryden_sr71_blackbird"]["cruise_mach"] == 3.20
     assert arc["lockheed_space_missions"]["orion_artemis_1"]["max_earth_dist_km"] == 432210.0
-    assert len(WEAPON_ORDER) == 8
+    assert len(WEAPON_ORDER) >= 8
 
     # 3. Information-matrix orthogonal triangulation collapses covariance error ellipse dramatically!
     c_aesa = sensor_cov_oriented(10.0, 420.0, 0.15)
@@ -1844,7 +1931,7 @@ def test_vtg_v70_lockheed_tp1538_wez_cep_apn_and_palantir_fusion() -> None:
 
     # 4. NASA TP-1538 Fly-By-Wire CAS limiter + SR-71 Mach 3.2 translating inlet spike (26.0 in!)
     eng = LockheedPalantirTacticalEngine(enabled=True, initial_weapon="pac3_mse")
-    assert FBW_LAW_ORDER == ("cas_9g", "high_alpha", "raw_6dof")
+    assert FBW_LAW_ORDER[:3] == ("cas_9g", "high_alpha", "raw_6dof")
     for _ in range(20):
         eng.fbw.filter_controls(0.05, pitch_in=1.0, roll_in=0.75, yaw_in=0.0, mach=3.20, alt_km=25.9, gz_live=8.9, max_g_airframe=9.0)
     fbw_s = eng.fbw.snapshot()
@@ -1984,10 +2071,10 @@ def test_vtg_v81_exact_copy_9_jet_naca_cad_meshes() -> None:
     )
     from caustic.gem_universe_f35_engine import FIGHTER_FLEET_ORDER
 
-    assert len(FIGHTER_FLEET_ORDER) == 9
+    assert len(FIGHTER_FLEET_ORDER) >= 9
     man = build_fleet_mesh_manifest()
     assert man["contract"] == VTG81_MESH_CONTRACT
-    assert man["aircraft_count"] == 9
+    assert man["aircraft_count"] == len(FIGHTER_FLEET_ORDER)
     assert man["total_fleet_tris"] >= 20000
     assert len(man["sha384"]) == 96
     assert man["unclassified_public_sources_only"] is True
@@ -2104,6 +2191,483 @@ def test_vtg_v82_unified_all_in_one_seamless_cosmos() -> None:
     draw_unified_cosmos_hud_strip(cr, 1280, 720, orch.snapshot(cam_mode=5), cam_mode=5)
     assert any(b != 0 for b in bytes(surf.get_data()))
     assert compute_4d_mars_state(13.8035, 1.524)["light_time_min"] > 10.0
+
+
+def test_vtg_v90_frontier_26_sympy_proofs_and_live_solvers() -> None:
+    """Verify VTG v9.0/v9.1 26/26 machine-checked SymPy formal proofs (M1-M26) & live solvers."""
+    import math
+    import numpy as np
+    from caustic.gem_aerospace_math import (
+        VTG9_MATH_CONTRACT,
+        compute_multi_sensor_crlb_gdop,
+        compute_vr_head_pose_relative,
+        compute_vr_stereo_projection,
+        evaluate_lyapunov_flight_margin,
+        gr_lensing_and_redshift,
+        lorentz_boost_4vector,
+        mach_from_prandtl_meyer_deg,
+        pontryagin_zem_zev_guidance,
+        prandtl_meyer_nu_deg,
+        quat_from_euler_zyx,
+        relativistic_rocket_dv,
+        solve_aerodynamic_drag_polar,
+        solve_j2_secular_orbit,
+        solve_kerr_geodesic_metrics,
+        solve_optimal_orbital_transfer,
+        unscented_kalman_predict_update,
+        verify_sympy_frontier_math_proofs,
+    )
+    from caustic.gem_unified_cosmos import compute_4d_mars_state
+    from caustic.gem_universe_f35_engine import (
+        BlackHoleSimulator,
+        PlanetaryLandingSimulator,
+        SpaceStationSimulator,
+    )
+
+    # 1. Machine-checked 28/28 SymPy formal proofs M1..M28 (0 symbolic residual, SHA-384 sealed)
+    rep = verify_sympy_frontier_math_proofs()
+    assert rep["contract"] == VTG9_MATH_CONTRACT
+    assert rep["proved_count"] == 28 and rep["total_count"] == 28
+    assert rep["all_proved"] is True
+    assert len(rep["sha384"]) == 96
+    assert rep["advisory_only"] is True and rep["clinical_action_authorized"] is False
+
+    # 2. M13-M15: Kerr ZAMO + Schwarzschild shadow, Eddington 1.751" lensing & Relativistic rocket
+    k0 = solve_kerr_geodesic_metrics(6.0, 0.0)
+    assert abs(k0["b_crit_mean_rg"] - 3.0 * math.sqrt(3.0)) < 1e-4 and k0["omega_zamo_c_per_rg"] == 0.0
+    k9 = solve_kerr_geodesic_metrics(4.0, 0.9)
+    assert k9["omega_zamo_c_per_rg"] > 0.0 and k9["omega_horizon_c_per_rg"] > k9["omega_zamo_c_per_rg"]
+    # Sun grazing limb: R_sun = 695,700 km, R_s = 2.95325 km -> b/R_s = 235,571 -> Eddington 1.7512 arcsec!
+    sun_lens = gr_lensing_and_redshift(1.0, 695700.0 / 2.95325008, 235571.0)
+    assert abs(sun_lens["deflection_arcsec"] - 1.7512) < 0.005
+    rr = relativistic_rocket_dv(150_000.0, 50.0)
+    assert 0.0 < rr["beta_c"] < 1.0 and rr["v_relativistic_kms"] < rr["v_classical_kms"]
+
+    # 3. M16-M19: Optimal Hohmann vs Bi-Elliptic, J2 Molniya frozen orbit, Prandtl-Meyer & Drag Polar
+    tx_mars = solve_optimal_orbital_transfer(149_597_870.7, 227_939_200.0, 1.3271244e11)
+    assert tx_mars["optimal_transfer"] == "HOHMANN"
+    tx_far = solve_optimal_orbital_transfer(7000.0, 140_000.0, 398_600.4418)
+    assert tx_far["optimal_transfer"] == "BI_ELLIPTIC" and tx_far["dv_savings_kms"] > 0.0
+    j2_leo = solve_j2_secular_orbit(420.0, ecc=0.0005, inc_deg=51.64, body="earth")
+    assert j2_leo["raan_dot_deg_day"] < -4.0 and 96.5 < j2_leo["inc_sso_deg"] < 97.6
+    j2_mol = solve_j2_secular_orbit(20_000.0, ecc=0.72, inc_deg=math.degrees(math.atan(2.0)), body="earth")
+    assert abs(j2_mol["argp_dot_deg_day"]) < 1e-4
+    for m_in in (1.4, 2.2, 3.2, 4.5):
+        nu_d = prandtl_meyer_nu_deg(m_in)
+        assert abs(mach_from_prandtl_meyer_deg(nu_d) - m_in) < 1e-10
+    dp = solve_aerodynamic_drag_polar(0.018, 3.4, 0.82)
+    assert abs(dp["v_mp_over_v_md"] - (3.0 ** -0.25)) < 1e-5
+
+    # 4. M20-M24: PMP ZEM/ZEV Mars Landing, Merwe UKF, Fisher CRLB, Lyapunov & Lorentz SO+(1,3)
+    pmp_hov = pontryagin_zem_zev_guidance((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, -3.721, 0.0), 10.0)
+    assert abs(pmp_hov["u_cmd_ms2"][1] - 3.721) < 1e-4
+    ukf = unscented_kalman_predict_update(
+        np.array([1000.0, 500.0]),
+        np.diag([400.0, 400.0]),
+        lambda s: s + np.array([10.0, -5.0]),
+        lambda s: np.array([math.hypot(s[0], s[1]), math.atan2(s[1], s[0])]),
+        np.array([math.hypot(1012.0, 494.0), math.atan2(494.0, 1012.0)]),
+        np.diag([4.0, 4.0]),
+        np.diag([16.0, 1e-5]),
+    )
+    assert ukf["spd_ok"] is True and float(np.trace(ukf["P"])) < 800.0
+    crlb = compute_multi_sensor_crlb_gdop((0.0, 0.0), [(10000.0, 0.0), (-5000.0, 8660.25), (-5000.0, -8660.25)], sigma_r_m=10.0, sigma_az_rad=1.0)
+    assert crlb["gdop_m"] > 0.0 and crlb["crlb_cep50_m"] > 0.0
+    lyap = evaluate_lyapunov_flight_margin(0.12, -0.25)
+    assert lyap["strictly_dissipative"] is True and lyap["V_lyapunov"] > 0.0 and lyap["dV_dt"] < 0.0
+    lb = lorentz_boost_4vector(10.0, 4.0, -2.0, 3.0, 0.85, ray_cos_theta=0.5)
+    assert lb["invariant_err"] < 1e-12 and -1.0 <= lb["aberration_cos_theta_prime"] <= 1.0
+
+    # 5. M25-M26: Stereoscopic 3D VR Optics & Quaternion Head-Pose Tare
+    st_inf = compute_vr_stereo_projection(ipd_mm=64.0, depth_m=1e6)
+    st_mid = compute_vr_stereo_projection(ipd_mm=64.0, depth_m=4.2)
+    st_near = compute_vr_stereo_projection(ipd_mm=64.0, depth_m=1.6)
+    assert st_inf["disparity_px"] == 0.0 and st_inf["collimated_infinity"] is True
+    assert st_near["disparity_px"] > st_mid["disparity_px"] > 0.0
+    q_raw = quat_from_euler_zyx(0.15, -0.25, 0.45)
+    rel_zero = compute_vr_head_pose_relative(q_raw, q_raw)
+    assert abs(rel_zero["head_yaw_deg"]) < 1e-6 and abs(rel_zero["head_pitch_deg"]) < 1e-6 and rel_zero["norm_err"] < 1e-12
+
+    # 6. Verify live engine wiring across BlackHole, Landing, Station & 4D Mars
+    bh_s = BlackHoleSimulator("sgr_a").snapshot()
+    assert "omega_zamo" in bh_s and "z_grav" in bh_s and bh_s["b_crit_shadow_rs"] > 2.0
+    ld_s = PlanetaryLandingSimulator("mars").snapshot()
+    assert "pmp_u_mag_ms2" in ld_s and "pmp_zem_m" in ld_s
+    st_s = SpaceStationSimulator("earth_leo").snapshot()
+    assert st_s["j2_raan_dot_deg_day"] < 0.0 and 96.5 < st_s["j2_inc_sso_deg"] < 97.6
+    m4_s = compute_4d_mars_state(13.8035, 1.524)
+    assert m4_s["optimal_transfer"] == "HOHMANN" and m4_s["rel_starship_dv_kms"] > 5.0
+
+
+def test_vtg_v91_phone_mig41_3d_vr_headset_sync() -> None:
+    """Verify Phone MiG-41 3D VR SBS Headset UI, bidirectional VR telemetry sync & Desktop HUD."""
+    import json
+    from urllib.request import Request, urlopen
+    import cairo
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_vtg_phone import (
+        _ALLOWED_PHONE_ACTIONS,
+        VTG_VR_HEADSET_CONTRACT,
+        VtgPhoneControllerServer,
+        render_phone_controller_html,
+    )
+
+    for act in ("select_aircraft", "vr_recenter", "vr_hms_lock", "vr_fire_hms", "toggle_vr_sync"):
+        assert act in _ALLOWED_PHONE_ACTIONS
+
+    html_vr = render_phone_controller_html("tok_vr91", initial_view="vr_sbs")
+    assert "\u2014" not in html_vr
+    for marker in ("vrOverlay", "vrCanvas", "drawVrEye", "3D SBS", "MiG-41", "ZASLON-X", "ЗАХВАТ", "RECENTER", "/api/vr_telemetry", 'INITIAL_VIEW = "vr_sbs"'):
+        assert marker in html_vr
+
+    srv = VtgPhoneControllerServer(
+        bind_host="127.0.0.1",
+        preferred_port=0,
+        get_telemetry=lambda: {
+            "mode": "cockpit",
+            "aircraft_id": "mig41",
+            "is_mig41": True,
+            "hdg_deg": 270.0,
+            "pitch_deg": 3.2,
+            "roll_deg": -8.5,
+            "mach": 4.3,
+            "alt_km": 46.0,
+            "radar_range_km": 600.0,
+            "radar_tracks": [{"id": "HGV-01", "az_deg": -16.0, "el_deg": 9.5, "range_km": 182.0, "mach": 8.2, "pk_pct": 94.0}],
+        },
+    )
+    st = srv.start()
+    try:
+        assert st["ok"] is True and st["vr_contract"] == VTG_VR_HEADSET_CONTRACT
+        base = f"http://127.0.0.1:{srv.port}"
+
+        # 1. Direct /vr/<token> and /hud/<token> routes serve valid self-contained VR/MiG HUD HTML
+        with urlopen(f"{base}/vr/{srv.token}", timeout=3.0) as r1:
+            assert r1.status == 200
+            body1 = r1.read().decode("utf-8")
+            assert 'INITIAL_VIEW = "vr_sbs"' in body1
+        with urlopen(f"{base}/hud/{srv.token}", timeout=3.0) as r2:
+            assert r2.status == 200
+            body2 = r2.read().decode("utf-8")
+            assert 'INITIAL_VIEW = "mig_hud"' in body2
+
+        # 2. Bidirectional Phone -> Game VR telemetry POST returns live MiG-41 jet telemetry & updates VR state
+        vr_pkt = json.dumps({
+            "type": "vr_telemetry",
+            "vr_active": True,
+            "sbs_3d": True,
+            "hud_mode": "vr_sbs",
+            "head_yaw_deg": -16.2,
+            "head_pitch_deg": 9.4,
+            "head_roll_deg": 2.1,
+            "head_quat": [0.985, 0.081, -0.141, 0.018],
+            "gyro_dps": [1.5, -2.2, 0.4],
+            "ipd_mm": 65.0,
+            "lens_k1": 0.20,
+            "hms_lock_id": "HGV-01",
+            "sync_enabled": True,
+        }).encode("utf-8")
+        req = Request(
+            f"{base}/api/vr_telemetry?token={srv.token}",
+            data=vr_pkt,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(req, timeout=3.0) as r3:
+            assert r3.status == 200
+            resp = json.loads(r3.read().decode("utf-8"))
+            assert resp["ok"] is True
+            assert resp["telemetry"]["aircraft_id"] == "mig41"
+            assert resp["vr"]["active"] is True
+            assert resp["vr"]["sbs_3d"] is True
+            assert abs(resp["vr"]["head_yaw_deg"] - (-16.2)) < 0.05
+            assert resp["vr"]["stereo_near_disparity_px"] > resp["vr"]["stereo_mid_disparity_px"] > 0.0
+
+        vr_live = srv.read_vr_telemetry()
+        assert vr_live["active"] is True and vr_live["ipd_mm"] == 65.0 and vr_live["hms_lock_id"] == "HGV-01"
+        st_after = srv.status()
+        assert st_after["vr_active"] is True and st_after["vr_sbs_3d"] is True and st_after["vr_packets_rx"] >= 1
+
+        # 3. Verify Desktop HUD renders VR Headset Sync pill, VR Gaze Reticle & Scannable Phone QR cleanly
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1280, 720)
+        cr = cairo.Context(surf)
+        draw_f35_hmds_hud(
+            cr,
+            1280,
+            720,
+            cam_mode=0,
+            state={"yaw": 4.71, "pitch": 0.05, "roll": 0.0, "pos_y": 46.0, "agl_km": 46.0, "mach": 4.3, "speed_km_s": 1.28, "a_tau": 1, "phi4": 0.94},
+            gpu_info={"draw_w": 1280, "draw_h": 720, "fps": 60.0, "frame_ms": 16.6},
+            fleet_info={"id": "mig41", "name": "MiG-41 PAK DP", "short_name": "MiG-41", "generation": "Gen 6+", "helmet": "ZSh-10X AR", "helmet_visor_on": True, "effective_mach": 4.3, "max_mach": 4.5, "max_g": 11.0, "ceiling_km": 95.0, "skin_temp_k": 940.0, "rcs_dbsm": -24.0, "plasma_stealth_on": True, "propulsion_stage": "PULSE-DET HYPERSONIC", "radar_range_km": 600.0, "radar_sweep_deg": 24.0, "radar_tracks": [{"id": "HGV-01", "az_deg": -16.0, "range_km": 182.0, "alt_km": 46.5, "vc_mach": 8.2, "locked": True}]},
+            vr_info=vr_live,
+            phone_info=st_after,
+            phone_qr_matrix=srv.qr_matrix,
+            show_phone_qr=True,
+        )
+        assert any(b != 0 for b in bytes(surf.get_data()))
+    finally:
+        srv.stop()
+
+
+def test_vtg_v92_all_female_valkyrie_wing_intuition_and_3d_dogfight() -> None:
+    """Verify All-Female Valkyrie Wing roster, Kloster Precision Intuition & 3D Air-to-Air Dogfight."""
+    import math
+    import cairo
+    from caustic.cli import build_parser
+    from caustic.gem_aerospace_math import compute_bfm_turn_kinematics, compute_boyd_em_state
+    from caustic.gem_dogfight_engine import (
+        AGGRESSOR_PILOT_ROSTER,
+        VALKYRIE_PILOT_ROSTER,
+        VTG92_DOGFIGHT_CONTRACT,
+        AirToAirDogfightEngine,
+        build_dogfight_valkyrie_report,
+        evaluate_pilot_precision_intuition,
+    )
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_universe_f35_engine import COPILOT_ROSTER
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+    from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
+
+    # 1. 100% All-Female Pilot Squadron across Valkyrie Wing, Co-Pilot Roster & Red-Air Aggressor Aces
+    rep = build_dogfight_valkyrie_report()
+    assert rep["contract"] == VTG92_DOGFIGHT_CONTRACT
+    assert rep["all_female_verified"] is True
+    assert len(VALKYRIE_PILOT_ROSTER) == 10 and all(p["gender"] == "female" for p in VALKYRIE_PILOT_ROSTER)
+    assert len(AGGRESSOR_PILOT_ROSTER) == 4 and all(p["gender"] == "female" for p in AGGRESSOR_PILOT_ROSTER)
+    assert all(c["gender"] == "female" for c in COPILOT_ROSTER)
+    assert len(rep["sha384"]) == 96
+
+    # 2. Boyd Energy-Maneuverability (M27) & Coordinated Turn Kinematics (M28) + Precision Intuition
+    em = compute_boyd_em_state(280.0, 4000.0, load_factor_g=5.0)
+    assert em["v_corner_kt"] > 200.0 and em["turn_rate_deg_s"] > 8.0
+    tk = compute_bfm_turn_kinematics(250.0, 5.0)
+    assert abs(tk["turn_radius_m"] * tk["turn_rate_rad_s"] - 250.0) < 0.2
+    intu_gun = evaluate_pilot_precision_intuition(player_ps_ms=18.0, bandit_range_m=800.0, bandit_ata_deg=8.0, bandit_closure_ms=35.0)
+    assert intu_gun["recommended_bfm"] == "GUNS_LEAD_SNAPSHOT" and intu_gun["phi4"] > 0.7
+    intu_def = evaluate_pilot_precision_intuition(player_ps_ms=0.0, bandit_range_m=1200.0, bandit_ata_deg=40.0, bandit_closure_ms=0.0, incoming_missile=True)
+    assert intu_def["recommended_bfm"] == "DEFENSIVE_BREAK_FLARE" and intu_def["a_tau"] == 1
+
+    # 3. Live 3D Air-to-Air Dogfighting: Guns, Fox-2 HOBS, Flares, GPU Bandits & Wave Kills
+    df = AirToAirDogfightEngine(active=True, pilot_id="astrid")
+    snap = df.step(0.05, player_speed_ms=300.0, player_alt_m=4800.0, player_g=3.2)
+    assert snap["active"] is True and snap["alive_bandits"] >= 2
+    gpu_insts = df.build_gpu_bandit_instances()
+    assert len(gpu_insts) >= 2 and all(g["tz"] < -8.0 for g in gpu_insts)
+
+    # Fire HOBS Fox-2 missile and step until bandit is splashed!
+    f2 = df.fire_fox2(gaze_yaw_deg=0.0, gaze_pitch_deg=0.0)
+    assert f2["ok"] is True
+    for _ in range(120):
+        df.step(0.04, player_speed_ms=300.0, player_alt_m=4800.0)
+    assert df.kills >= 1 and df.missile_hits >= 1
+
+    # Fire 20mm/30mm cannon burst and deploy Chaff/IR Flares against hostile missile
+    g_res = df.fire_guns(aim_yaw_deg=0.0, aim_pitch_deg=0.0)
+    assert g_res["ok"] is True and df.gun_ammo < 940
+    df.missiles.append({
+        "id": "H-TEST", "friendly": False, "label": "BANDIT FOX-2", "target_id": "PLAYER",
+        "pos": [0.0, 0.0, 600.0], "vel": [0.0, 0.0, -400.0], "speed_ms": 400.0,
+        "trail": [(0.0, 0.0, 600.0)], "age": 0.8, "alive": True, "spoofed": False,
+    })
+    fl_res = df.deploy_countermeasures(player_g=6.5)
+    assert fl_res["ok"] is True and fl_res["spoofed_count"] >= 1
+
+    # 4. Phone VR controls, Slash commands, CLI flags & PyCairo Dogfight HUD render
+    for act in ("toggle_dogfight", "dogfight_guns", "dogfight_fox2", "dogfight_flare", "cycle_pilot"):
+        assert act in _ALLOWED_PHONE_ACTIONS
+    html = render_phone_controller_html("tok_df92", initial_view="vr_sbs")
+    assert "toggle_dogfight" in html and "dogfight_guns" in html and "dogfight_flare" in html
+    assert parse_comms_slash_command("/dogfight on") == {"action": "dogfight_toggle", "value": "on"}
+    assert parse_comms_slash_command("/guns") == {"action": "dogfight_guns"}
+    assert parse_comms_slash_command("/flare") == {"action": "dogfight_flare"}
+    assert parse_comms_slash_command("/pilot") == {"action": "cycle_pilot"}
+    ns = build_parser().parse_args(["flight-sim", "--dogfight", "--vr-hud", "--aircraft", "mig41"])
+    assert ns.dogfight is True and ns.vr_hud is True
+
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1440, 810)
+    cr = cairo.Context(surf)
+    draw_f35_hmds_hud(
+        cr, 1440, 810, cam_mode=0,
+        state={"yaw": 4.71, "pitch": 0.05, "roll": 0.0, "pos_y": 5.2, "agl_km": 5.2, "mach": 1.35, "speed_km_s": 0.42, "a_tau": 1, "phi4": 0.94},
+        gpu_info={"draw_w": 1440, "draw_h": 810, "fps": 60.0, "frame_ms": 14.5},
+        dogfight_info=df.snapshot(),
+        dogfight_overlay=df.project_dogfight_hud(1440, 810),
+    )
+    assert any(b != 0 for b in bytes(surf.get_data()))
+
+
+def test_vtg_v92_boeing_flight_data_controls_cad_and_sympy_proofs() -> None:
+    """Verify VTG v9.2 Boeing public flight data, C*U / Magic Carpet PLM / IFCS controls, 6 CAD aircraft & 6/6 SymPy proofs."""
+    import math
+    import cairo
+    import numpy as np
+    from caustic.cli import build_parser
+    from caustic.gem_boeing_flight_engine import (
+        BOEING_AIRCRAFT_IDS,
+        BOEING_FBW_LAW_ORDER,
+        BOEING_WEAPON_IDS,
+        G_M_S2,
+        VTG9_BOEING_CONTRACT,
+        build_vtg9_boeing_report,
+        compute_747_longitudinal_modes,
+        compute_boeing_787_gla,
+        compute_boeing_tac_rudder,
+        compute_boeing_turn_compensation,
+        compute_cstar_u,
+        compute_x37b_aerobraking_pass,
+        load_boeing_public_archive,
+        verify_sympy_boeing_flight_proofs,
+    )
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_fleet_meshes import AIRCRAFT_REAL_SPECS_M, build_aircraft_mesh, build_fleet_mesh_manifest
+    from caustic.gem_flight_sim import AIRCRAFT_MESH_FRAG_GLSL, AIRCRAFT_MESH_VERT_GLSL
+    from caustic.gem_lockheed_tactical_engine import FBW_LAW_ORDER, WEAPON_ORDER, LockheedPalantirTacticalEngine
+    from caustic.gem_universe_f35_engine import FIGHTER_FLEET_CATALOG, FIGHTER_FLEET_ORDER, FighterFleetDirector
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+
+    # 1. Machine-checked 6/6 SymPy Boeing formal proofs BF1..BF6 (0 symbolic residual)
+    sp_rep = verify_sympy_boeing_flight_proofs()
+    assert sp_rep["contract"] == VTG9_BOEING_CONTRACT
+    assert sp_rep["proved_count"] == 6 and sp_rep["total_count"] == 6
+    assert sp_rep["all_proved"] is True
+    assert len(sp_rep["sha384"]) == 96
+    assert sp_rep["unclassified_public_sources_only"] is True
+    assert sp_rep["simulation_only"] is True
+    assert sp_rep["advisory_only"] is True
+
+    # 2. SHA-384 verified Boeing public catalog (NASA CR-2144 747-100, C*U, Magic Carpet PLM, IFCS, Space & Weapons)
+    arc = load_boeing_public_archive(verify_sha384=True)
+    assert arc["contract"] == VTG9_BOEING_CONTRACT
+    assert arc["data_governance"]["unclassified_public_sources_only"] is True
+    assert arc["data_governance"]["itar_or_proprietary_data"] is False
+    assert arc["nasa_cr2144_b747_6dof"]["wing_area_ft2"] == 5500.0
+    assert arc["boeing_cstar_u_fbw"]["crossover_v_co_ft_s"] == 400.0
+    assert arc["boeing_cstar_u_fbw"]["bank_angle_protection_deg"] == 35.0
+    assert arc["boeing_cstar_u_fbw"]["turn_compensation_max_bank_deg"] == 30.0
+    assert arc["boeing_space_missions"]["x37b_otv6"]["endurance_days"] == 908
+
+    # 3. NASA CR-2144 Boeing 747-100 linearized short-period & phugoid modes stable across all 5 flight conditions
+    for ck in arc["nasa_cr2144_b747_6dof"]["conditions"]:
+        m747 = compute_747_longitudinal_modes(ck)
+        assert m747["short_period_stable"] is True
+        assert m747["short_period_wn_rad_s"] > 0.4
+        assert m747["phugoid_period_s"] > 25.0
+
+    # 4. Exact Boeing C*U crossover parity, 30-deg turn comp, TAC single-engine cancellation, 787 GLA & X-37B aerobraking
+    csu = compute_cstar_u(1.0, G_M_S2 / 121.92, 121.92, 121.92)
+    assert abs(csu["nz_channel"] - csu["pitch_rate_channel"]) < 1e-4
+    tc30 = compute_boeing_turn_compensation(30.0)
+    assert abs(tc30["delta_nz_comp_g"] - (2.0 / math.sqrt(3.0) - 1.0)) < 1e-5
+    tac = compute_boeing_tac_rudder(467000.0, 0.0, airspeed_kt=180.0)
+    assert tac["engaged"] is True and abs(tac["residual_yaw_moment_nm"]) < 10.0
+    gla = compute_boeing_787_gla(8.0, 240.0)
+    assert gla["gust_load_reduction_pct"] > 60.0 and abs(gla["flaperon_cmd_deg"]) > 0.5
+    x37_ab = compute_x37b_aerobraking_pass(118.0, 9.4)
+    assert x37_ab["drag_decel_g"] > 0.0 and x37_ab["stagnation_heat_w_cm2"] > 0.0
+
+    # 5. Live unified Boeing + Lockheed FBW controller across C*U (BAP 35 deg + GLA + Turn Comp + TAC), PLM, IFCS, Secondary & Direct
+    eng = LockheedPalantirTacticalEngine(enabled=True, initial_weapon="slam_er")
+    assert set(BOEING_FBW_LAW_ORDER).issubset(set(FBW_LAW_ORDER))
+    assert set(BOEING_WEAPON_IDS).issubset(set(WEAPON_ORDER))
+
+    # Auto-syncing aircraft selects authentic Boeing control laws
+    assert eng.fbw.sync_law_to_aircraft("b787_9") == "boeing_cstar_u"
+    _p_o, r_o, _y_o = eng.fbw.filter_controls(
+        0.05, pitch_in=0.1, roll_in=0.0, yaw_in=0.0, mach=0.85, alt_km=11.5,
+        gz_live=1.35, max_g_airframe=2.5, aircraft_id="b787_9",
+        roll_rad=math.radians(44.0), gust_intensity=0.7, engine_asym_frac=0.35,
+    )
+    snap_cu = eng.fbw.snapshot()
+    assert snap_cu["is_boeing_law"] is True
+    assert snap_cu["boeing"]["bap_active"] is True
+    assert snap_cu["boeing"]["turn_comp_active"] is True
+    assert snap_cu["boeing"]["gla_active"] is True
+    assert snap_cu["boeing"]["tac_engaged"] is True
+    assert snap_cu["boeing"]["wing_flex_norm"] > 0.35
+    assert r_o < 0.0  # BAP actively rolls right-banked 44-deg aircraft back toward 35 deg!
+
+    # Magic Carpet PLM for F/A-18E & IFCS Adaptive for F-15EX / X-37B / X-51A / MQ-28
+    assert eng.fbw.sync_law_to_aircraft("fa18e") == "boeing_plm_magic_carpet"
+    eng.fbw.filter_controls(0.05, pitch_in=0.4, roll_in=0.1, yaw_in=0.0, mach=0.32, alt_km=0.4, aircraft_id="fa18e")
+    assert eng.fbw.snapshot()["boeing"]["plm_dlc_active"] is True
+
+    assert eng.fbw.sync_law_to_aircraft("f15ex") == "boeing_ifcs_adaptive"
+    eng.fbw.filter_controls(0.05, pitch_in=0.3, roll_in=0.2, yaw_in=0.0, mach=2.2, alt_km=14.0, aircraft_id="f15ex")
+    assert eng.fbw.snapshot()["boeing"]["ifcs_adaptive_gain"] > 1.0
+
+    # Boeing Secondary & Direct degraded modes
+    eng.fbw.set_law("boeing_secondary")
+    eng.fbw.filter_controls(0.05, pitch_in=0.2, roll_in=0.1, yaw_in=0.0, aircraft_id="b747_8")
+    assert eng.fbw.snapshot()["boeing"]["pfc_mode"] == "SECONDARY"
+    eng.fbw.set_law("boeing_direct")
+    eng.fbw.filter_controls(0.05, pitch_in=0.2, roll_in=0.1, yaw_in=0.0, aircraft_id="b747_8")
+    assert eng.fbw.snapshot()["boeing"]["pfc_mode"] == "DIRECT"
+
+    # 6. All 6 new Boeing aircraft in fleet catalog, 3D CAD meshes (>= 2,000 tris, < 8% b/L), PBR shaders & HUD rendering
+    new_boeing = ("b747_8", "b787_9", "b777_9", "x37b", "x51a", "mq28")
+    man = build_fleet_mesh_manifest()
+    assert man["aircraft_count"] == 15
+    assert man["total_fleet_tris"] >= 38000
+    flt = FighterFleetDirector("b787_9")
+    for aid in new_boeing:
+        assert aid in FIGHTER_FLEET_ORDER and aid in FIGHTER_FLEET_CATALOG
+        f_snap = flt.select(aid)
+        assert f_snap["id"] == aid
+        m = build_aircraft_mesh(aid)
+        assert m["total_tris"] >= 2000
+        assert np.all(np.isfinite(m["solid_verts"]))
+        tgt_bl = AIRCRAFT_REAL_SPECS_M[aid]["span_m"] / AIRCRAFT_REAL_SPECS_M[aid]["length_m"]
+        assert abs(m["measured_b_over_l"] - tgt_bl) / tgt_bl < 0.08
+    assert "u_aircraft_idx == 10" in AIRCRAFT_MESH_VERT_GLSL
+    assert "u_aircraft_idx == 11" in AIRCRAFT_MESH_VERT_GLSL
+    assert "u_aircraft_idx == 12" in AIRCRAFT_MESH_FRAG_GLSL
+    assert "u_aircraft_idx == 13" in AIRCRAFT_MESH_FRAG_GLSL
+
+    # Render live HUD with Boeing 787-9 C*U active
+    eng.fbw.set_law("boeing_cstar_u")
+    eng.fbw.filter_controls(0.05, pitch_in=0.1, roll_in=0.0, yaw_in=0.0, mach=0.85, alt_km=11.5, roll_rad=math.radians(40.0), gust_intensity=0.5, aircraft_id="b787_9")
+    t_snap = eng.step(0.05, shooter_mach=0.85, shooter_alt_km=11.5, aircraft_id="b787_9", copilot_enabled=True)
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+    cr = cairo.Context(surf)
+    draw_f35_hmds_hud(
+        cr, 1600, 900, cam_mode=0,
+        state={"pitch": 0.02, "roll": 0.65, "yaw": 0.4, "mach": 0.85, "pos_y": 11.5},
+        gpu_info={"draw_w": 1600, "draw_h": 900, "fps": 55.0, "frame_ms": 18.1},
+        fleet_info=flt.select("b787_9"),
+        tactical_info=t_snap,
+        tactical_overlay=eng.project_tactical_overlay(1600, 900),
+        f35_chase_view=True,
+        hud_theme="obsidian",
+    )
+    assert any(b != 0 for b in bytes(surf.get_data()))
+
+    # 7. Slash commands, CLI flags & SHA-384 sealed Boeing report
+    assert parse_comms_slash_command("/747") == {"action": "fleet_select", "aircraft": "b747_8"}
+    assert parse_comms_slash_command("/787") == {"action": "fleet_select", "aircraft": "b787_9"}
+    assert parse_comms_slash_command("/777x") == {"action": "fleet_select", "aircraft": "b777_9"}
+    assert parse_comms_slash_command("/x37b") == {"action": "fleet_select", "aircraft": "x37b"}
+    assert parse_comms_slash_command("/x51a") == {"action": "fleet_select", "aircraft": "x51a"}
+    assert parse_comms_slash_command("/mq28") == {"action": "fleet_select", "aircraft": "mq28"}
+    assert parse_comms_slash_command("/cstar") == {"action": "fbw_law", "value": "boeing_cstar_u"}
+    assert parse_comms_slash_command("/plm") == {"action": "fbw_law", "value": "boeing_plm_magic_carpet"}
+    assert parse_comms_slash_command("/ifcs") == {"action": "fbw_law", "value": "boeing_ifcs_adaptive"}
+    assert parse_comms_slash_command("/slamer") == {"action": "weapon_select", "weapon": "slamer"}
+
+    ns = build_parser().parse_args([
+        "flight-sim", "--aircraft", "b787_9", "--weapon", "slam_er",
+        "--fbw-law", "boeing_cstar_u", "--boeing-report",
+    ])
+    assert ns.aircraft == "b787_9" and ns.weapon == "slam_er" and ns.fbw_law == "boeing_cstar_u" and ns.boeing_report is True
+
+    rep9 = build_vtg9_boeing_report()
+    assert rep9["contract"] == VTG9_BOEING_CONTRACT
+    assert rep9["sympy_proofs"]["all_proved"] is True
+    assert rep9["sympy_proofs"]["proved_count"] == 6
+    assert rep9["boeing_aircraft_count"] == 6
+    assert rep9["boeing_weapon_count"] == 4
+    assert len(rep9["sha384"]) == 96
+    assert len(BOEING_AIRCRAFT_IDS) == 9
+
 
 
 

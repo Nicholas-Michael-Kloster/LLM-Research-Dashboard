@@ -5013,24 +5013,38 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument(
         "--aircraft",
         default="f35x",
-        choices=["f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41", "sr71"],
-        help="Active multi-generation fighter airframe (Gen 4 F-15EX through Gen 6+ MiG-41 PAK DP & SR-71 Blackbird).",
+        choices=[
+            "f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41", "sr71",
+            "b747_8", "b787_9", "b777_9", "x37b", "x51a", "mq28",
+        ],
+        help="Active multi-generation fighter & Boeing aerospace fleet (15 exact-copy 3D CAD aircraft).",
     )
     st_flt.add_argument("--helmet-visor", action="store_true", help="Enable ZSh-10X / HMDS panoramic AR helmet visor overlay on launch.")
     st_flt.add_argument(
         "--weapon",
         default="aim260_jatm",
-        choices=["aim260_jatm", "pac3_mse", "aim120d", "aim9x_blk2", "jassm_er", "lrasm", "prsm", "r37m_pakdp"],
-        help="Initial simulated kinematic weapon system (WEZ / APN / CEP).",
+        choices=[
+            "aim260_jatm", "pac3_mse", "aim120d", "aim9x_blk2", "jassm_er", "lrasm", "prsm", "r37m_pakdp",
+            "slam_er", "harpoon_b2", "gbu39_sdb", "jdam_er",
+        ],
+        help="Initial simulated kinematic weapon system (Lockheed & Boeing WEZ / APN / CEP).",
     )
     st_flt.add_argument(
         "--fbw-law",
         default="cas_9g",
-        choices=["cas_9g", "high_alpha", "raw_6dof"],
-        help="Initial NASA TP-1538 6-DOF Fly-By-Wire flight control law.",
+        choices=[
+            "cas_9g", "high_alpha", "raw_6dof",
+            "boeing_cstar_u", "boeing_plm_magic_carpet", "boeing_ifcs_adaptive", "boeing_secondary", "boeing_direct",
+        ],
+        help="Initial 6-DOF Fly-By-Wire flight control law (NASA TP-1538 or Boeing C*U / Magic Carpet PLM / IFCS / Secondary / Direct).",
     )
     st_flt.add_argument("--no-palantir-geo", action="store_true", help="Hide Palantir-style 3D geometric sensor-fusion overlay on startup.")
     st_flt.add_argument("--lockheed-report", action="store_true", help="Compute & seal VTG v7.0 public Lockheed aerospace + Palantir geometric fusion report and exit.")
+    st_flt.add_argument("--boeing-report", action="store_true", help="Compute & seal VTG v9.0 public Boeing flight data, C*U / PLM / IFCS controls & 6/6 SymPy proof packet and exit.")
+    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 28 machine-checked SymPy formal aerospace/relativistic/VR/BFM proofs (M1-M28) and exit.")
+    st_flt.add_argument("--vr-hud", action="store_true", help="Enable Phone 3D VR Headset MiG-41 HUD sync server & display QR code on startup.")
+    st_flt.add_argument("--dogfight", action="store_true", help="Start directly inside the VTG v9.2 All-Female Valkyrie Wing 3D Air-to-Air Dogfighting arena.")
+    st_flt.add_argument("--dogfight-report", action="store_true", help="Compute & seal VTG v9.2 All-Female Valkyrie Wing + BFM Dogfight verification packet and exit.")
     st_flt.add_argument("--no-chase", action="store_true", help="Start in Inside-Canopy HMDS Visor view instead of 3D F-35X Chase view.")
     st_flt.add_argument("--tour", action="store_true", help="Start Walk & Hangout in smooth auto-yielding Cinematic Showcase Tour camera (F6 / /tour).")
     st_flt.add_argument("--follow", action="store_true", help="Enable Antigravity wingman Follow-Me AI walking beside you on the promenade (F7 / /follow).")
@@ -10296,6 +10310,36 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         print(json.dumps(rep7, indent=2, ensure_ascii=True))
         return 0
 
+    if getattr(args, "boeing_report", False):
+        from .gem_boeing_flight_engine import build_vtg9_boeing_report
+        rep_b = build_vtg9_boeing_report()
+        print(json.dumps(rep_b, indent=2, ensure_ascii=True))
+        return 0
+
+    if getattr(args, "dogfight_report", False):
+        from .gem_dogfight_engine import build_dogfight_valkyrie_report
+        rep92 = build_dogfight_valkyrie_report()
+        print(json.dumps(rep92, indent=2, ensure_ascii=True))
+        return 0
+
+    if getattr(args, "math_proofs", False):
+        from .gem_aerospace_math import verify_sympy_frontier_math_proofs
+        rep9 = verify_sympy_frontier_math_proofs()
+        if getattr(args, "json", False):
+            print(json.dumps(rep9, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"GEM-N VTG v9.1 Formal Math Suite ({rep9['contract']}) | "
+                f"PROVED {rep9['proved_count']}/{rep9['total_count']} (all_proved={rep9['all_proved']}) | "
+                f"sha384={rep9['sha384'][:24]}"
+            )
+        return 0 if rep9.get("all_proved") else 1
+
+    vr_hud_flag = bool(getattr(args, "vr_hud", False))
+    ac_arg = str(getattr(args, "aircraft", "f35x") or "f35x")
+    if vr_hud_flag and ac_arg == "f35x":
+        ac_arg = "mig41"
+
     return launch_gem_flight_simulator(
         mode=str(getattr(args, "mode", "solar_flight") or "solar_flight"),
         quality=str(getattr(args, "quality", "high") or "high"),
@@ -10308,12 +10352,13 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         hangout_site=str(getattr(args, "hangout_site", "trappist_1e_promenade") or "trappist_1e_promenade"),
         copilot=str(getattr(args, "copilot", "antigravity") or "antigravity"),
         hud_style=str(getattr(args, "hud", "obsidian") or "obsidian"),
-        aircraft=str(getattr(args, "aircraft", "f35x") or "f35x"),
-        helmet_visor=bool(getattr(args, "helmet_visor", False)),
+        aircraft=ac_arg,
+        helmet_visor=bool(getattr(args, "helmet_visor", False) or vr_hud_flag),
         weapon=str(getattr(args, "weapon", "aim260_jatm") or "aim260_jatm"),
         fbw_law=str(getattr(args, "fbw_law", "cas_9g") or "cas_9g"),
         palantir_geo=not bool(getattr(args, "no_palantir_geo", False)),
         f35_chase=not bool(getattr(args, "no_chase", False)),
+        dogfight_active=bool(getattr(args, "dogfight", False)),
         cinematic_tour=bool(getattr(args, "tour", False)),
         companion_follow=bool(getattr(args, "follow", False)),
         companion_gather=bool(getattr(args, "gather", False)),
@@ -10327,7 +10372,7 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         focus_beacon=str(getattr(args, "focus", "all") or "all"),
         probe_ai=bool(getattr(args, "probe_ai", False)),
         enable_audio=not bool(getattr(args, "no_audio", False)),
-        enable_phone_qr=bool(getattr(args, "phone_qr", False)),
+        enable_phone_qr=bool(getattr(args, "phone_qr", False) or vr_hud_flag),
         enable_phone_usb=bool(getattr(args, "phone_usb", False)),
         phone_port=int(getattr(args, "phone_port", 8795) or 8795),
         screenshot_out=str(getattr(args, "screenshot", "") or "") or None,

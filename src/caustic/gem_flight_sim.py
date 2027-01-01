@@ -80,6 +80,8 @@ from .gem_universe_f35_engine import (
     VTG5_ENGINE_CONTRACT,
     WalkableHangoutSimulator,
 )
+from .gem_aerospace_math import compute_multi_sensor_crlb_gdop, evaluate_lyapunov_flight_margin
+from .gem_dogfight_engine import AirToAirDogfightEngine
 from .gem_f35_hmds_hud import draw_f35_hmds_hud, draw_unified_cosmos_hud_strip
 from .gem_fleet_meshes import VERTEX_STRIDE_FLOATS, build_aircraft_mesh
 from .gem_lockheed_tactical_engine import (
@@ -7780,6 +7782,27 @@ void main() {
         pos.z += clamp(u_mesh_fx.z, 0.0, 0.11);
     }
 
+    // Live Boeing 787-9 Dreamliner composite aeroelastic wing-flex (u_mesh_fx.z = wing_flex_norm)!
+    if (u_aircraft_idx == 10 && abs(pos.x) > 0.22 && pos.z < 0.85) {
+        float wfSpan = clamp((abs(pos.x) - 0.22) / 1.52, 0.0, 1.0);
+        float gustOsc = 0.015 * sin(u_mesh_fx.w * 4.2) * wfSpan * wfSpan;
+        pos.y += (clamp(u_mesh_fx.z, -0.25, 1.0) * 0.22 + gustOsc) * wfSpan * wfSpan;
+    }
+
+    // Live Boeing 777-9 (777X) folding carbon-composite raked wingtips (u_mesh_fx.z = wingtip_fold_frac)!
+    if (u_aircraft_idx == 11 && abs(pos.x) > 1.65 && pos.z < 0.90 && u_mesh_fx.z > 0.005) {
+        float sgnX = (pos.x >= 0.0) ? 1.0 : -1.0;
+        float hingeX = 1.65 * sgnX;
+        float hingeY = 0.11;
+        float angF = clamp(u_mesh_fx.z, 0.0, 1.0) * 1.48 * sgnX;
+        float cf = cos(angF), sf = sin(angF);
+        float rx = pos.x - hingeX;
+        float ry = pos.y - hingeY;
+        pos.x = hingeX + rx * cf - ry * sf;
+        pos.y = hingeY + rx * sf + ry * cf;
+        nrm = vec3(nrm.x * cf - nrm.y * sf, nrm.x * sf + nrm.y * cf, nrm.z);
+    }
+
     // Dynamic afterburner plume length + supersonic Mach-diamond flicker
     if (mid > 7.5 && a_mat.y < 1.5) {
         float thr = clamp(u_mesh_fx.x, 0.12, 1.0);
@@ -7808,7 +7831,7 @@ in vec2 v_mat;
 
 out vec4 fragColor;
 
-uniform int   u_aircraft_idx;  // 0=F-15EX .. 8=SR-71
+uniform int   u_aircraft_idx;  // 0=F-15EX .. 8=SR-71, 9=B747-8I, 10=B787-9, 11=B777-9X, 12=X-37B, 13=X-51A, 14=MQ-28
 uniform vec3  u_cam_world;
 uniform vec3  u_sun_dir;
 uniform vec3  u_env_tint;
@@ -7963,7 +7986,7 @@ void main() {
                 vec3 pCol = mix(vec3(0.22, 0.62, 2.35), vec3(1.85, 0.48, 1.38), clamp(bow * 1.15, 0.0, 1.0));
                 emit += pCol * bow * plasmaLv * ionP * 0.86;
             }
-        } else {
+        } else if (u_aircraft_idx == 8) {
             // Lockheed SR-71 Blackbird: Corrugated Iron-Ball Black Titanium + Red No-Step Pinstripes!
             float corrug = 0.86 + 0.14 * sin(v_local.x * 95.0);
             baseCol = vec3(0.022, 0.025, 0.034) * corrug;
@@ -7973,6 +7996,83 @@ void main() {
             metallic = 0.50;
             rough = 0.28;
             emit += vec3(0.07, 0.15, 0.30) * fres * 0.34;
+        } else if (u_aircraft_idx == 9) {
+            // Boeing 747-8I Intercontinental: Pearl White Crown + Boeing Cobalt Belly & Tall Tail Fin + Illuminated Cabin Windows!
+            vec3 pearlW = vec3(0.84, 0.87, 0.91);
+            vec3 boeingBlue = vec3(0.045, 0.19, 0.48);
+            vec3 skyCyan = vec3(0.14, 0.52, 0.88);
+            bool isTail = (v_local.z > 0.98 && v_local.y > 0.12 && abs(v_local.x) < 0.16);
+            bool isWing = (abs(v_local.x) > 0.22);
+            baseCol = isTail ? boeingBlue : (isWing ? vec3(0.68, 0.72, 0.77) : mix(boeingBlue, pearlW, smoothstep(-0.04, 0.04, v_local.y)));
+            float cheat = smoothstep(0.022, 0.004, abs(v_local.y + 0.01)) * step(abs(v_local.x), 0.20) * step(-1.70, v_local.z);
+            baseCol = mix(baseCol, skyCyan, cheat * 0.90);
+            // Illuminated main-deck & upper-deck passenger windows along fuselage sides
+            float winRow = (smoothstep(0.018, 0.004, abs(v_local.y - 0.055)) + smoothstep(0.016, 0.004, abs(v_local.y - 0.165)) * step(v_local.z, -0.45)) * step(abs(v_local.x), 0.20) * step(-1.45, v_local.z) * step(v_local.z, 1.15);
+            float winDots = smoothstep(0.35, 0.75, sin(v_local.z * 95.0));
+            emit += vec3(0.95, 0.84, 0.62) * winRow * winDots * 0.42;
+            metallic = isWing ? 0.42 : 0.24;
+            rough = 0.24;
+        } else if (u_aircraft_idx == 10) {
+            // Boeing 787-9 Dreamliner: Signature Pearl White + Sweeping Boeing Dreamliner Cobalt-Cyan Wave & Blue Tail!
+            vec3 pearlW = vec3(0.86, 0.89, 0.93);
+            vec3 dreamBlue = vec3(0.035, 0.16, 0.44);
+            vec3 dreamWave = vec3(0.16, 0.58, 0.92);
+            bool isTail = (v_local.z > 0.95 && v_local.y > 0.12 && abs(v_local.x) < 0.14);
+            bool isWing = (abs(v_local.x) > 0.20);
+            float waveY = -0.02 + 0.10 * sin(v_local.z * 1.45 - 0.4);
+            baseCol = isTail ? mix(dreamBlue, dreamWave, clamp((v_local.y - 0.12) * 1.3, 0.0, 1.0))
+                    : (isWing ? vec3(0.72, 0.76, 0.82) : mix(dreamBlue, pearlW, smoothstep(waveY - 0.025, waveY + 0.025, v_local.y)));
+            float stripe = smoothstep(0.020, 0.004, abs(v_local.y - waveY)) * step(abs(v_local.x), 0.20);
+            baseCol = mix(baseCol, dreamWave, stripe * 0.92);
+            float winRow = smoothstep(0.017, 0.004, abs(v_local.y - 0.052)) * step(abs(v_local.x), 0.20) * step(-1.35, v_local.z) * step(v_local.z, 1.05);
+            emit += vec3(0.68, 0.88, 1.0) * winRow * smoothstep(0.30, 0.75, sin(v_local.z * 82.0)) * 0.36;
+            metallic = isWing ? 0.38 : 0.22;
+            rough = 0.22;
+        } else if (u_aircraft_idx == 11) {
+            // Boeing 777-9 (777X): Deep Boeing Flight-Test Cobalt/Obsidian + Silver-Cyan Wave + Carbon Folding Tips!
+            vec3 houseBlue = vec3(0.05, 0.18, 0.44);
+            vec3 pearlW = vec3(0.84, 0.87, 0.92);
+            vec3 cyanAcc = vec3(0.22, 0.68, 0.98);
+            bool isWing = (abs(v_local.x) > 0.20);
+            bool isFoldTip = (abs(v_local.x) > 1.65);
+            bool isTail = (v_local.z > 1.05 && v_local.y > 0.12 && abs(v_local.x) < 0.15);
+            baseCol = isFoldTip ? vec3(0.07, 0.08, 0.11)
+                    : (isTail ? houseBlue : (isWing ? vec3(0.68, 0.72, 0.78) : mix(houseBlue, pearlW, smoothstep(-0.02, 0.06, v_local.y + 0.05 * v_local.z))));
+            float ribbon = smoothstep(0.022, 0.004, abs(v_local.y + 0.05 * v_local.z - 0.02)) * step(abs(v_local.x), 0.20);
+            baseCol = mix(baseCol, cyanAcc, ribbon * 0.92);
+            metallic = isFoldTip ? 0.52 : (isWing ? 0.40 : 0.26);
+            rough = 0.22;
+        } else if (u_aircraft_idx == 12) {
+            // Boeing X-37B Orbital Test Vehicle: White Dorsal Thermal Blankets + Black Ceramic TPS Belly & RCC Leading Edges!
+            vec3 tpsWhite = vec3(0.82, 0.84, 0.88);
+            vec3 tpsBlack = vec3(0.032, 0.036, 0.045);
+            float tileGrid = 0.90 + 0.10 * step(0.10, fract(v_local.x * 28.0)) * step(0.10, fract(v_local.z * 24.0));
+            bool blackZone = (N.y < 0.08) || (aux > 0.20 && aux < 0.30) || (aux > 0.92);
+            baseCol = blackZone ? (tpsBlack * tileGrid) : tpsWhite;
+            metallic = blackZone ? 0.18 : 0.14;
+            rough = blackZone ? 0.44 : 0.34;
+            if (plasmaLv > 0.05 && (aux > 0.90 || v_local.z < -0.95)) {
+                emit += vec3(1.85, 0.58, 0.22) * plasmaLv * 0.55;
+            }
+        } else if (u_aircraft_idx == 13) {
+            // Boeing X-51A Waverider: Dark Refractory Hypersonic Forebody + AFRL Flight-Test Grey-White & Thermal Stripe!
+            vec3 refrac = vec3(0.085, 0.095, 0.115);
+            vec3 testGrey = vec3(0.62, 0.65, 0.70);
+            baseCol = (v_local.z < -0.25 || aux > 0.90) ? refrac : testGrey;
+            float stripe = smoothstep(0.035, 0.006, abs(v_local.z - 0.15));
+            baseCol = mix(baseCol, vec3(0.92, 0.42, 0.08), stripe * 0.90);
+            metallic = 0.58;
+            rough = 0.26;
+            if (plasmaLv > 0.05 && v_local.z < -0.30) {
+                emit += vec3(0.32, 0.78, 2.20) * plasmaLv * fres * 0.65;
+            }
+        } else {
+            // Boeing MQ-28 Ghost Bat: Matte Low-Observable Charcoal-Slate Stealth Composite + Sawtooth Seam Trim!
+            baseCol = vec3(0.125, 0.142, 0.168);
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.085, 0.098, 0.120);
+            if (aux > 0.70) baseCol = vec3(0.20, 0.23, 0.28);
+            metallic = 0.44;
+            rough = 0.30;
         }
 
         // Crisp subtle panel line darkening & control-surface seam contrast
@@ -9761,6 +9861,7 @@ class GemFlightSimulatorView:
         initial_fbw_law: str = "cas_9g",
         initial_palantir_geo: bool = True,
         initial_f35_chase: bool = True,
+        initial_dogfight: bool = False,
         enable_comms_services: bool = True,
         enable_voice_tts: bool = True,
         autoload_studio: bool = False,
@@ -9844,12 +9945,17 @@ class GemFlightSimulatorView:
         self._fleet_dir = FighterFleetDirector(initial_aircraft=initial_aircraft, helmet_visor_on=bool(initial_helmet_visor))
         self._fleet_snap: dict[str, Any] = self._fleet_dir.snapshot()
         self._tactical = LockheedPalantirTacticalEngine(enabled=bool(initial_palantir_geo), initial_weapon=initial_weapon)
-        self._tactical.fbw.set_law(initial_fbw_law)
-        if initial_aircraft == "mig41" and initial_weapon == "aim260_jatm":
-            self._tactical.sync_weapon_to_aircraft("mig41")
+        if str(initial_fbw_law or "cas_9g").strip().lower() == "cas_9g":
+            self._tactical.fbw.sync_law_to_aircraft(self._fleet_dir.aircraft_id)
+        else:
+            self._tactical.fbw.set_law(initial_fbw_law)
+        if initial_weapon == "aim260_jatm":
+            self._tactical.sync_weapon_to_aircraft(self._fleet_dir.aircraft_id)
         self._tactical_snap: dict[str, Any] = self._tactical.snapshot()
         self._unified = UnifiedCosmosOrchestrator(enabled=True)
         self._unified_snap: dict[str, Any] = self._unified.snapshot(cam_mode=self._cam_mode)
+        self._dogfight = AirToAirDogfightEngine(active=bool(initial_dogfight), pilot_id="astrid")
+        self._dogfight_snap: dict[str, Any] = self._dogfight.snapshot()
         self._hud_style: str = str(initial_hud_style or "obsidian").strip().lower()
         if self._hud_style not in ("obsidian", "f35", "cern"):
             self._hud_style = "obsidian"
@@ -9900,6 +10006,9 @@ class GemFlightSimulatorView:
         self._initial_phone_qr: bool = bool(enable_phone_qr)
         self._initial_phone_usb: bool = bool(enable_phone_usb)
         self._usb_phone_info: dict[str, Any] = {}
+        self._vr_telem: dict[str, Any] = {"active": False, "vr_active": False, "sbs_3d": False}
+        self._vr_hms_locked_id: str = ""
+        self._vr_sync_enabled: bool = True
         self._gpu_info: dict[str, Any] = {
             "renderer": "Probing Intel Iris Xe OpenGL 4.6...",
             "version": "",
@@ -10123,7 +10232,7 @@ class GemFlightSimulatorView:
         self._fleet_btn.set_can_focus(False)
         self._fleet_btn.get_style_context().add_class("gem-flt-chip")
         self._fleet_btn.get_style_context().add_class("gem-flt-chip-active")
-        self._fleet_btn.set_tooltip_text("Cycle Full Multi-Gen Fighter Fleet: F-15EX -> F-16V -> F/A-18E -> F-22A -> F-35X -> Su-57 -> F-47 NGAD -> MiG-41 PAK DP (Keys: F9/F10)")
+        self._fleet_btn.set_tooltip_text("Cycle Full 15-Aircraft Fleet: F-15EX -> MiG-41 -> SR-71 -> Boeing 747-8I / 787-9 / 777-9X / X-37B / X-51A / MQ-28 (Keys: F9/F10)")
         self._fleet_btn.connect("clicked", lambda *_: self.cycle_aircraft(1))
         bar.pack_end(self._fleet_btn, False, False, 2)
 
@@ -10420,16 +10529,16 @@ class GemFlightSimulatorView:
         self._weap_btn.set_relief(Gtk.ReliefStyle.NONE)
         self._weap_btn.set_can_focus(False)
         self._weap_btn.get_style_context().add_class("gem-flt-chip")
-        self._weap_btn.set_tooltip_text("Cycle simulated Lockheed / Multi-Gen Weapon System: AIM-260, PAC-3 MSE, AIM-120D, AIM-9X, JASSM-ER, LRASM, PrSM, R-37M (Key: F2)")
+        self._weap_btn.set_tooltip_text("Cycle simulated Lockheed & Boeing Weapon System: AIM-260, PAC-3 MSE, AIM-120D, AIM-9X, JASSM-ER, LRASM, PrSM, R-37M, SLAM-ER, Harpoon II+, GBU-39 SDB, JDAM-ER (Key: F2)")
         self._weap_btn.connect("clicked", lambda *_: self.cycle_weapon(1))
         subbar.pack_end(self._weap_btn, False, False, 0)
 
-        self._fbw_btn = Gtk.Button(label=f"FBW: {self._tactical.fbw.law_mode.upper()}")
+        self._fbw_btn = Gtk.Button(label=f"FBW: {self._tactical.fbw.law_mode.replace('boeing_', 'B-').upper()[:10]}")
         self._fbw_btn.set_relief(Gtk.ReliefStyle.NONE)
         self._fbw_btn.set_can_focus(False)
         self._fbw_btn.get_style_context().add_class("gem-flt-chip")
         self._fbw_btn.get_style_context().add_class("gem-flt-chip-active")
-        self._fbw_btn.set_tooltip_text("Cycle NASA TP-1538 6-DOF Fly-By-Wire Control Law: CAS-9G -> HIGH-ALPHA -> RAW 6-DOF (Key: F1 / /fbw)")
+        self._fbw_btn.set_tooltip_text("Cycle 6-DOF Fly-By-Wire Control Law: Lockheed TP-1538 (CAS-9G / High-Alpha / Raw) & Boeing PFC (C*U Normal / Magic Carpet PLM / IFCS Adaptive / Secondary / Direct) (Key: F1 / /fbw)")
         self._fbw_btn.connect("clicked", lambda *_: self.cycle_fbw_law())
         subbar.pack_end(self._fbw_btn, False, False, 0)
 
@@ -10899,10 +11008,12 @@ class GemFlightSimulatorView:
         if self._cam_mode != HANGOUT_MODE_CODE:
             self._chase_btn.set_label(f"View: 3D {sn}" if self._f35_chase_view else "View: Visor")
         self._tactical.sync_weapon_to_aircraft(self._fleet_dir.aircraft_id)
+        law_synced = self._tactical.fbw.sync_law_to_aircraft(self._fleet_dir.aircraft_id)
         self._tactical_snap = self._tactical.snapshot()
         self._weap_btn.set_label(f"Weap: {str(self._tactical_snap.get('weapon_name', 'AIM-260'))[:10]}")
+        self._fbw_btn.set_label(f"FBW: {law_synced.replace('boeing_', 'B-').upper()[:10]}")
         self._comms_hub.post_system_notice(
-            f"Fleet Active: {self._fleet_snap['name']} ({self._fleet_snap['generation']}) · Max M{self._fleet_snap['max_mach']:.2f} · {self._fleet_snap['helmet']} · {self._fleet_snap['radar']}."
+            f"Fleet Active: {self._fleet_snap['name']} ({self._fleet_snap['generation']}) · FBW {FBW_LAW_LABELS.get(law_synced, law_synced.upper())} · Max M{self._fleet_snap['max_mach']:.2f} · {self._fleet_snap['radar']}."
         )
         self._audio.synth.trigger_event("time_jump")
         self._gl_area.queue_render()
@@ -10956,9 +11067,9 @@ class GemFlightSimulatorView:
     def cycle_fbw_law(self, law_mode: str = "") -> str:
         law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
         self._tactical_snap = self._tactical.snapshot()
-        self._fbw_btn.set_label(f"FBW: {law.upper()}")
+        self._fbw_btn.set_label(f"FBW: {law.replace('boeing_', 'B-').upper()[:10]}")
         self._comms_hub.post_system_notice(
-            f"NASA TP-1538 6-DOF Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
+            f"Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
         )
         self._invalidate_hud(full=True)
         return law
@@ -11213,9 +11324,9 @@ class GemFlightSimulatorView:
     def cycle_fbw_law(self, law_mode: str = "") -> str:
         law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
         self._tactical_snap = self._tactical.snapshot()
-        self._fbw_btn.set_label(f"FBW: {law.upper()}")
+        self._fbw_btn.set_label(f"FBW: {law.replace('boeing_', 'B-').upper()[:10]}")
         self._comms_hub.post_system_notice(
-            f"NASA TP-1538 6-DOF Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
+            f"Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
         )
         self._invalidate_hud(full=True)
         return law
@@ -11311,9 +11422,9 @@ class GemFlightSimulatorView:
     def cycle_fbw_law(self, law_mode: str = "") -> str:
         law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
         self._tactical_snap = self._tactical.snapshot()
-        self._fbw_btn.set_label(f"FBW: {law.upper()}")
+        self._fbw_btn.set_label(f"FBW: {law.replace('boeing_', 'B-').upper()[:10]}")
         self._comms_hub.post_system_notice(
-            f"NASA TP-1538 6-DOF Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
+            f"Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
         )
         self._invalidate_hud(full=True)
         return law
@@ -11409,9 +11520,9 @@ class GemFlightSimulatorView:
     def cycle_fbw_law(self, law_mode: str = "") -> str:
         law = self._tactical.fbw.set_law(law_mode) if law_mode else self._tactical.fbw.cycle_law()
         self._tactical_snap = self._tactical.snapshot()
-        self._fbw_btn.set_label(f"FBW: {law.upper()}")
+        self._fbw_btn.set_label(f"FBW: {law.replace('boeing_', 'B-').upper()[:10]}")
         self._comms_hub.post_system_notice(
-            f"NASA TP-1538 6-DOF Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
+            f"Flight Control Law -> {FBW_LAW_LABELS.get(law, law.upper())}."
         )
         self._invalidate_hud(full=True)
         return law
@@ -12196,6 +12307,15 @@ class GemFlightSimulatorView:
                 self.trigger_unified_action()
             elif act == "mars_4d_chain":
                 self._apply_unified_transition({"target_mode": "mars_launch", "banner": "4D MARS CHAIN · LAUNCH -> TRANSFER -> ORBIT -> EDL -> WALK", "kwargs": {}})
+            elif act == "dogfight_toggle":
+                v_arg = str(cmd.get("value") or "").strip().lower()
+                self.toggle_dogfight(True if v_arg in ("on", "1", "true") else (False if v_arg in ("off", "0", "false") else None))
+            elif act == "dogfight_guns":
+                self.fire_dogfight_guns()
+            elif act == "dogfight_flare":
+                self.deploy_dogfight_flares()
+            elif act == "cycle_pilot":
+                self.cycle_valkyrie_pilot(1)
             elif act == "cycle_target":
                 self.cycle_tactical_target(1)
             elif act == "studio_toggle":
@@ -12571,18 +12691,133 @@ class GemFlightSimulatorView:
         meta = vtg_s.get("metacognition") or {}
         svcs = vtg_s.get("services") or {}
         hdg = (math.degrees(float(s.yaw)) % 360.0 + 360.0) % 360.0
+        flt = self._fleet_snap or {}
+        tac = self._tactical_snap or {}
+        sel_t = dict(tac.get("selected_track") or {})
+        sel_wez = dict(sel_t.get("wez") or {})
+        fbw_s = dict(tac.get("fbw") or {})
+        tb = self._turb_snap or {}
+        uni = self._unified_snap or {}
+
+        # Live VTG v9.1 exact Lyapunov stability & multi-sensor Fisher CRLB/GDOP telemetry
+        lyap = evaluate_lyapunov_flight_margin(
+            math.radians(float(fbw_s.get("alpha_deg", 2.4))),
+            math.radians(float(fbw_s.get("pitch_rate_deg_s", 0.0))),
+            getattr(self._tactical.fbw, "lqr_gains", None),
+        )
+        t_r_m = max(1000.0, float(sel_t.get("range_km", 95.0)) * 1000.0)
+        t_az_r = math.radians(float(sel_t.get("az_deg", -14.0)))
+        crlb_live = compute_multi_sensor_crlb_gdop(
+            (t_r_m * math.sin(t_az_r), t_r_m * math.cos(t_az_r)),
+            [(0.0, 0.0), (14000.0, 5000.0), (-28000.0, 16000.0), (42000.0, -14000.0)],
+        )
+
+        # Merge tactical tracks (az, el, range, pk, cep, zone) with radar tracks for VR 3D HMS lock!
+        tac_tracks = list(tac.get("tracks") or [])
+        vr_tracks: list[dict[str, Any]] = []
+        for tk in tac_tracks[:5]:
+            wz = dict(tk.get("wez") or {})
+            vr_tracks.append(
+                {
+                    "id": str(tk.get("id") or "TGT"),
+                    "az_deg": round(float(tk.get("az_deg", 0.0)), 2),
+                    "el_deg": round(float(tk.get("el_deg", 0.0)), 2),
+                    "range_km": round(float(tk.get("range_km", 100.0)), 1),
+                    "alt_km": round(float(tk.get("alt_km", 20.0)), 1),
+                    "mach": round(float(tk.get("mach", 2.0)), 2),
+                    "pk_pct": round(float(wz.get("pk_pct", 88.0)), 1),
+                    "cep_50_m": round(float(tk.get("cep_50_m", 2.0)), 2),
+                    "zone": str(wz.get("zone") or "IN_WEZ"),
+                    "locked": bool(tk.get("selected") or (self._vr_hms_locked_id and tk.get("id") == self._vr_hms_locked_id)),
+                }
+            )
+        if not vr_tracks:
+            for tk in list(flt.get("radar_tracks") or [])[:5]:
+                vr_tracks.append(
+                    {
+                        "id": str(tk.get("id") or "HGV-01"),
+                        "az_deg": round(float(tk.get("az_deg", -14.0)), 2),
+                        "el_deg": round(float(tk.get("el_deg", 8.0)), 2),
+                        "range_km": round(float(tk.get("range_km", 180.0)), 1),
+                        "alt_km": round(float(tk.get("alt_km", 46.0)), 1),
+                        "mach": round(float(tk.get("vc_mach", 6.4)), 2),
+                        "pk_pct": 92.0,
+                        "cep_50_m": 1.8,
+                        "zone": "IN_NEZ",
+                        "locked": bool(tk.get("locked", False)),
+                    }
+                )
+
+        # Merge live 3D Dogfight enemy bandits when dogfight arena is active so Phone 3D VR Headset locks onto them!
+        df_s = self._dogfight_snap or {}
+        if df_s.get("active") and list(df_s.get("bandits") or []):
+            vr_tracks = [
+                {
+                    "id": str(b.get("callsign") or b.get("id") or "RED-1"),
+                    "az_deg": round(float(b.get("az_deg", 0.0)), 2),
+                    "el_deg": round(float(b.get("el_deg", 0.0)), 2),
+                    "range_km": round(float(b.get("range_m", 600.0)) / 1000.0, 2),
+                    "alt_km": round(float(s.pos_y), 1),
+                    "mach": 1.15,
+                    "pk_pct": 92.0,
+                    "cep_50_m": 1.2,
+                    "zone": "IN_NEZ" if float(b.get("range_m", 9999.0)) < 1500.0 else "IN_WEZ",
+                    "locked": True,
+                }
+                for b in list(df_s.get("bandits") or [])[:4]
+            ]
+
+        ac_id = str(flt.get("id") or self._fleet_dir.aircraft_id or "f35x")
         out: dict[str, Any] = {
             "mode": self._mode_key,
             "hdg_deg": round(hdg, 1),
-            "mach": round(float(s.mach), 2),
+            "pitch_deg": round(math.degrees(float(s.pitch)), 2),
+            "roll_deg": round(math.degrees(float(s.roll)), 2),
+            "mach": round(float(flt.get("effective_mach", s.mach)), 2),
             "alt_km": round(float(s.pos_y), 2),
             "agl_km": round(float(s.agl_km), 2),
+            "speed_kms": round(float(s.speed_km_s), 3),
+            "vsi_fpm": round(float(s.vsi_fpm), 0),
+            "gz": round(float(tb.get("gz", s.g_load)), 2),
+            "gx": round(float(tb.get("gx", 0.0)), 2),
             "a_tau": int(meta.get("a_tau", s.a_tau)),
             "phi4": round(float(meta.get("phi4", s.phi4)), 3),
             "focus_beacon": self._vtg_focus_beacon,
             "srv_up": int(svcs.get("up_count", 12)),
             "srv_tot": int(svcs.get("total_count", 12)),
             "fps": float(self._gpu_info.get("fps", 0.0)),
+            "aircraft_id": ac_id,
+            "aircraft_short": str(flt.get("short_name") or ac_id.upper()),
+            "aircraft_name": str(flt.get("name") or ac_id.upper()),
+            "aircraft_gen": str(flt.get("generation") or "Gen 5+"),
+            "helmet_name": str(flt.get("helmet") or "HMDS"),
+            "is_mig41": bool(ac_id == "mig41"),
+            "skin_temp_k": round(float(flt.get("skin_temp_k", 288.0)), 1),
+            "rcs_dbsm": round(float(flt.get("rcs_dbsm", -20.0)), 1),
+            "plasma_stealth_on": bool(flt.get("plasma_stealth_on", False)),
+            "propulsion_stage": str(flt.get("propulsion_stage") or "TURBOFAN"),
+            "radar_range_km": float(flt.get("radar_range_km", 400.0)),
+            "radar_sweep_deg": round(float(flt.get("radar_sweep_deg", 0.0)), 1),
+            "radar_tracks": vr_tracks,
+            "weapon_name": str(tac.get("weapon_name") or flt.get("selected_weapon") or "AIM-260"),
+            "wez_zone": str(sel_wez.get("zone") or "IN_WEZ"),
+            "cep_50_m": round(float(sel_wez.get("cep_m", sel_t.get("cep_50_m", 1.8))), 2),
+            "pk_pct": round(float(sel_wez.get("pk_pct", 90.0)), 1),
+            "lyapunov_v": float(lyap["V_lyapunov"]),
+            "lyapunov_dv_dt": float(lyap["dV_dt"]),
+            "crlb_gdop_m": float(crlb_live["gdop_m"]),
+            "unified_stage": str(uni.get("stage_label") or "Earth Flight"),
+            "vr_hms_locked_id": self._vr_hms_locked_id,
+            "vr_synced": bool(self._vr_telem.get("active", False)),
+            "dogfight_active": bool(df_s.get("active", False)),
+            "dogfight_kills": int(df_s.get("kills", 0)),
+            "dogfight_wave": int(df_s.get("wave", 1)),
+            "dogfight_incoming": bool(df_s.get("incoming_missile", False)),
+            "pilot_callsign": str((df_s.get("pilot") or {}).get("callsign") or "VALKYRIE-1"),
+            "pilot_name": str((df_s.get("pilot") or {}).get("name") or "Astrid Lindholm"),
+            "intuition_phi4": float((df_s.get("intuition") or {}).get("phi4", 0.94)),
+            "intuition_cue": str((df_s.get("intuition") or {}).get("cue") or ""),
+            "boyd_ps_ms": float((df_s.get("boyd_em") or {}).get("p_s_ms", 0.0)),
         }
         if self._cam_mode == SOLAR_MODE_CODE and self._solar_snap:
             ss = self._solar_snap
@@ -12694,18 +12929,56 @@ class GemFlightSimulatorView:
                 self.capture_photo_mode(hide_hud=False)
             elif act == "cycle_aircraft":
                 self.cycle_aircraft(1)
+            elif act == "select_aircraft":
+                aid = str(params.get("aircraft") or "mig41").strip().lower()
+                self.select_aircraft(aid, auto_helmet=True)
             elif act == "toggle_helmet_visor":
-                self.toggle_helmet_visor()
+                on_arg = params.get("on")
+                self.toggle_helmet_visor(bool(on_arg) if on_arg is not None else None)
             elif act == "fire_sim":
                 self.fire_simulated_weapon()
+            elif act == "vr_recenter":
+                self._look_yaw = 0.0
+                self._look_pitch = -0.18 if self._cam_mode in (1, 6) else 0.0
+                self._vr_hms_locked_id = ""
+                self._invalidate_hud(full=True)
+            elif act == "vr_hms_lock":
+                tid = str(params.get("target_id") or self._vr_hms_locked_id or "")
+                if tid and hasattr(self._tactical, "_tracks"):
+                    for i_t, tk in enumerate(self._tactical._tracks):
+                        if str(tk.get("id")) == tid:
+                            self._tactical.selected_track_idx = i_t
+                            self._vr_hms_locked_id = tid
+                            break
+            elif act == "vr_fire_hms":
+                if self._dogfight.active:
+                    self.fire_dogfight_fox2()
+                    return False
+                tid = str(params.get("target_id") or self._vr_hms_locked_id or "")
+                if tid and hasattr(self._tactical, "_tracks"):
+                    for i_t, tk in enumerate(self._tactical._tracks):
+                        if str(tk.get("id")) == tid:
+                            self._tactical.selected_track_idx = i_t
+                            break
+                self.fire_simulated_weapon()
+            elif act == "toggle_dogfight":
+                self.toggle_dogfight()
+            elif act == "dogfight_guns":
+                self.fire_dogfight_guns()
+            elif act == "dogfight_fox2":
+                self.fire_dogfight_fox2()
+            elif act == "dogfight_flare":
+                self.deploy_dogfight_flares()
+            elif act == "cycle_pilot":
+                self.cycle_valkyrie_pilot(1)
+            elif act == "toggle_vr_sync":
+                self._vr_sync_enabled = not self._vr_sync_enabled
             elif act == "unified_toggle":
-                v_arg = str(cmd.get("value") or "").strip().lower()
+                v_arg = str(params.get("value") or "").strip().lower()
                 self.toggle_unified_cosmos(True if v_arg in ("on", "1", "true") else (False if v_arg in ("off", "0", "false") else None))
             elif act == "odyssey_toggle":
-                v_arg = str(cmd.get("value") or "").strip().lower()
+                v_arg = str(params.get("value") or "").strip().lower()
                 self.toggle_grand_odyssey(True if v_arg in ("on", "1", "true") else (False if v_arg in ("off", "0", "false") else None))
-            elif act == "unified_action":
-                self.trigger_unified_action()
             elif act == "mars_4d_chain":
                 self._apply_unified_transition({"target_mode": "mars_launch", "banner": "4D MARS CHAIN · LAUNCH -> TRANSFER -> ORBIT -> EDL -> WALK", "kwargs": {}})
             elif act == "cycle_weapon":
@@ -12723,6 +12996,53 @@ class GemFlightSimulatorView:
             return False
 
         self._GLib.idle_add(_apply)
+
+    def toggle_dogfight(self, active: bool | None = None) -> dict[str, Any]:
+        """Engage or disengage live 3D Air-to-Air Dogfighting (All-Female Valkyrie Wing BFM)."""
+        snap = self._dogfight.toggle_dogfight(active)
+        self._dogfight_snap = snap
+        pil = snap["pilot"]
+        self._comms_hub.post_system_notice(
+            f"VALKYRIE DOGFIGHT {'ENGAGED' if snap['active'] else 'DISENGAGED'} · Pilot: {pil['rank']} {pil['name']} ({pil['callsign']}) · Wave {snap['wave']} ({snap['alive_bandits']} Red-Air Bandits) · F:Guns · F3:Fox-2 · X:Flares."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return snap
+
+    def fire_dogfight_guns(self) -> dict[str, Any]:
+        res = self._dogfight.fire_guns(
+            aim_yaw_deg=float(self._vr_telem.get("head_yaw_deg", 0.0)) if self._vr_telem.get("active") else 0.0,
+            aim_pitch_deg=float(self._vr_telem.get("head_pitch_deg", 0.0)) if self._vr_telem.get("active") else 0.0,
+            player_speed_ms=max(120.0, float(self._c_state.speed_km_s) * 1000.0),
+        )
+        self._dogfight_snap = self._dogfight.snapshot()
+        self._invalidate_hud(full=False)
+        return res
+
+    def fire_dogfight_fox2(self) -> dict[str, Any]:
+        res = self._dogfight.fire_fox2(
+            gaze_yaw_deg=float(self._vr_telem.get("head_yaw_deg", 0.0)) if self._vr_telem.get("active") else 0.0,
+            gaze_pitch_deg=float(self._vr_telem.get("head_pitch_deg", 0.0)) if self._vr_telem.get("active") else 0.0,
+            weapon_label="FOX-2 R-74M2" if self._fleet_dir.aircraft_id == "mig41" else "FOX-2 AIM-9X",
+        )
+        self._dogfight_snap = self._dogfight.snapshot()
+        self._invalidate_hud(full=False)
+        return res
+
+    def deploy_dogfight_flares(self) -> dict[str, Any]:
+        res = self._dogfight.deploy_countermeasures(player_g=float(self._turb_snap.get("gz", self._c_state.g_load)))
+        self._dogfight_snap = self._dogfight.snapshot()
+        self._invalidate_hud(full=False)
+        return res
+
+    def cycle_valkyrie_pilot(self, delta: int = 1) -> dict[str, Any]:
+        pil = self._dogfight.cycle_pilot(delta)
+        self._dogfight_snap = self._dogfight.snapshot()
+        self._comms_hub.post_system_notice(
+            f"Valkyrie Pilot Active: {pil['rank']} {pil['name']} ({pil['callsign']}) · {pil['specialty']}."
+        )
+        self._invalidate_hud(full=True)
+        return pil
 
     def _on_phone_client_change(self, count: int) -> None:
         if self._disposed:
@@ -13128,6 +13448,37 @@ class GemFlightSimulatorView:
 
         # Mix live smartphone QR controller analog axes cleanly (zero latency, auto-deadman safe)
         phone_axes = self._phone_srv.read_axes() if self._phone_srv is not None else {"active": False}
+        # Sync live Phone 3D VR Headset head-tracking & Off-Boresight MiG-41 ZSh-10X HMS target lock!
+        vr_t = self._phone_srv.read_vr_telemetry() if self._phone_srv is not None else {"active": False}
+        self._vr_telem = vr_t
+        if vr_t.get("active") and vr_t.get("sync_enabled", True) and self._vr_sync_enabled:
+            hy_rad = math.radians(float(vr_t.get("head_yaw_deg", 0.0)))
+            hp_rad = math.radians(float(vr_t.get("head_pitch_deg", 0.0)))
+            vr_blend = min(1.0, dt * 10.0)
+            if self._cam_mode == HANGOUT_MODE_CODE:
+                self._hangout_sim.pitch = max(-0.72, min(0.88, self._hangout_sim.pitch + (hp_rad - self._hangout_sim.pitch) * vr_blend))
+            else:
+                tgt_y = max(-1.65, min(1.65, hy_rad))
+                tgt_p = max(-1.05, min(1.05, hp_rad))
+                self._look_yaw += (tgt_y - self._look_yaw) * vr_blend
+                self._look_pitch += (tgt_p - self._look_pitch) * vr_blend
+            # Off-boresight VR Helmet-Mounted Sight (Shchel-Next / HMDS) gaze target lock!
+            hy_d = float(vr_t.get("head_yaw_deg", 0.0))
+            hp_d = float(vr_t.get("head_pitch_deg", 0.0))
+            best_id = ""
+            best_idx = -1
+            best_ang = 15.0
+            for idx_t, tk in enumerate(list((self._tactical_snap or {}).get("tracks") or [])):
+                ang = math.hypot(float(tk.get("az_deg", 0.0)) - hy_d, float(tk.get("el_deg", 0.0)) - hp_d)
+                if ang < best_ang:
+                    best_ang = ang
+                    best_id = str(tk.get("id") or "")
+                    best_idx = idx_t
+            self._vr_hms_locked_id = best_id
+            if best_idx >= 0:
+                self._tactical.selected_track_idx = best_idx
+        else:
+            self._vr_hms_locked_id = ""
         if phone_axes.get("active"):
             if self._cam_mode in (1, 5, 6):
                 self._look_yaw -= float(phone_axes.get("roll", 0.0)) * dt * 1.95
@@ -13152,7 +13503,7 @@ class GemFlightSimulatorView:
                     level = 1
 
         manual_override = (abs(pitch_in) + abs(roll_in) + abs(yaw_in)) > 0.01
-        # NASA TP-1538 6-DOF Fly-By-Wire Command Augmentation System (CAS-9G / High-Alpha / Raw 6-DOF)
+        # Unified 6-DOF Fly-By-Wire Command Augmentation (Boeing C*U / Magic Carpet PLM / IFCS + Lockheed NASA TP-1538)
         if self._cam_mode not in (1, HANGOUT_MODE_CODE):
             pitch_in, roll_in, yaw_in = self._tactical.fbw.filter_controls(
                 dt,
@@ -13164,6 +13515,8 @@ class GemFlightSimulatorView:
                 gz_live=float(self._turb_snap.get("gz", 1.0)),
                 max_g_airframe=float(self._fleet_snap.get("max_g", 9.0)),
                 aircraft_id=self._fleet_dir.aircraft_id,
+                roll_rad=float(self._c_state.roll),
+                gust_intensity=float(self._turb_snap.get("turb_intensity", 0.0)),
             )
         auto = 1 if (self._cam_mode in (0, 2, 3) and not manual_override and self._cam_mode != 1) else 0
         if self._cam_mode == 2 and not manual_override:
@@ -13403,6 +13756,19 @@ class GemFlightSimulatorView:
             shooter_alt_km=max(0.5, float(self._c_state.pos_y)),
             aircraft_id=self._fleet_dir.aircraft_id,
             copilot_enabled=bool(self._copilot_snap.get("enabled", True)),
+        )
+        # Step VTG v9.2 All-Female Valkyrie Wing 3D Air-to-Air Dogfighting & Boyd P_s Intuition Engine!
+        self._dogfight_snap = self._dogfight.step(
+            dt,
+            player_speed_ms=max(110.0, float(self._c_state.speed_km_s) * 1000.0),
+            player_alt_m=max(200.0, float(self._c_state.pos_y) * 1000.0),
+            player_pitch_in=pitch_in,
+            player_roll_in=roll_in,
+            player_yaw_in=yaw_in,
+            player_throttle=float(self._c_state.throttle),
+            player_g=float(self._turb_snap.get("gz", self._c_state.g_load)),
+            vr_gaze_yaw_deg=float(self._vr_telem.get("head_yaw_deg", 0.0)) if self._vr_telem.get("active") else 0.0,
+            vr_gaze_pitch_deg=float(self._vr_telem.get("head_pitch_deg", 0.0)) if self._vr_telem.get("active") else 0.0,
         )
         # Step VTG v8.2 Unified All-in-One Seamless Cosmos Orchestrator (auto boundary transitions + 4D Mars!)
         auto_cmd = self._unified.evaluate(
@@ -13680,7 +14046,17 @@ class GemFlightSimulatorView:
                 self.trigger_mars_stage_flip()
             return True
         if kv in (Gdk.KEY_x, Gdk.KEY_X):
-            self.cycle_spacex_track()
+            if self._dogfight.active:
+                self.deploy_dogfight_flares()
+            else:
+                self.cycle_spacex_track()
+            return True
+        if kv in (Gdk.KEY_f, Gdk.KEY_F):
+            if self._cam_mode != HANGOUT_MODE_CODE:
+                self.fire_dogfight_guns()
+                return True
+        if kv == Gdk.KEY_F12:
+            self.toggle_dogfight()
             return True
         if kv == Gdk.KEY_bracketleft:
             self.cycle_mars_warp(0.5)
@@ -14424,8 +14800,15 @@ class GemFlightSimulatorView:
         f_thr = float(self._land_snap.get("throttle", 0.5)) if self._cam_mode == LANDING_MODE_CODE else max(0.35, float(s.throttle))
         f_noz_rad = math.radians(float(self._land_snap.get("nozzle_angle_deg", 75.0))) if self._cam_mode == LANDING_MODE_CODE else 0.0
         lk_snap = self._tactical_snap or {}
-        spike_in = float((lk_snap.get("sr71_inlet") or {}).get("spike_retract_in", 0.0))
-        spike_world = (spike_in / 26.0) * 0.085
+        fbw_d = lk_snap.get("fbw") or {}
+        boeing_d = fbw_d.get("boeing") or {}
+        spike_in = float(fbw_d.get("inlet_spike_in", 0.0))
+        if aid == "b787_9":
+            spike_world = float(boeing_d.get("wing_flex_norm", 0.35))
+        elif aid == "b777_9":
+            spike_world = float(boeing_d.get("wingtip_fold_frac", 0.0))
+        else:
+            spike_world = (spike_in / 26.0) * 0.085
 
         # Match key sun direction & ambient bounce tint to the active cosmic/planetary scene!
         if self._cam_mode == BLACK_HOLE_MODE_CODE:
@@ -14457,7 +14840,10 @@ class GemFlightSimulatorView:
         else:
             sway_x = math.sin(sim_t * 1.35) * 0.032 - roll_a * 0.14
             sway_y = math.cos(sim_t * 1.75) * 0.020 + pitch_a * 0.08 - g_str * 0.03
-            dist_base = -4.95 if aid == "sr71" else (-4.70 if aid == "mig41" else -4.35)
+            dist_base = (
+                -5.55 if aid in ("b747_8", "b787_9", "b777_9")
+                else (-4.95 if aid == "sr71" else (-4.70 if aid == "mig41" else -4.35))
+            )
             tx, ty, tz = sway_x, -0.62 + sway_y, dist_base
             # Elevated 3/4 dorsal chase framing (+pitch tilts canopy/wings cleanly toward chase camera!) + mouse drag orbit
             yaw_v = -0.20 + float(self._look_yaw) * 1.45
@@ -14532,6 +14918,50 @@ class GemFlightSimulatorView:
                 GL.glUniformMatrix4fv(up["u_mvp"], 1, GL.GL_TRUE, mvp)
                 GL.glUniformMatrix4fv(up["u_model"], 1, GL.GL_TRUE, mod)
                 GL.glDrawArrays(GL.GL_TRIANGLES, 0, p_cnt)
+
+        # Stage D: Live 3D Hardware-Rasterized Enemy Dogfight Bandits (Exact-Copy CAD Su-57 / MiG-41 / F-22A / F-47)!
+        if self._mesh_inspect_angles is None and self._dogfight.active:
+            bandit_insts = self._dogfight.build_gpu_bandit_instances()
+            for bi in bandit_insts:
+                baid = str(bi["aircraft_id"])
+                bgbuf = self._ensure_aircraft_gpu_mesh(GL, baid)
+                bmvp, bmod = self._build_mesh_matrices(
+                    aspect,
+                    float(bi["tx"]),
+                    float(bi["ty"]),
+                    float(bi["tz"]),
+                    float(bi["yaw"]),
+                    float(bi["pitch"]),
+                    float(bi["roll"]),
+                )
+                b_idx = 5 if baid == "su57" else (7 if baid == "mig41" else (3 if baid == "f22a" else 6))
+                GL.glUseProgram(self._gl_prog_mesh)
+                GL.glDisable(GL.GL_BLEND)
+                GL.glDepthMask(GL.GL_TRUE)
+                GL.glUniform1i(um["u_aircraft_idx"], b_idx)
+                GL.glUniform4f(um["u_mesh_fx"], 0.85, 0.0, 0.0, sim_t)
+                GL.glUniform4f(um["u_hull_rgb"], 0.24, 0.27, 0.34, 1.0)
+                GL.glUniform4f(um["u_exhaust_rgb"], 1.0, 0.36, 0.16, 0.0)
+                GL.glUniformMatrix4fv(um["u_mvp"], 1, GL.GL_TRUE, bmvp)
+                GL.glUniformMatrix4fv(um["u_model"], 1, GL.GL_TRUE, bmod)
+                GL.glUniform1f(um["u_is_wingman"], 0.0)
+                bs_vao, _, bs_cnt = bgbuf["solid"]
+                GL.glBindVertexArray(bs_vao)
+                GL.glDrawArrays(GL.GL_TRIANGLES, 0, bs_cnt)
+                bp_vao, _, bp_cnt = bgbuf["plume"]
+                if bp_cnt > 0:
+                    up = self._gl_u_plume
+                    GL.glUseProgram(self._gl_prog_plume)
+                    GL.glEnable(GL.GL_BLEND)
+                    GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE)
+                    GL.glDepthMask(GL.GL_FALSE)
+                    GL.glUniform1i(up["u_aircraft_idx"], b_idx)
+                    GL.glUniform4f(up["u_mesh_fx"], 0.90, 0.0, 0.0, sim_t)
+                    GL.glUniform4f(up["u_exhaust_rgb"], 1.0, 0.42, 0.16, 0.0)
+                    GL.glUniformMatrix4fv(up["u_mvp"], 1, GL.GL_TRUE, bmvp)
+                    GL.glUniformMatrix4fv(up["u_model"], 1, GL.GL_TRUE, bmod)
+                    GL.glBindVertexArray(bp_vao)
+                    GL.glDrawArrays(GL.GL_TRIANGLES, 0, bp_cnt)
 
         GL.glDepthMask(GL.GL_TRUE)
         GL.glDisable(GL.GL_BLEND)
@@ -14818,6 +15248,12 @@ class GemFlightSimulatorView:
                 tactical_info=self._tactical_snap,
                 tactical_overlay=self._tactical.project_tactical_overlay(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
                 unified_info=self._unified_snap,
+                vr_info=self._vr_telem,
+                dogfight_info=self._dogfight_snap,
+                dogfight_overlay=self._dogfight.project_dogfight_hud(w, h) if self._dogfight.active else None,
+                phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
+                phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
+                show_phone_qr=self._phone_qr_visible,
                 solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
                 solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
                 flight_path_info=self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
@@ -14933,6 +15369,12 @@ class GemFlightSimulatorView:
                 tactical_info=self._tactical_snap,
                 tactical_overlay=self._tactical.project_tactical_overlay(w, h) if self._cam_mode != HANGOUT_MODE_CODE else None,
                 unified_info=self._unified_snap,
+                vr_info=self._vr_telem,
+                dogfight_info=self._dogfight_snap,
+                dogfight_overlay=self._dogfight.project_dogfight_hud(w, h) if self._dogfight.active else None,
+                phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
+                phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
+                show_phone_qr=self._phone_qr_visible,
                 solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
                 solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
                 flight_path_info=self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
@@ -15024,6 +15466,7 @@ def launch_gem_flight_simulator(
     fbw_law: str = "cas_9g",
     palantir_geo: bool = True,
     f35_chase: bool = True,
+    dogfight_active: bool = False,
     cinematic_tour: bool = False,
     companion_follow: bool = False,
     companion_gather: bool = False,
@@ -15051,7 +15494,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v7.0 (Lockheed TP-1538 6-DOF · Palantir Geo-Fusion · Gen 4 F-15EX to MiG-41 & SR-71 Fleet · ZSh-10X AR Helmet)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v9.0 (Boeing C*U/PLM/IFCS + Lockheed TP-1538 6-DOF · Palantir Geo-Fusion · 15-Aircraft Fleet: B747-8I / B787-9 / B777-9X / X-37B / X-51A / MQ-28 / F-15EX -> MiG-41 & SR-71)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
@@ -15075,6 +15518,7 @@ def launch_gem_flight_simulator(
         initial_fbw_law=fbw_law,
         initial_palantir_geo=palantir_geo,
         initial_f35_chase=f35_chase,
+        initial_dogfight=bool(dogfight_active),
         enable_comms_services=not bool(screenshot_out),
         enable_voice_tts=bool(enable_voice_tts and not screenshot_out),
         auto_bench_core3=True,

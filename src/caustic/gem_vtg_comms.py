@@ -311,6 +311,18 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "fleet_select", "aircraft": "ngad_f47"}
     if cmd in ("sr71", "sr-71", "blackbird", "habu"):
         return {"action": "fleet_select", "aircraft": "sr71"}
+    if cmd in ("747", "b747", "747-8", "b747_8", "jumbo"):
+        return {"action": "fleet_select", "aircraft": "b747_8"}
+    if cmd in ("787", "b787", "787-9", "b787_9", "dreamliner", "boeing"):
+        return {"action": "fleet_select", "aircraft": "b787_9"}
+    if cmd in ("777", "b777", "777x", "777-9", "b777_9"):
+        return {"action": "fleet_select", "aircraft": "b777_9"}
+    if cmd in ("x37", "x37b", "x-37b", "otv", "otv7"):
+        return {"action": "fleet_select", "aircraft": "x37b"}
+    if cmd in ("x51", "x51a", "x-51a", "waverider"):
+        return {"action": "fleet_select", "aircraft": "x51a"}
+    if cmd in ("mq28", "mq-28", "ghostbat", "loyalwingman"):
+        return {"action": "fleet_select", "aircraft": "mq28"}
     if cmd in ("fleet", "jet", "aircraft"):
         return {"action": "fleet_select", "aircraft": arg} if arg else {"action": "fleet_cycle"}
     if cmd in ("helmet", "visor", "zsh10", "hmds"):
@@ -321,9 +333,15 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "palantir_toggle", "value": arg}
     if cmd in ("fbw", "cas", "controls"):
         return {"action": "fbw_law", "value": arg}
+    if cmd in ("cstar", "c*u", "cstar_u", "boeing_cstar_u"):
+        return {"action": "fbw_law", "value": "boeing_cstar_u"}
+    if cmd in ("plm", "magiccarpet", "magic_carpet"):
+        return {"action": "fbw_law", "value": "boeing_plm_magic_carpet"}
+    if cmd in ("ifcs", "adaptive"):
+        return {"action": "fbw_law", "value": "boeing_ifcs_adaptive"}
     if cmd in ("weapon", "weap", "missile", "loadout"):
         return {"action": "weapon_select", "weapon": arg}
-    if cmd in ("aim260", "pac3", "aim120", "aim9x", "jassm", "lrasm", "prsm", "r37m"):
+    if cmd in ("aim260", "pac3", "aim120", "aim9x", "jassm", "lrasm", "prsm", "r37m", "slamer", "slam_er", "harpoon", "sdb", "gbu39", "jdam"):
         return {"action": "weapon_select", "weapon": cmd}
     if cmd in ("fire", "launch", "fox3", "engage"):
         return {"action": "fire_sim"}
@@ -337,6 +355,14 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "unified_action"}
     if cmd in ("4dmars", "mars4d"):
         return {"action": "mars_4d_chain"}
+    if cmd in ("dogfight", "bfm", "wvr", "bandits"):
+        return {"action": "dogfight_toggle", "value": arg}
+    if cmd in ("guns", "cannon", "brrrt"):
+        return {"action": "dogfight_guns"}
+    if cmd in ("flare", "flares", "chaff"):
+        return {"action": "dogfight_flare"}
+    if cmd in ("pilot", "valkyrie", "squadron"):
+        return {"action": "cycle_pilot"}
     if cmd in ("photo", "snap", "screenshot", "wallpaper"):
         return {"action": "photo_mode", "clean": (cmd == "wallpaper" or "clean" in arg or "nohud" in arg)}
     if cmd in ("help", "?"):

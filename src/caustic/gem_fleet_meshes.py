@@ -58,15 +58,21 @@ MAT_PLUME: float = 8.0           # Additive volumetric Mach-diamond plume & wing
 
 # Published unclassified real-world blueprint dimensions (meters)
 AIRCRAFT_REAL_SPECS_M: dict[str, dict[str, float]] = {
-    "f15ex":    {"length_m": 19.43, "span_m": 13.05, "height_m": 5.63, "visual_len": 2.96},
-    "f16v":     {"length_m": 15.06, "span_m": 9.96,  "height_m": 4.88, "visual_len": 2.66},
-    "fa18e":    {"length_m": 18.31, "span_m": 13.62, "height_m": 4.88, "visual_len": 2.86},
-    "f22a":     {"length_m": 18.92, "span_m": 13.56, "height_m": 5.08, "visual_len": 2.92},
-    "f35x":     {"length_m": 15.67, "span_m": 10.67, "height_m": 4.38, "visual_len": 2.74},
-    "su57":     {"length_m": 20.10, "span_m": 14.10, "height_m": 4.60, "visual_len": 3.04},
-    "ngad_f47": {"length_m": 21.00, "span_m": 15.80, "height_m": 3.40, "visual_len": 3.06},
-    "mig41":    {"length_m": 24.00, "span_m": 14.50, "height_m": 6.15, "visual_len": 3.34},
-    "sr71":     {"length_m": 32.74, "span_m": 16.94, "height_m": 5.64, "visual_len": 3.68},
+    "f15ex":    {"length_m": 19.43, "span_m": 13.05, "height_m": 5.63,  "visual_len": 2.96},
+    "f16v":     {"length_m": 15.06, "span_m": 9.96,  "height_m": 4.88,  "visual_len": 2.66},
+    "fa18e":    {"length_m": 18.31, "span_m": 13.62, "height_m": 4.88,  "visual_len": 2.86},
+    "f22a":     {"length_m": 18.92, "span_m": 13.56, "height_m": 5.08,  "visual_len": 2.92},
+    "f35x":     {"length_m": 15.67, "span_m": 10.67, "height_m": 4.38,  "visual_len": 2.74},
+    "su57":     {"length_m": 20.10, "span_m": 14.10, "height_m": 4.60,  "visual_len": 3.04},
+    "ngad_f47": {"length_m": 21.00, "span_m": 15.80, "height_m": 3.40,  "visual_len": 3.06},
+    "mig41":    {"length_m": 24.00, "span_m": 14.50, "height_m": 6.15,  "visual_len": 3.34},
+    "sr71":     {"length_m": 32.74, "span_m": 16.94, "height_m": 5.64,  "visual_len": 3.68},
+    "b747_8":   {"length_m": 76.25, "span_m": 68.40, "height_m": 19.40, "visual_len": 3.88},
+    "b787_9":   {"length_m": 62.81, "span_m": 60.12, "height_m": 17.02, "visual_len": 3.62},
+    "b777_9":   {"length_m": 76.72, "span_m": 71.75, "height_m": 19.70, "visual_len": 3.92},
+    "x37b":     {"length_m": 8.90,  "span_m": 4.50,  "height_m": 2.90,  "visual_len": 2.54},
+    "x51a":     {"length_m": 4.27,  "span_m": 1.28,  "height_m": 0.86,  "visual_len": 2.68},
+    "mq28":     {"length_m": 11.70, "span_m": 7.30,  "height_m": 2.60,  "visual_len": 2.66},
 }
 
 _MESH_CACHE_LOCK = threading.Lock()
@@ -833,9 +839,10 @@ def _add_nav_strobes_and_triad(
     *,
     include_nuclide_triad: bool = False,
 ) -> None:
-    """Add crisp port crimson & starboard emerald nav strobes plus optional dorsal Nuclide ||| optical slits."""
-    mb.add_sphere((-wingtip_x, wingtip_y, wingtip_z), (0.11, 0.08, 0.14), MAT_LIGHT, 0.0, n_lat=5, n_lon=8)  # Port Red
-    mb.add_sphere((wingtip_x, wingtip_y, wingtip_z), (0.11, 0.08, 0.14), MAT_LIGHT, 0.5, n_lat=5, n_lon=8)   # Stbd Green
+    """Add crisp port crimson & starboard emerald nav strobes scaled to wingspan plus optional dorsal Nuclide ||| slits."""
+    sc = max(0.26, min(2.2, abs(float(wingtip_x)) / 6.5))
+    mb.add_sphere((-wingtip_x, wingtip_y, wingtip_z), (0.11 * sc, 0.08 * sc, 0.14 * sc), MAT_LIGHT, 0.0, n_lat=5, n_lon=8)  # Port Red
+    mb.add_sphere((wingtip_x, wingtip_y, wingtip_z), (0.11 * sc, 0.08 * sc, 0.14 * sc), MAT_LIGHT, 0.5, n_lat=5, n_lon=8)   # Stbd Green
     if include_nuclide_triad:
         mb.add_box_oriented((-0.26, dorsal_y, dorsal_z), (0.045, 0.025, 0.95), MAT_LIGHT, 2.0)  # Blue |
         mb.add_box_oriented((0.00, dorsal_y, dorsal_z),  (0.045, 0.025, 0.95), MAT_LIGHT, 2.5)  # Silver |
@@ -1303,6 +1310,347 @@ def _build_sr71(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> N
     _add_vortex_ribbon(plume, 8.47, 0.14, 13.40, 6.2)
 
 
+def _add_underwing_turbofan(
+    mb: _MeshBuilder,
+    plume: _MeshBuilder,
+    x_c: float,
+    y_c: float,
+    z_front: float,
+    nac_len: float,
+    rad: float,
+    y_wing_attach: float,
+    *,
+    chevron: bool = False,
+    mirror_x: bool = True,
+) -> None:
+    """Build an authentic Boeing high-bypass underwing turbofan nacelle, swept pylon, fan throat & core exhaust."""
+    _loft_fuselage(
+        mb,
+        [
+            (z_front,                 rad * 0.90, rad * 0.90, rad * 0.90, 2.0, 2.0, y_c, 0.0, 0.25),
+            (z_front + nac_len * 0.2, rad * 1.04, rad * 1.04, rad * 1.02, 2.0, 2.0, y_c, 0.0, 0.0),
+            (z_front + nac_len * 0.65, rad * 1.00, rad * 1.00, rad * 0.98, 2.0, 2.0, y_c, 0.0, 0.0),
+            (z_front + nac_len,       rad * 0.78, rad * 0.78, rad * 0.78, 2.0, 2.0, y_c, 0.0, 0.5),
+        ],
+        n_ring=22,
+        x_offset=x_c,
+        mirror_x=mirror_x,
+        cap_front=False,
+        cap_back=False,
+    )
+    # Recessed dark turbofan intake disc + central spinner cone
+    sides = (1.0, -1.0) if mirror_x else (1.0,)
+    for sgn in sides:
+        cx = x_c * sgn
+        c_in = np.array([cx, y_c, z_front + nac_len * 0.14], dtype=np.float64)
+        nf = np.array([0.0, 0.0, -1.0], dtype=np.float64)
+        n_c = 16
+        ths = np.linspace(0.0, 2.0 * math.pi, n_c, endpoint=False)
+        ring = np.array([[cx + rad * 0.84 * math.cos(th), y_c + rad * 0.84 * math.sin(th), z_front + nac_len * 0.14] for th in ths])
+        for j in range(n_c):
+            jn = (j + 1) % n_c
+            mb.add_tris(c_in, ring[jn], ring[j], nf, nf, nf, np.array([0.5, 0.0]), np.array([0.5, 0.0]), np.array([0.5, 0.0]), MAT_INTAKE_DARK, 1.0)
+        # Aerodynamic swept engine pylon joining nacelle to wing underside
+        pyl_h = max(0.35, (y_wing_attach - (y_c + rad * 0.68)) * 0.55)
+        mb.add_box_oriented(
+            (cx, y_c + rad * 0.68 + pyl_h, z_front + nac_len * 0.68),
+            (rad * 0.16, pyl_h, nac_len * 0.48),
+            MAT_AIRFRAME,
+            0.5,
+        )
+    # Core nozzle & bypass jet plume (sawtooth chevrons on 787/747-8/777X!)
+    _add_nozzle_and_plume(
+        mb,
+        plume,
+        x_c,
+        y_c,
+        z_front + nac_len * 0.92,
+        nac_len * 0.36,
+        rad * 0.68,
+        style="sawtooth" if chevron else "round",
+        mirror_x=mirror_x,
+        plume_len=nac_len * 1.45,
+        petals=16,
+    )
+
+
+def _add_airliner_cockpit_glass(
+    mb_solid: _MeshBuilder,
+    mb_glass: _MeshBuilder,
+    z_front: float,
+    z_rear: float,
+    half_w: float,
+    base_y: float,
+    height_h: float,
+) -> None:
+    """Build a multi-pane Boeing flight-deck wrap windscreen + glowing dual HUD combiners."""
+    length = max(1.0, z_rear - z_front)
+    mb_solid.add_box_oriented((0.0, base_y + height_h * 0.32, z_front + length * 0.45), (half_w * 0.78, height_h * 0.32, length * 0.35), MAT_COCKPIT_INT, 0.0)
+    mb_solid.add_box_oriented((-half_w * 0.34, base_y + height_h * 0.46, z_front + length * 0.25), (half_w * 0.18, height_h * 0.24, 0.04), MAT_COCKPIT_INT, 1.0, rot_x_deg=35.0)
+    mb_solid.add_box_oriented((half_w * 0.34, base_y + height_h * 0.46, z_front + length * 0.25), (half_w * 0.18, height_h * 0.24, 0.04), MAT_COCKPIT_INT, 1.0, rot_x_deg=35.0)
+
+    n_len = 8
+    n_arc = 13
+    ts = np.linspace(0.0, 1.0, n_len)
+    ang = np.linspace(0.18 * math.pi, 0.82 * math.pi, n_arc)
+    grid = np.zeros((n_len, n_arc, 3), dtype=np.float64)
+    uvs = np.zeros((n_len, n_arc, 2), dtype=np.float64)
+    aux_g = np.zeros((n_len, n_arc), dtype=np.float32)
+    for i, t in enumerate(ts):
+        zm = z_front + t * length
+        w_loc = half_w * (0.48 + 0.52 * math.sin(0.5 * math.pi * (t ** 0.55)))
+        h_loc = height_h * (0.28 + 0.72 * math.sin(0.5 * math.pi * (t ** 0.65)))
+        for j, a in enumerate(ang):
+            grid[i, j] = [w_loc * math.cos(a), base_y + h_loc * math.sin(a), zm]
+            uvs[i, j] = [j / float(n_arc - 1), t]
+            aux_g[i, j] = 1.0 if (j in (0, 3, 6, 9, n_arc - 1) or i == 0 or i == n_len - 1) else 0.0
+    mb_glass.add_grid_surface(grid, uvs, MAT_CANOPY, aux_g, closed_u=False, flip=True)
+
+
+def _build_b747_8(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """9. Boeing 747-8I Intercontinental (76.25 m L x 68.40 m b): unmistakable upper-deck hump, 4x GEnx-2B67, raked wingtips!"""
+    # Iconic 747-8I double-deck fuselage (-38.12m nose to +38.13m APU tailcone)
+    _loft_fuselage(mb, [
+        (-38.12, 0.14, 0.14, 0.14, 2.0, 2.0, -0.80, 0.0, 0.25),
+        (-36.20, 1.55, 1.45, 1.25, 2.0, 2.0, -0.60, 0.0, 0.25),
+        (-33.40, 2.58, 2.75, 2.15, 2.0, 2.0, -0.35, 0.0, 0.0),
+        (-29.20, 3.16, 4.78, 2.75, 2.1, 2.0,  0.00, 0.0, 0.5),  # Signature 747-8 upper-deck hump rises!
+        (-16.50, 3.25, 4.86, 2.85, 2.1, 2.0,  0.00, 0.0, 0.5),  # Full elongated 747-8 upper deck
+        ( -7.80, 3.25, 4.25, 2.85, 2.0, 2.0,  0.00, 0.0, 0.5),  # Smooth upper-deck transition down to main deck
+        ( -1.50, 3.25, 3.28, 2.85, 2.0, 2.0,  0.00, 0.0, 0.0),  # Main fuselage barrel
+        ( 22.00, 3.18, 3.22, 2.78, 2.0, 2.0,  0.08, 0.0, 0.0),
+        ( 31.80, 1.72, 2.15, 1.35, 2.0, 2.0,  0.65, 0.0, 0.0),
+        ( 38.13, 0.32, 0.42, 0.30, 2.0, 2.0,  1.25, 0.0, 0.5),  # Swept upswept APU tailcone
+    ], n_ring=32)
+
+    # Swept 37.5-deg 747-8I supercritical NACA wing with signature raked wingtips (span = 68.40 m -> 34.20 m!)
+    _add_naca_wing(mb, [
+        ( 3.00, -1.35, -13.20,  2.80, 0.120),
+        (12.20, -0.55,  -6.20,  5.60, 0.102),
+        (22.40,  0.45,   1.80,  9.80, 0.090),
+        (31.20,  1.45,   9.00, 13.60, 0.076),
+        (34.20,  1.95,  12.40, 14.30, 0.058),  # Raked wingtip!
+    ], mirror_x=True, aux=0.0, n_chord=12)
+
+    # Swept horizontal stabilizers
+    _add_naca_wing(mb, [
+        ( 1.25, 1.10, 26.80, 34.20, 0.095),
+        (11.10, 2.10, 34.60, 37.40, 0.072),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+
+    # Tall iconic Boeing 747 swept vertical stabilizer
+    _add_naca_vertical_tail(mb, 0.0, 2.05, 22.80, 35.80, 12.60, 0.0, 33.40, 38.00, thick_root=0.095, thick_tip=0.070, mirror_x=False, n_chord=10)
+
+    # 4 iconic underwing podded GE GEnx-2B67 turbofans (inboard + outboard pairs with chevron cowlings!)
+    _add_underwing_turbofan(mb, plume, 12.10, -2.55, -10.80, 6.20, 1.62, -0.55, chevron=True, mirror_x=True)
+    _add_underwing_turbofan(mb, plume, 21.40, -1.45,  -2.20, 5.95, 1.56,  0.45, chevron=True, mirror_x=True)
+
+    # Upper-deck 747-8 flight deck wrap windscreen
+    _add_airliner_cockpit_glass(mb, glass, -32.20, -28.00, 2.32, 3.05, 1.75)
+    _add_nav_strobes_and_triad(mb, 34.20, 1.95, 13.40, 3.32, 5.00)
+    _add_vortex_ribbon(plume, 34.20, 1.95, 14.30, 16.0)
+
+
+def _build_b787_9(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """10. Boeing 787-9 Dreamliner (62.81 m L x 60.12 m b): smooth composite nose, gracefully curved carbon wings, chevron GEnx-1B!"""
+    # Sleek Dreamliner constant-section composite fuselage (-31.40m to +31.41m)
+    _loft_fuselage(mb, [
+        (-31.40, 0.12, 0.12, 0.12, 2.0, 2.0, -0.55, 0.0, 0.25),
+        (-29.20, 1.48, 1.42, 1.18, 2.0, 2.0, -0.35, 0.0, 0.25),
+        (-25.80, 2.68, 2.62, 2.28, 2.0, 2.0, -0.08, 0.0, 0.0),
+        (-20.00, 2.88, 2.98, 2.76, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 16.80, 2.88, 2.98, 2.76, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 25.40, 1.75, 2.08, 1.32, 2.0, 2.0,  0.55, 0.0, 0.0),
+        ( 31.41, 0.28, 0.36, 0.24, 2.0, 2.0,  1.15, 0.0, 0.5),
+    ], n_ring=32)
+
+    # Signature 787 soaring upward-flexed carbon-composite high-aspect wing (span = 60.12 m -> 30.06 m!)
+    _add_naca_wing(mb, [
+        ( 2.65, -1.25, -7.80,  4.40, 0.118),
+        (10.00, -0.55, -2.50,  5.80, 0.100),
+        (19.20,  0.75,  3.80,  9.20, 0.086),
+        (26.80,  2.45,  9.40, 12.60, 0.072),
+        (30.06,  3.55, 12.60, 13.85, 0.056),  # Iconic swept raked 787 tip!
+    ], mirror_x=True, aux=0.0, n_chord=12)
+
+    # Swept 787 horizontal tailplane
+    _add_naca_wing(mb, [
+        ( 1.10, 0.95, 22.40, 28.40, 0.090),
+        (10.20, 1.95, 28.90, 31.20, 0.068),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+
+    # Sleek Dreamliner swept vertical fin
+    _add_naca_vertical_tail(mb, 0.0, 1.95, 19.60, 29.80, 11.40, 0.0, 27.60, 31.30, thick_root=0.090, thick_tip=0.066, mirror_x=False, n_chord=10)
+
+    # Twin GEnx-1B turbofans with unmistakable sawtooth noise-reducing chevrons!
+    _add_underwing_turbofan(mb, plume, 9.85, -2.50, -7.60, 5.95, 1.66, -0.55, chevron=True, mirror_x=True)
+
+    # 787 sleek 4-window flush flight deck glass
+    _add_airliner_cockpit_glass(mb, glass, -28.80, -25.20, 2.28, 0.95, 1.68)
+    _add_nav_strobes_and_triad(mb, 30.06, 3.55, 13.20, 3.04, 4.00)
+    _add_vortex_ribbon(plume, 30.06, 3.55, 13.85, 14.5)
+
+
+def _build_b777_9(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """11. Boeing 777-9 (777X) (76.72 m L x 71.75 m b): ultra-long fuselage, massive GE9X engines, folding raked wingtips!"""
+    # Longest commercial twin-aisle fuselage (-38.36m to +38.36m)
+    _loft_fuselage(mb, [
+        (-38.36, 0.14, 0.14, 0.14, 2.0, 2.0, -0.60, 0.0, 0.25),
+        (-36.10, 1.60, 1.50, 1.28, 2.0, 2.0, -0.38, 0.0, 0.25),
+        (-32.20, 2.92, 2.90, 2.55, 2.0, 2.0, -0.08, 0.0, 0.0),
+        (-24.00, 3.10, 3.16, 2.96, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 22.80, 3.10, 3.16, 2.96, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 31.80, 1.85, 2.25, 1.38, 2.0, 2.0,  0.65, 0.0, 0.0),
+        ( 38.36, 0.28, 0.40, 0.22, 2.0, 2.0,  1.25, 0.0, 0.5),  # Signature 777 blade-shaped tailcone
+    ], n_ring=32)
+
+    # Massive 71.75 m composite wing with folding-wingtip hinge line at |x| = 32.42 m (64.85 m folded span!)
+    _add_naca_wing(mb, [
+        ( 2.85, -1.35, -10.80,  4.40, 0.118),
+        (10.80, -0.55,  -4.60,  6.40, 0.102),
+        (22.40,  0.75,   3.20, 10.60, 0.088),
+        (32.42,  2.15,  10.40, 14.10, 0.074),  # Folding wingtip hinge station!
+        (35.875, 2.95,  13.60, 14.95, 0.056),  # Folding raked wingtip!
+    ], mirror_x=True, aux=0.0, n_chord=12)
+
+    # Horizontal stabilizers & tall 777X vertical tail
+    _add_naca_wing(mb, [
+        ( 1.25, 1.05, 27.60, 34.80, 0.092),
+        (11.60, 2.05, 34.90, 37.80, 0.070),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+    _add_naca_vertical_tail(mb, 0.0, 2.10, 24.40, 36.20, 12.80, 0.0, 33.40, 38.20, thick_root=0.094, thick_tip=0.068, mirror_x=False, n_chord=10)
+
+    # Twin giant GE9X-105B1A turbofans (largest commercial jet engines ever built!)
+    _add_underwing_turbofan(mb, plume, 10.60, -2.75, -10.40, 6.85, 1.98, -0.55, chevron=True, mirror_x=True)
+
+    # 777X flight-deck windscreen
+    _add_airliner_cockpit_glass(mb, glass, -35.60, -31.80, 2.48, 1.05, 1.78)
+    _add_nav_strobes_and_triad(mb, 35.875, 2.95, 14.25, 3.22, 4.50)
+    _add_vortex_ribbon(plume, 35.875, 2.95, 14.95, 17.0)
+
+
+def _build_x37b(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """12. Boeing X-37B Orbital Test Vehicle (8.90 m L x 4.50 m b): blunt ceramic TPS belly, double-delta wings, twin V-tail!"""
+    # Lifting-body orbital spaceplane fuselage (-4.45m nose to +4.45m OMS aft bulkhead, rich n_ring=40 loft)
+    _loft_fuselage(mb, [
+        (-4.45, 0.22, 0.20, 0.16, 2.0, 2.6, -0.05, 0.0, 0.25),  # Blunt RCC thermal nose cap!
+        (-3.95, 0.50, 0.46, 0.30, 2.0, 3.0, -0.03, 0.0, 0.25),
+        (-3.35, 0.78, 0.70, 0.38, 2.0, 3.3, -0.02, 0.0, 0.25),
+        (-2.25, 1.02, 0.94, 0.44, 2.2, 3.6,  0.00, 0.0, 0.0),   # Forward star-tracker deck
+        (-0.80, 1.11, 1.07, 0.48, 2.2, 3.8,  0.00, 0.0, 0.5),   # Forward payload bay
+        ( 1.00, 1.12, 1.08, 0.48, 2.2, 3.8,  0.00, 0.0, 0.5),   # Mid payload bay doors
+        ( 2.85, 1.10, 1.04, 0.48, 2.2, 3.8,  0.00, 0.0, 0.5),   # Aft payload bay
+        ( 4.18, 0.98, 0.92, 0.46, 2.2, 3.6,  0.00, 0.0, 0.0),   # OMS bulkhead
+    ], n_ring=40)
+
+    # Thick thermal-protected cropped double-delta orbital wings (span = 4.50 m -> 2.25 m!)
+    _add_naca_wing(mb, [
+        (0.95, -0.32, -1.65, 3.85, 0.115),
+        (1.38, -0.29, -0.40, 3.89, 0.110),
+        (1.82, -0.24,  0.95, 3.92, 0.100),
+        (2.25, -0.18,  2.15, 3.95, 0.090),
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # Aft pitch-trim ceramic thermal body flap beneath AR2-3 thruster
+    _add_naca_wing(mb, [
+        (0.05, -0.44, 3.95, 4.44, 0.085),
+        (0.82, -0.44, 3.95, 4.40, 0.075),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+
+    # Iconic X-37B outward-canted (42 deg!) twin V-tail ruddervators + aft RCS orbital reaction pods!
+    _add_naca_vertical_tail(mb, 0.72, 0.78, 1.95, 4.10, 1.72, 42.0, 3.05, 4.38, thick_root=0.092, thick_tip=0.068, mirror_x=True, n_chord=14)
+    mb.add_sphere((0.88, 0.25, 3.82), (0.20, 0.22, 0.42), MAT_NOZZLE_TI, 0.4, n_lat=8, n_lon=12, mirror_x=True)
+
+    # Recessed star-tracker optical aperture glass (autonomous spaceplane - no crew windows!)
+    _add_airliner_cockpit_glass(mb, glass, -3.10, -2.35, 0.48, 0.72, 0.24)
+
+    # Single AR2-3 orbital OMS rocket thruster bell + glowing vacuum/aerobraking plume
+    _add_nozzle_and_plume(mb, plume, 0.0, -0.04, 4.12, 0.36, 0.42, style="round", mirror_x=False, plume_len=3.2, petals=22)
+    _add_nav_strobes_and_triad(mb, 2.25, -0.18, 3.10, 1.12, 0.80)
+    _add_vortex_ribbon(plume, 2.25, -0.18, 3.95, 2.6)
+
+
+def _build_x51a(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """13. Boeing X-51A Waverider (4.27 m L x 1.28 m b): spatulate Mach 5.1 compression-lift forebody, ventral scramjet, cruciform fins!"""
+    # Flattened spatulate waverider forebody transitioning into SJY61 scramjet fuselage (-2.135m to +2.135m, exact 4.27m!)
+    _loft_fuselage(mb, [
+        (-2.135, 0.14, 0.04, 0.02, 1.6, 2.8,  0.00, 0.96, 0.25),  # Razor spatulate Mach 5.1 nose!
+        (-1.720, 0.28, 0.09, 0.04, 1.6, 2.9,  0.00, 0.96, 0.25),
+        (-1.250, 0.34, 0.16, 0.07, 1.6, 3.0,  0.00, 0.96, 0.25),  # Compression-lift forebody ramp
+        (-0.650, 0.36, 0.24, 0.12, 1.8, 3.0,  0.00, 0.88, 0.0),   # Scramjet inlet ramp
+        ( 0.000, 0.34, 0.28, 0.18, 1.9, 2.8,  0.00, 0.65, 0.0),   # SJY61 combustor section
+        ( 0.850, 0.32, 0.28, 0.24, 2.0, 2.6,  0.00, 0.35, 0.5),   # Cylindrical aft body
+        ( 1.550, 0.30, 0.26, 0.23, 2.0, 2.5,  0.00, 0.25, 0.5),
+        ( 1.960, 0.28, 0.24, 0.22, 2.0, 2.4,  0.00, 0.20, 0.0),   # Expansion nozzle collar
+    ], n_ring=44)
+
+    # Ventral rectangular SJY61 scramjet air-intake duct under compression forebody + aft cowl ribs
+    _add_intake_duct(mb, -0.24, 0.24, -0.26, -0.06, -0.68, -0.42, 1.75, rake_in_out=0.0, mirror_x=False)
+
+    # Horizontal hypersonic diamond stabilization fins (exact total span = 1.28 m -> 0.64 m!)
+    _add_naca_wing(mb, [
+        (0.26, 0.00, 0.84, 1.94, 0.055),
+        (0.45, 0.00, 1.18, 1.96, 0.045),
+        (0.64, 0.00, 1.50, 1.98, 0.036),
+    ], mirror_x=True, aux=0.0, n_chord=16, supersonic_diamond=True)
+
+    # Forward chine strakes blending compression ramp to mid-body
+    _add_naca_wing(mb, [
+        (0.32, -0.02, -1.20, 0.65, 0.040),
+        (0.46, -0.02, -0.55, 0.55, 0.028),
+    ], mirror_x=True, aux=1.0, n_chord=12, supersonic_diamond=True)
+
+    # Dorsal & ventral cruciform vertical stabilization fins
+    _add_naca_vertical_tail(mb, 0.0,  0.22, 0.90, 1.94, 0.42, 0.0, 1.48, 1.98, thick_root=0.055, thick_tip=0.034, mirror_x=False, n_chord=14)
+    _add_naca_vertical_tail(mb, 0.0, -0.20, 0.94, 1.94, 0.36, 0.0, 1.48, 1.98, thick_root=0.055, thick_tip=0.034, mirror_x=False, n_chord=14, ventral=True)
+
+    # Flush dorsal optical telemetry sensor window
+    _add_airliner_cockpit_glass(mb, glass, -0.45, 0.05, 0.14, 0.24, 0.06)
+
+    # SJY61 Scramjet rectangular expansion ramp & Mach 5.1 shock-diamond plume (reaches +2.135m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.0, -0.02, 1.90, 0.235, 0.24, style="recessed_slit", mirror_x=False, plume_len=2.6, petals=18)
+    _add_nav_strobes_and_triad(mb, 0.62, 0.00, 1.74, 0.30, 0.20)
+    _add_vortex_ribbon(plume, 0.64, 0.00, 1.98, 1.8)
+
+
+def _build_mq28(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """14. Boeing MQ-28 Ghost Bat (11.70 m L x 7.30 m b): autonomous stealth CCA Loyal Wingman, chined nose, dorsal intake, V-tail!"""
+    # Faceted stealth unmanned Loyal Wingman fuselage (-5.85m to +5.85m, rich n_ring=40 loft)
+    _loft_fuselage(mb, [
+        (-5.85, 0.03, 0.02, 0.02, 1.6, 2.4, -0.04, 0.94, 0.25),  # Modular quick-swap stealth sensor nose!
+        (-4.85, 0.30, 0.22, 0.16, 1.6, 2.6, -0.03, 0.94, 0.25),
+        (-3.65, 0.56, 0.42, 0.28, 1.6, 2.8, -0.02, 0.94, 0.25),
+        (-2.00, 0.75, 0.58, 0.35, 1.7, 3.0,  0.00, 0.92, 0.0),
+        ( 0.20, 0.86, 0.68, 0.38, 1.8, 3.2,  0.02, 0.88, 0.5),   # Dorsal S-duct bay & internal avionics
+        ( 2.40, 0.82, 0.62, 0.36, 1.8, 3.1,  0.02, 0.85, 0.5),
+        ( 4.10, 0.68, 0.48, 0.30, 1.9, 3.0,  0.02, 0.78, 0.5),
+        ( 5.45, 0.50, 0.34, 0.24, 2.0, 2.8,  0.02, 0.70, 0.0),
+    ], n_ring=40)
+
+    # Flush dorsal serpentine low-observable air intake + modular belly sensor fairing
+    _add_intake_duct(mb, -0.34, 0.34, 0.52, 0.84, -1.65, -1.25, 2.40, rake_in_out=0.0, mirror_x=False)
+    mb.add_sphere((0.0, -0.34, -2.10), (0.28, 0.14, 0.58), MAT_ORDNANCE, 0.9, n_lat=8, n_lon=12)
+
+    # Mid-mounted swept low-observable CCA wings (span = 7.30 m -> 3.65 m!)
+    _add_naca_wing(mb, [
+        (0.76, -0.04, -1.15, 2.25, 0.068),
+        (1.65,  0.01, -0.15, 2.38, 0.060),
+        (2.65,  0.07,  0.88, 2.58, 0.050),
+        (3.65,  0.14,  1.85, 2.85, 0.042),
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # Unmistakable MQ-28 Ghost Bat outward-canted (38 deg) twin V-tail!
+    _add_naca_vertical_tail(mb, 0.52, 0.36, 2.75, 5.15, 1.85, 38.0, 4.15, 5.55, thick_root=0.058, thick_tip=0.040, mirror_x=True, n_chord=14)
+
+    # Autonomous nose optical/EOTS sensor glass dome (zero cockpit canopy!)
+    _add_airliner_cockpit_glass(mb, glass, -3.55, -2.55, 0.38, 0.44, 0.16)
+
+    # Low-observable shrouded dorsal exhaust slit (reaches +5.85m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.04, 5.30, 0.55, 0.36, style="recessed_slit", mirror_x=False, plume_len=3.2, petals=18)
+    _add_nav_strobes_and_triad(mb, 3.65, 0.14, 2.35, 0.72, 1.20)
+    _add_vortex_ribbon(plume, 3.65, 0.14, 2.85, 3.2)
+
+
 _BUILDERS = {
     "f15ex": _build_f15ex,
     "f16v": _build_f16v,
@@ -1313,6 +1661,12 @@ _BUILDERS = {
     "ngad_f47": _build_ngad_f47,
     "mig41": _build_mig41,
     "sr71": _build_sr71,
+    "b747_8": _build_b747_8,
+    "b787_9": _build_b787_9,
+    "b777_9": _build_b777_9,
+    "x37b": _build_x37b,
+    "x51a": _build_x51a,
+    "mq28": _build_mq28,
 }
 
 

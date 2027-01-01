@@ -1,0 +1,424 @@
+{
+  "contract": "gem-vtg9-boeing-public-aerospace-controls/v9.0",
+  "data_governance": {
+    "unclassified_public_sources_only": true,
+    "simulation_only": true,
+    "itar_or_proprietary_data": false,
+    "sources": [
+      "NASA CR-2144 (Heffley & Jewell, Dec 1972): Aircraft Handling Qualities Data, Section IX Boeing 747-100 6-DOF Stability & Control Derivatives",
+      "Boeing / ICAS / AIAA Public Papers: Boeing 777 & 787 Primary Flight Computer (PFC) C*U Control Law, 35-deg Bank Angle Protection, 30-deg Turn Compensation, Thrust Asymmetry Compensation (TAC) & Gust Load Alleviation (GLA)",
+      "NASA Dryden / Armstrong Public Flight Research: F/A-18 HARV (70-deg High-Alpha Thrust Vectoring) & NAVAIR/Boeing F/A-18E/F Precision Landing Mode (Magic Carpet / PLM)",
+      "NASA Dryden / Armstrong Public Flight Research: F-15 ACTIVE & Intelligent Flight Control System (IFCS) Adaptive Digital FBW & Boeing F-15EX Eagle II Public Fact Sheets",
+      "Boeing Commercial Airplanes Public Airport Planning Manuals & Specifications: 747-8I, 787-9 Dreamliner, 777-9 (777X Folding Wingtips)",
+      "USAF / USSF / NASA Public Mission Records: Boeing X-37B OTV-6 (908 days) & OTV-7 Aerobraking, Boeing X-51A Waverider (Mach 5.1 / 210s), Boeing MQ-28 Ghost Bat, SLS Core Stage (4x RS-25), CST-100 Starliner",
+      "Boeing Defense Public Unclassified Fact Sheets: AGM-84H/K SLAM-ER, AGM-84L Harpoon Block II+, GBU-39/B SDB I, JDAM-ER"
+    ]
+  },
+  "nasa_cr2144_b747_6dof": {
+    "reference": "NASA CR-2144 (1972) Section IX - Boeing 747-100 Public Stability & Control Database",
+    "wing_area_ft2": 5500.0,
+    "wing_area_m2": 510.9667,
+    "wingspan_ft": 195.68,
+    "wingspan_m": 59.6433,
+    "mean_aero_chord_ft": 27.31,
+    "mean_aero_chord_m": 8.3241,
+    "conditions": {
+      "cond2_power_approach": {
+        "label": "Condition 2: Sea-Level Power Approach (20-deg Flaps)",
+        "alt_ft": 0.0,
+        "mach": 0.25,
+        "airspeed_ft_s": 279.1,
+        "weight_lbf": 564032.0,
+        "alpha_trim_deg": 5.7,
+        "inertia_slug_ft2": {
+          "Ixx": 14300000.0,
+          "Iyy": 32300000.0,
+          "Izz": 45300000.0,
+          "Ixz": 2230000.0
+        },
+        "CL_alpha_per_rad": 5.7,
+        "CD0": 0.145,
+        "Cm_alpha_per_rad": -1.26,
+        "Cm_q_per_rad": -20.8,
+        "Cm_de_per_rad": -1.34,
+        "Cl_p_per_rad": -0.5,
+        "Cl_beta_per_rad": -0.221,
+        "Cl_da_per_rad": 0.0461,
+        "Cn_beta_per_rad": 0.15,
+        "Cn_r_per_rad": -0.3,
+        "Cn_dr_per_rad": -0.109
+      },
+      "cond5_subsonic_20k": {
+        "label": "Condition 5: Clean Subsonic Climb/Cruise (20,000 ft, M 0.50)",
+        "alt_ft": 20000.0,
+        "mach": 0.5,
+        "airspeed_ft_s": 518.4,
+        "weight_lbf": 636636.0,
+        "alpha_trim_deg": 6.8,
+        "inertia_slug_ft2": {
+          "Ixx": 18200000.0,
+          "Iyy": 33100000.0,
+          "Izz": 49700000.0,
+          "Ixz": 1560000.0
+        },
+        "CL_alpha_per_rad": 4.67,
+        "CD0": 0.039,
+        "Cm_alpha_per_rad": -1.146,
+        "Cm_q_per_rad": -20.7,
+        "Cm_de_per_rad": -1.43,
+        "Cl_p_per_rad": -0.45,
+        "Cl_beta_per_rad": -0.193,
+        "Cl_da_per_rad": 0.036,
+        "Cn_beta_per_rad": 0.147,
+        "Cn_r_per_rad": -0.278,
+        "Cn_dr_per_rad": -0.108
+      },
+      "cond7_subsonic_20k_m08": {
+        "label": "Condition 7: Clean High-Speed Descent (20,000 ft, M 0.80)",
+        "alt_ft": 20000.0,
+        "mach": 0.8,
+        "airspeed_ft_s": 829.5,
+        "weight_lbf": 636636.0,
+        "alpha_trim_deg": 1.0,
+        "inertia_slug_ft2": {
+          "Ixx": 18200000.0,
+          "Iyy": 33100000.0,
+          "Izz": 49700000.0,
+          "Ixz": 1150000.0
+        },
+        "CL_alpha_per_rad": 4.24,
+        "CD0": 0.041,
+        "Cm_alpha_per_rad": -0.629,
+        "Cm_q_per_rad": -20.5,
+        "Cm_de_per_rad": -1.35,
+        "Cl_p_per_rad": -0.58,
+        "Cl_beta_per_rad": -0.21,
+        "Cl_da_per_rad": 0.021,
+        "Cn_beta_per_rad": 0.215,
+        "Cn_r_per_rad": -0.31,
+        "Cn_dr_per_rad": -0.118
+      },
+      "cond9_cruise_40k_m08": {
+        "label": "Condition 9: High-Altitude Transonic Cruise (40,000 ft, M 0.80)",
+        "alt_ft": 40000.0,
+        "mach": 0.8,
+        "airspeed_ft_s": 774.4,
+        "weight_lbf": 636636.0,
+        "alpha_trim_deg": 4.6,
+        "inertia_slug_ft2": {
+          "Ixx": 18200000.0,
+          "Iyy": 33100000.0,
+          "Izz": 49700000.0,
+          "Ixz": 970000.0
+        },
+        "CL_alpha_per_rad": 4.92,
+        "CD0": 0.0415,
+        "Cm_alpha_per_rad": -1.033,
+        "Cm_q_per_rad": -24.0,
+        "Cm_de_per_rad": -1.45,
+        "Cl_p_per_rad": -0.88,
+        "Cl_beta_per_rad": -0.277,
+        "Cl_da_per_rad": 0.0137,
+        "Cn_beta_per_rad": 0.3,
+        "Cn_r_per_rad": -0.334,
+        "Cn_dr_per_rad": -0.1256
+      },
+      "cond10_high_cruise_40k_m09": {
+        "label": "Condition 10: High-Speed Cruise (40,000 ft, M 0.90)",
+        "alt_ft": 40000.0,
+        "mach": 0.9,
+        "airspeed_ft_s": 871.2,
+        "weight_lbf": 636636.0,
+        "alpha_trim_deg": 2.4,
+        "inertia_slug_ft2": {
+          "Ixx": 18400000.0,
+          "Iyy": 33100000.0,
+          "Izz": 49500000.0,
+          "Ixz": 2760000.0
+        },
+        "CL_alpha_per_rad": 5.57,
+        "CD0": 0.0415,
+        "Cm_alpha_per_rad": -1.613,
+        "Cm_q_per_rad": -25.1,
+        "Cm_de_per_rad": -1.2,
+        "Cl_p_per_rad": -0.92,
+        "Cl_beta_per_rad": -0.095,
+        "Cl_da_per_rad": 0.0139,
+        "Cn_beta_per_rad": 0.193,
+        "Cn_r_per_rad": -0.296,
+        "Cn_dr_per_rad": -0.0914
+      }
+    }
+  },
+  "boeing_cstar_u_fbw": {
+    "reference": "Boeing 777 & 787 Triple-Redundant PFC / ACE Primary Flight Control Laws (Public AIAA / ICAS Papers)",
+    "pfc_channels": 3,
+    "ace_units": 4,
+    "modes": [
+      "NORMAL",
+      "SECONDARY",
+      "DIRECT"
+    ],
+    "crossover_v_co_ft_s": 400.0,
+    "crossover_v_co_m_s": 121.92,
+    "speed_stability_ku_per_kt": 0.012,
+    "bank_angle_protection_deg": 35.0,
+    "bank_override_limit_deg": 67.0,
+    "turn_compensation_max_bank_deg": 30.0,
+    "normal_law_max_pos_g": 2.5,
+    "normal_law_max_neg_g": -1.0,
+    "stall_alpha_protection_deg": 14.5,
+    "mmo_overspeed_mach": 0.9,
+    "tac_asymmetry_threshold_pct": 10.0,
+    "tac_min_airspeed_kt": 80.0,
+    "tac_max_rudder_deg": 27.0,
+    "b787_gla_feedforward_gain": 0.55,
+    "b787_gla_feedback_gain": 0.45,
+    "b787_gla_max_flaperon_deg": 12.0,
+    "b787_wingtip_flex_max_m": 3.4
+  },
+  "boeing_military_fbw": {
+    "fa18e_magic_carpet_plm": {
+      "reference": "NAVAIR / Boeing F/A-18E/F Precision Landing Mode (Magic Carpet) & NASA F/A-18 HARV",
+      "command_variable": "flight_path_angle_rate_gamma_dot",
+      "dlc_flaperon_coupling_gain": 0.86,
+      "autothrottle_aoa_lock_deg": 8.1,
+      "carrier_glideslope_deg": -3.5,
+      "harv_flight_test_max_alpha_deg": 70.0,
+      "combat_max_g": 7.5
+    },
+    "f15ex_ifcs_adaptive_fbw": {
+      "reference": "Boeing F-15EX Quad-Redundant Digital FBW & NASA Dryden F-15 ACTIVE / IFCS",
+      "quad_redundant_fcc": true,
+      "adaptive_mrac_learning_rate": 0.35,
+      "asymmetric_store_roll_trim_authority": 0.92,
+      "tvc_pitch_yaw_allocation_deg": 20.0,
+      "combat_max_g": 9.0,
+      "max_mach": 2.5
+    },
+    "f47_ngad_cca_mesh": {
+      "reference": "Boeing F-47 NGAD Gen-6 Tailless Adaptive Control & MQ-28 Ghost Bat CCA Teaming",
+      "tailless_yaw_drag_rudder_gain": 0.78,
+      "cca_wingman_platform": "Boeing MQ-28 Ghost Bat",
+      "combat_max_g": 10.0,
+      "max_mach": 3.2
+    }
+  },
+  "boeing_aircraft_public": {
+    "b747_8": {
+      "name": "Boeing 747-8I Intercontinental",
+      "short_name": "B747-8I",
+      "category": "Widebody Quad-Jet Flagship",
+      "length_m": 76.25,
+      "span_m": 68.4,
+      "height_m": 19.4,
+      "max_mach": 0.9,
+      "cruise_mach": 0.855,
+      "ceiling_ft": 43100.0,
+      "ceiling_km": 13.14,
+      "mtow_kg": 447696.0,
+      "oew_kg": 220128.0,
+      "engines": "4x GE GEnx-2B67 High-Bypass Turbofans (66,500 lbf each)",
+      "default_fbw_law": "boeing_cstar_u"
+    },
+    "b787_9": {
+      "name": "Boeing 787-9 Dreamliner",
+      "short_name": "B787-9",
+      "category": "Composite Widebody C*U + GLA",
+      "length_m": 62.81,
+      "span_m": 60.12,
+      "height_m": 17.02,
+      "max_mach": 0.9,
+      "cruise_mach": 0.85,
+      "ceiling_ft": 43000.0,
+      "ceiling_km": 13.1,
+      "mtow_kg": 254011.0,
+      "oew_kg": 128820.0,
+      "engines": "2x GE GEnx-1B74 Chevron Turbofans (74,000 lbf each)",
+      "default_fbw_law": "boeing_cstar_u"
+    },
+    "b777_9": {
+      "name": "Boeing 777-9 (777X)",
+      "short_name": "B777-9X",
+      "category": "Folding-Wingtip Twin-Aisle C*U",
+      "length_m": 76.72,
+      "span_m": 71.75,
+      "span_folded_m": 64.85,
+      "height_m": 19.7,
+      "max_mach": 0.85,
+      "cruise_mach": 0.84,
+      "ceiling_ft": 43100.0,
+      "ceiling_km": 13.14,
+      "mtow_kg": 351500.0,
+      "oew_kg": 181400.0,
+      "engines": "2x GE9X-105B1A Ultra-High-Bypass Turbofans (105,000 lbf each)",
+      "default_fbw_law": "boeing_cstar_u"
+    },
+    "x37b": {
+      "name": "Boeing X-37B Orbital Test Vehicle",
+      "short_name": "X-37B",
+      "category": "Autonomous Orbital Spaceplane",
+      "length_m": 8.9,
+      "span_m": 4.5,
+      "height_m": 2.9,
+      "max_mach": 25.0,
+      "ceiling_km": 38800.0,
+      "launch_mass_kg": 4990.0,
+      "otv6_endurance_days": 908,
+      "otv7_aerobraking": true,
+      "engines": "1x Aerojet Rocketdyne AR2-3 Hypergolic OMS + RCS Thrusters",
+      "default_fbw_law": "boeing_ifcs_adaptive"
+    },
+    "x51a": {
+      "name": "Boeing X-51A Waverider",
+      "short_name": "X-51A",
+      "category": "Hypersonic Scramjet Cruiser",
+      "length_m": 4.27,
+      "stack_length_m": 7.62,
+      "span_m": 1.28,
+      "height_m": 0.86,
+      "max_mach": 5.1,
+      "scramjet_burn_s": 210.0,
+      "ceiling_ft": 70000.0,
+      "ceiling_km": 21.34,
+      "mass_kg": 1814.0,
+      "engines": "1x Pratt & Whitney Rocketdyne SJY61 Hydrocarbon Scramjet",
+      "default_fbw_law": "boeing_ifcs_adaptive"
+    },
+    "mq28": {
+      "name": "Boeing MQ-28 Ghost Bat",
+      "short_name": "MQ-28",
+      "category": "Autonomous CCA Loyal Wingman",
+      "length_m": 11.7,
+      "span_m": 7.3,
+      "height_m": 2.6,
+      "max_mach": 0.9,
+      "ceiling_ft": 40000.0,
+      "ceiling_km": 12.19,
+      "mtow_kg": 5440.0,
+      "engines": "1x Low-Observable High-Bypass Commercial-Derivative Turbofan",
+      "default_fbw_law": "boeing_ifcs_adaptive"
+    }
+  },
+  "boeing_space_missions": {
+    "x37b_otv6": {
+      "name": "Boeing X-37B OTV-6",
+      "endurance_days": 908,
+      "orbit_class": "LEO with Service Module"
+    },
+    "x37b_otv7": {
+      "name": "Boeing X-37B OTV-7",
+      "orbit_class": "Highly Elliptical Orbit (HEO) with Atmospheric Aerobraking",
+      "aerobraking_min_alt_km": 110.0
+    },
+    "sls_core_stage": {
+      "name": "NASA / Boeing SLS Core Stage (Artemis)",
+      "engines": "4x Aerojet Rocketdyne RS-25 LH2/LOX",
+      "core_stage_vacuum_thrust_lbf": 2048000.0,
+      "total_liftoff_thrust_lbf": 8800000.0
+    },
+    "cst100_starliner": {
+      "name": "Boeing CST-100 Starliner",
+      "crew_capacity": 4,
+      "docking_port": "ISS Harmony Forward NDS",
+      "reentry_mode": "Airbag-Cushioned Land Recovery"
+    }
+  },
+  "boeing_weapon_systems": {
+    "slam_er": {
+      "id": "slam_er",
+      "name": "Boeing AGM-84H/K SLAM-ER",
+      "family": "Boeing Standoff Land-Attack / Maritime Cruise",
+      "domain": "STANDOFF_STRIKE",
+      "guidance": "GPS/INS + IIR Automatic Target Acquisition (ATA) + Man-in-Loop Datalink",
+      "nav_gain_n": 3.4,
+      "max_mach": 0.85,
+      "burn_time_s": 165.0,
+      "r_max_km": 270.0,
+      "r_nez_km": 195.0,
+      "r_min_km": 8.0,
+      "max_g": 12.0,
+      "base_cep_m": 1.5,
+      "lethal_radius_m": 22.0,
+      "color_rgb": [
+        0.24,
+        0.64,
+        1.0
+      ]
+    },
+    "harpoon_b2": {
+      "id": "harpoon_b2",
+      "name": "Boeing AGM-84L Harpoon II+",
+      "family": "Boeing Over-the-Horizon Anti-Ship",
+      "domain": "MARITIME_ASUW",
+      "guidance": "Sea-Skimming INS/GPS + Active Radar + Network Datalink",
+      "nav_gain_n": 3.5,
+      "max_mach": 0.85,
+      "burn_time_s": 140.0,
+      "r_max_km": 240.0,
+      "r_nez_km": 165.0,
+      "r_min_km": 6.0,
+      "max_g": 14.0,
+      "base_cep_m": 2.8,
+      "lethal_radius_m": 20.0,
+      "color_rgb": [
+        0.18,
+        0.82,
+        0.96
+      ]
+    },
+    "gbu39_sdb": {
+      "id": "gbu39_sdb",
+      "name": "Boeing GBU-39/B SDB I",
+      "family": "Boeing Diamond-Back Precision Glide",
+      "domain": "PRECISION_GLIDE",
+      "guidance": "Anti-Jam Differential GPS/INS + Diamond-Back Deployable Wings",
+      "nav_gain_n": 3.0,
+      "max_mach": 0.9,
+      "burn_time_s": 95.0,
+      "r_max_km": 110.0,
+      "r_nez_km": 78.0,
+      "r_min_km": 4.0,
+      "max_g": 9.0,
+      "base_cep_m": 1.0,
+      "lethal_radius_m": 11.0,
+      "color_rgb": [
+        0.88,
+        0.78,
+        0.34
+      ]
+    },
+    "jdam_er": {
+      "id": "jdam_er",
+      "name": "Boeing JDAM-ER (Wing Kit)",
+      "family": "Boeing Extended-Range Precision Glide",
+      "domain": "PRECISION_GLIDE",
+      "guidance": "Tightly-Coupled GPS/INS + Pop-Out Aerodynamic Wing Kit",
+      "nav_gain_n": 3.0,
+      "max_mach": 0.85,
+      "burn_time_s": 80.0,
+      "r_max_km": 72.0,
+      "r_nez_km": 52.0,
+      "r_min_km": 3.0,
+      "max_g": 8.0,
+      "base_cep_m": 3.0,
+      "lethal_radius_m": 18.0,
+      "color_rgb": [
+        0.95,
+        0.56,
+        0.28
+      ]
+    }
+  },
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "wet_lab_validation_required": true,
+    "sentience_claimed": false,
+    "zoe_clone_claimed": false,
+    "l5_agi_qualified": false,
+    "tokens_used": 0
+  },
+  "sha384": "1530826fbbdedbd851c2d911e4558f050a8486bae54e9ca19e4c1dddadcf319d2f4e5f48e60fce5e7b4591cf666325e1"
+}

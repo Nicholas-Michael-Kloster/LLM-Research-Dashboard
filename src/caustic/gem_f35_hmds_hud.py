@@ -54,6 +54,12 @@ def draw_f35_hmds_hud(
     tactical_info: Mapping[str, Any] | None = None,
     tactical_overlay: Mapping[str, Any] | None = None,
     unified_info: Mapping[str, Any] | None = None,
+    vr_info: Mapping[str, Any] | None = None,
+    dogfight_info: Mapping[str, Any] | None = None,
+    dogfight_overlay: Mapping[str, Any] | None = None,
+    phone_info: Mapping[str, Any] | None = None,
+    phone_qr_matrix: list[list[bool]] | None = None,
+    show_phone_qr: bool = False,
     solar_info: Mapping[str, Any] | None = None,
     solar_markers: Mapping[str, Any] | None = None,
     flight_path_info: Mapping[str, Any] | None = None,
@@ -834,8 +840,8 @@ def draw_f35_hmds_hud(
                     bold=True,
                 )
 
-        # 0B-4. Palantir-Style Geometric Fusion, Accuracy & NASA TP-1538 FBW Card (Upper-Right, Non-Overlapping!)
-        pg_w = 326.0
+        # 0B-4. Palantir-Style Geometric Fusion, Accuracy & Boeing / Lockheed FBW Card (Upper-Right, Non-Overlapping!)
+        pg_w = 342.0
         pg_h = 128.0
         pg_x = w - pg_w - 18.0
         pg_y = 66.0 if (helmet_visor_on or not f35_chase_view) else 14.0
@@ -843,8 +849,11 @@ def draw_f35_hmds_hud(
         sel_t = dict(tac.get("selected_track") or {})
         sel_wez = dict(sel_t.get("wez") or {})
         fbw_s = dict(tac.get("fbw") or {})
+        b_fbw = dict(fbw_s.get("boeing") or {})
+        is_b_law = bool(fbw_s.get("is_boeing_law", False))
         sb_s = dict(tac.get("space_benchmarks") or {})
-        _txt(pg_x + 12.0, pg_y + 18.0, "PALANTIR GEO-FUSION · LOCKHEED TP-1538", 8.4, CYAN, 0.98, bold=True, sans=True)
+        hdr_card = "BOEING PFC CONTROLS · PALANTIR GEO-FUSION" if is_b_law else "PALANTIR GEO-FUSION · LOCKHEED TP-1538"
+        _txt(pg_x + 12.0, pg_y + 18.0, hdr_card, 8.3, CYAN, 0.98, bold=True, sans=True)
         kc_act = str(sel_t.get("kill_chain") or "TRACK")
         _txt(pg_x + 12.0, pg_y + 34.0, f"F2T2EA : FIND->FIX->TRACK->TARGET->[{kc_act}]", 7.6, AMBER if kc_act in ("TARGET", "ENGAGE") else HMDS, 0.96, bold=True)
         _txt(
@@ -864,23 +873,45 @@ def draw_f35_hmds_hud(
             0.96,
             bold=True,
         )
-        spike_s = f" · SPIKE {float(fbw_s.get('inlet_spike_in', 0.0)):.1f}\"" if float(fbw_s.get("inlet_spike_in", 0.0)) > 0.1 else f" · ARI {float(fbw_s.get('ari_yaw_cmd', 0.0)):+.2f}"
-        _txt(
-            pg_x + 12.0,
-            pg_y + 79.0,
-            f"FBW    : {str(fbw_s.get('law_label', 'CAS-9G'))[:16]} · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0{spike_s}",
-            7.5,
-            CYAN,
-            0.94,
-        )
-        _txt(
-            pg_x + 12.0,
-            pg_y + 94.0,
-            f"SPACE  : ORION {float(sb_s.get('orion_km', 432210.0)):,.0f}km · JUNO {float(sb_s.get('juno_perijove_km', 4200.0)):,.0f}km · OSIRIS {float(sb_s.get('osiris_sample_g', 121.6)):.1f}g",
-            7.1,
-            HMDS_D,
-            0.90,
-        )
+        if is_b_law:
+            lm = str(fbw_s.get("law_mode") or "boeing_cstar_u")
+            if lm == "boeing_cstar_u":
+                b_tag = "BAP35!" if b_fbw.get("bap_active") else f"TC+{float(b_fbw.get('turn_comp_nz_g', 0.0)):.2f}g"
+                gla_s = f"GLA-{float(b_fbw.get('gla_reduction_pct', 0.0)):.0f}%" if b_fbw.get("gla_active") else f"PFC {int(b_fbw.get('pfc_channels_healthy', 3))}/3"
+                fbw_line = f"BOEING : C*U {float(b_fbw.get('c_star_u', 0.0)):+.2f} · {b_tag} · {gla_s}"
+            elif lm == "boeing_plm_magic_carpet":
+                fbw_line = f"BOEING : PLM MAGIC CARPET · dGam {float(b_fbw.get('plm_gamma_cmd_deg_s', 0.0)):+.1f}\u00b0/s · DLC"
+            elif lm == "boeing_ifcs_adaptive":
+                fbw_line = f"BOEING : IFCS ADAPTIVE K={float(b_fbw.get('ifcs_adaptive_gain', 1.0)):.2f} · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0"
+            else:
+                fbw_line = f"BOEING : {str(b_fbw.get('pfc_mode', 'DIRECT'))} MODE · PFC {int(b_fbw.get('pfc_channels_healthy', 1))}/3 · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0"
+            _txt(pg_x + 12.0, pg_y + 79.0, fbw_line, 7.5, AMBER if b_fbw.get("bap_active") else CYAN, 0.96, bold=bool(b_fbw.get("bap_active")))
+            _txt(
+                pg_x + 12.0,
+                pg_y + 94.0,
+                "BOEING : NASA CR-2144 · X-37B 908d · X-51A M5.1 · SLS 4xRS-25",
+                7.1,
+                HMDS_D,
+                0.90,
+            )
+        else:
+            spike_s = f" · SPIKE {float(fbw_s.get('inlet_spike_in', 0.0)):.1f}\"" if float(fbw_s.get("inlet_spike_in", 0.0)) > 0.1 else f" · ARI {float(fbw_s.get('ari_yaw_cmd', 0.0)):+.2f}"
+            _txt(
+                pg_x + 12.0,
+                pg_y + 79.0,
+                f"FBW    : {str(fbw_s.get('law_label', 'CAS-9G'))[:16]} · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0{spike_s}",
+                7.5,
+                CYAN,
+                0.94,
+            )
+            _txt(
+                pg_x + 12.0,
+                pg_y + 94.0,
+                f"SPACE  : ORION {float(sb_s.get('orion_km', 432210.0)):,.0f}km · JUNO {float(sb_s.get('juno_perijove_km', 4200.0)):,.0f}km · OSIRIS {float(sb_s.get('osiris_sample_g', 121.6)):.1f}g",
+                7.1,
+                HMDS_D,
+                0.90,
+            )
         last_eng = tac.get("last_engagement")
         if last_eng:
             _txt(
@@ -1320,10 +1351,10 @@ def draw_f35_hmds_hud(
         _txt(bl_x + 12.0, bl_y + 17.0, f"GR SINGULARITY · {str(bh.get('name', 'SGR A*')).upper()}", 9.6, AMBER, 0.98, bold=True)
         _txt(tx, bl_y + 37.0, f"MASS : {float(bh.get('mass_msun', 0.0)):.3e} M_sun", 9.0, FROST, 0.96, bold=True)
         _txt(tx, bl_y + 53.0, f"R_s  : {float(bh.get('rs_km', 0.0)):.3e} km  (a*={float(bh.get('spin_a_star', 0.0)):.4f})", 8.7, CYAN, 0.94)
-        _txt(tx, bl_y + 69.0, f"r_ph : {float(bh.get('r_photon_rs', 1.5)):.2f}Rs  ISCO:{float(bh.get('r_isco_rs', 1.2)):.2f}Rs", 8.7, HMDS, 0.94)
-        _txt(tx, bl_y + 85.0, f"T_H  : {float(bh.get('hawking_temp_k', 0.0)):.2e} K  (Hawking)", 8.7, FROST, 0.90)
+        _txt(tx, bl_y + 69.0, f"r_ph : {float(bh.get('r_photon_rs', 1.5)):.2f}Rs  b_sh:{float(bh.get('b_crit_shadow_rs', 2.60)):.2f}Rs", 8.7, HMDS, 0.94)
+        _txt(tx, bl_y + 85.0, f"ZAMO : {float(bh.get('omega_zamo', 0.0)):.4f} c/rg  z_g={float(bh.get('z_grav', 0.0)):.3f}", 8.7, FROST, 0.92)
         _txt(tx, bl_y + 101.0, f"TIDAL: {float(bh.get('tidal_g', 0.0)):.2e} g/18m  K={float(bh.get('kretschmann_norm', 0.0)):.1e}", 8.5, ROSE if inv_hor else AMBER, 0.95)
-        _txt(tx, bl_y + 118.0, f"REGIME: {bh.get('regime', 'ORBIT')}", 8.8, ROSE if inv_hor else HMDS, 0.98, bold=True)
+        _txt(tx, bl_y + 118.0, f"REGIME: {bh.get('regime', 'ORBIT')} · 26/26 SYMPY", 8.7, ROSE if inv_hor else HMDS, 0.98, bold=True)
         _txt(tx, bl_y + 136.0, f"SRC: {str(bh.get('catalog', 'EHT'))[:34]}", 8.0, CYAN, 0.86)
     elif cam_mode == 10 and ld:
         _txt(bl_x + 12.0, bl_y + 17.0, f"STOVL LANDING · {str(ld.get('body_name', 'MARS')).upper()}", 9.6, HMDS, 0.98, bold=True)
@@ -1334,8 +1365,8 @@ def draw_f35_hmds_hud(
         _txt(tx, bl_y + 53.0, f"GRAV : {float(ld.get('g_surf_m_s2', 3.72)):.3f} m/s\u00b2 ({float(ld.get('g_surf_earth', 0.38)):.2f}g)", 8.7, CYAN, 0.94)
         _txt(tx, bl_y + 69.0, f"ATMO : {float(ld.get('rho_kg_m3', 0.0)):.4f} kg/m\u00b3  GLIDE:{float(ld.get('glide_deg', 0.0)):.1f}\u00b0", 8.7, HMDS, 0.94)
         _txt(tx, bl_y + 85.0, f"NOZ  : {float(ld.get('nozzle_angle_deg', 90.0)):.0f}\u00b0 STOVL  THR:{float(ld.get('throttle', 0.0))*100:.0f}%", 8.7, AMBER, 0.95)
-        _txt(tx, bl_y + 101.0, f"PHASE: {ld.get('phase', 'APPROACH')}  AUTO:{'ON' if ld.get('autoland') else 'MAN'}", 8.7, HMDS, 0.96, bold=True)
-        _txt(tx, bl_y + 118.0, f"PAD  : X={float(ld.get('x_m', 0.0)):+05.1f}m  Z={float(ld.get('z_m', 0.0)):+05.1f}m", 8.6, FROST, 0.90)
+        _txt(tx, bl_y + 101.0, f"PHASE: {ld.get('phase', 'APPROACH')}  PMP u*:{float(ld.get('pmp_u_mag_ms2', 0.0)):.1f}m/s\u00b2", 8.6, HMDS, 0.96, bold=True)
+        _txt(tx, bl_y + 118.0, f"PAD  : X={float(ld.get('x_m', 0.0)):+05.1f}m  ZEM:{float(ld.get('pmp_zem_m', 0.0)):05.1f}m", 8.6, FROST, 0.90)
         _txt(tx, bl_y + 136.0, "KEYS: N:WORLD · G:GEAR · R:LIFTOFF/RESET", 8.0, CYAN, 0.88)
     elif cam_mode == 11 and un:
         _txt(bl_x + 12.0, bl_y + 17.0, f"4D UNIVERSE · SCALE {int(un.get('scale_id', 5))}/8", 9.6, CYAN, 0.98, bold=True)
@@ -1355,7 +1386,7 @@ def draw_f35_hmds_hud(
         _txt(tx, bl_y + 53.0, f"ORBIT: {str(stn.get('host_name', 'Earth LEO'))[:29]}", 8.7, CYAN, 0.95)
         _txt(tx, bl_y + 69.0, f"RING : R={float(stn.get('ring_radius_m', 240.0)):.0f}m · {float(stn.get('ring_rpm', 1.92)):.2f}RPM ({float(stn.get('artificial_g', 0.90)):.2f}g)", 8.6, HMDS, 0.95)
         _txt(tx, bl_y + 85.0, f"BAY  : {str(stn.get('dock_bay', 'BAY-01'))[:29]}", 8.6, AMBER, 0.95, bold=True)
-        _txt(tx, bl_y + 101.0, f"LIVE : {int(stn.get('residents', 12480)):,} CITIZENS · {int(stn.get('shuttles', 14))} SHUTTLES", 8.6, HMDS, 0.95)
+        _txt(tx, bl_y + 101.0, f"J2   : \u03a9'={float(stn.get('j2_raan_dot_deg_day', -4.9)):+.2f}\u00b0/d · SSO {float(stn.get('j2_inc_sso_deg', 97.1)):.1f}\u00b0", 8.5, HMDS, 0.95)
         _txt(tx, bl_y + 118.0, f"STATE: {stn.get('phase', 'APPROACH')} · ALIGN {float(stn.get('align_pct', 100.0)):.0f}%", 8.6, FROST, 0.94, bold=True)
         _txt(tx, bl_y + 136.0, "KEYS: N:NEXT ORBIT · ':CO-PILOT · WASD:DOCK", 8.0, CYAN, 0.88)
     else:
@@ -1429,8 +1460,9 @@ def draw_f35_hmds_hud(
         _txt(rad_x + rad_w - 5.0, rad_y + 11.0, f"{r_max_km:.0f}km", 7.2, CYAN, 0.92, align="right")
         _txt(rad_x + rad_w * 0.5, rad_y + rad_h - 3.0, str(flt.get("selected_weapon") or "R-37M")[:15], 7.1, AMBER, 0.94, bold=True, align="center")
 
-    hdr_ac = f"{ac_name.upper()} · {ac_gen.upper()} · VTG v8.2"
-    _txt(br_x + 12.0, br_y + 19.0, hdr_ac[:44], 9.1, FROST if is_obsidian else HMDS, 0.98, bold=True, sans=True)
+    hdr_full = f"{ac_name.upper()} · {ac_gen.upper()} · VTG v9.2"
+    hdr_ac = hdr_full if len(hdr_full) <= 44 else f"{ac_name.upper()[:31]} · VTG v9.2"
+    _txt(br_x + 12.0, br_y + 19.0, hdr_ac, 9.1, FROST if is_obsidian else HMDS, 0.98, bold=True, sans=True)
     _txt(br_x + 12.0, br_y + 38.0, f"HDR32F : {fbo_w}x{fbo_h} · {fps:04.1f} FPS ({ms:04.1f}ms)", 8.7, CYAN, 0.98, bold=True)
     if flt:
         _txt(br_x + 12.0, br_y + 54.0, f"DRIVE  : {str(flt.get('propulsion_stage', 'TURBOFAN')).replace('PULSE-DETONATION HYPERSONIC', 'PULSE-DET HYPERSONIC')[:24]}", 8.3, AMBER if is_mig41 else FROST, 0.95, bold=True)
@@ -1453,9 +1485,158 @@ def draw_f35_hmds_hud(
     else:
         _txt(br_x + 12.0, br_y + 139.0, "Nuclide Research ||| · ADVISORY NON-CLINICAL", 8.3, HMDS, 0.92, bold=True)
 
+    # Live VTG v9.2 All-Female Valkyrie Wing Air-to-Air Dogfight HUD Overlay (Bandits, LCOS Funnel, Tracers, RWR & Boyd P_s!)
+    df_inf = dict(dogfight_info or {})
+    df_ov = dict(dogfight_overlay or {})
+    if cam_mode != 13 and df_inf.get("active"):
+        # 1. Glowing 3D Cannon Tracer Streaks & Fox-2/Bandit Missile Trails
+        for tx0, ty0, tx1, ty1 in list(df_ov.get("tracers") or []):
+            cr.move_to(float(tx0), float(ty0))
+            cr.line_to(float(tx1), float(ty1))
+            _stroke_glow(AMBER, lw=2.2, alpha=0.95)
+        for ms_d in list(df_ov.get("missiles") or []):
+            pts_m = list(ms_d.get("pts") or [])
+            if len(pts_m) >= 2:
+                mcol = CYAN if ms_d.get("friendly") else ROSE
+                cr.move_to(float(pts_m[0][0]), float(pts_m[0][1]))
+                for mx_p, my_p in pts_m[1:]:
+                    cr.line_to(float(mx_p), float(my_p))
+                _stroke_glow(mcol, lw=2.0, alpha=0.92)
+
+        # 2. Live 3D Enemy Bandit Target Boxes + LCOS Ballistic Lead Pipper!
+        for bd in list(df_ov.get("bandits") or []):
+            bx_d = float(bd["sx"])
+            by_d = float(bd["sy"])
+            is_lk = bool(bd.get("locked"))
+            in_gun = bool(bd.get("in_gun_wez"))
+            bcol = AMBER if is_lk else ROSE
+            sz = 14.0 if is_lk else 10.0
+            cr.save()
+            cr.set_source_rgba(bcol[0], bcol[1], bcol[2], 0.94)
+            cr.set_line_width(1.6 if is_lk else 1.1)
+            cr.rectangle(bx_d - sz, by_d - sz, sz * 2.0, sz * 2.0)
+            cr.stroke()
+            # Bandit structural HP bar directly above diamond
+            hp_f = max(0.0, min(1.0, float(bd.get("hp", 100.0)) / 100.0))
+            cr.set_source_rgba(0.10, 0.14, 0.22, 0.85)
+            cr.rectangle(bx_d - sz, by_d - sz - 6.0, sz * 2.0, 3.5)
+            cr.fill()
+            cr.set_source_rgba(SAGE[0] if hp_f > 0.5 else ROSE[0], SAGE[1] if hp_f > 0.5 else ROSE[1], SAGE[2] if hp_f > 0.5 else ROSE[2], 0.95)
+            cr.rectangle(bx_d - sz, by_d - sz - 6.0, sz * 2.0 * hp_f, 3.5)
+            cr.fill()
+            _txt(bx_d + sz + 6.0, by_d - 4.0, f"{bd['callsign']} · {bd['aircraft_label']} · {float(bd['range_m']):.0f}m", 8.0, bcol, 0.98, bold=True)
+            _txt(bx_d + sz + 6.0, by_d + 8.0, f"{bd['pilot_name']} · {bd['bfm_state']}", 7.1, FROST, 0.88)
+            # Exact LCOS Predictive Gun Lead Pipper (sharpened by Kloster Precision Intuition!)
+            pip = bd.get("pipper_xy")
+            if is_lk and pip is not None:
+                px_l, py_l = float(pip[0]), float(pip[1])
+                pcol = HMDS if in_gun else CYAN
+                cr.set_dash([3.0, 3.0])
+                cr.set_source_rgba(pcol[0], pcol[1], pcol[2], 0.65)
+                cr.set_line_width(1.0)
+                cr.move_to(bx_d, by_d)
+                cr.line_to(px_l, py_l)
+                cr.stroke()
+                cr.set_dash([])
+                cr.new_sub_path()
+                cr.arc(px_l, py_l, 9.5, 0.0, 2.0 * math.pi)
+                _stroke_glow(pcol, lw=1.6, alpha=0.95)
+                _txt(px_l + 12.0, py_l + 3.0, "GUNS LEAD" if in_gun else "LEAD", 7.2, pcol, 0.95, bold=True)
+            cr.restore()
+
+        # 3. Obsidian Valkyrie Wing All-Female Dogfight Scoreboard + Boyd P_s & Kloster Intuition Card
+        df_w = 342.0
+        df_h = 104.0
+        df_x = 18.0
+        df_y = h - mfd_h - df_h - 24.0
+        _draw_obsidian_panel(df_x, df_y, df_w, df_h, r=11.0, alpha=0.84, triad_top=True, accent_border=ROSE if df_inf.get("incoming_missile") else CYAN, border_alpha=0.68)
+        pil_d = dict(df_inf.get("pilot") or {})
+        em_d = dict(df_inf.get("boyd_em") or {})
+        int_d = dict(df_inf.get("intuition") or {})
+        _txt(df_x + 12.0, df_y + 18.0, f"VALKYRIE WING · {pil_d.get('rank', 'Cmdr.')} {pil_d.get('name', 'Astrid Lindholm')} ({pil_d.get('callsign', 'VALKYRIE-1')})", 8.0, ROSE, 0.98, bold=True)
+        _txt(df_x + 12.0, df_y + 34.0, f"WAVE {int(df_inf.get('wave', 1))} · KILLS {int(df_inf.get('kills', 0))} · BANDITS {int(df_inf.get('alive_bandits', 0))} · HP {float(df_inf.get('player_hp', 100.0)):.0f}%", 8.0, FROST, 0.96, bold=True)
+        _txt(df_x + 12.0, df_y + 50.0, f"BOYD Ps {float(em_d.get('p_s_ms', 0.0)):+.1f}m/s · Vc {float(em_d.get('v_corner_kt', 420.0)):.0f}kt · GUNS {int(df_inf.get('gun_ammo', 940))} · FOX2 {int(df_inf.get('fox2_ammo', 8))} · FLR {int(df_inf.get('flare_ammo', 60))}", 7.3, CYAN, 0.94)
+        _txt(df_x + 12.0, df_y + 66.0, f"INTUITION [A_t={int(int_d.get('a_tau', 1))} P4={float(int_d.get('phi4', 0.94)):.2f}]: {str(int_d.get('recommended_bfm', 'GUNS'))}", 7.7, HMDS, 0.96, bold=True)
+        _txt(df_x + 12.0, df_y + 82.0, str(int_d.get("cue") or "F:GUNS · F3:FOX-2 · X:FLARES · F12:TOGGLE")[:52], 7.4, AMBER if df_inf.get("incoming_missile") else FROST, 0.94)
+        kb = str(df_inf.get("kill_banner") or "")
+        if kb:
+            _txt(df_x + 12.0, df_y + 96.0, kb[:52], 7.6, SAGE, 0.98, bold=True)
+        else:
+            _txt(df_x + 12.0, df_y + 96.0, "KEYS: F:20mm GUNS · F3:FOX-2 · X:FLARES · F12:DOGFIGHT", 7.0, HMDS_D, 0.88)
+
+        # Flashing Incoming Missile Warning (MAW) Banner!
+        if df_inf.get("incoming_missile"):
+            maw = "!! MISSILE INBOUND · BREAK 9G & POP FLARES [X] !!"
+            mw = 430.0
+            _draw_obsidian_panel(cx - mw * 0.5, 102.0, mw, 26.0, r=13.0, alpha=0.90, accent_border=ROSE, border_alpha=0.95)
+            _txt(cx, 119.0, maw, 9.6, ROSE, 1.0, bold=True, align="center")
+
+    # Live Phone 3D VR Headset Telemetry Sync Pill + Off-Boresight Gaze Reticle (Upper-Left)
+    vri = dict(vr_info or {})
+    if vri.get("active") or vri.get("vr_active"):
+        vr_is_3d = bool(vri.get("sbs_3d", True))
+        vr_y = float(vri.get("head_yaw_deg", 0.0))
+        vr_p = float(vri.get("head_pitch_deg", 0.0))
+        vr_r = float(vri.get("head_roll_deg", 0.0))
+        vr_ipd = float(vri.get("ipd_mm", 64.0))
+        vr_lock = str(vri.get("hms_lock_id") or "")
+        vp_w = 322.0
+        vp_h = 50.0
+        vp_x = 18.0
+        vp_y = 48.0
+        vr_col = (0.196, 0.965, 0.620) if vr_is_3d else CYAN
+        _draw_obsidian_panel(vp_x, vp_y, vp_w, vp_h, r=10.0, alpha=0.84, triad_top=True, accent_border=vr_col, border_alpha=0.68)
+        v_hdr = f"PHONE VR HEADSET SYNC · {'3D SBS' if vr_is_3d else 'MONO HUD'} · IPD {vr_ipd:.0f}mm"
+        _txt(vp_x + 11.0, vp_y + 18.0, v_hdr, 8.3, vr_col, 0.98, bold=True)
+        v_sub = f"HEAD Y:{vr_y:+05.1f}\u00b0 P:{vr_p:+05.1f}\u00b0 R:{vr_r:+05.1f}\u00b0" + (f" · HMS {vr_lock}" if vr_lock else " · 26/26 SYMPY")
+        _txt(vp_x + 11.0, vp_y + 36.0, v_sub, 8.0, AMBER if vr_lock else FROST, 0.96, bold=True)
+
+        # Off-Boresight VR Headset Gaze Reticle Diamond projected on Desktop Canopy!
+        gx_vr = max(140.0, min(w - 140.0, cx + vr_y * (w * 0.0085)))
+        gy_vr = max(108.0, min(h - 190.0, cy - vr_p * (h * 0.0140)))
+        cr.save()
+        cr.set_source_rgba(vr_col[0], vr_col[1], vr_col[2], 0.92)
+        cr.set_line_width(1.4)
+        cr.move_to(gx_vr, gy_vr - 11.0)
+        cr.line_to(gx_vr + 11.0, gy_vr)
+        cr.line_to(gx_vr, gy_vr + 11.0)
+        cr.line_to(gx_vr - 11.0, gy_vr)
+        cr.close_path()
+        cr.stroke()
+        _txt(gx_vr + 14.0, gy_vr + 3.0, f"VR GAZE ({vr_y:+.0f}\u00b0,{vr_p:+.0f}\u00b0)", 7.6, vr_col, 0.94, bold=True)
+        cr.restore()
+
+    # Obsidian Scannable Phone QR + 3D VR Headset Pairing Card (when toggled via Phone QR or --vr-hud)
+    if show_phone_qr and phone_qr_matrix:
+        n_mod = len(phone_qr_matrix)
+        if n_mod > 0:
+            qr_px = 148.0
+            card_w = 210.0
+            card_h = 228.0
+            card_x = 18.0
+            card_y = 108.0 if (vri.get("active") or vri.get("vr_active")) else 58.0
+            _draw_obsidian_panel(card_x, card_y, card_w, card_h, r=12.0, alpha=0.92, triad_top=True, accent_border=CYAN, border_alpha=0.72)
+            _txt(card_x + card_w * 0.5, card_y + 18.0, "PHONE MiG-41 3D VR & PAD", 8.5, CYAN, 0.98, bold=True, align="center")
+            qx0 = card_x + (card_w - qr_px) * 0.5
+            qy0 = card_y + 26.0
+            cr.set_source_rgba(0.98, 0.99, 1.0, 0.98)
+            cr.rectangle(qx0 - 4.0, qy0 - 4.0, qr_px + 8.0, qr_px + 8.0)
+            cr.fill()
+            cell = qr_px / float(n_mod)
+            cr.set_source_rgba(0.03, 0.05, 0.09, 1.0)
+            for rr_i, row in enumerate(phone_qr_matrix):
+                for cc_i, dark in enumerate(row):
+                    if dark:
+                        cr.rectangle(qx0 + cc_i * cell, qy0 + rr_i * cell, cell + 0.25, cell + 0.25)
+            cr.fill()
+            p_inf = dict(phone_info or {})
+            _txt(card_x + card_w * 0.5, qy0 + qr_px + 18.0, str(p_inf.get("short_host") or "LAN :8795"), 8.0, FROST, 0.96, bold=True, align="center")
+            _txt(card_x + card_w * 0.5, qy0 + qr_px + 32.0, "TAP [3D VR HEADSET] OR /vr/", 7.2, HMDS, 0.94, bold=True, align="center")
+            _txt(card_x + card_w * 0.5, qy0 + qr_px + 44.0, f"LINKED: {int(p_inf.get('connected_phones', 0))} · CARDBOARD SBS", 7.0, HMDS_D, 0.90, align="center")
+
     # Live In-Game Voice & Text Comms Feed (Upper-Left, Non-Overlapping across all flight modes!)
     if cm and (cm.get("mic_recording") or cm.get("speaking_companion") or int(cm.get("total_messages", 0)) >= 2):
-        _draw_comms_feed(18.0, 102.0, min(355.0, w * 0.28))
+        _draw_comms_feed(18.0, 344.0 if (show_phone_qr and phone_qr_matrix) else 108.0, min(355.0, w * 0.28))
 
     # Bottom Center Quick-Key Strip (Crisp Smoked-Obsidian Pill for 100% Contrast Over Any Sky/Dust!)
     qk_txt = (

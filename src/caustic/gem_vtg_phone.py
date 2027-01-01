@@ -46,8 +46,10 @@ from typing import Any, Callable, Mapping
 from urllib.parse import parse_qs, urlsplit
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
+from .gem_aerospace_math import compute_vr_stereo_projection, quat_normalize
 
 VTG_PHONE_CONTRACT: str = "gem-vtg-phone-controller/v1.0"
+VTG_VR_HEADSET_CONTRACT: str = "gem-vtg-phone-vr-mig-hud/v9.1"
 _WS_GUID: str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
@@ -82,6 +84,7 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "cycle_site",
         "photo_snap",
         "cycle_aircraft",
+        "select_aircraft",
         "toggle_helmet_visor",
         "fire_sim",
         "cycle_weapon",
@@ -90,6 +93,15 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "unified_action",
         "toggle_odyssey",
         "toggle_allone",
+        "vr_recenter",
+        "vr_hms_lock",
+        "vr_fire_hms",
+        "toggle_vr_sync",
+        "toggle_dogfight",
+        "dogfight_guns",
+        "dogfight_fox2",
+        "dogfight_flare",
+        "cycle_pilot",
     }
 )
 
@@ -700,9 +712,13 @@ def ws_try_decode_frame(buf: bytearray) -> tuple[int, bytes, int] | None:
 # Self-Contained Zero-CDN Mobile Aurora Chill Glass-Cockpit Controller Page
 # ---------------------------------------------------------------------------
 
-def render_phone_controller_html(token: str) -> str:
-    """Generate the self-contained single-file mobile touch flight controller HTML5 UI."""
+def render_phone_controller_html(token: str, *, initial_view: str = "pad") -> str:
+    """Generate the self-contained mobile controller + Stereoscopic 3D VR MiG-41 ZSh-10X Headset HUD HTML5 UI."""
     safe_tok = json.dumps(str(token))
+    iv = str(initial_view or "pad").strip().lower()
+    if iv not in ("pad", "mig_hud", "vr_sbs"):
+        iv = "pad"
+    safe_view = json.dumps(iv)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -710,7 +726,7 @@ def render_phone_controller_html(token: str) -> str:
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#000000">
-<title>Nuclide Research ||| · GEM-N VTG Obsidian Controller</title>
+<title>Nuclide Research ||| · GEM-N VTG MiG-41 3D VR Headset &amp; Pad</title>
 <style>
 *{{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:none}}
 html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000000;color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}}
@@ -721,6 +737,20 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
 .brand b{{color:#60A5FA}} .brand s{{color:#E5E7EB;text-decoration:none}} .brand i{{color:#F472B6;font-style:normal}}
 .pill{{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(29,78,216,.22);border:1px solid rgba(96,165,250,.55);color:#93C5FD;white-space:nowrap}}
 .pill.warn{{background:rgba(236,72,153,.16);border-color:rgba(244,114,182,.6);color:#F9A8D4}}
+.vr-switch{{display:grid;grid-template-columns:1fr 1.15fr 1.3fr;gap:5px}}
+.btn.vr-mig{{background:rgba(16,185,129,.18);border-color:rgba(50,246,158,.58);color:#6EE7B7;font-weight:700}}
+.btn.vr-sbs{{background:linear-gradient(90deg,rgba(29,78,216,.36),rgba(16,185,129,.26),rgba(236,72,153,.32));border-color:#32F69E;color:#FFFFFF;font-weight:800;letter-spacing:.3px}}
+.vr-overlay{{position:fixed;inset:0;z-index:999;background:#000000;display:none;flex-direction:column}}
+.vr-overlay.active{{display:flex}}
+#vrCanvas{{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000000}}
+.vr-bar{{position:relative;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px 8px;background:rgba(6,10,16,.78);border-bottom:1px solid rgba(50,246,158,.32);flex-wrap:wrap;transition:opacity .25s ease}}
+.vr-bar.dim{{opacity:.16}}
+.vr-bar:hover,.vr-bar:active{{opacity:1}}
+.vr-btn{{background:rgba(12,18,28,.88);border:1px solid rgba(50,246,158,.45);border-radius:999px;color:#A7F3D0;font-size:10px;font-weight:700;padding:4px 8px;cursor:pointer;white-space:nowrap}}
+.vr-btn.on{{background:rgba(50,246,158,.24);border-color:#32F69E;color:#FFFFFF}}
+.vr-btn.fire{{background:rgba(236,72,153,.28);border-color:#F472B6;color:#FFFFFF}}
+.vr-btn.blue{{background:rgba(37,99,235,.28);border-color:#60A5FA;color:#E0F2FE}}
+.vr-read{{font-size:10px;font-weight:700;color:#32F69E;font-family:monospace;padding:0 4px;white-space:nowrap}}
 .telem{{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}}
 .kpi{{background:#0A0D14;border:1px solid rgba(255,255,255,.10);border-radius:10px;padding:4px 6px;text-align:center}}
 .kpi .k{{font-size:8.5px;color:#8E96A4;letter-spacing:.6px;text-transform:uppercase}}
@@ -770,6 +800,12 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   <div class="top">
     <div class="brand">Nuclide Research <b>|</b><s>|</s><i>|</i> · VTG PAD</div>
     <div id="linkPill" class="pill warn">LINKING...</div>
+  </div>
+
+  <div class="vr-switch">
+    <button id="btnViewPad" class="btn on">Touch Pad</button>
+    <button id="btnViewMigHud" class="btn vr-mig">MiG-41 HUD</button>
+    <button id="btnViewVrSbs" class="btn vr-sbs">3D VR Headset</button>
   </div>
 
   <div class="telem">
@@ -849,10 +885,17 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     <button class="btn cyan" data-act="unified_action">Seamless [E]</button>
     <button class="btn lav" data-act="toggle_odyssey">Grand Odyssey</button>
     <button class="btn mint" data-act="toggle_allone">All-One</button>
-    <button class="btn rose" data-act="fire_sim">Fire APN</button>
+    <button class="btn mars" data-act="toggle_dogfight">Dogfight</button>
+    <button class="btn rose" data-act="dogfight_guns">20mm Guns</button>
+    <button class="btn rose" data-act="fire_sim">Fox-2/APN</button>
+    <button class="btn mint" data-act="dogfight_flare">Flares</button>
+    <button class="btn lav" data-act="cycle_pilot">Valkyrie</button>
+  </div>
+  <div class="actions">
     <button class="btn cyan" data-act="cycle_weapon">Next Weap</button>
     <button class="btn cyan" data-act="toggle_palantir">Palantir Geo</button>
     <button class="btn lav" data-act="cycle_fbw">FBW Law</button>
+    <button class="btn mint" data-act="vr_recenter">VR Zero</button>
   </div>
 
   <div class="actions">
@@ -865,9 +908,34 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   </div>
 </div>
 
+<!-- Full-Screen Phone MiG-41 ZSh-10X HUD & Stereoscopic 3D VR Headset Overlay -->
+<div id="vrOverlay" class="vr-overlay">
+  <canvas id="vrCanvas"></canvas>
+  <div id="vrBar" class="vr-bar">
+    <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">
+      <button id="vrExit" class="vr-btn">PAD</button>
+      <button id="vrToggleSbs" class="vr-btn on">3D SBS</button>
+      <button id="vrSelectMig" class="vr-btn on">MiG-41</button>
+      <button id="vrGyroBtn" class="vr-btn blue">GYRO</button>
+      <button id="vrRecenter" class="vr-btn blue">RECENTER</button>
+      <button id="vrIpdDown" class="vr-btn">IPD-</button>
+      <span id="vrIpdLbl" class="vr-read">64mm</span>
+      <button id="vrIpdUp" class="vr-btn">IPD+</button>
+      <button id="vrLensBtn" class="vr-btn on">LENS</button>
+      <button id="vrFullBtn" class="vr-btn">FULL</button>
+      <button id="vrDogfightBtn" class="vr-btn fire">DOGFIGHT</button>
+      <button id="vrGunsBtn" class="vr-btn fire">GUNS</button>
+      <button id="vrFireBtn" class="vr-btn fire">FOX-2</button>
+      <button id="vrFlareBtn" class="vr-btn blue">FLARE</button>
+    </div>
+    <span id="vrSyncBadge" class="vr-read">VR SYNC · ZSh-10X</span>
+  </div>
+</div>
+
 <script>
 (function(){{
   const TOKEN = {safe_tok};
+  const INITIAL_VIEW = {safe_view};
   const IS_USB = (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
   const LINK_PREFIX = IS_USB ? 'USB <1ms · ' : 'WIFI · ';
   const pill = document.getElementById('linkPill');
@@ -927,8 +995,51 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     }}
   }}
 
+  // Latest full jet telemetry snapshot synced live from desktop VTG simulator
+  let jetTelem = {{
+    mode: 'cockpit',
+    aircraft_id: 'mig41',
+    aircraft_short: 'MiG-41',
+    aircraft_name: 'MiG-41 PAK DP (Izdeliye 41)',
+    aircraft_gen: 'Gen 6+',
+    helmet_name: 'ZSh-10X AR',
+    is_mig41: true,
+    hdg_deg: 270,
+    pitch_deg: 2.0,
+    roll_deg: 0.0,
+    mach: 4.30,
+    alt_km: 42.5,
+    agl_km: 42.5,
+    speed_kms: 1.28,
+    vsi_fpm: 0,
+    gz: 1.0,
+    gx: 0.4,
+    skin_temp_k: 940,
+    rcs_dbsm: -24.0,
+    plasma_stealth_on: true,
+    propulsion_stage: 'PULSE-DET HYPERSONIC',
+    radar_range_km: 600,
+    radar_sweep_deg: 0,
+    radar_tracks: [
+      {{id:'HGV-01', az_deg:-16, el_deg:9.5, range_km:182, alt_km:46.5, mach:8.2, weapon_rec:'R-37M', zone:'IN_NEZ', cep_50_m:1.8, pk_pct:94, locked:true}},
+      {{id:'TBM-04', az_deg:19, el_deg:13.0, range_km:124, alt_km:31.0, mach:4.8, weapon_rec:'R-37M', zone:'IN_NEZ', cep_50_m:2.1, pk_pct:91, locked:false}},
+      {{id:'STRATO-B7', az_deg:-3, el_deg:2.5, range_km:265, alt_km:19.2, mach:2.4, weapon_rec:'R-37M', zone:'IN_WEZ', cep_50_m:2.9, pk_pct:82, locked:false}}
+    ],
+    weapon_name: 'R-37M PAK-DP',
+    wez_zone: 'IN_NEZ',
+    cep_50_m: 1.8,
+    pk_pct: 94.0,
+    a_tau: 1,
+    phi4: 0.94,
+    lyapunov_v: 0.012,
+    crlb_gdop_m: 3.4,
+    unified_stage: 'Earth Flight',
+    vr_hms_locked_id: ''
+  }};
+
   function applyTelemetry(m){{
     if(!m || typeof m !== 'object') return;
+    Object.assign(jetTelem, m);
     if(m.mode){{
       st.mode = m.mode;
       const isOrb = (m.mode === 'orbit' || m.mode === 'mars_orbit' || m.mode === 'mars_transfer');
@@ -1196,9 +1307,662 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     vib(8);
   }});
 
+  // -------------------------------------------------------------------------
+  // Stereoscopic 3D VR Headset & MiG-41 ZSh-10X Canvas HUD + 30 Hz Sync
+  // -------------------------------------------------------------------------
+  const vrOverlay = document.getElementById('vrOverlay');
+  const vrCanvas = document.getElementById('vrCanvas');
+  const vrBar = document.getElementById('vrBar');
+  const vrSyncBadge = document.getElementById('vrSyncBadge');
+  const vrIpdLbl = document.getElementById('vrIpdLbl');
+  const vrToggleSbs = document.getElementById('vrToggleSbs');
+  const vrGyroBtn = document.getElementById('vrGyroBtn');
+  const vrLensBtn = document.getElementById('vrLensBtn');
+  const vrCtx = vrCanvas ? vrCanvas.getContext('2d') : null;
+
+  const vr = {{
+    active: false,
+    sbs3d: true,
+    hudMode: 'pad',
+    ipdMm: 64.0,
+    lensOn: true,
+    lensK1: 0.18,
+    fovDeg: 92.0,
+    gyroOn: false,
+    syncEnabled: true,
+    rawQuat: [1, 0, 0, 0],
+    tareQuat: [1, 0, 0, 0],
+    relQuat: [1, 0, 0, 0],
+    headYawDeg: 0.0,
+    headPitchDeg: 0.0,
+    headRollDeg: 0.0,
+    gyroDps: [0.0, 0.0, 0.0],
+    hmsLockId: '',
+    dragActive: false,
+    dragLastX: 0,
+    dragLastY: 0,
+    barTimer: null,
+    wakeLock: null,
+    lastSendMs: 0,
+    rafId: 0
+  }};
+
+  function qNorm(q){{
+    const n = Math.hypot(q[0], q[1], q[2], q[3]) || 1.0;
+    return [q[0]/n, q[1]/n, q[2]/n, q[3]/n];
+  }}
+  function qConj(q){{ return [q[0], -q[1], -q[2], -q[3]]; }}
+  function qMul(a, b){{
+    return [
+      a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3],
+      a[0]*b[1] + a[1]*b[0] + a[2]*b[3] - a[3]*b[2],
+      a[0]*b[2] - a[1]*b[3] + a[2]*b[0] + a[3]*b[1],
+      a[0]*b[3] + a[1]*b[2] - a[2]*b[1] + a[3]*b[0]
+    ];
+  }}
+  function qFromDeviceZXY(alphaDeg, betaDeg, gammaDeg, screenAngle){{
+    const d2r = Math.PI / 180.0;
+    const z = (alphaDeg || 0) * d2r;
+    const x = (betaDeg || 0) * d2r;
+    const y = (gammaDeg || 0) * d2r;
+    const c1 = Math.cos(x*0.5), s1 = Math.sin(x*0.5);
+    const c2 = Math.cos(y*0.5), s2 = Math.sin(y*0.5);
+    const c3 = Math.cos(z*0.5), s3 = Math.sin(z*0.5);
+    // W3C DeviceOrientation intrinsic Z-X'-Y'' quaternion
+    let q = [
+      c1*c2*c3 - s1*s2*s3,
+      s1*c2*c3 - c1*s2*s3,
+      c1*s2*c3 + s1*c2*s3,
+      c1*c2*s3 + s1*s2*c3
+    ];
+    // Rotate to camera view (-90 deg about X) and adjust for landscape headset orientation
+    const qCam = [Math.SQRT1_2, -Math.SQRT1_2, 0, 0];
+    q = qMul(q, qCam);
+    const sRad = -(screenAngle || 0) * d2r * 0.5;
+    q = qMul(q, [Math.cos(sRad), 0, 0, Math.sin(sRad)]);
+    return qNorm(q);
+  }}
+  function eulerFromRelQuat(q){{
+    // Forward = -Z, Up = +Y, Right = +X -> exact yaw/pitch/roll without gimbal lock
+    const w=q[0], x=q[1], y=q[2], z=q[3];
+    const yaw = Math.atan2(2*(w*y + x*z), 1 - 2*(y*y + x*x));
+    const sp = Math.max(-1, Math.min(1, 2*(w*x - z*y)));
+    const pitch = Math.asin(sp);
+    const roll = Math.atan2(2*(w*z + x*y), 1 - 2*(x*x + z*z));
+    return [yaw * 180 / Math.PI, pitch * 180 / Math.PI, roll * 180 / Math.PI];
+  }}
+
+  function vrRecenterPose(){{
+    vr.tareQuat = vr.rawQuat.slice();
+    vr.relQuat = [1, 0, 0, 0];
+    vr.headYawDeg = 0;
+    vr.headPitchDeg = 0;
+    vr.headRollDeg = 0;
+    sendPacket('vr_recenter', {{}});
+    vib(12);
+  }}
+
+  function onVrOrient(ev){{
+    if(!vr.active || !vr.gyroOn) return;
+    if(typeof ev.alpha !== 'number' || typeof ev.beta !== 'number' || typeof ev.gamma !== 'number') return;
+    const sAng = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+    vr.rawQuat = qFromDeviceZXY(ev.alpha, ev.beta, ev.gamma, sAng);
+    if(vr.tareQuat[0] === 1 && vr.tareQuat[1] === 0 && vr.tareQuat[2] === 0 && vr.tareQuat[3] === 0){{
+      vr.tareQuat = vr.rawQuat.slice();
+    }}
+    vr.relQuat = qNorm(qMul(qConj(vr.tareQuat), vr.rawQuat));
+    const eul = eulerFromRelQuat(vr.relQuat);
+    vr.headYawDeg = Math.max(-120, Math.min(120, vr.headYawDeg * 0.35 + (-eul[0]) * 0.65));
+    vr.headPitchDeg = Math.max(-70, Math.min(70, vr.headPitchDeg * 0.35 + eul[1] * 0.65));
+    vr.headRollDeg = Math.max(-55, Math.min(55, vr.headRollDeg * 0.35 + (-eul[2]) * 0.65));
+  }}
+  function onVrMotion(ev){{
+    if(!vr.active || !vr.gyroOn || !ev.rotationRate) return;
+    vr.gyroDps = [
+      Number((ev.rotationRate.alpha || 0).toFixed(2)),
+      Number((ev.rotationRate.beta || 0).toFixed(2)),
+      Number((ev.rotationRate.gamma || 0).toFixed(2))
+    ];
+  }}
+
+  function enableVrGyro(){{
+    const startListen = function(){{
+      vr.gyroOn = true;
+      vr.tareQuat = [1, 0, 0, 0];
+      vrGyroBtn.classList.add('on');
+      vrGyroBtn.textContent = 'GYRO ON';
+      window.addEventListener('deviceorientation', onVrOrient, true);
+      window.addEventListener('devicemotion', onVrMotion, true);
+    }};
+    if(typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){{
+      DeviceOrientationEvent.requestPermission().then(function(r){{ if(r === 'granted') startListen(); }}).catch(function(){{}});
+    }}else{{
+      startListen();
+    }}
+  }}
+
+  function requestVrFullscreen(){{
+    try{{
+      const el = vrOverlay || document.documentElement;
+      if(el.requestFullscreen) el.requestFullscreen().catch(function(){{}});
+      else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      if(screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function(){{}});
+      if(navigator.wakeLock && navigator.wakeLock.request){{
+        navigator.wakeLock.request('screen').then(function(wl){{ vr.wakeLock = wl; }}).catch(function(){{}});
+      }}
+    }}catch(_e){{}}
+  }}
+
+  function sendVrTelemetry(){{
+    if(!vr.active) return;
+    const pkt = {{
+      type: 'vr_telemetry',
+      vr_active: true,
+      sbs_3d: vr.sbs3d,
+      hud_mode: vr.hudMode,
+      head_yaw_deg: Number(vr.headYawDeg.toFixed(2)),
+      head_pitch_deg: Number(vr.headPitchDeg.toFixed(2)),
+      head_roll_deg: Number(vr.headRollDeg.toFixed(2)),
+      head_quat: vr.relQuat.map(function(v){{ return Number(v.toFixed(5)); }}),
+      gyro_dps: vr.gyroDps,
+      ipd_mm: Number(vr.ipdMm.toFixed(1)),
+      lens_k1: Number((vr.lensOn ? vr.lensK1 : 0.0).toFixed(3)),
+      fov_deg: vr.fovDeg,
+      hms_lock_id: vr.hmsLockId,
+      sync_enabled: vr.syncEnabled,
+      t_ms: Date.now()
+    }};
+    const body = JSON.stringify(pkt);
+    if(wsOk && ws && ws.readyState === 1){{
+      ws.send(body);
+    }}else{{
+      fetch('/api/vr_telemetry?token=' + encodeURIComponent(TOKEN), {{
+        method: 'POST',
+        headers: {{'Content-Type': 'application/json'}},
+        body: body
+      }}).then(function(r){{ return r.ok ? r.json() : null; }}).then(function(d){{
+        if(d && d.telemetry) applyTelemetry(d.telemetry);
+      }}).catch(function(){{}});
+    }}
+  }}
+
+  // Deterministic 3D Starfield at Optical Infinity (Z = inf -> 0 stereo eye strain)
+  const VR_STARS = [];
+  for(let i = 0; i < 64; i++){{
+    const a = ((i * 137.508) % 360) - 180;
+    const e = ((i * 53.17) % 140) - 70;
+    VR_STARS.push([a, e, 0.45 + (i % 5) * 0.14]);
+  }}
+
+  function drawVrEye(ctx, eyeIdx, x0, y0, ew, eh, is3D){{
+    const cx = x0 + ew * 0.5;
+    const cy = y0 + eh * 0.5;
+    const minD = Math.min(ew, eh);
+    const focalPx = minD * 0.72;
+    const ipdM = vr.ipdMm * 0.001;
+    // Exact SymPy M25 Stereoscopic Binocular Parallax Shift: shift = eyeIdx * 0.5 * (f * IPD / Z)
+    function sx(depthM){{
+      if(!is3D || depthM >= 1e4) return 0.0;
+      return eyeIdx * 0.5 * (focalPx * ipdM / Math.max(0.6, depthM));
+    }}
+
+    const isMig = Boolean(jetTelem.is_mig41 || String(jetTelem.aircraft_id || '').toLowerCase() === 'mig41');
+    const COL_MAIN = isMig ? '#32F69E' : '#60A5FA';
+    const COL_DIM  = isMig ? 'rgba(50,246,158,0.45)' : 'rgba(96,165,250,0.45)';
+    const COL_AMB  = '#FBBF24';
+    const COL_ROSE = '#F472B6';
+    const COL_WHT  = '#F8FAFC';
+
+    ctx.save();
+    ctx.beginPath();
+    if(is3D && vr.lensOn){{
+      // Regular phone VR headset circular aspheric lens viewport mask
+      ctx.ellipse(cx, cy, ew * 0.485, eh * 0.485, 0, 0, Math.PI * 2);
+    }}else{{
+      ctx.rect(x0, y0, ew, eh);
+    }}
+    ctx.clip();
+
+    // Obsidian Aerospace Cockpit Optical Background
+    const bg = ctx.createRadialGradient(cx, cy, minD * 0.05, cx, cy, minD * 0.62);
+    bg.addColorStop(0, isMig ? '#041410' : '#06101F');
+    bg.addColorStop(0.7, '#02060B');
+    bg.addColorStop(1, '#000000');
+    ctx.fillStyle = bg;
+    ctx.fillRect(x0, y0, ew, eh);
+
+    const jetPitch = Number(jetTelem.pitch_deg || 0);
+    const jetRoll  = Number(jetTelem.roll_deg || 0);
+    const jetHdg   = Number(jetTelem.hdg_deg || 270);
+    const totYaw   = jetHdg + vr.headYawDeg;
+    const totPitch = jetPitch + vr.headPitchDeg;
+    const totRoll  = jetRoll + vr.headRollDeg;
+    const pxPerDeg = minD / 56.0;
+
+    // -----------------------------------------------------------------------
+    // LAYER 0: OPTICAL INFINITY (Z = inf, disparity = 0) - Stars + Collimated Pitch Ladder
+    // -----------------------------------------------------------------------
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-totRoll * Math.PI / 180.0);
+    for(let i = 0; i < VR_STARS.length; i++){{
+      const stA = VR_STARS[i];
+      let dAz = ((stA[0] - totYaw + 540) % 360) - 180;
+      let dEl = stA[1] - totPitch;
+      if(Math.abs(dAz) < 48 && Math.abs(dEl) < 38){{
+        ctx.fillStyle = 'rgba(200,235,255,' + stA[2].toFixed(2) + ')';
+        ctx.fillRect(dAz * pxPerDeg, -dEl * pxPerDeg, 1.5, 1.5);
+      }}
+    }}
+
+    // Collimated Artificial Horizon & Pitch Ladder
+    ctx.strokeStyle = COL_MAIN;
+    ctx.fillStyle = COL_MAIN;
+    ctx.font = 'bold ' + Math.max(8, Math.round(minD * 0.025)) + 'px monospace';
+    ctx.textAlign = 'center';
+    for(let deg = -40; deg <= 40; deg += 5){{
+      const dy = (totPitch - deg) * pxPerDeg;
+      if(Math.abs(dy) > eh * 0.36) continue;
+      ctx.beginPath();
+      if(deg === 0){{
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([]);
+        ctx.moveTo(-ew * 0.25, dy); ctx.lineTo(-minD * 0.06, dy);
+        ctx.moveTo(minD * 0.06, dy); ctx.lineTo(ew * 0.25, dy);
+        ctx.stroke();
+      }}else{{
+        const half = (deg % 10 === 0) ? minD * 0.13 : minD * 0.08;
+        const tick = (deg > 0) ? 5 : -5;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash(deg < 0 ? [5, 4] : []);
+        ctx.moveTo(-half, dy); ctx.lineTo(-minD * 0.045, dy); ctx.lineTo(-minD * 0.045, dy + tick);
+        ctx.moveTo(minD * 0.045, dy + tick); ctx.lineTo(minD * 0.045, dy); ctx.lineTo(half, dy);
+        ctx.stroke();
+        if(deg % 10 === 0){{
+          ctx.fillText(String(Math.abs(deg)), -half - 12, dy + 3);
+          ctx.fillText(String(Math.abs(deg)), half + 12, dy + 3);
+        }}
+      }}
+    }}
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Collimated Center Boresight Waterline (-v-) & FPM Velocity Vector (Optical Infinity)
+    ctx.strokeStyle = COL_MAIN;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(cx - 14, cy); ctx.lineTo(cx - 5, cy); ctx.lineTo(cx - 2.5, cy + 4);
+    ctx.lineTo(cx, cy); ctx.lineTo(cx + 2.5, cy + 4); ctx.lineTo(cx + 5, cy); ctx.lineTo(cx + 14, cy);
+    ctx.stroke();
+    // FPM shifts smoothly opposite head look to show true jet flight path
+    const fpmX = cx - Math.max(-ew*0.28, Math.min(ew*0.28, vr.headYawDeg * pxPerDeg * 0.55));
+    const fpmY = cy + Math.max(-eh*0.22, Math.min(eh*0.22, vr.headPitchDeg * pxPerDeg * 0.55));
+    ctx.beginPath();
+    ctx.arc(fpmX, fpmY, 6.5, 0, Math.PI * 2);
+    ctx.moveTo(fpmX - 15, fpmY); ctx.lineTo(fpmX - 6.5, fpmY);
+    ctx.moveTo(fpmX + 6.5, fpmY); ctx.lineTo(fpmX + 15, fpmY);
+    ctx.moveTo(fpmX, fpmY - 12); ctx.lineTo(fpmX, fpmY - 6.5);
+    ctx.stroke();
+
+    // -----------------------------------------------------------------------
+    // LAYER 1: FAR 3D TACTICAL SPACE (Z = 14m) - Off-Boresight HMS Target Lock!
+    // -----------------------------------------------------------------------
+    const sFar = sx(14.0);
+    const tracks = Array.isArray(jetTelem.radar_tracks) ? jetTelem.radar_tracks : [];
+    let bestHms = '';
+    let bestAng = 15.0;
+    for(let i = 0; i < tracks.length; i++){{
+      const tk = tracks[i];
+      const relAz = Number(tk.az_deg || 0) - vr.headYawDeg;
+      const relEl = Number(tk.el_deg || 0) - vr.headPitchDeg;
+      const angDist = Math.hypot(relAz, relEl);
+      if(angDist < bestAng){{ bestAng = angDist; bestHms = String(tk.id || ''); }}
+      if(Math.abs(relAz) < 42 && Math.abs(relEl) < 32){{
+        const tx = cx + sFar + relAz * pxPerDeg * 0.95;
+        const ty = cy - relEl * pxPerDeg * 0.95;
+        const isLocked = (bestHms === String(tk.id || '')) || (String(jetTelem.vr_hms_locked_id || '') === String(tk.id || ''));
+        const tCol = isLocked ? COL_AMB : COL_ROSE;
+        const br = isLocked ? 14 : 9;
+        ctx.strokeStyle = tCol;
+        ctx.lineWidth = isLocked ? 1.8 : 1.1;
+        ctx.beginPath();
+        // Corner target lock brackets
+        ctx.moveTo(tx - br, ty - br + 5); ctx.lineTo(tx - br, ty - br); ctx.lineTo(tx - br + 5, ty - br);
+        ctx.moveTo(tx + br - 5, ty - br); ctx.lineTo(tx + br, ty - br); ctx.lineTo(tx + br, ty - br + 5);
+        ctx.moveTo(tx - br, ty + br - 5); ctx.lineTo(tx - br, ty + br); ctx.lineTo(tx - br + 5, ty + br);
+        ctx.moveTo(tx + br - 5, ty + br); ctx.lineTo(tx + br, ty + br); ctx.lineTo(tx + br, ty + br - 5);
+        ctx.stroke();
+        if(isLocked){{
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(cx + sFar, cy); ctx.lineTo(tx, ty); ctx.stroke();
+          ctx.setLineDash([]);
+        }}
+        ctx.fillStyle = tCol;
+        ctx.font = 'bold ' + Math.max(8, Math.round(minD * 0.025)) + 'px monospace';
+        ctx.textAlign = 'left';
+        const tag = (isMig ? 'ЗАХВАТ ' : 'LOCK ') + String(tk.id || 'TGT') + ' ' + Math.round(Number(tk.range_km || 0)) + 'km';
+        ctx.fillText(tag, tx + br + 4, ty - 2);
+        ctx.fillStyle = COL_WHT;
+        ctx.font = Math.max(7, Math.round(minD * 0.022)) + 'px monospace';
+        ctx.fillText('M' + Number(tk.mach || tk.vc_mach || 2.0).toFixed(1) + ' · Pk ' + Math.round(Number(tk.pk_pct || 88)) + '%', tx + br + 4, ty + 9);
+      }}
+    }}
+    if(eyeIdx <= 0) vr.hmsLockId = bestHms;
+
+    // -----------------------------------------------------------------------
+    // LAYER 2: MID-DEPTH HOLOGRAPHIC HUD (Z = 4.2m) - Tapes, Zaslon-X Radar & Math
+    // -----------------------------------------------------------------------
+    const sMid = sx(4.2);
+    const fSm = Math.max(8, Math.round(minD * 0.025));
+    const fMd = Math.max(10, Math.round(minD * 0.032));
+
+    // Top Heading Tape
+    const tapeW = ew * 0.48;
+    const tapeX = cx + sMid - tapeW * 0.5;
+    const tapeY = y0 + eh * 0.105;
+    ctx.fillStyle = 'rgba(4,12,18,0.68)';
+    ctx.strokeStyle = COL_DIM;
+    ctx.lineWidth = 1.0;
+    ctx.fillRect(tapeX, tapeY, tapeW, 22);
+    ctx.strokeRect(tapeX, tapeY, tapeW, 22);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(tapeX + 2, tapeY, tapeW - 4, 22); ctx.clip();
+    const hPx = tapeW / 60.0;
+    const hStart = Math.floor(totYaw - 32);
+    const cards = {{0:'N', 90:'E', 180:'S', 270:'W'}};
+    ctx.fillStyle = COL_MAIN;
+    ctx.font = 'bold ' + fSm + 'px monospace';
+    ctx.textAlign = 'center';
+    for(let d = hStart; d <= hStart + 64; d++){{
+      if(d % 5 !== 0) continue;
+      const nd = ((d % 360) + 360) % 360;
+      const hx = cx + sMid + (d - totYaw) * hPx;
+      ctx.beginPath();
+      ctx.moveTo(hx, tapeY + 22); ctx.lineTo(hx, tapeY + (nd % 15 === 0 ? 15 : 18));
+      ctx.strokeStyle = COL_MAIN; ctx.stroke();
+      if(cards[nd]) ctx.fillText(cards[nd], hx, tapeY + 12);
+      else if(nd % 30 === 0) ctx.fillText(String(nd).padStart(3, '0'), hx, tapeY + 12);
+    }}
+    ctx.restore();
+    // Heading Caret Box
+    const hDisp = ((Math.round(totYaw) % 360) + 360) % 360;
+    ctx.fillStyle = 'rgba(2,10,16,0.92)';
+    ctx.strokeStyle = COL_MAIN;
+    ctx.fillRect(cx + sMid - 20, tapeY + 19, 40, 14);
+    ctx.strokeRect(cx + sMid - 20, tapeY + 19, 40, 14);
+    ctx.fillStyle = COL_WHT;
+    ctx.font = 'bold ' + fSm + 'px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(hDisp).padStart(3, '0') + '°', cx + sMid, tapeY + 29);
+
+    // Left Airspeed / Mach / G / Skin Temp Box
+    const lBoxX = x0 + ew * 0.08 + sMid;
+    const lBoxY = cy - eh * 0.16;
+    const boxW  = ew * 0.21;
+    const boxH  = eh * 0.30;
+    ctx.fillStyle = 'rgba(4,12,18,0.62)';
+    ctx.strokeStyle = COL_DIM;
+    ctx.fillRect(lBoxX, lBoxY, boxW, boxH);
+    ctx.strokeRect(lBoxX, lBoxY, boxW, boxH);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = COL_MAIN;
+    ctx.font = 'bold ' + fSm + 'px monospace';
+    ctx.fillText('MACH', lBoxX + 6, lBoxY + 14);
+    ctx.fillStyle = COL_WHT;
+    ctx.font = 'bold ' + fMd + 'px monospace';
+    ctx.fillText('M ' + Number(jetTelem.mach || 4.3).toFixed(2), lBoxX + 6, lBoxY + 29);
+    ctx.fillStyle = (Number(jetTelem.gz || 1) > 6.5) ? COL_ROSE : COL_MAIN;
+    ctx.font = 'bold ' + fSm + 'px monospace';
+    ctx.fillText('G ' + Number(jetTelem.gz || 1.0).toFixed(1), lBoxX + 6, lBoxY + 45);
+    ctx.fillStyle = (Number(jetTelem.skin_temp_k || 300) > 750) ? COL_AMB : '#93C5FD';
+    ctx.fillText('T ' + Math.round(Number(jetTelem.skin_temp_k || 940)) + 'K', lBoxX + 6, lBoxY + 59);
+    ctx.fillStyle = COL_DIM;
+    ctx.fillText('RCS ' + Number(jetTelem.rcs_dbsm || -24).toFixed(0) + 'dB', lBoxX + 6, lBoxY + 73);
+
+    // Right Altitude / WEZ / Pk Box
+    const rBoxX = x0 + ew * 0.71 + sMid;
+    ctx.fillStyle = 'rgba(4,12,18,0.62)';
+    ctx.strokeStyle = COL_DIM;
+    ctx.fillRect(rBoxX, lBoxY, boxW, boxH);
+    ctx.strokeRect(rBoxX, lBoxY, boxW, boxH);
+    ctx.fillStyle = COL_MAIN;
+    ctx.font = 'bold ' + fSm + 'px monospace';
+    ctx.fillText('ALT KM', rBoxX + 6, lBoxY + 14);
+    ctx.fillStyle = COL_WHT;
+    ctx.font = 'bold ' + fMd + 'px monospace';
+    ctx.fillText(Number(jetTelem.alt_km || 42.5).toFixed(1), rBoxX + 6, lBoxY + 29);
+    ctx.fillStyle = (jetTelem.wez_zone === 'IN_NEZ') ? COL_MAIN : COL_AMB;
+    ctx.font = 'bold ' + fSm + 'px monospace';
+    ctx.fillText(String(jetTelem.wez_zone || 'IN_NEZ').slice(0, 8), rBoxX + 6, lBoxY + 45);
+    ctx.fillStyle = COL_WHT;
+    ctx.fillText('Pk ' + Math.round(Number(jetTelem.pk_pct || 94)) + '%', rBoxX + 6, lBoxY + 59);
+    ctx.fillStyle = '#93C5FD';
+    ctx.fillText('CEP ' + Number(jetTelem.cep_50_m || 1.8).toFixed(1) + 'm', rBoxX + 6, lBoxY + 73);
+
+    // Bottom-Right Live Zaslon-X 600km Phased-Array Radar Scope
+    const radR = Math.min(ew * 0.14, eh * 0.17);
+    const radCx = x0 + ew * 0.79 + sMid;
+    const radCy = y0 + eh * 0.87;
+    ctx.save();
+    ctx.strokeStyle = COL_DIM;
+    ctx.lineWidth = 0.9;
+    for(let rf = 0.35; rf <= 1.01; rf += 0.325){{
+      ctx.beginPath();
+      ctx.arc(radCx, radCy, radR * rf, -Math.PI * 0.86, -Math.PI * 0.14);
+      ctx.stroke();
+    }}
+    // Pilot VR Head Gaze Cone inside Radar Scope!
+    const hRad = (vr.headYawDeg * Math.PI / 180.0) - Math.PI * 0.5;
+    ctx.strokeStyle = 'rgba(251,191,36,0.45)';
+    ctx.beginPath();
+    ctx.moveTo(radCx, radCy); ctx.lineTo(radCx + Math.cos(hRad - 0.18)*radR, radCy + Math.sin(hRad - 0.18)*radR);
+    ctx.moveTo(radCx, radCy); ctx.lineTo(radCx + Math.cos(hRad + 0.18)*radR, radCy + Math.sin(hRad + 0.18)*radR);
+    ctx.stroke();
+    // Sweep Beam
+    const swRad = (Number(jetTelem.radar_sweep_deg || 0) * Math.PI / 180.0) - Math.PI * 0.5;
+    ctx.strokeStyle = COL_MAIN;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(radCx, radCy); ctx.lineTo(radCx + Math.cos(swRad) * radR, radCy + Math.sin(swRad) * radR);
+    ctx.stroke();
+    const rMax = Math.max(100, Number(jetTelem.radar_range_km || 600));
+    for(let i = 0; i < tracks.length; i++){{
+      const tk = tracks[i];
+      const ta = (Number(tk.az_deg || 0) * Math.PI / 180.0) - Math.PI * 0.5;
+      const td = Math.min(0.96, Math.max(0.15, Number(tk.range_km || 180) / rMax));
+      ctx.fillStyle = (String(tk.id) === vr.hmsLockId) ? COL_AMB : '#60A5FA';
+      ctx.fillRect(radCx + Math.cos(ta)*radR*td - 2, radCy + Math.sin(ta)*radR*td - 2, 4, 4);
+    }}
+    ctx.fillStyle = COL_MAIN;
+    ctx.font = 'bold ' + Math.max(7, fSm - 1) + 'px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText((isMig ? 'ZASLON-X ' : 'AESA ') + Math.round(rMax) + 'km', radCx, radCy + 10);
+    ctx.restore();
+
+    // Bottom-Left VR Telemetry & VTG v9.1 Exact Math Block
+    const bLx = x0 + ew * 0.08 + sMid;
+    const bLy = y0 + eh * 0.74;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = COL_MAIN;
+    ctx.font = 'bold ' + fSm + 'px monospace';
+    const pCall = String(jetTelem.pilot_callsign || 'VALKYRIE-1');
+    ctx.fillText((isMig ? 'МиГ-41 ЗШ-10Х · ' : (String(jetTelem.aircraft_short || 'F-35X') + ' · ')) + pCall, bLx, bLy);
+    ctx.fillStyle = COL_WHT;
+    ctx.font = Math.max(7, fSm - 1) + 'px monospace';
+    ctx.fillText('VR Y:' + vr.headYawDeg.toFixed(0) + '° P:' + vr.headPitchDeg.toFixed(0) + '° R:' + vr.headRollDeg.toFixed(0) + '°', bLx, bLy + 12);
+    ctx.fillStyle = '#93C5FD';
+    if(jetTelem.dogfight_active){{
+      ctx.fillText('BFM W' + (jetTelem.dogfight_wave||1) + ' K:' + (jetTelem.dogfight_kills||0) + ' Ps:' + Number(jetTelem.boyd_ps_ms||0).toFixed(0) + ' P4:' + Number(jetTelem.intuition_phi4||0.94).toFixed(2), bLx, bLy + 24);
+    }}else{{
+      ctx.fillText('V(x):' + Number(jetTelem.lyapunov_v || 0.01).toFixed(3) + ' GDOP:' + Number(jetTelem.crlb_gdop_m || 3.4).toFixed(1) + 'm', bLx, bLy + 24);
+    }}
+    ctx.fillStyle = jetTelem.dogfight_incoming ? COL_ROSE : (vr.hmsLockId ? COL_AMB : COL_DIM);
+    ctx.fillText(jetTelem.dogfight_incoming ? '!! MISSILE INBOUND · FLARE !!' : (vr.hmsLockId ? ('HMS LOCK: ' + vr.hmsLockId + ' [TAP FOX-2]') : ('IPD ' + vr.ipdMm.toFixed(0) + 'mm · ' + (is3D ? '3D SBS' : 'MONO'))), bLx, bLy + 36);
+
+    // -----------------------------------------------------------------------
+    // LAYER 3: NEAR VISOR ARMOR FRAME (Z = 1.6m, bold foreground 3D stereo depth!)
+    // -----------------------------------------------------------------------
+    const sNear = sx(1.6);
+    const browH = eh * 0.085;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0); ctx.lineTo(x0 + ew, y0);
+    ctx.lineTo(x0 + ew, y0 + browH * 1.45);
+    ctx.quadraticCurveTo(cx + sNear, y0 + browH * 0.42, x0, y0 + browH * 1.45);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(4,8,14,0.86)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + browH * 1.45);
+    ctx.quadraticCurveTo(cx + sNear, y0 + browH * 0.42, x0 + ew, y0 + browH * 1.45);
+    ctx.strokeStyle = COL_MAIN;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Subtle Stereo Lens Rim Outline
+    if(is3D && vr.lensOn){{
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, ew * 0.483, eh * 0.483, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(50,246,158,0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }}
+    ctx.restore();
+  }}
+
+  function renderVrFrame(ts){{
+    if(!vr.active) return;
+    if(vrCanvas && vrCtx){{
+      const dpr = Math.min(2.0, window.devicePixelRatio || 1.0);
+      const cw = Math.max(320, Math.round(vrCanvas.clientWidth * dpr));
+      const ch = Math.max(180, Math.round(vrCanvas.clientHeight * dpr));
+      if(vrCanvas.width !== cw || vrCanvas.height !== ch){{
+        vrCanvas.width = cw; vrCanvas.height = ch;
+      }}
+      vrCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const W = vrCanvas.clientWidth || 640;
+      const H = vrCanvas.clientHeight || 360;
+      vrCtx.fillStyle = '#000000';
+      vrCtx.fillRect(0, 0, W, H);
+      if(vr.sbs3d){{
+        const halfW = W * 0.5;
+        drawVrEye(vrCtx, -1, 0, 0, halfW, H, true);
+        drawVrEye(vrCtx, +1, halfW, 0, halfW, H, true);
+        // Center VR septum divider line (exact binocular optical split)
+        vrCtx.strokeStyle = 'rgba(255,255,255,0.18)';
+        vrCtx.lineWidth = 1.5;
+        vrCtx.beginPath(); vrCtx.moveTo(halfW, 0); vrCtx.lineTo(halfW, H); vrCtx.stroke();
+      }}else{{
+        drawVrEye(vrCtx, 0, 0, 0, W, H, false);
+      }}
+    }}
+    if(!vr.lastSendMs || (ts - vr.lastSendMs) >= 33){{
+      vr.lastSendMs = ts;
+      sendVrTelemetry();
+      if(vrSyncBadge){{
+        vrSyncBadge.textContent = (vr.sbs3d ? '3D SBS' : 'MONO') + ' · Y' + vr.headYawDeg.toFixed(0) + '° P' + vr.headPitchDeg.toFixed(0) + '° · ' + (vr.gyroOn ? 'GYRO' : 'DRAG');
+      }}
+    }}
+    vr.rafId = requestAnimationFrame(renderVrFrame);
+  }}
+
+  function openVrView(mode){{
+    vr.active = true;
+    vr.sbs3d = (mode === 'vr_sbs');
+    vr.hudMode = mode;
+    vrOverlay.classList.add('active');
+    vrToggleSbs.textContent = vr.sbs3d ? '3D SBS' : 'MONO';
+    vrToggleSbs.classList.toggle('on', vr.sbs3d);
+    vrIpdLbl.textContent = vr.ipdMm.toFixed(0) + 'mm';
+    enableVrGyro();
+    sendVrTelemetry();
+    if(vr.barTimer) clearTimeout(vr.barTimer);
+    vrBar.classList.remove('dim');
+    vr.barTimer = setTimeout(function(){{ vrBar.classList.add('dim'); }}, 4500);
+    if(!vr.rafId) vr.rafId = requestAnimationFrame(renderVrFrame);
+  }}
+
+  function closeVrView(){{
+    vr.active = false;
+    vr.hudMode = 'pad';
+    vrOverlay.classList.remove('active');
+    if(vr.rafId){{ cancelAnimationFrame(vr.rafId); vr.rafId = 0; }}
+    window.removeEventListener('deviceorientation', onVrOrient, true);
+    window.removeEventListener('devicemotion', onVrMotion, true);
+    // Notify desktop cleanly that VR headset disengaged
+    const offPkt = JSON.stringify({{type:'vr_telemetry', vr_active:false, sbs_3d:false, hud_mode:'pad', t_ms:Date.now()}});
+    if(wsOk && ws && ws.readyState === 1) ws.send(offPkt);
+  }}
+
+  // Touch-drag fallback on VR canvas so desktop & non-gyro phones can still look around + tap-to-fire HMS!
+  if(vrCanvas){{
+    let tapStartT = 0;
+    vrCanvas.addEventListener('pointerdown', function(e){{
+      vr.dragActive = true;
+      vr.dragLastX = e.clientX;
+      vr.dragLastY = e.clientY;
+      tapStartT = Date.now();
+      vrBar.classList.remove('dim');
+    }});
+    vrCanvas.addEventListener('pointermove', function(e){{
+      if(!vr.dragActive) return;
+      const dx = e.clientX - vr.dragLastX;
+      const dy = e.clientY - vr.dragLastY;
+      vr.dragLastX = e.clientX;
+      vr.dragLastY = e.clientY;
+      vr.headYawDeg = Math.max(-120, Math.min(120, vr.headYawDeg + dx * 0.25));
+      vr.headPitchDeg = Math.max(-70, Math.min(70, vr.headPitchDeg - dy * 0.22));
+    }});
+    vrCanvas.addEventListener('pointerup', function(){{
+      vr.dragActive = false;
+      // Quick Cardboard single-tap when HMS target locked -> fire APN!
+      if((Date.now() - tapStartT) < 220 && vr.hmsLockId){{
+        sendPacket('vr_fire_hms', {{target_id: vr.hmsLockId}});
+        vib(18);
+      }}
+      if(vr.barTimer) clearTimeout(vr.barTimer);
+      vr.barTimer = setTimeout(function(){{ vrBar.classList.add('dim'); }}, 4500);
+    }});
+  }}
+
+  document.getElementById('btnViewMigHud').addEventListener('click', function(){{ vib(12); openVrView('mig_hud'); }});
+  document.getElementById('btnViewVrSbs').addEventListener('click', function(){{ vib(14); openVrView('vr_sbs'); requestVrFullscreen(); }});
+  document.getElementById('vrExit').addEventListener('click', function(){{ vib(10); closeVrView(); }});
+  document.getElementById('vrToggleSbs').addEventListener('click', function(){{
+    vr.sbs3d = !vr.sbs3d;
+    vr.hudMode = vr.sbs3d ? 'vr_sbs' : 'mig_hud';
+    vrToggleSbs.textContent = vr.sbs3d ? '3D SBS' : 'MONO';
+    vrToggleSbs.classList.toggle('on', vr.sbs3d);
+    vib(10);
+  }});
+  document.getElementById('vrSelectMig').addEventListener('click', function(){{
+    vib(12);
+    sendPacket('select_aircraft', {{aircraft: 'mig41'}});
+    sendPacket('toggle_helmet_visor', {{on: true}});
+  }});
+  vrGyroBtn.addEventListener('click', function(){{ vib(10); enableVrGyro(); }});
+  document.getElementById('vrRecenter').addEventListener('click', vrRecenterPose);
+  document.getElementById('vrIpdDown').addEventListener('click', function(){{
+    vr.ipdMm = Math.max(54, vr.ipdMm - 1); vrIpdLbl.textContent = vr.ipdMm.toFixed(0) + 'mm'; vib(6);
+  }});
+  document.getElementById('vrIpdUp').addEventListener('click', function(){{
+    vr.ipdMm = Math.min(76, vr.ipdMm + 1); vrIpdLbl.textContent = vr.ipdMm.toFixed(0) + 'mm'; vib(6);
+  }});
+  vrLensBtn.addEventListener('click', function(){{
+    vr.lensOn = !vr.lensOn; vrLensBtn.classList.toggle('on', vr.lensOn); vib(8);
+  }});
+  document.getElementById('vrFullBtn').addEventListener('click', function(){{ vib(10); requestVrFullscreen(); }});
+  document.getElementById('vrDogfightBtn').addEventListener('click', function(){{ vib(14); sendPacket('toggle_dogfight', {{}}); }});
+  document.getElementById('vrGunsBtn').addEventListener('click', function(){{ vib(12); sendPacket('dogfight_guns', {{}}); }});
+  document.getElementById('vrFlareBtn').addEventListener('click', function(){{ vib(14); sendPacket('dogfight_flare', {{}}); }});
+  document.getElementById('vrFireBtn').addEventListener('click', function(){{
+    vib(18);
+    sendPacket(vr.hmsLockId ? 'vr_fire_hms' : 'fire_sim', {{target_id: vr.hmsLockId || ''}});
+  }});
+
   // 30 Hz smooth stick transmission (60 Hz bursts on motion, 4 Hz keepalive heartbeat)
   let idleTick = 0;
   setInterval(function(){{
+    if(vr.active) return;
     const moving = (st.pitch !== 0 || st.roll !== 0 || st.yaw !== 0 || st.throttle !== 0 || st.level !== 0);
     idleTick++;
     if(moving || idleTick >= 8){{
@@ -1208,6 +1972,9 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   }}, 33);
 
   connectWS();
+  if(INITIAL_VIEW === 'vr_sbs' || INITIAL_VIEW === 'mig_hud'){{
+    setTimeout(function(){{ openVrView(INITIAL_VIEW); }}, 120);
+  }}
 }})();
 </script>
 </body>
@@ -1240,8 +2007,11 @@ class VtgPhoneControllerServer:
         self._lan_ip: str = detect_lan_ipv4()
         self._port: int = 0
         self._url: str = ""
+        self._vr_url: str = ""
         self._qr_matrix: list[list[bool]] = []
         self._html_bytes: bytes = b""
+        self._vr_html_bytes: bytes = b""
+        self._hud_html_bytes: bytes = b""
 
         self._lock = threading.Lock()
         self._sock: socket.socket | None = None
@@ -1261,6 +2031,23 @@ class VtgPhoneControllerServer:
         self._packets_rx: int = 0
         self._pending_actions: deque[tuple[str, dict[str, Any]]] = deque(maxlen=32)
 
+        # Live Bidirectional Phone 3D VR Headset Telemetry (MiG-41 ZSh-10X / HMDS Sync)
+        self._vr_active: bool = False
+        self._vr_sbs_3d: bool = False
+        self._vr_hud_mode: str = "pad"
+        self._vr_head_yaw_deg: float = 0.0
+        self._vr_head_pitch_deg: float = 0.0
+        self._vr_head_roll_deg: float = 0.0
+        self._vr_head_quat: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
+        self._vr_gyro_dps: tuple[float, float, float] = (0.0, 0.0, 0.0)
+        self._vr_ipd_mm: float = 64.0
+        self._vr_lens_k1: float = 0.18
+        self._vr_fov_deg: float = 92.0
+        self._vr_hms_lock_id: str = ""
+        self._vr_sync_enabled: bool = True
+        self._vr_last_mono: float = 0.0
+        self._vr_packets_rx: int = 0
+
     @property
     def token(self) -> str:
         return self._token
@@ -1272,6 +2059,10 @@ class VtgPhoneControllerServer:
     @property
     def url(self) -> str:
         return self._url
+
+    @property
+    def vr_url(self) -> str:
+        return self._vr_url
 
     @property
     def qr_matrix(self) -> list[list[bool]]:
@@ -1290,24 +2081,136 @@ class VtgPhoneControllerServer:
 
     def status(self) -> dict[str, Any]:
         cnt = self.connected_count()
+        now = time.monotonic()
         with self._lock:
             rx = self._packets_rx
-            active = (time.monotonic() - self._last_input_mono) < 0.65
+            active = (now - self._last_input_mono) < 0.65
+            vr_live = self._vr_active and ((now - self._vr_last_mono) <= 1.6)
+            vr_sbs = self._vr_sbs_3d
+            vr_mode = self._vr_hud_mode if vr_live else "pad"
+            vr_ipd = self._vr_ipd_mm
+            vr_yaw = self._vr_head_yaw_deg
+            vr_pit = self._vr_head_pitch_deg
+            vr_rx = self._vr_packets_rx
         res: dict[str, Any] = {
             "ok": self._running and self._port > 0,
             "contract": VTG_PHONE_CONTRACT,
+            "vr_contract": VTG_VR_HEADSET_CONTRACT,
             "running": self._running,
             "lan_ip": self._lan_ip,
             "port": self._port,
             "url": self._url,
+            "vr_url": self._vr_url,
             "short_host": f"{self._lan_ip}:{self._port}" if self._port else "",
             "connected_phones": cnt,
             "input_active": active,
             "packets_rx": rx,
+            "vr_active": vr_live,
+            "vr_sbs_3d": vr_sbs if vr_live else False,
+            "vr_hud_mode": vr_mode,
+            "vr_ipd_mm": round(vr_ipd, 1),
+            "vr_head_yaw_deg": round(vr_yaw, 2) if vr_live else 0.0,
+            "vr_head_pitch_deg": round(vr_pit, 2) if vr_live else 0.0,
+            "vr_packets_rx": vr_rx,
             "qr_size": len(self._qr_matrix),
             **constitutional_metadata(),
         }
         return res
+
+    def read_vr_telemetry(self) -> dict[str, Any]:
+        """Return live synced Phone 3D VR Headset pose, quaternion & stereo optics (1.6s deadman)."""
+        now = time.monotonic()
+        with self._lock:
+            fresh = self._vr_active and ((now - self._vr_last_mono) <= 1.6)
+            if not fresh:
+                return {
+                    "contract": VTG_VR_HEADSET_CONTRACT,
+                    "active": False,
+                    "vr_active": False,
+                    "sbs_3d": False,
+                    "hud_mode": "pad",
+                    "head_yaw_deg": 0.0,
+                    "head_pitch_deg": 0.0,
+                    "head_roll_deg": 0.0,
+                    "head_quat": [1.0, 0.0, 0.0, 0.0],
+                    "gyro_dps": [0.0, 0.0, 0.0],
+                    "ipd_mm": self._vr_ipd_mm,
+                    "lens_k1": self._vr_lens_k1,
+                    "fov_deg": self._vr_fov_deg,
+                    "hms_lock_id": "",
+                    "sync_enabled": self._vr_sync_enabled,
+                    "vr_packets_rx": self._vr_packets_rx,
+                }
+            ipd = self._vr_ipd_mm
+            k1 = self._vr_lens_k1
+            st_mid = compute_vr_stereo_projection(ipd_mm=ipd, depth_m=4.2, lens_k1=k1)
+            st_near = compute_vr_stereo_projection(ipd_mm=ipd, depth_m=1.6, lens_k1=k1)
+            return {
+                "contract": VTG_VR_HEADSET_CONTRACT,
+                "active": True,
+                "vr_active": True,
+                "sbs_3d": bool(self._vr_sbs_3d),
+                "hud_mode": self._vr_hud_mode,
+                "head_yaw_deg": round(self._vr_head_yaw_deg, 2),
+                "head_pitch_deg": round(self._vr_head_pitch_deg, 2),
+                "head_roll_deg": round(self._vr_head_roll_deg, 2),
+                "head_quat": [round(c, 5) for c in self._vr_head_quat],
+                "gyro_dps": [round(c, 2) for c in self._vr_gyro_dps],
+                "ipd_mm": round(ipd, 1),
+                "lens_k1": round(k1, 3),
+                "fov_deg": round(self._vr_fov_deg, 1),
+                "hms_lock_id": self._vr_hms_lock_id,
+                "sync_enabled": bool(self._vr_sync_enabled),
+                "vr_packets_rx": self._vr_packets_rx,
+                "stereo_mid_disparity_px": st_mid["disparity_px"],
+                "stereo_near_disparity_px": st_near["disparity_px"],
+            }
+
+    def apply_vr_telemetry(self, msg: Mapping[str, Any], *, peer_ip: str = "", via_http: bool = False) -> None:
+        """Ingest live 3D VR headset orientation/quaternion/IPD telemetry from the paired phone."""
+        now = time.monotonic()
+        prev_cnt = self.connected_count()
+        hq_raw = msg.get("head_quat")
+        if isinstance(hq_raw, (list, tuple)) and len(hq_raw) == 4:
+            hq = quat_normalize((_clamp(hq_raw[0], -2.0, 2.0), _clamp(hq_raw[1], -2.0, 2.0), _clamp(hq_raw[2], -2.0, 2.0), _clamp(hq_raw[3], -2.0, 2.0)))
+        else:
+            hq = (1.0, 0.0, 0.0, 0.0)
+        gd_raw = msg.get("gyro_dps")
+        if isinstance(gd_raw, (list, tuple)) and len(gd_raw) == 3:
+            gd = (_clamp(gd_raw[0], -720.0, 720.0), _clamp(gd_raw[1], -720.0, 720.0), _clamp(gd_raw[2], -720.0, 720.0))
+        else:
+            gd = (0.0, 0.0, 0.0)
+
+        with self._lock:
+            self._vr_active = bool(msg.get("vr_active", True))
+            self._vr_sbs_3d = bool(msg.get("sbs_3d", self._vr_sbs_3d))
+            hm = str(msg.get("hud_mode") or ("vr_sbs" if self._vr_sbs_3d else "mig_hud")).strip().lower()
+            self._vr_hud_mode = hm if hm in ("pad", "mig_hud", "vr_sbs") else "vr_sbs"
+            self._vr_head_yaw_deg = _clamp(msg.get("head_yaw_deg", 0.0), -120.0, 120.0)
+            self._vr_head_pitch_deg = _clamp(msg.get("head_pitch_deg", 0.0), -75.0, 75.0)
+            self._vr_head_roll_deg = _clamp(msg.get("head_roll_deg", 0.0), -60.0, 60.0)
+            self._vr_head_quat = hq
+            self._vr_gyro_dps = gd
+            if "ipd_mm" in msg:
+                self._vr_ipd_mm = _clamp(msg.get("ipd_mm", 64.0), 54.0, 76.0)
+            if "lens_k1" in msg:
+                self._vr_lens_k1 = _clamp(msg.get("lens_k1", 0.18), 0.0, 0.45)
+            if "fov_deg" in msg:
+                self._vr_fov_deg = _clamp(msg.get("fov_deg", 92.0), 65.0, 120.0)
+            if "hms_lock_id" in msg:
+                self._vr_hms_lock_id = str(msg.get("hms_lock_id") or "")[:24]
+            if "sync_enabled" in msg:
+                self._vr_sync_enabled = bool(msg.get("sync_enabled"))
+            self._vr_last_mono = now
+            self._vr_packets_rx += 1
+            if via_http and peer_ip:
+                self._http_clients[peer_ip] = now
+        new_cnt = self.connected_count()
+        if new_cnt != prev_cnt and self._on_client_change is not None:
+            try:
+                self._on_client_change(new_cnt)
+            except Exception:
+                pass
 
     def read_axes(self) -> dict[str, Any]:
         """Return current clamped analog axes (neutralized after 0.65s deadman timeout)."""
@@ -1339,6 +2242,11 @@ class VtgPhoneControllerServer:
             return items
 
     def _apply_packet(self, msg: Mapping[str, Any], *, peer_ip: str = "", via_http: bool = False) -> None:
+        if str(msg.get("type") or "").strip().lower() == "vr_telemetry":
+            self.apply_vr_telemetry(msg, peer_ip=peer_ip, via_http=via_http)
+            return
+        if isinstance(msg.get("vr"), Mapping):
+            self.apply_vr_telemetry(msg["vr"], peer_ip=peer_ip, via_http=via_http)
         now = time.monotonic()
         prev_cnt = self.connected_count()
         with self._lock:
@@ -1405,8 +2313,11 @@ class VtgPhoneControllerServer:
         self._port = chosen_port
         self._lan_ip = detect_lan_ipv4()
         self._url = f"http://{self._lan_ip}:{self._port}/c/{self._token}"
+        self._vr_url = f"http://{self._lan_ip}:{self._port}/vr/{self._token}"
         self._qr_matrix = build_qr_matrix(self._url)
-        self._html_bytes = render_phone_controller_html(self._token).encode("utf-8")
+        self._html_bytes = render_phone_controller_html(self._token, initial_view="pad").encode("utf-8")
+        self._vr_html_bytes = render_phone_controller_html(self._token, initial_view="vr_sbs").encode("utf-8")
+        self._hud_html_bytes = render_phone_controller_html(self._token, initial_view="mig_hud").encode("utf-8")
         self._running = True
 
         self._accept_thread = threading.Thread(target=self._accept_loop, daemon=True, name="gem-vtg-phone-srv")
@@ -1452,9 +2363,10 @@ class VtgPhoneControllerServer:
 
     def _telemetry_push_loop(self) -> None:
         while self._running:
-            time.sleep(0.12)
             with self._lock:
                 clients = list(self._ws_clients)
+                vr_fast = self._vr_active and ((time.monotonic() - self._vr_last_mono) <= 2.0)
+            time.sleep(0.033 if vr_fast else 0.10)
             if not clients or self._get_telemetry is None:
                 continue
             try:
@@ -1545,16 +2457,24 @@ class VtgPhoneControllerServer:
             qs = parse_qs(parsed.query)
             q_tok = (qs.get("token") or [""])[0]
 
-            # 1. Serve mobile controller UI at /c/<token>
-            if method == "GET" and path.startswith("/c/"):
-                url_tok = path[3:].strip("/")
+            # 1. Serve mobile controller UI (/c/<token>), Direct 3D VR Headset (/vr/<token>), or Mono MiG HUD (/hud/<token>)
+            if method == "GET" and (path.startswith("/c/") or path.startswith("/vr/") or path.startswith("/hud/")):
+                prefix, _, rest_tok = path[1:].partition("/")
+                url_tok = rest_tok.strip("/")
                 if not self._token_ok(url_tok):
                     self._send_http(conn, "403 Forbidden", b"Invalid or expired VTG session token.")
                     return
+                view_q = (qs.get("view") or [""])[0].strip().lower()
+                if prefix == "vr" or view_q == "vr":
+                    page_bytes = self._vr_html_bytes
+                elif prefix == "hud" or view_q == "hud":
+                    page_bytes = self._hud_html_bytes
+                else:
+                    page_bytes = self._html_bytes
                 self._send_http(
                     conn,
                     "200 OK",
-                    self._html_bytes,
+                    page_bytes,
                     content_type="text/html; charset=utf-8",
                     extra_headers=[
                         "Content-Security-Policy: default-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:;"
@@ -1605,13 +2525,36 @@ class VtgPhoneControllerServer:
                 self._send_http(conn, "200 OK", out, content_type="application/json")
                 return
 
-            # 4. Health ping (token-gated)
+            # 3B. Dedicated Phone 3D VR Headset Telemetry Sync endpoint at /api/vr_telemetry?token=<token>
+            if method == "POST" and path == "/api/vr_telemetry":
+                if not self._token_ok(q_tok):
+                    self._send_http(conn, "403 Forbidden", b'{"ok":false,"error":"forbidden"}', content_type="application/json")
+                    return
+                clen = min(16384, max(0, int(headers.get("content-length") or 0)))
+                body_b = bytearray(rest)
+                while len(body_b) < clen:
+                    ch = conn.recv(min(4096, clen - len(body_b)))
+                    if not ch:
+                        break
+                    body_b.extend(ch)
+                try:
+                    msg = json.loads(bytes(body_b[:clen]).decode("utf-8", errors="replace"))
+                    if isinstance(msg, Mapping):
+                        self.apply_vr_telemetry(msg, peer_ip=peer_ip, via_http=True)
+                except Exception:
+                    pass
+                telem = dict(self._get_telemetry()) if self._get_telemetry is not None else {}
+                out = json.dumps({"ok": True, "vr": self.read_vr_telemetry(), "telemetry": telem}, ensure_ascii=True).encode("utf-8")
+                self._send_http(conn, "200 OK", out, content_type="application/json")
+                return
+
+            # 4. Health ping & live telemetry snapshot (token-gated)
             if method == "GET" and path == "/api/state":
                 if not self._token_ok(q_tok):
                     self._send_http(conn, "403 Forbidden", b'{"ok":false}', content_type="application/json")
                     return
                 telem = dict(self._get_telemetry()) if self._get_telemetry is not None else {}
-                out = json.dumps({"ok": True, "telemetry": telem}, ensure_ascii=True).encode("utf-8")
+                out = json.dumps({"ok": True, "vr": self.read_vr_telemetry(), "telemetry": telem}, ensure_ascii=True).encode("utf-8")
                 self._send_http(conn, "200 OK", out, content_type="application/json")
                 return
 

@@ -40,6 +40,13 @@ from .gem_aerospace_math import (
     solve_oblique_shock_tbm,
     solve_pitch_lqr_stabilizer,
 )
+from .gem_boeing_flight_engine import (
+    BOEING_FBW_LAW_LABELS,
+    BOEING_FBW_LAW_ORDER,
+    BOEING_WEAPON_IDS,
+    BoeingFlightControlLawEngine,
+    load_boeing_public_archive,
+)
 
 VTG7_LOCKHEED_CONTRACT: str = "gem-vtg7-lockheed-public-aerospace-tactical/v7.0"
 _ARCHIVE_PATH: Path = Path(__file__).resolve().parent / "data" / "lockheed_aerospace_public.json"
@@ -55,13 +62,20 @@ WEAPON_ORDER: tuple[str, ...] = (
     "lrasm",
     "prsm",
     "r37m_pakdp",
+    *BOEING_WEAPON_IDS,
 )
 
-FBW_LAW_ORDER: tuple[str, ...] = ("cas_9g", "high_alpha", "raw_6dof")
+FBW_LAW_ORDER: tuple[str, ...] = (
+    "cas_9g",
+    "high_alpha",
+    "raw_6dof",
+    *BOEING_FBW_LAW_ORDER,
+)
 FBW_LAW_LABELS: dict[str, str] = {
     "cas_9g": "CAS-9G (TP-1538)",
     "high_alpha": "HIGH-ALPHA (42 deg)",
     "raw_6dof": "RAW 6-DOF",
+    **BOEING_FBW_LAW_LABELS,
 }
 
 CHI2_2D_95: float = 5.991464547107979  # -2 * ln(1 - 0.95)
@@ -364,7 +378,10 @@ class LockheedFlyByWireController:
         arc = load_lockheed_public_archive()
         self._tp = arc["nasa_tp1538_f16_6dof"]
         self._sr = arc["nasa_dryden_sr71_blackbird"]
+        self.boeing = BoeingFlightControlLawEngine("boeing_cstar_u")
         self.law_mode: str = law_mode if law_mode in FBW_LAW_ORDER else "cas_9g"
+        if self.law_mode in BOEING_FBW_LAW_ORDER:
+            self.boeing.set_law(self.law_mode)
         self.alpha_deg: float = 2.4
         self.beta_deg: float = 0.0
         self.roll_rate_deg_s: float = 0.0
@@ -384,12 +401,44 @@ class LockheedFlyByWireController:
     def cycle_law(self) -> str:
         idx = FBW_LAW_ORDER.index(self.law_mode)
         self.law_mode = FBW_LAW_ORDER[(idx + 1) % len(FBW_LAW_ORDER)]
+        if self.law_mode in BOEING_FBW_LAW_ORDER:
+            self.boeing.set_law(self.law_mode)
         return self.law_mode
 
     def set_law(self, law_mode: str) -> str:
-        key = str(law_mode or "cas_9g").strip().lower()
+        raw = str(law_mode or "cas_9g").strip().lower().replace("-", "_").replace(" ", "_")
+        alias = {
+            "cstar": "boeing_cstar_u",
+            "c_star": "boeing_cstar_u",
+            "cstar_u": "boeing_cstar_u",
+            "boeing": "boeing_cstar_u",
+            "boeing_normal": "boeing_cstar_u",
+            "plm": "boeing_plm_magic_carpet",
+            "magic_carpet": "boeing_plm_magic_carpet",
+            "magiccarpet": "boeing_plm_magic_carpet",
+            "ifcs": "boeing_ifcs_adaptive",
+            "adaptive": "boeing_ifcs_adaptive",
+            "secondary": "boeing_secondary",
+            "direct": "boeing_direct",
+            "cas": "cas_9g",
+            "tp1538": "cas_9g",
+            "alpha": "high_alpha",
+            "raw": "raw_6dof",
+        }
+        key = alias.get(raw, raw)
         if key in FBW_LAW_ORDER:
             self.law_mode = key
+            if key in BOEING_FBW_LAW_ORDER:
+                self.boeing.set_law(key)
+        return self.law_mode
+
+    def sync_law_to_aircraft(self, aircraft_id: str) -> str:
+        """Select authentic Boeing or Lockheed flight-control law when switching aircraft."""
+        rec = self.boeing.recommended_law_for_aircraft(aircraft_id)
+        if rec is not None:
+            return self.set_law(rec)
+        if self.law_mode in BOEING_FBW_LAW_ORDER:
+            return self.set_law("cas_9g")
         return self.law_mode
 
     def filter_controls(
@@ -404,6 +453,9 @@ class LockheedFlyByWireController:
         gz_live: float = 1.0,
         max_g_airframe: float = 9.0,
         aircraft_id: str = "f35x",
+        roll_rad: float = 0.0,
+        gust_intensity: float = 0.0,
+        engine_asym_frac: float = 0.0,
     ) -> tuple[float, float, float]:
         dt_c = max(0.001, min(0.1, float(dt)))
         fbw = self._tp["fbw_control_system_a"]
@@ -418,8 +470,35 @@ class LockheedFlyByWireController:
             self.inlet_spike_in = 0.0
         t_amb = 216.65 if alt_km >= 11.0 else max(216.65, 288.15 - 6.5 * max(0.0, alt_km))
         self.sr71_heat_soak_k = round(t_amb * (1.0 + 0.176 * m_sr * m_sr), 1)
-        wedge_deg = 13.0 if aircraft_id == "sr71" else (11.0 if aircraft_id == "mig41" else 9.0)
+        wedge_deg = 13.0 if aircraft_id == "sr71" else (11.0 if aircraft_id in ("mig41", "x51a") else 9.0)
         self.oblique_shock = solve_oblique_shock_tbm(m_sr, wedge_deg)
+
+        # Delegate live Boeing C*U / Magic Carpet PLM / IFCS Adaptive / Secondary / Direct control laws!
+        if self.law_mode in BOEING_FBW_LAW_ORDER:
+            self.boeing.set_law(self.law_mode)
+            p_b, r_b, y_b = self.boeing.filter_controls(
+                dt_c,
+                pitch_in=pitch_in,
+                roll_in=roll_in,
+                yaw_in=yaw_in,
+                mach=mach,
+                alt_km=alt_km,
+                gz_live=gz_live,
+                roll_rad=roll_rad,
+                gust_intensity=gust_intensity,
+                max_g_airframe=max_g_airframe,
+                aircraft_id=aircraft_id,
+                engine_asym_frac=engine_asym_frac,
+            )
+            self.alpha_deg = self.boeing.alpha_deg
+            self.beta_deg = self.boeing.beta_deg
+            self.aoa_limiter_active = self.boeing.aoa_limiter_active
+            self.g_limiter_active = self.boeing.g_limiter_active
+            self.roll_rate_deg_s = round(r_b * 75.0, 1)
+            self.pitch_rate_deg_s = round(p_b * 28.0, 1)
+            self.ari_yaw_cmd = round(self.boeing.tac_rudder_deg / 27.0, 3)
+            self.inertia_cancel_rad_s2 = 0.0
+            return (p_b, r_b, y_b)
 
         # Raw 6-DOF bypass mode (direct unfiltered stick)
         if self.law_mode == "raw_6dof":
@@ -482,9 +561,11 @@ class LockheedFlyByWireController:
         return (max(-1.0, min(1.0, p_out)), r_out, y_out)
 
     def snapshot(self) -> dict[str, Any]:
+        bs = self.boeing.snapshot()
         return {
             "law_mode": self.law_mode,
             "law_label": FBW_LAW_LABELS.get(self.law_mode, self.law_mode.upper()),
+            "is_boeing_law": bool(self.law_mode in BOEING_FBW_LAW_ORDER),
             "alpha_deg": round(self.alpha_deg, 1),
             "beta_deg": round(self.beta_deg, 2),
             "roll_rate_deg_s": self.roll_rate_deg_s,
@@ -500,6 +581,7 @@ class LockheedFlyByWireController:
             "shock_beta_deg": self.oblique_shock["beta_deg"],
             "shock_p02_p01": self.oblique_shock["p02_p01"],
             "unstart_margin_deg": self.oblique_shock["unstart_margin_deg"],
+            "boeing": bs,
         }
 
 
@@ -519,7 +601,11 @@ class LockheedPalantirTacticalEngine:
 
     def __init__(self, *, enabled: bool = True, initial_weapon: str = "aim260_jatm") -> None:
         self._arc = load_lockheed_public_archive()
-        self._weapons: dict[str, dict[str, Any]] = dict(self._arc["simulated_weapon_systems"])
+        self._boeing_arc = load_boeing_public_archive()
+        self._weapons: dict[str, dict[str, Any]] = {
+            **dict(self._arc["simulated_weapon_systems"]),
+            **dict(self._boeing_arc["boeing_weapon_systems"]),
+        }
         self.fbw = LockheedFlyByWireController("cas_9g")
         self.analytics_overlay_on: bool = bool(enabled)
         self.weapon_id: str = initial_weapon if initial_weapon in self._weapons else "aim260_jatm"
@@ -557,6 +643,16 @@ class LockheedPalantirTacticalEngine:
             "r37m": "r37m_pakdp",
             "r37": "r37m_pakdp",
             "mpkrdp": "r37m_pakdp",
+            "slamer": "slam_er",
+            "slam": "slam_er",
+            "agm84h": "slam_er",
+            "agm84k": "slam_er",
+            "harpoon": "harpoon_b2",
+            "agm84l": "harpoon_b2",
+            "sdb": "gbu39_sdb",
+            "gbu39": "gbu39_sdb",
+            "jdam": "jdam_er",
+            "gbu31": "jdam_er",
         }
         resolved = alias.get(key, key)
         if resolved in self._weapons:
@@ -576,12 +672,18 @@ class LockheedPalantirTacticalEngine:
     def sync_weapon_to_aircraft(self, aircraft_id: str) -> None:
         if aircraft_id == "mig41":
             self.weapon_id = "r37m_pakdp"
-        elif aircraft_id in ("f22a", "f35x", "ngad_f47", "f15ex"):
+        elif aircraft_id in ("f22a", "f35x", "ngad_f47"):
             self.weapon_id = "aim260_jatm"
+        elif aircraft_id == "f15ex":
+            self.weapon_id = "gbu39_sdb"
         elif aircraft_id == "fa18e":
-            self.weapon_id = "lrasm"
+            self.weapon_id = "slam_er"
+        elif aircraft_id == "mq28":
+            self.weapon_id = "gbu39_sdb"
         elif aircraft_id == "f16v":
             self.weapon_id = "aim120d"
+        elif aircraft_id in ("b747_8", "b787_9", "b777_9", "x37b", "x51a"):
+            self.weapon_id = "slam_er"
 
     def fire_simulated_weapon(self) -> dict[str, Any]:
         """Launch a live 3D Augmented Proportional Navigation (APN) simulated interceptor."""

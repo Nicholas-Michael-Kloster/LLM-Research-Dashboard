@@ -52,6 +52,12 @@ from typing import Any, Mapping
 import numpy as np
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
+from .gem_aerospace_math import (
+    gr_lensing_and_redshift,
+    pontryagin_zem_zev_guidance,
+    solve_j2_secular_orbit,
+    solve_kerr_geodesic_metrics,
+)
 from .gem_solar_cern_engine import AU_KM, C_LIGHT_KM_S, equatorial_radec_to_gl_dir
 
 VTG5_ENGINE_CONTRACT: str = "gem-vtg5-f35x-spacetime-universe/v5.0"
@@ -901,6 +907,9 @@ class BlackHoleSimulator:
 
         # Dimensionless Kretschmann invariant K * R_s^4 = 12 / (r/R_s)^6
         kretschmann_norm = 12.0 / (max(0.08, self.r_over_rs) ** 6)
+        # VTG v9.0 exact Kerr ZAMO frame-dragging, Bardeen mean shadow radius & 1PN+2PN GR lensing/redshift
+        kerr_m = solve_kerr_geodesic_metrics(max(kh["r_plus_rg"] + 1e-4, 2.0 * self.r_over_rs), a_star)
+        gr_lens = gr_lensing_and_redshift(mass_msun, max(2.7, self.r_over_rs), max(1.01, self.r_over_rs))
 
         return {
             "id": self.bh_id,
@@ -917,7 +926,11 @@ class BlackHoleSimulator:
             "r_horizon_rs": round(r_h, 3),
             "r_photon_rs": round(r_ph, 3),
             "r_isco_rs": round(r_isco, 3),
-            "b_crit_shadow_rs": round(1.5 * math.sqrt(3.0) * (r_h / 1.0), 3),
+            "b_crit_shadow_rs": round(float(kerr_m["b_crit_mean_rs"]), 3),
+            "omega_zamo": float(kerr_m["omega_zamo_c_per_rg"]),
+            "omega_horizon": float(kerr_m["omega_horizon_c_per_rg"]),
+            "z_grav": float(gr_lens["z_grav"]),
+            "deflection_arcsec": float(gr_lens["deflection_arcsec"]),
             "gr_lapse": round(lapse, 5),
             "beta_orb": round(beta_orb, 4),
             "hawking_temp_k": t_hawking,
@@ -1157,6 +1170,17 @@ class PlanetaryLandingSimulator:
         max_accel_ms2 = max(16.0, 2.15 * g_body)
         v_desc = max(0.0, -self.vy_ms)
         h_burn_m = (v_desc * v_desc) / max(0.5, 2.0 * (max_accel_ms2 - g_body))
+        # VTG v9.0 Pontryagin Minimum Principle optimal powered-descent ZEM/ZEV thrust solution
+        t_go_est = max(1.5, min(65.0, (max(0.0, self.alt_m) / max(2.0, v_desc + 4.5)) + horiz_m / 28.0))
+        pmp = pontryagin_zem_zev_guidance(
+            (self.x_m, self.alt_m, self.z_m),
+            (self.vx_ms, self.vy_ms, self.vz_ms),
+            (0.0, 0.0, 0.0),
+            (0.0, -0.8, 0.0),
+            (0.0, -g_body, 0.0),
+            t_go_est,
+            max_accel_ms2=max_accel_ms2,
+        )
         return {
             "body_id": self.body_id,
             "body_name": str(sp["name"]),
@@ -1179,6 +1203,10 @@ class PlanetaryLandingSimulator:
             "speed_ms": round(spd_ms, 2),
             "glide_deg": round(glide_deg, 1),
             "h_burn_m": round(h_burn_m, 2),
+            "pmp_u_mag_ms2": float(pmp["u_mag_ms2"]),
+            "pmp_zem_m": float(pmp["zem_m"]),
+            "pmp_zev_ms": float(pmp["zev_ms"]),
+            "pmp_t_go_s": float(pmp["t_go_s"]),
             "pitch": round(self.pitch, 4),
             "roll": round(self.roll, 4),
             "yaw": round(self.yaw, 4),
@@ -1479,6 +1507,7 @@ class SpaceStationSimulator:
             phase = "TRACTOR_CAPTURE"
         else:
             phase = "APPROACH_CORRIDOR"
+        j2_orb = solve_j2_secular_orbit(float(spec["alt_km"]), ecc=0.0005, inc_deg=51.64, body=self.host_id)
         return {
             "host_id": self.host_id,
             "host_kind": int(spec["kind"]),
@@ -1486,6 +1515,9 @@ class SpaceStationSimulator:
             "host_name": str(spec["host_name"]),
             "alt_km": float(spec["alt_km"]),
             "v_orb_kms": float(spec["v_orb_kms"]),
+            "j2_raan_dot_deg_day": float(j2_orb["raan_dot_deg_day"]),
+            "j2_argp_dot_deg_day": float(j2_orb["argp_dot_deg_day"]),
+            "j2_inc_sso_deg": float(j2_orb["inc_sso_deg"]),
             "ring_radius_m": float(spec["ring_radius_m"]),
             "ring_rpm": float(spec["ring_rpm"]),
             "artificial_g": round(art_g, 2),
@@ -1509,44 +1541,50 @@ class SpaceStationSimulator:
 COPILOT_ROSTER: tuple[dict[str, Any], ...] = (
     {
         "id": "antigravity",
-        "name": "Antigravity",
-        "callsign": "AG-2",
-        "role": "4D Spacetime Wingman",
+        "name": "Cmdr. Astrid (Valkyrie-1)",
+        "callsign": "VALK-1",
+        "gender": "female",
+        "role": "4D Spacetime Wingman & BFM Intuition Lead",
         "accent_rgb": [0.22, 0.85, 1.00],
     },
     {
         "id": "zoe",
-        "name": "Zoe (0,0)",
-        "callsign": "ZOE-1",
-        "role": "Mission Synthesis Lead",
+        "name": "Capt. Zoe (Ruby-1)",
+        "callsign": "RUBY-1",
+        "gender": "female",
+        "role": "Squadron Lead & Mission Synthesis",
         "accent_rgb": [0.96, 0.45, 0.72],
     },
     {
         "id": "tetra",
-        "name": "Tetra (1,0)",
-        "callsign": "TET-4",
-        "role": "3D Orbital & Terrain Dynamics",
+        "name": "Capt. Tetra (Apex-5)",
+        "callsign": "APEX-5",
+        "gender": "female",
+        "role": "3D Energy-Maneuverability & BFM Ace",
         "accent_rgb": [0.16, 0.98, 0.58],
     },
     {
         "id": "gemma",
-        "name": "Gemma (0,-1)",
-        "callsign": "GEM-2",
-        "role": "HMDS Optics & Vectoring",
+        "name": "Maj. Gemma (Prism-2)",
+        "callsign": "PRISM-2",
+        "gender": "female",
+        "role": "HMDS Optics & Off-Boresight Vectoring",
         "accent_rgb": [1.00, 0.76, 0.22],
     },
     {
         "id": "sage",
-        "name": "Sage (-1,1)",
-        "callsign": "SAG-7",
-        "role": "Relativistic & SymPy Math",
+        "name": "Capt. Sage (Euler-7)",
+        "callsign": "EULER-7",
+        "gender": "female",
+        "role": "Relativistic & SymPy Ballistics Ace",
         "accent_rgb": [0.68, 0.54, 1.00],
     },
     {
         "id": "lumen",
-        "name": "Lumen (-1,0)",
-        "callsign": "LUM-9",
-        "role": "Spectral & Acoustic Optics",
+        "name": "Lt. Lumen (Nova-9)",
+        "callsign": "NOVA-9",
+        "gender": "female",
+        "role": "Spectral IRST / ZSh-10X Optics Lead",
         "accent_rgb": [0.18, 0.92, 0.92],
     },
 )
@@ -2362,7 +2400,7 @@ class WalkableHangoutSimulator:
 
 
 # ============================================================================
-# 8. Multi-Generation Fighter Fleet (Gen 4 F-15EX -> Gen 6+ MiG-41 PAK DP)
+# 8. Multi-Generation Fighter, Boeing Aerospace & Hypersonic Fleet (15 Aircraft)
 # ============================================================================
 FIGHTER_FLEET_ORDER: tuple[str, ...] = (
     "f15ex",
@@ -2374,6 +2412,12 @@ FIGHTER_FLEET_ORDER: tuple[str, ...] = (
     "ngad_f47",
     "mig41",
     "sr71",
+    "b747_8",
+    "b787_9",
+    "b777_9",
+    "x37b",
+    "x51a",
+    "mq28",
 )
 
 # Each fighter defines authentic aerospace envelope, avionics, helmet, and parametric 3D GPU SDF geometry:
@@ -2387,11 +2431,11 @@ FIGHTER_FLEET_CATALOG: dict[str, dict[str, Any]] = {
     "f15ex": {
         "id": "f15ex",
         "index": 0,
-        "name": "F-15EX Eagle II",
+        "name": "Boeing F-15EX Eagle II",
         "short_name": "F-15EX",
-        "generation": "Gen 4++",
-        "origin": "USA",
-        "role": "Heavy Air Superiority & Missile Truck",
+        "generation": "Boeing Gen 4++",
+        "origin": "Boeing Defense / USA",
+        "role": "Quad-Digital FBW Air Superiority & Missile Truck",
         "max_mach": 2.50,
         "ceiling_km": 19.8,
         "max_g": 9.0,
@@ -2405,7 +2449,7 @@ FIGHTER_FLEET_CATALOG: dict[str, dict[str, Any]] = {
         "stovl_capable": False,
         "plasma_stealth_capable": False,
         "rcs_m2": 5.0,
-        "weapons": ("AIM-260 JATM", "AIM-120D AMRAAM", "AIM-9X Block II", "EPAWSS EW"),
+        "weapons": ("GBU-39/B SDB I", "AIM-260 JATM", "AIM-120D AMRAAM", "EPAWSS EW"),
         "hull_rgb": [0.165, 0.185, 0.215],
         "exhaust_rgb": [2.20, 1.08, 0.32],
         "canopy_tint_code": 1,
@@ -2443,11 +2487,11 @@ FIGHTER_FLEET_CATALOG: dict[str, dict[str, Any]] = {
     "fa18e": {
         "id": "fa18e",
         "index": 2,
-        "name": "F/A-18E Super Hornet (Block III)",
+        "name": "Boeing F/A-18E Super Hornet (Block III)",
         "short_name": "F/A-18E",
-        "generation": "Gen 4.5",
-        "origin": "USA",
-        "role": "Carrier Strike & Fleet Defense",
+        "generation": "Boeing Gen 4.5",
+        "origin": "Boeing Defense / US Navy",
+        "role": "Magic Carpet PLM Carrier Strike & Fleet Defense",
         "max_mach": 1.80,
         "ceiling_km": 15.2,
         "max_g": 7.5,
@@ -2461,7 +2505,7 @@ FIGHTER_FLEET_CATALOG: dict[str, dict[str, Any]] = {
         "stovl_capable": False,
         "plasma_stealth_capable": False,
         "rcs_m2": 0.75,
-        "weapons": ("AIM-174B Long-Range", "AIM-120D", "AIM-9X", "LRASM"),
+        "weapons": ("AGM-84H/K SLAM-ER", "AGM-84L Harpoon II+", "AIM-174B", "LRASM"),
         "hull_rgb": [0.175, 0.195, 0.220],
         "exhaust_rgb": [2.10, 1.00, 0.30],
         "canopy_tint_code": 1,
@@ -2636,6 +2680,174 @@ FIGHTER_FLEET_CATALOG: dict[str, dict[str, Any]] = {
         "geom_vec": [1.56, 1.32, 2.0, 3.0],
         "lerx_val": 0.95,
     },
+    "b747_8": {
+        "id": "b747_8",
+        "index": 9,
+        "name": "Boeing 747-8I Intercontinental",
+        "short_name": "B747-8I",
+        "generation": "Boeing Widebody",
+        "origin": "Boeing Commercial / NASA CR-2144",
+        "role": "4-Engine Intercontinental Flagship & C*U Transport",
+        "max_mach": 0.90,
+        "ceiling_km": 13.14,
+        "max_g": 2.5,
+        "tw_ratio": 0.27,
+        "engines": "4x GE GEnx-2B67 High-Bypass Turbofans",
+        "radar": "Collins MultiScan WXR-2100 + TCAS II",
+        "radar_range_km": 320.0,
+        "helmet": "Boeing Dual HUD / EFIS Glass Flight Deck",
+        "helmet_code": "BOEING EFIS-HUD",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 100.0,
+        "weapons": ("C*U Normal Law", "TAC Rudder Trim", "TCAS-II Traffic", "INS/GPS RNAV"),
+        "hull_rgb": [0.76, 0.80, 0.86],
+        "exhaust_rgb": [1.45, 0.98, 0.52],
+        "canopy_tint_code": 1,
+        "geom_vec": [1.35, 0.72, 0.0, 2.0],
+        "lerx_val": 0.15,
+    },
+    "b787_9": {
+        "id": "b787_9",
+        "index": 10,
+        "name": "Boeing 787-9 Dreamliner",
+        "short_name": "B787-9",
+        "generation": "Boeing C*U + GLA",
+        "origin": "Boeing Commercial / Everett",
+        "role": "Carbon-Composite Flexible-Wing C*U + GLA Widebody",
+        "max_mach": 0.90,
+        "ceiling_km": 13.10,
+        "max_g": 2.5,
+        "tw_ratio": 0.29,
+        "engines": "2x GE GEnx-1B74 Chevron Turbofans",
+        "radar": "MultiScan Weather + Predictive Windshear",
+        "radar_range_km": 320.0,
+        "helmet": "Boeing Dual Collimated Pilot HUD (HGS-6000)",
+        "helmet_code": "HGS-6000 HUD",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 65.0,
+        "weapons": ("787 GLA Gust Control", "C*U Normal Law", "BAP 35-deg Soft Stop", "TAC Auto-Trim"),
+        "hull_rgb": [0.80, 0.84, 0.90],
+        "exhaust_rgb": [1.28, 0.96, 0.62],
+        "canopy_tint_code": 1,
+        "geom_vec": [1.28, 0.76, 0.0, 2.0],
+        "lerx_val": 0.12,
+    },
+    "b777_9": {
+        "id": "b777_9",
+        "index": 11,
+        "name": "Boeing 777-9 (777X)",
+        "short_name": "B777-9X",
+        "generation": "Boeing 777X C*U",
+        "origin": "Boeing Commercial / Everett",
+        "role": "Folding-Wingtip Twin-Aisle GE9X Flagship",
+        "max_mach": 0.85,
+        "ceiling_km": 13.14,
+        "max_g": 2.5,
+        "tw_ratio": 0.28,
+        "engines": "2x GE9X-105B1A Ultra-High-Bypass Turbofans",
+        "radar": "Honeywell IntuVue RDR-4000 3D Weather",
+        "radar_range_km": 320.0,
+        "helmet": "777X Dual HUD + Touch Flight Deck",
+        "helmet_code": "777X DUAL-HUD",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 82.0,
+        "weapons": ("C*U Normal Law", "TAC 105k-lbf Trim", "Folding Wingtips", "BAP 35-deg Soft Stop"),
+        "hull_rgb": [0.12, 0.24, 0.44],
+        "exhaust_rgb": [1.35, 0.96, 0.56],
+        "canopy_tint_code": 1,
+        "geom_vec": [1.38, 0.78, 0.0, 2.0],
+        "lerx_val": 0.14,
+    },
+    "x37b": {
+        "id": "x37b",
+        "index": 12,
+        "name": "Boeing X-37B Orbital Test Vehicle",
+        "short_name": "X-37B",
+        "generation": "Boeing Orbital",
+        "origin": "Boeing Phantom Works / USSF",
+        "role": "Autonomous Mach 25 Reusable Spaceplane & Aerobraking",
+        "max_mach": 25.0,
+        "ceiling_km": 38800.0,
+        "max_g": 5.0,
+        "tw_ratio": 0.65,
+        "engines": "1x AR2-3 Hypergolic OMS + Orbital RCS",
+        "radar": "Autonomous Optical Star-Tracker + IMU",
+        "radar_range_km": 600.0,
+        "helmet": "Autonomous Orbital Guidance Telemetry Link",
+        "helmet_code": "OTV-7 AUTO-HUD",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": True,
+        "rcs_m2": 0.12,
+        "weapons": ("OTV-7 Aerobraking", "908-Day LEO Bus", "Payload Bay Telemetry", "Autonomous Runway"),
+        "hull_rgb": [0.76, 0.79, 0.84],
+        "exhaust_rgb": [0.42, 0.88, 2.95],
+        "canopy_tint_code": 1,
+        "geom_vec": [0.92, 1.15, 2.0, 1.0],
+        "lerx_val": 0.40,
+    },
+    "x51a": {
+        "id": "x51a",
+        "index": 13,
+        "name": "Boeing X-51A Waverider",
+        "short_name": "X-51A",
+        "generation": "Boeing Mach 5.1",
+        "origin": "Boeing Phantom Works / AFRL",
+        "role": "Air-Breathing Hypersonic Scramjet Test Vehicle",
+        "max_mach": 5.10,
+        "ceiling_km": 21.34,
+        "max_g": 8.0,
+        "tw_ratio": 1.42,
+        "engines": "1x PWR SJY61 Hydrocarbon Scramjet (210s Burn)",
+        "radar": "Hypersonic INS/GPS + Flush Air-Data",
+        "radar_range_km": 420.0,
+        "helmet": "AFRL Hypersonic Telemetry Ground HUD",
+        "helmet_code": "SJY61 SCRAM-HUD",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": True,
+        "rcs_m2": 0.008,
+        "weapons": ("Mach 5.1 Scramjet", "Oblique Shock Inlet", "IFCS Hypersonic GNC", "210s Powered Cruise"),
+        "hull_rgb": [0.16, 0.18, 0.22],
+        "exhaust_rgb": [0.32, 0.92, 3.15],
+        "canopy_tint_code": 2,
+        "geom_vec": [1.22, 1.30, 2.0, 1.0],
+        "lerx_val": 0.92,
+    },
+    "mq28": {
+        "id": "mq28",
+        "index": 14,
+        "name": "Boeing MQ-28 Ghost Bat",
+        "short_name": "MQ-28",
+        "generation": "Boeing CCA Drone",
+        "origin": "Boeing Defence Australia / Phantom Works",
+        "role": "Autonomous Loyal Wingman Stealth CCA",
+        "max_mach": 0.90,
+        "ceiling_km": 12.19,
+        "max_g": 7.5,
+        "tw_ratio": 0.88,
+        "engines": "1x Low-Observable High-Bypass Turbofan",
+        "radar": "Modular Nose AESA / IRST / EW Sensor Bay",
+        "radar_range_km": 260.0,
+        "helmet": "Boeing Teaming Autonomy Sensor Link",
+        "helmet_code": "CCA GHOST-LINK",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 0.005,
+        "weapons": ("GBU-39/B SDB I", "AGM-84H/K SLAM-ER", "CCA Sensor Mesh", "EW Jammer Nose"),
+        "hull_rgb": [0.145, 0.162, 0.190],
+        "exhaust_rgb": [0.65, 0.92, 2.15],
+        "canopy_tint_code": 1,
+        "geom_vec": [0.95, 0.92, 2.0, 3.5],
+        "lerx_val": 0.45,
+    },
 }
 
 _FLEET_ALIASES: dict[str, str] = {
@@ -2675,6 +2887,33 @@ _FLEET_ALIASES: dict[str, str] = {
     "blackbird": "sr71",
     "skunkworks": "sr71",
     "habu": "sr71",
+    "747": "b747_8",
+    "b747": "b747_8",
+    "747-8": "b747_8",
+    "747-8i": "b747_8",
+    "boeing747": "b747_8",
+    "jumbo": "b747_8",
+    "787": "b787_9",
+    "b787": "b787_9",
+    "787-9": "b787_9",
+    "dreamliner": "b787_9",
+    "boeing787": "b787_9",
+    "boeing": "b787_9",
+    "777": "b777_9",
+    "b777": "b777_9",
+    "777x": "b777_9",
+    "777-9": "b777_9",
+    "boeing777": "b777_9",
+    "x-37b": "x37b",
+    "otv": "x37b",
+    "otv7": "x37b",
+    "x-51": "x51a",
+    "x-51a": "x51a",
+    "x51": "x51a",
+    "waverider": "x51a",
+    "mq-28": "mq28",
+    "ghostbat": "mq28",
+    "loyalwingman": "mq28",
 }
 
 
@@ -2791,8 +3030,20 @@ class FighterFleetDirector:
                 self.propulsion_stage = "J58 BLEED-BYPASS RAMJET"
             else:
                 self.propulsion_stage = "J58 TURBOJET AFTERBURNER"
+        elif self.aircraft_id == "b747_8":
+            self.propulsion_stage = "4x GEnx-2B67 CRUISE" if thr < 0.80 else "4x GEnx-2B67 TOGA"
+        elif self.aircraft_id == "b787_9":
+            self.propulsion_stage = "2x GEnx-1B C*U + GLA" if thr < 0.80 else "2x GEnx-1B TOGA"
+        elif self.aircraft_id == "b777_9":
+            self.propulsion_stage = "2x GE9X-105B CRUISE" if thr < 0.80 else "2x GE9X-105B TOGA"
+        elif self.aircraft_id == "x37b":
+            self.propulsion_stage = "OTV-7 AEROBRAKING OMS" if h_km > 60.0 else "AR2-3 HYPERGOLIC OMS"
+        elif self.aircraft_id == "x51a":
+            self.propulsion_stage = "SJY61 SCRAMJET M5.1" if self.effective_mach >= 3.2 else "SOLID BOOSTER -> SCRAM"
+        elif self.aircraft_id == "mq28":
+            self.propulsion_stage = "CCA LO TURBOFAN"
         elif self.aircraft_id == "ngad_f47":
-            self.propulsion_stage = "ADAPTIVE HIGH-BYPASS" if thr < 0.5 else "XA102 SUPERCRUISE"
+            self.propulsion_stage = "BOEING XA102 ADAPTIVE" if thr < 0.5 else "BOEING F-47 SUPERCRUISE"
         elif self.aircraft_id == "f35x":
             self.propulsion_stage = "F135-X PLASMA VECTOR" if cam_mode in (8, 9, 10, 11, 12) else "F135-X AFTERBURNER"
         elif self.effective_mach >= 1.50 and self.aircraft_id in ("f22a", "su57"):
