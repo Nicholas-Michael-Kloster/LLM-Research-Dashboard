@@ -64,11 +64,14 @@ from .gem_universe_f35_engine import (
     BLACK_HOLE_ORDER,
     COPILOT_ORDER,
     COSMIC_EPOCH_PRESETS,
+    FIGHTER_FLEET_CATALOG,
+    FIGHTER_FLEET_ORDER,
     HANGOUT_SITE_ORDER,
     LANDING_BODY_ORDER,
     STATION_HOST_ORDER,
     BlackHoleSimulator,
     CoPilotDirector,
+    FighterFleetDirector,
     PlanetaryLandingSimulator,
     SpaceStationSimulator,
     SpaceTurbulenceGForceModel,
@@ -1378,6 +1381,11 @@ uniform vec4  u_stn_params;     // x=host_kind(0=Earth,1=Mars,2=TRAPPIST-1e), y=
 uniform vec4  u_stn_view;       // x=orbit_az, y=orbit_el, z=throttle, w=unused
 uniform vec4  u_studio_ship;    // xyz=custom F-35X hull albedo RGB, w=canopy_tint_code(0..3)
 uniform vec4  u_studio_exhaust; // xyz=custom plasma exhaust RGB, w=active(0/1)
+// VTG v6.1: Full Multi-Generation Fighter Fleet (Gen 4 F-15EX -> Gen 6+ MiG-41 PAK DP)
+uniform vec4  u_fleet_geom;     // x=hull_len_scale, y=wing_sweep, z=tail_mode(0..3), w=engine_style(1..3.5)
+uniform vec4  u_fleet_spec;     // x=fleet_idx(0..7), y=mach_live, z=plasma_level(0..1), w=lerx_val(0..1)
+uniform vec4  u_fleet_hull;     // xyz=fleet hull RGB, w=canopy_tint_code
+uniform vec4  u_fleet_exh;      // xyz=fleet exhaust RGB, w=use_fleet_colors(0/1)
 
 const float PI = 3.14159265359;
 const float INV_PI = 0.31830988618;
@@ -3929,84 +3937,135 @@ float sminF35(float a, float b, float k) {
 
 // Returns vec2(signed_dist, mat_id): 0=stealth_RAM, 1=gold_ITO_canopy, 2=titanium_nozzle, 3=RCS_emissive, 4=gear_strut, 5=plasma_throat
 vec2 mapF35X(vec3 q, float nozRad, float gearOn) {
-    // Ship faces -Z (nose at z = -1.78, tail nozzle at z = +1.15, wingspan +-1.52)
-    vec3 qs = vec3(abs(q.x), q.y, q.z);
+    // Ship faces -Z; morphs dynamically across Gen 4 F-15EX -> Gen 6+ MiG-41 PAK DP!
+    float hullLen = max(0.85, u_fleet_geom.x);
+    float wSweep  = max(0.45, u_fleet_geom.y);
+    float tailMd  = u_fleet_geom.z; // 0=single(F-16), 1=vertical twin(F-15), 2=canted twin(F-18/22/35/Su57/MiG41), 3=tailless(NGAD)
+    float engSty  = max(1.0, u_fleet_geom.w); // 1=single, 2=twin round, 2.5=2D-TVC rect(F-22), 3=twin ramjet(MiG-41), 3.5=recessed(NGAD)
+    float lerxVal = u_fleet_spec.w;
+    bool isMig41  = (u_fleet_spec.x > 6.5);
 
-    // 1. Sculpted faceted stealth chine main fuselage + needle radome nose + dorsal lift-fan spine
-    float zNorm = clamp((q.z + 1.78) / 2.95, 0.0, 1.0);
-    float noseTaper = smoothstep(0.0, 0.34, zNorm);
-    float tailTaper = 1.0 - 0.32 * smoothstep(0.72, 1.0, zNorm);
-    float hullW = (0.030 + 0.31 * noseTaper) * tailTaper;
-    float hullH = (0.022 + 0.135 * noseTaper) * (1.0 - 0.25 * smoothstep(0.76, 1.0, zNorm));
-    vec3 qHull = vec3(qs.x, q.y - 0.02 * sin(zNorm * 3.14159), q.z + 0.28);
+    // Length-scaled local longitudinal coordinate so MiG-41 stretches into a razor hypersonic dart!
+    vec3 qn = vec3(q.x, q.y, q.z / hullLen);
+    vec3 qs = vec3(abs(q.x), q.y, qn.z);
+
+    // 1. Sculpted Multi-Generation Fuselage + Needle Radome + Supersonic Side Intakes / LERX
+    float zNorm = clamp((qn.z + 1.78) / 2.95, 0.0, 1.0);
+    float noseTaper = smoothstep(0.0, isMig41 ? 0.42 : 0.34, zNorm);
+    float tailTaper = 1.0 - (engSty >= 1.75 ? 0.14 : 0.32) * smoothstep(0.72, 1.0, zNorm);
+    float hullW = (0.026 + (engSty >= 1.75 ? 0.36 : 0.31) * noseTaper) * tailTaper;
+    float hullH = (0.020 + (isMig41 ? 0.125 : 0.135) * noseTaper) * (1.0 - 0.24 * smoothstep(0.76, 1.0, zNorm));
+    vec3 qHull = vec3(qs.x, q.y - 0.02 * sin(zNorm * 3.14159), qn.z + 0.28);
     float dBody = sdRoundBox(qHull, vec3(hullW, hullH, 1.44), 0.022);
-    // Sharp stealth diamond lateral chine cut
-    float chinePlane = abs(q.y + 0.012) + qs.x * 0.28 - (hullH + 0.088 * noseTaper);
+    // Sharp stealth/hypersonic lateral chine cut
+    float chinePlane = abs(q.y + 0.012) + qs.x * (isMig41 ? 0.22 : 0.28) - (hullH + 0.088 * noseTaper);
     dBody = max(dBody, chinePlane);
 
-    // Twin Divertless Supersonic Inlets (DSI stealth cheek bulges smoothly blended into hull)
-    vec3 qDsi = vec3(qs.x - 0.26, q.y + 0.018, q.z + 0.32);
-    float dDsi = sdRoundBox(qDsi, vec3(0.11, 0.075, 0.48), 0.020);
-    dBody = sminF35(dBody, dDsi, 0.045);
+    // Side Supersonic Intakes / LERX Strakes (F-15/MiG-41 box ramps, F-18/Su-57 LERX, F-35 DSI cheeks)
+    float dsiX = isMig41 ? 0.34 : (engSty >= 1.75 ? 0.30 : 0.26);
+    vec3 qDsi = vec3(qs.x - dsiX, q.y + 0.016, qn.z + 0.26);
+    float dDsi = sdRoundBox(qDsi, vec3(0.11 + 0.06 * lerxVal, 0.070, 0.46 + 0.24 * lerxVal), 0.018);
+    dBody = sminF35(dBody, dDsi, 0.042);
 
-    // 2. Swept Trapezoidal Stealth Main Delta Wings (ZERO root gap: overlaps qs.x = 0.0..1.52!)
-    float wSpan = clamp(qs.x / 1.52, 0.0, 1.0);
-    float wLeadZ = -0.58 + wSpan * 0.96;      // dramatic 38-deg swept stealth leading edge!
-    float wTrailZ = 0.62 - wSpan * 0.06;      // crisp forward-swept stealth trailing edge!
+    // 2. Generation-Specific Swept Main Wings (straight F/A-18E -> diamond F-22/NGAD -> 52-deg compound delta MiG-41!)
+    float maxSpan = isMig41 ? 1.58 : (tailMd > 2.5 ? 1.66 : 1.52);
+    float wSpan = clamp(qs.x / maxSpan, 0.0, 1.0);
+    float wLeadZ = -0.58 - 0.16 * lerxVal + wSpan * wSweep;
+    float wTrailZ = (tailMd > 2.5 ? 0.96 : (isMig41 ? 0.88 : 0.62)) - wSpan * (isMig41 ? -0.10 : 0.06);
     float wMidZ = 0.5 * (wLeadZ + wTrailZ);
     float wHalfZ = max(0.055, 0.5 * (wTrailZ - wLeadZ));
-    float wThick = mix(0.046, 0.011, wSpan);
-    vec3 qWing = vec3(qs.x - 0.76, q.y + 0.016 + 0.026 * wSpan, q.z - wMidZ);
-    float dWing = sdRoundBox(qWing, vec3(0.76, wThick, wHalfZ), 0.008);
+    float wThick = mix(isMig41 ? 0.036 : 0.046, 0.010, wSpan);
+    vec3 qWing = vec3(qs.x - maxSpan * 0.5, q.y + 0.016 + 0.024 * wSpan, qn.z - wMidZ);
+    float dWing = sdRoundBox(qWing, vec3(maxSpan * 0.5, wThick, wHalfZ), 0.008);
     dBody = sminF35(dBody, dWing, 0.032);
 
-    // 3. Swept Stealth Horizontal Stabilators (blended cleanly into aft booms)
-    float tSpan = clamp((qs.x - 0.14) / 0.74, 0.0, 1.0);
-    float tLeadZ = 0.74 + tSpan * 0.36;
-    float tTrailZ = 1.18 - tSpan * 0.04;
-    vec3 qStab = vec3(qs.x - 0.51, q.y + 0.012, q.z - 0.5 * (tLeadZ + tTrailZ));
-    float dStab = sdRoundBox(qStab, vec3(0.38, mix(0.022, 0.009, tSpan), max(0.04, 0.5 * (tTrailZ - tLeadZ))), 0.007);
-    dBody = sminF35(dBody, dStab, 0.020);
+    // 3. Swept Horizontal Stabilators (omitted on Tailless Gen-6 F-47 NGAD!)
+    if (tailMd < 2.5) {
+        float tSpan = clamp((qs.x - 0.14) / 0.76, 0.0, 1.0);
+        float tLeadZ = 0.74 + tSpan * (0.34 * wSweep);
+        float tTrailZ = 1.18 - tSpan * 0.04;
+        vec3 qStab = vec3(qs.x - 0.52, q.y + 0.012, qn.z - 0.5 * (tLeadZ + tTrailZ));
+        float dStab = sdRoundBox(qStab, vec3(0.38, mix(0.022, 0.009, tSpan), max(0.04, 0.5 * (tTrailZ - tLeadZ))), 0.007);
+        dBody = sminF35(dBody, dStab, 0.020);
+    }
 
-    // 4. Iconic Outward-Canted Twin F-35 Vertical Stabilizers (28-deg stealth cant)
-    vec3 qFin = vec3(qs.x - 0.27, q.y - 0.21, q.z - 0.86);
-    float cCant = 0.883, sCant = 0.469;
-    qFin.xy = mat2(cCant, -sCant, sCant, cCant) * qFin.xy;
-    float finH = clamp((qFin.y + 0.20) / 0.44, 0.0, 1.0);
-    qFin.z -= finH * 0.26;
-    float dFin = sdRoundBox(qFin, vec3(0.014, 0.22, mix(0.26, 0.10, finH)), 0.006);
-    dBody = sminF35(dBody, dFin, 0.022);
+    // 4. Generation-Specific Vertical Stabilizers: Single (F-16V) / Vertical Twin (F-15EX) / Canted Twin / Tailless (NGAD)!
+    if (tailMd < 0.5) {
+        vec3 qFin = vec3(q.x, q.y - 0.28, qn.z - 0.86);
+        float finH = clamp((qFin.y + 0.24) / 0.54, 0.0, 1.0);
+        qFin.z -= finH * 0.30;
+        float dFin = sdRoundBox(qFin, vec3(0.015, 0.27, mix(0.28, 0.10, finH)), 0.006);
+        dBody = sminF35(dBody, dFin, 0.022);
+    } else if (tailMd < 1.5) {
+        vec3 qFin = vec3(qs.x - 0.31, q.y - 0.25, qn.z - 0.88);
+        float finH = clamp((qFin.y + 0.22) / 0.48, 0.0, 1.0);
+        qFin.z -= finH * 0.20;
+        float dFin = sdRoundBox(qFin, vec3(0.014, 0.25, mix(0.27, 0.12, finH)), 0.006);
+        dBody = sminF35(dBody, dFin, 0.022);
+    } else if (tailMd < 2.5) {
+        float finX = isMig41 ? 0.37 : (engSty >= 1.75 ? 0.31 : 0.27);
+        vec3 qFin = vec3(qs.x - finX, q.y - 0.21, qn.z - 0.88);
+        float cCant = isMig41 ? 0.906 : 0.883;
+        float sCant = isMig41 ? 0.422 : 0.469;
+        qFin.xy = mat2(cCant, -sCant, sCant, cCant) * qFin.xy;
+        float finH = clamp((qFin.y + 0.20) / 0.44, 0.0, 1.0);
+        qFin.z -= finH * (isMig41 ? 0.34 : 0.26);
+        float dFin = sdRoundBox(qFin, vec3(0.014, isMig41 ? 0.24 : 0.22, mix(0.28, 0.10, finH)), 0.006);
+        dBody = sminF35(dBody, dFin, 0.022);
+    }
 
     vec2 best = vec2(dBody, 0.0);
 
-    // 5. Prominent Gold-Tinted ITO Stealth Bubble Canopy (material 1)
-    vec3 qCan = vec3(q.x / 0.185, (q.y - 0.125) / 0.155, (q.z + 0.62) / 0.52);
+    // 5. Generation-Specific Bubble / Armored Hypersonic Canopy (material 1)
+    vec3 qCan = vec3(q.x / (isMig41 ? 0.165 : 0.185), (q.y - (isMig41 ? 0.105 : 0.125)) / (isMig41 ? 0.125 : 0.155), (qn.z + (isMig41 ? 0.72 : 0.62)) / (isMig41 ? 0.56 : 0.52));
     float dCan = (length(qCan) - 1.0) * 0.135;
     dCan = max(dCan, -(q.y - 0.045));
     if (dCan < best.x) {
         best = vec2(dCan, 1.0);
     }
 
-    // 6. HOLLOW 3D Swiveling F135-X STOVL Vectoring Nozzle (FIXED sign: rotates DOWNWARD -Y in STOVL!)
-    vec3 qNoz = q - vec3(0.0, -0.02, 1.04);
-    float cn = cos(nozRad), sn = sin(nozRad);
-    // Rotate +Z exhaust axis DOWNWARD toward -Y around X: y' = cn*y + sn*z, z' = -sn*y + cn*z
-    qNoz.yz = mat2(cn, -sn, sn, cn) * qNoz.yz;
-    vec3 qCone = vec3(qNoz.x, qNoz.z - 0.16, qNoz.y);
-    float dNozOuter = sdCappedConeY(qCone, 0.17, 0.158, 0.118);
-    float dNozInner = sdCappedConeY(qCone - vec3(0.0, 0.04, 0.0), 0.16, 0.122, 0.092);
-    float dNozShell = max(dNozOuter, -dNozInner);
-    if (dNozShell < best.x) {
-        best = vec2(dNozShell, 2.0);
-    }
-    // Recessed glowing turbine flameholder disk deep inside hollow nozzle throat (material 5)
-    float dThroat = length(vec3(qCone.x, (qCone.y + 0.08) * 3.5, qCone.z)) - 0.105;
-    if (dThroat < best.x) {
-        best = vec2(dThroat, 5.0);
+    // 6. Generation-Specific Exhaust Nozzles: Single STOVL / Twin Round / Twin 2D-TVC / MiG-41 Twin Ramjet / NGAD Slit!
+    float nozZBase = 1.04 * hullLen;
+    if (engSty < 1.5) {
+        vec3 qNoz = q - vec3(0.0, -0.02, nozZBase);
+        float cn = cos(nozRad), sn = sin(nozRad);
+        qNoz.yz = mat2(cn, -sn, sn, cn) * qNoz.yz;
+        vec3 qCone = vec3(qNoz.x, qNoz.z - 0.16, qNoz.y);
+        float dNozOuter = sdCappedConeY(qCone, 0.17, 0.158, 0.118);
+        float dNozInner = sdCappedConeY(qCone - vec3(0.0, 0.04, 0.0), 0.16, 0.122, 0.092);
+        float dNozShell = max(dNozOuter, -dNozInner);
+        if (dNozShell < best.x) best = vec2(dNozShell, 2.0);
+        float dThroat = length(vec3(qCone.x, (qCone.y + 0.08) * 3.5, qCone.z)) - 0.105;
+        if (dThroat < best.x) best = vec2(dThroat, 5.0);
+    } else if (engSty < 2.75 && engSty > 2.25) {
+        vec3 qNoz = vec3(qs.x - 0.20, q.y + 0.01, q.z - (nozZBase + 0.10));
+        float dNozShell = sdRoundBox(qNoz, vec3(0.135, 0.078, 0.18), 0.015);
+        float dNozHole  = sdRoundBox(qNoz - vec3(0.0, 0.0, 0.06), vec3(0.105, 0.052, 0.16), 0.010);
+        dNozShell = max(dNozShell, -dNozHole);
+        if (dNozShell < best.x) best = vec2(dNozShell, 2.0);
+        float dThroat = sdRoundBox(qNoz - vec3(0.0, 0.0, 0.02), vec3(0.095, 0.044, 0.04), 0.008);
+        if (dThroat < best.x) best = vec2(dThroat, 5.0);
+    } else if (engSty >= 3.25) {
+        vec3 qNoz = vec3(qs.x - 0.22, q.y + 0.005, q.z - (nozZBase + 0.04));
+        float dNozShell = sdRoundBox(qNoz, vec3(0.15, 0.052, 0.14), 0.012);
+        if (dNozShell < best.x) best = vec2(dNozShell, 2.0);
+        float dThroat = sdRoundBox(qNoz - vec3(0.0, 0.0, 0.09), vec3(0.12, 0.028, 0.03), 0.006);
+        if (dThroat < best.x) best = vec2(dThroat, 5.0);
+    } else {
+        float sepX = isMig41 ? 0.255 : 0.185;
+        float radN = isMig41 ? 0.145 : 0.125;
+        vec3 qNoz = vec3(qs.x - sepX, q.y + 0.015, q.z - nozZBase);
+        vec3 qCone = vec3(qNoz.x, qNoz.z - (isMig41 ? 0.22 : 0.16), qNoz.y);
+        float dNozOuter = sdCappedConeY(qCone, isMig41 ? 0.22 : 0.17, radN, radN * 0.78);
+        float dNozInner = sdCappedConeY(qCone - vec3(0.0, 0.04, 0.0), isMig41 ? 0.20 : 0.16, radN * 0.76, radN * 0.62);
+        float dNozShell = max(dNozOuter, -dNozInner);
+        if (dNozShell < best.x) best = vec2(dNozShell, 2.0);
+        float dThroat = length(vec3(qCone.x, (qCone.y + 0.08) * 3.5, qCone.z)) - radN * 0.70;
+        if (dThroat < best.x) best = vec2(dThroat, 5.0);
     }
 
-    // 7. Wingtip Cyan-Blue Space RCS Plasma Vernier Nodes (material 3)
-    vec3 qRcs = vec3(qs.x - 1.50, q.y + 0.042, q.z - 0.42);
+    // 7. Wingtip Plasma / RCS Vernier Nodes (material 3)
+    vec3 qRcs = vec3(qs.x - (maxSpan - 0.02), q.y + 0.042, qn.z - (wMidZ + 0.12));
     float dRcs = length(qRcs) - 0.026;
     if (dRcs < best.x) {
         best = vec2(dRcs, 3.0);
@@ -4014,9 +4073,9 @@ vec2 mapF35X(vec3 q, float nozRad, float gearOn) {
 
     // 8. Deployable Stealth Tricycle Landing Gear (material 4)
     if (gearOn > 0.5) {
-        vec3 qNoseG = q - vec3(0.0, -0.24, -0.84);
+        vec3 qNoseG = q - vec3(0.0, -0.24, -0.84 * hullLen);
         float dG1 = sdRoundBox(qNoseG, vec3(0.020, 0.13, 0.020), 0.007);
-        float dPad1 = sdRoundBox(q - vec3(0.0, -0.37, -0.84), vec3(0.060, 0.016, 0.072), 0.005);
+        float dPad1 = sdRoundBox(q - vec3(0.0, -0.37, -0.84 * hullLen), vec3(0.060, 0.016, 0.072), 0.005);
         vec3 qMainG = vec3(qs.x - 0.44, q.y + 0.24, q.z - 0.20);
         float dG2 = sdRoundBox(qMainG, vec3(0.024, 0.14, 0.024), 0.007);
         float dPad2 = sdRoundBox(vec3(qs.x - 0.44, q.y + 0.37, q.z - 0.20), vec3(0.082, 0.018, 0.092), 0.005);
@@ -4063,9 +4122,12 @@ vec3 renderF35XAirframe(vec2 p, vec3 bgCol, vec3 sunDir, vec3 envTint, float sim
         // Ultra-subtle optical edge glint (Obsidian Studio Blue/Silver/Pink)
         float edgeGlow = smoothstep(0.72, 1.18, length(p * vec2(0.72, 1.0))) * 0.032;
         outC += visorTint * edgeGlow;
-        // Thin Blue-to-Pink optical refraction bevel right along the canopy bow lip
+        // Thin Blue-to-Pink (or Russian PAK-DP Emerald-Cyan on MiG-41/Su-57) optical refraction bevel along canopy bow lip
         float rimLine = exp(-abs(p.y - bowCurve) * 140.0) + exp(-abs(p.y + 0.84 + p.x * p.x * 0.07) * 160.0);
-        vec3 triadRim = mix(vec3(0.23, 0.51, 0.96), vec3(0.93, 0.28, 0.60), clamp(p.x * 0.5 + 0.5, 0.0, 1.0));
+        bool isRus1P = (u_fleet_spec.x > 4.5 && u_fleet_spec.x < 5.5) || (u_fleet_spec.x > 6.5);
+        vec3 triadRim = isRus1P
+            ? mix(vec3(0.14, 0.96, 0.58), vec3(0.22, 0.84, 1.00), clamp(p.x * 0.5 + 0.5, 0.0, 1.0))
+            : mix(vec3(0.23, 0.51, 0.96), vec3(0.93, 0.28, 0.60), clamp(p.x * 0.5 + 0.5, 0.0, 1.0));
         // Deep Obsidian Carbon frame (#0B0B0D) matching nuclide-research.com
         vec3 frameCol = vec3(0.014, 0.015, 0.020) + triadRim * rimLine * 0.22;
         outC = mix(outC, frameCol, bowMask * 0.94);
@@ -4095,9 +4157,9 @@ vec3 renderF35XAirframe(vec2 p, vec3 bgCol, vec3 sunDir, vec3 envTint, float sim
 
     vec3 col = bgCol;
 
-    // 1. Tight Bounding-Sphere Check (r = 2.55) -> skips 85% of pixels in 2 instructions!
+    // 1. Tight Bounding-Sphere Check (r = 3.25 to frame elongated MiG-41 PAK DP dart cleanly!)
     float b = dot(roL, rdL);
-    float c = dot(roL, roL) - 2.55 * 2.55;
+    float c = dot(roL, roL) - 3.25 * 3.25;
     float disc = b * b - c;
     float hitT = 1e6;
     float matId = -1.0;
@@ -4139,11 +4201,14 @@ vec3 renderF35XAirframe(vec2 p, vec3 bgCol, vec3 sunDir, vec3 envTint, float sim
         float panelLine = smoothstep(0.96, 0.99, abs(sin(qHit.z * 14.0)) * abs(sin(qHit.x * 16.0)));
 
         vec3 surf = vec3(0.0);
-        vec3 customHull = (u_studio_exhaust.w > 0.5) ? u_studio_ship.xyz : vec3(0.068, 0.080, 0.098);
-        vec3 customExh  = (u_studio_exhaust.w > 0.5) ? u_studio_exhaust.xyz : vec3(0.28, 0.82, 2.85);
-        float canCode   = (u_studio_exhaust.w > 0.5) ? u_studio_ship.w : 0.0;
+        bool useFleetCol = (u_fleet_exh.w > 0.5);
+        vec3 customHull = useFleetCol ? u_fleet_hull.xyz : ((u_studio_exhaust.w > 0.5) ? u_studio_ship.xyz : vec3(0.068, 0.080, 0.098));
+        vec3 customExh  = useFleetCol ? u_fleet_exh.xyz : ((u_studio_exhaust.w > 0.5) ? u_studio_exhaust.xyz : vec3(0.28, 0.82, 2.85));
+        float canCode   = useFleetCol ? u_fleet_hull.w : ((u_studio_exhaust.w > 0.5) ? u_studio_ship.w : 0.0);
+        float plasmaLv  = clamp(u_fleet_spec.z, 0.0, 1.0);
+        bool isMig41Sh  = (u_fleet_spec.x > 6.5);
         if (matId < 0.5) {
-            // Have-Glass V Next-Gen Customizable Stealth PBR + Subtle Iridescent Chine Edge
+            // Have-Glass V / Titanium-Ceramic Hypersonic Stealth PBR + Brushed Anisotropic Specular + Plasma-Stealth Sheath
             vec3 baseAlb = customHull * (1.0 - 0.22 * panelLine);
             float chineStripe = smoothstep(0.015, 0.0, abs(qHit.y + 0.015)) * 0.45;
             baseAlb = mix(baseAlb, customHull * 1.45 + vec3(0.06, 0.08, 0.11), chineStripe);
@@ -4152,6 +4217,13 @@ vec3 renderF35XAirframe(vec2 p, vec3 bgCol, vec3 sunDir, vec3 envTint, float sim
             vec3 rimCol = mix(normalize(customExh + vec3(0.01)), envTint, 0.50);
             surf = baseAlb * (0.16 + 1.12 * ndl) + vec3(0.80, 0.88, 0.98) * spec * (0.30 + 0.70 * ndl) + iridF * 0.08;
             surf += rimCol * fres * 0.68 + envTint * (0.06 + 0.12 * max(0.0, -n.y));
+            // MiG-41 PAK DP Active Plasma-Stealth Ion-Sheath & Hypersonic Bow-Shock Leading-Edge Thermal Glow!
+            if (plasmaLv > 0.05) {
+                float leadHeat = smoothstep(0.35, -1.85, qHit.z / max(0.9, u_fleet_geom.x)) * (0.35 + 0.65 * fres);
+                float ionPulse = 0.78 + 0.22 * sin(qHit.z * 9.0 - simTime * 14.0);
+                vec3 pCol = mix(vec3(0.28, 0.68, 2.35), vec3(1.85, 0.52, 1.35), clamp(leadHeat * 1.2, 0.0, 1.0));
+                surf += pCol * leadHeat * plasmaLv * ionPulse * (isMig41Sh ? 1.18 : 0.72);
+            }
             // Luminous futuristic stealth dorsal chine strips + Nuclide ||| dorsal optical triad formation slits
             float chineGlow = smoothstep(0.012, 0.0, abs(abs(qHit.x) - 0.22)) * smoothstep(0.016, 0.0, abs(qHit.y - 0.085)) * step(-0.75, qHit.z) * step(qHit.z, 0.70);
             surf += customExh * 0.45 * chineGlow * 0.95;
@@ -4195,35 +4267,71 @@ vec3 renderF35XAirframe(vec2 p, vec3 bgCol, vec3 sunDir, vec3 envTint, float sim
         col = surf;
     }
 
-    // 2. Volumetric Mach-Diamond Plasma Main Plume (follows 3D swiveling STOVL nozzle & custom exhaust!)
-    vec3 exhPlume = (u_studio_exhaust.w > 0.5) ? u_studio_exhaust.xyz : vec3(0.28, 0.82, 2.85);
-    float cnP = cos(nozRad), snP = sin(nozRad);
-    vec3 nozOrig = vec3(0.0, -0.01, 1.12);
+    // 2. Volumetric Mach-Diamond Afterburner / Pulse-Detonation Plumes (Single OR Twin Engines across all 8 generations!)
+    vec3 exhPlume = (u_fleet_exh.w > 0.5) ? u_fleet_exh.xyz : ((u_studio_exhaust.w > 0.5) ? u_studio_exhaust.xyz : vec3(0.28, 0.82, 2.85));
+    float fLenP = max(0.85, u_fleet_geom.x);
+    float engStyP = max(1.0, u_fleet_geom.w);
+    bool isTwinP = (engStyP >= 1.75);
+    bool isMig41P = (u_fleet_spec.x > 6.5);
+    float cnP = cos(isTwinP ? 0.0 : nozRad), snP = sin(isTwinP ? 0.0 : nozRad);
     vec3 plumeDir = normalize(vec3(0.0, -snP, cnP));
-    // Analytic closest-approach line-to-ray distance for ultra-fast crisp HDR plasma jet!
-    vec3 w0 = roL - nozOrig;
-    float aP = dot(rdL, rdL);
-    float bP = dot(rdL, plumeDir);
-    float cP = dot(plumeDir, plumeDir);
-    float dP = dot(rdL, w0);
-    float eP = dot(plumeDir, w0);
-    float denomP = max(1e-5, aP * cP - bP * bP);
-    float tRayP = (bP * eP - cP * dP) / denomP;
-    float sJetP = (aP * eP - bP * dP) / denomP;
-    float jetLen = 0.45 + 1.45 * thr;
-    if (thr > 0.04 && tRayP > 0.1 && tRayP < hitT && sJetP > 0.02 && sJetP < jetLen) {
-        vec3 pRay = roL + rdL * tRayP;
-        vec3 pAxis = nozOrig + plumeDir * sJetP;
-        float rPerp = length(pRay - pAxis);
-        float sNorm = sJetP / jetLen;
-        float radJet = mix(0.105, 0.24, sNorm);
-        // Supersonic Mach shock diamonds along exhaust axis
-        float machD = 0.65 + 0.55 * pow(max(0.0, cos(sJetP * 14.0 - simTime * 28.0)), 3.0);
-        float core = exp(-(rPerp * rPerp) / max(1e-4, radJet * radJet * 0.24)) * (1.0 - sNorm) * machD;
-        float outer = exp(-(rPerp * rPerp) / max(1e-4, radJet * radJet * 0.95)) * pow(1.0 - sNorm, 1.4);
-        vec3 jetCol = mix(exhPlume * 0.80, vec3(0.92, 0.96, 1.0), clamp(core, 0.0, 1.0));
-        jetCol += exhPlume * 0.35 * core * thr;
-        col += jetCol * (core * 1.95 + outer * 0.65) * thr;
+    float sepXP = isMig41P ? 0.255 : (engStyP > 2.25 ? 0.20 : 0.185);
+    int nPlumes = isTwinP ? 2 : 1;
+    float jetLen = (isMig41P ? 0.95 : 0.45) + (isMig41P ? 2.15 : 1.45) * thr;
+    if (thr > 0.04) {
+        for (int ej = 0; ej < 2; ej++) {
+            if (ej >= nPlumes) break;
+            float oxE = isTwinP ? ((ej == 0) ? -sepXP : sepXP) : 0.0;
+            vec3 nozOrig = vec3(oxE, -0.01, 1.12 * fLenP);
+            vec3 w0 = roL - nozOrig;
+            float aP = dot(rdL, rdL);
+            float bP = dot(rdL, plumeDir);
+            float cP = dot(plumeDir, plumeDir);
+            float dP = dot(rdL, w0);
+            float eP = dot(plumeDir, w0);
+            float denomP = max(1e-5, aP * cP - bP * bP);
+            float tRayP = (bP * eP - cP * dP) / denomP;
+            float sJetP = (aP * eP - bP * dP) / denomP;
+            if (tRayP > 0.1 && tRayP < hitT && sJetP > 0.02 && sJetP < jetLen) {
+                vec3 pRay = roL + rdL * tRayP;
+                vec3 pAxis = nozOrig + plumeDir * sJetP;
+                float rPerp = length(pRay - pAxis);
+                float sNorm = sJetP / jetLen;
+                float radJet = mix(isTwinP ? 0.092 : 0.105, isMig41P ? 0.27 : 0.22, sNorm);
+                float machFreq = isMig41P ? 18.5 : 14.0;
+                float machD = 0.65 + 0.58 * pow(max(0.0, cos(sJetP * machFreq - simTime * (isMig41P ? 42.0 : 28.0))), 3.0);
+                float core = exp(-(rPerp * rPerp) / max(1e-4, radJet * radJet * 0.24)) * (1.0 - sNorm) * machD;
+                float outer = exp(-(rPerp * rPerp) / max(1e-4, radJet * radJet * 0.95)) * pow(1.0 - sNorm, 1.4);
+                vec3 jetCol = mix(exhPlume * 0.80, vec3(0.92, 0.96, 1.0), clamp(core, 0.0, 1.0));
+                jetCol += exhPlume * 0.35 * core * thr;
+                col += jetCol * (core * 1.95 + outer * 0.65) * thr;
+            }
+        }
+    }
+
+    // 2B. Dynamic Wingtip Aerodynamic / Hypersonic Plasma Vortex Condensation Trails (both tips!)
+    float vortStr = clamp(abs(rollA) * 1.35 + max(0.0, thr - 0.42) * 0.75 + u_fleet_spec.z * 0.65, 0.0, 1.0);
+    if (vortStr > 0.08) {
+        float wTipX = isMig41P ? 1.54 : 1.48;
+        for (int vt = 0; vt < 2; vt++) {
+            float sxV = (vt == 0) ? -wTipX : wTipX;
+            vec3 vOrig = vec3(sxV, -0.04, 0.48 * fLenP);
+            vec3 vDir = vec3(0.0, 0.0, 1.0);
+            vec3 wV = roL - vOrig;
+            float bV = dot(rdL, vDir);
+            float dV = dot(rdL, wV);
+            float eV = dot(vDir, wV);
+            float denV = max(1e-5, 1.0 - bV * bV);
+            float tRayV = (bV * eV - dV) / denV;
+            float sJetV = (eV - bV * dV) / denV;
+            if (tRayV > 0.1 && tRayV < hitT && sJetV > 0.0 && sJetV < 2.25) {
+                float rV = length((roL + rdL * tRayV) - (vOrig + vDir * sJetV));
+                float vFade = exp(-sJetV * 1.15) * (0.75 + 0.25 * sin(sJetV * 11.0 - simTime * 22.0));
+                float vGlow = exp(-(rV * rV) / (0.0012 + 0.0038 * sJetV)) * vFade;
+                vec3 vCol = mix(vec3(0.84, 0.90, 1.0), exhPlume * 0.55, u_fleet_spec.z * 0.65);
+                col += vCol * vGlow * vortStr * 0.52;
+            }
+        }
     }
 
     // 3. Forward Dorsal Lift-Fan Downward Plume during STOVL Hover (nozRad > 32 deg)
@@ -5806,7 +5914,7 @@ uniform vec4  u_hng_meta;       // x=site_kind(0..2), y=speaking_idx, z=voice_lv
 uniform vec4  u_hng_comp[3];       // xyz=companion pos, w=companion yaw
 uniform vec4  u_hng_comp_col[3];   // rgb=companion accent, w=is_speaking(0/1)
 uniform vec4  u_hng_comp_anim;     // xyz=companion walk speed [0..1], w=wave_back(0/1)
-// In-Game GEM-N World Studio Live Uniforms (VTG v5.9)
+// In-Game GEM-N World Studio Live Uniforms (VTG v6.0)
 uniform vec4  u_studio_acc1;       // xyz=primary triad RGB, w=star_brilliance
 uniform vec4  u_studio_acc2;       // xyz=secondary triad RGB, w=time_flow_mult
 uniform vec4  u_studio_atmo;       // x=sun_elev_off, y=aurora_mult, z=haze_mult, w=floor_wetness
@@ -5816,6 +5924,11 @@ uniform vec4  u_studio_suit;       // xyz=player EVA suit RGB, w=visor_tint_code
 uniform int   u_studio_prop_count;
 uniform vec4  u_studio_props[8];     // xyz=world pos, w=yaw
 uniform vec4  u_studio_prop_meta[8]; // x=kind(0..7), y=scale, z=color_idx(0..2), w=active
+// VTG v6.1: Active Fleet Fighter parked live on Pad Alpha (F-15EX -> MiG-41 PAK DP!)
+uniform vec4  u_fleet_geom;
+uniform vec4  u_fleet_spec;
+uniform vec4  u_fleet_hull;
+uniform vec4  u_fleet_exh;
 
 const float PI = 3.14159265359;
 const float INV_PI = 0.31830988618;
@@ -6078,49 +6191,73 @@ vec2 sdStudioProp(vec3 p, float kindId, float colIdx, float simTime) {
     }
 }
 
-// Sculpted Parked F-35X Void Lightning Stealth Space-Fighter SDF (local ~11m span, chined stealth taper!)
-// Returns vec2(dist, subMat: 0=obsidian_ram_hull, 1=gold_ito_canopy, 2=sapphire_plasma_core)
+// Sculpted Parked Multi-Gen Fighter SDF on Pad Alpha (morphs live from F-15EX -> MiG-41 PAK DP!)
+// Returns vec2(dist, subMat: 0=hull, 1=canopy, 2=afterburner_core)
 vec2 sdParkedF35X(vec3 p) {
-    float bShip = length(p) - 6.8;
+    float bShip = length(p) - 8.2;
     if (bShip > 0.25) return vec2(bShip, 0.0);
-    vec3 ps = vec3(abs(p.x), p.y, p.z);
-    // Tapered stealth diamond fuselage (nose at +Z=+5.1, tail at -Z=-4.0)
-    float zN = clamp((5.1 - p.z) / 9.1, 0.0, 1.0);
+    float fLen = max(0.85, u_fleet_geom.x);
+    float fSwp = max(0.45, u_fleet_geom.y);
+    float tMd  = u_fleet_geom.z;
+    float eSty = max(1.0, u_fleet_geom.w);
+    vec3 pn = vec3(p.x, p.y, p.z / fLen);
+    vec3 ps = vec3(abs(p.x), p.y, pn.z);
+    // Tapered stealth / hypersonic dart fuselage (nose at +Z, tail at -Z)
+    float zN = clamp((5.1 - pn.z) / 9.1, 0.0, 1.0);
     float nTap = smoothstep(0.0, 0.36, zN);
-    float tTap = 1.0 - 0.30 * smoothstep(0.74, 1.0, zN);
-    float hW = (0.10 + 0.92 * nTap) * tTap;
+    float tTap = 1.0 - (eSty >= 1.75 ? 0.14 : 0.30) * smoothstep(0.74, 1.0, zN);
+    float hW = (0.10 + (eSty >= 1.75 ? 1.05 : 0.92) * nTap) * tTap;
     float hH = (0.07 + 0.34 * nTap) * (1.0 - 0.22 * smoothstep(0.78, 1.0, zN));
-    float dBody = sdRoundBox(vec3(ps.x, p.y - 0.44, p.z - 0.55), vec3(hW, hH, 4.45), 0.09);
-    float chine = abs(p.y - 0.42) + ps.x * 0.28 - (hH + 0.24 * nTap);
+    float dBody = sdRoundBox(vec3(ps.x, p.y - 0.44, pn.z - 0.55), vec3(hW, hH, 4.45), 0.09);
+    float chine = abs(p.y - 0.42) + ps.x * 0.26 - (hH + 0.24 * nTap);
     dBody = max(dBody, chine);
 
-    // Swept Trapezoidal Stealth Main Delta Wings (tapered thickness, zero boxy slabs!)
-    float wSp = clamp(ps.x / 4.45, 0.0, 1.0);
-    float wLeadZ = 1.45 - wSp * 2.55;
+    // Swept Main Delta Wings
+    float wSp = clamp(ps.x / 4.55, 0.0, 1.0);
+    float wLeadZ = 1.45 - wSp * (2.55 * fSwp / 0.96);
     float wTrailZ = -1.85 + wSp * 0.22;
     float wMidZ = 0.5 * (wLeadZ + wTrailZ);
     float wHalfZ = max(0.18, 0.5 * (wLeadZ - wTrailZ));
     float wTh = mix(0.105, 0.026, wSp);
-    float dWing = sdRoundBox(vec3(ps.x - 2.22, p.y - 0.38 + 0.06 * wSp, p.z - wMidZ), vec3(2.22, wTh, wHalfZ), 0.025);
+    float dWing = sdRoundBox(vec3(ps.x - 2.28, p.y - 0.38 + 0.06 * wSp, pn.z - wMidZ), vec3(2.28, wTh, wHalfZ), 0.025);
 
-    // Swept Aft Stabilators
-    float sSp = clamp((ps.x - 0.45) / 2.1, 0.0, 1.0);
-    float dStab = sdRoundBox(vec3(ps.x - 1.50, p.y - 0.40, p.z + 2.85 + sSp * 0.55), vec3(1.05, 0.042, mix(0.55, 0.16, sSp)), 0.020);
+    // Swept Aft Stabilators (omitted on Tailless Gen-6 NGAD)
+    float dStab = 99.0;
+    if (tMd < 2.5) {
+        float sSp = clamp((ps.x - 0.45) / 2.1, 0.0, 1.0);
+        dStab = sdRoundBox(vec3(ps.x - 1.50, p.y - 0.40, pn.z + 2.85 + sSp * 0.55), vec3(1.05, 0.042, mix(0.55, 0.16, sSp)), 0.020);
+    }
 
-    // Sleek Outward-Canted Swept Twin F-35 Vertical Tails
-    vec3 pt = vec3(ps.x - 0.88, p.y - 0.96, p.z + 2.65);
-    pt.xy = rot2(-0.42) * pt.xy;
-    float fH = clamp((pt.y + 0.55) / 1.15, 0.0, 1.0);
-    pt.z += fH * 0.72;
-    float dTail = sdRoundBox(pt, vec3(0.045, 0.62, mix(0.72, 0.24, fH)), 0.022);
+    // Generation-Specific Vertical Stabilizers
+    float dTail = 99.0;
+    if (tMd < 0.5) {
+        vec3 pt = vec3(p.x, p.y - 1.15, pn.z + 2.65);
+        float fH = clamp((pt.y + 0.65) / 1.35, 0.0, 1.0);
+        pt.z += fH * 0.78;
+        dTail = sdRoundBox(pt, vec3(0.05, 0.74, mix(0.76, 0.26, fH)), 0.022);
+    } else if (tMd < 1.5) {
+        vec3 pt = vec3(ps.x - 0.96, p.y - 1.08, pn.z + 2.68);
+        float fH = clamp((pt.y + 0.60) / 1.25, 0.0, 1.0);
+        pt.z += fH * 0.55;
+        dTail = sdRoundBox(pt, vec3(0.045, 0.68, mix(0.74, 0.28, fH)), 0.022);
+    } else if (tMd < 2.5) {
+        vec3 pt = vec3(ps.x - (u_fleet_spec.x > 6.5 ? 1.12 : 0.88), p.y - 0.96, pn.z + 2.65);
+        pt.xy = rot2(-0.42) * pt.xy;
+        float fH = clamp((pt.y + 0.55) / 1.15, 0.0, 1.0);
+        pt.z += fH * 0.72;
+        dTail = sdRoundBox(pt, vec3(0.045, 0.62, mix(0.72, 0.24, fH)), 0.022);
+    }
 
-    // Sculpted Bubble Stealth Canopy
-    float dCan = length((p - vec3(0.0, 0.82, 1.68)) / vec3(0.52, 0.34, 1.58)) * 0.34 - 0.34;
+    // Sculpted Bubble Stealth / Armored Hypersonic Canopy
+    float dCan = length((pn - vec3(0.0, 0.82, 1.68)) / vec3(0.52, 0.34, 1.58)) * 0.34 - 0.34;
     dCan = max(dCan, -(p.y - 0.54));
 
-    // Sawtooth Aft Engine Nozzle + Glowing Plasma Core
-    float dNoz  = sdCapsule(p, vec3(0.0, 0.42, -3.55), vec3(0.0, 0.42, -4.32), 0.42);
-    float dCore = length(p - vec3(0.0, 0.42, -4.30)) - 0.28;
+    // Single OR Twin Aft Engine Nozzles + Glowing Core
+    float nozSep = (eSty >= 1.75) ? ((u_fleet_spec.x > 6.5) ? 0.72 : 0.56) : 0.0;
+    float nozRadP = (eSty >= 1.75) ? 0.36 : 0.42;
+    vec3 pNozL = vec3(abs(p.x) - nozSep, p.y, pn.z);
+    float dNoz  = sdCapsule(pNozL, vec3(0.0, 0.42, -3.55), vec3(0.0, 0.42, -4.32), nozRadP);
+    float dCore = length(pNozL - vec3(0.0, 0.42, -4.30)) - (nozRadP * 0.68);
 
     // Clean Angled Tricycle Landing Gear Struts + Grounded Wheel Pads
     float dGear = min(
@@ -6136,7 +6273,13 @@ vec2 sdParkedF35X(vec3 p) {
     return res;
 }
 
-// Next-Gen Articulated Aerospace EVA Flight Suit Avatar (1.84m tall, sculpted armor + illuminated spine rig!)
+// IQ Polynomial Smooth Minimum for organic sculpted aerospace armor curves (zero boxy creases!)
+float sminAv(float a, float b, float k) {
+    float h = clamp(0.5 + 0.5 * (b - a) / max(k, 1e-4), 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+// Next-Gen Articulated Aerospace EVA Flight Suit Avatar (1.84m tall, smin sculpted armor + illuminated spine rig!)
 // Returns vec2(dist, subMat: 0=armor, 1=visor_glass, 2=glow_trim)
 vec2 sdAvatarHuman(vec3 p, float walkPhase, float speedNorm, float emoteCode, float talkLvl, float simTime) {
     float bAv = length(p - vec3(0.0, 0.96, 0.0)) - 1.36;
@@ -6149,20 +6292,21 @@ vec2 sdAvatarHuman(vec3 p, float walkPhase, float speedNorm, float emoteCode, fl
     float shY  = hipY + 0.56 + breath;
     vec3 pm = vec3(abs(p.x), p.y, p.z);
 
-    // Tapered athletic V-torso + sculpted chest armor cuirass + waist belt + collar gorget
-    float tTap = mix(0.155, 0.205, clamp((p.y - hipY) / 0.56, 0.0, 1.0));
+    // Tapered athletic V-torso + smin sculpted chest cuirass + waist belt + contoured collar gorget
+    float tTap = mix(0.148, 0.198, clamp((p.y - hipY) / 0.56, 0.0, 1.0));
     float dTorso = sdCapsule(p, vec3(0.0, hipY + 0.04, 0.0), vec3(0.0, shY, 0.0), tTap);
-    float dChest = sdRoundBox(p - vec3(0.0, hipY + 0.38, 0.045), vec3(0.195, 0.175, 0.115), 0.055);
-    float dBelt  = sdRoundBox(p - vec3(0.0, hipY + 0.04, 0.01), vec3(0.185, 0.048, 0.135), 0.032);
-    float dCollar = sdTorus(p - vec3(0.0, shY + 0.06, 0.01), vec2(0.135, 0.038));
-    // Sculpted angled aerospace shoulder pauldrons (mirrored X)
-    vec3 qP = pm - vec3(0.245, shY - 0.02, 0.01);
-    qP.xy = rot2(0.28) * qP.xy;
-    float dPauld = sdRoundBox(qP, vec3(0.088, 0.072, 0.095), 0.038);
+    float dChest = sdRoundBox(p - vec3(0.0, hipY + 0.39, 0.042), vec3(0.188, 0.172, 0.108), 0.064);
+    float dBelt  = sdRoundBox(p - vec3(0.0, hipY + 0.04, 0.01), vec3(0.182, 0.046, 0.132), 0.034);
+    float dCollar = sdTorus(p - vec3(0.0, shY + 0.06, 0.01), vec2(0.132, 0.038));
+    // Sculpted aerodynamic shoulder pauldrons smoothly blended into torso via sminAv!
+    vec3 qP = pm - vec3(0.242, shY - 0.015, 0.01);
+    qP.xy = rot2(0.32) * qP.xy;
+    float dPauld = sdRoundBox(qP, vec3(0.086, 0.068, 0.092), 0.042);
     // Chamfered twin-pod EVA life-support / micro-thruster backpack (-Z)
-    float dPackCore = sdRoundBox(p - vec3(0.0, hipY + 0.37, -0.175), vec3(0.135, 0.205, 0.068), 0.038);
-    float dPackPod  = sdCapsule(pm, vec3(0.115, hipY + 0.22, -0.195), vec3(0.115, hipY + 0.51, -0.195), 0.048);
-    float dBody = min(min(min(dTorso, dChest), min(dBelt, dCollar)), min(dPauld, min(dPackCore, dPackPod)));
+    float dPackCore = sdRoundBox(p - vec3(0.0, hipY + 0.37, -0.172), vec3(0.132, 0.200, 0.066), 0.042);
+    float dPackPod  = sdCapsule(pm, vec3(0.115, hipY + 0.22, -0.192), vec3(0.115, hipY + 0.51, -0.192), 0.048);
+    float dUpper = sminAv(sminAv(dTorso, dChest, 0.032), dPauld, 0.028);
+    float dBody = min(min(sminAv(dUpper, dCollar, 0.022), dBelt), sminAv(dPackCore, dPackPod, 0.018));
 
     // Contoured Aerospace Helmet + Crown Ridge + Panoramic Wraparound Visor
     vec3 headC = vec3(0.0, shY + 0.265, 0.015);
@@ -6921,12 +7065,20 @@ vec3 renderWalkableHangout(vec2 uv) {
             } else if (siteKind >= 1.5 && rPl >= 22.0) {
                 col = evalHangoutSky(rd, siteKind, sunDir);
             } else {
-                // Sleek Obsidian Optical Studio Architectural Basalt Tile Promenade + Grounded AO + Optical Triad Inlays
+                // Sleek Obsidian Optical Studio Architectural Basalt Tile Promenade + Rain-Slicked Mirror Puddles!
                 vec2 tileF = abs(fract(pH.xz * 0.42) - 0.5);
-                float grout = smoothstep(0.018, 0.004, min(tileF.x, tileF.y));
-                float wetMask = clamp(smoothstep(0.22, 0.74, fbm3(pH.xz * 0.17)) * (0.45 + 0.95 * wetCtrl) + max(0.0, wetCtrl - 0.72) * 1.4, 0.0, 1.0);
-                float roughF = mix(0.16, 0.44, 1.0 - wetMask);
-                vec3 nF = normalize(vec3((fbm3(pH.xz * 0.9) - 0.5) * 0.025 * (1.0 - wetMask), 1.0, (fbm3(pH.xz * 0.9 + 5.2) - 0.5) * 0.025 * (1.0 - wetMask)));
+                float grout = smoothstep(0.020, 0.004, min(tileF.x, tileF.y));
+                float tileBevel = (smoothstep(0.045, 0.012, tileF.x) - smoothstep(0.012, 0.003, tileF.x)) * sign(fract(pH.x * 0.42) - 0.5);
+                float tileBevelZ = (smoothstep(0.045, 0.012, tileF.y) - smoothstep(0.012, 0.003, tileF.y)) * sign(fract(pH.z * 0.42) - 0.5);
+                float wetNoise = fbm3(pH.xz * 0.19);
+                float wetMask = clamp(smoothstep(0.22, 0.74, wetNoise) * (0.45 + 0.95 * wetCtrl) + max(0.0, wetCtrl - 0.72) * 1.4, 0.0, 1.0);
+                // Crisp GTA6/UE5 rain-slicked mirror puddles contrasting against micro-bumped brushed volcanic basalt!
+                float puddleMask = smoothstep(0.45, 0.59, wetNoise + 0.14 * wetCtrl) * (1.0 - grout * 0.65);
+                float roughF = mix(mix(0.38, 0.18, wetMask), 0.032, puddleMask);
+                float dryW = 1.0 - puddleMask * 0.92;
+                float grainX = (fbm3(pH.xz * 2.1) - 0.5) * 0.042 + tileBevel * 0.065;
+                float grainZ = (fbm3(pH.xz * 2.1 + 5.2) - 0.5) * 0.042 + tileBevelZ * 0.065;
+                vec3 nF = normalize(vec3(grainX * dryW, 1.0, grainZ * dryW));
                 vec3 rF = reflect(rd, nF);
                 float ndvF = max(dot(nF, -rd), 0.01);
                 float fresF = 0.04 + 0.96 * pow(1.0 - ndvF, 4.2);
@@ -6958,13 +7110,24 @@ vec3 renderWalkableHangout(vec2 uv) {
                 if (siteKind >= 1.5) {
                     reflF = min(reflF, vec3(0.55, 0.65, 0.85)) * vec3(0.62, 0.74, 0.98);
                 }
-                // Planar reflection of glowing Observatory Prism & Holo-Orrery onto wet obsidian tiles!
+                // Planar mirror reflections of glowing Observatory Spire Triad, Holo-Orrery & Studio Monuments inside wet puddles!
                 if (siteKind < 0.5) {
-                    vec3 obsDir = normalize(vec3(18.0, 14.0, 26.0) - pH);
-                    float obsRefl = pow(max(dot(rF, obsDir), 0.0), 26.0) * wetMask;
-                    reflF += mix(acc1, acc2, 0.5 + 0.5 * sin(pH.x * 0.25)) * obsRefl * 0.92;
+                    vec3 obsDir = normalize(vec3(18.0, 13.5, 26.0) - pH);
+                    float obsRefl = pow(max(dot(rF, obsDir), 0.0), mix(18.0, 72.0, puddleMask)) * (0.35 * wetMask + 0.95 * puddleMask);
+                    reflF += mix(acc1, acc2, 0.5 + 0.5 * sin(pH.x * 0.35)) * obsRefl * 1.15;
                 }
-                float reflGain = (siteKind >= 1.5) ? mix(0.14, 0.36, wetMask) : mix(0.18, 0.56, wetMask);
+                vec3 orrDir = normalize(vec3(0.0, 1.88, 2.0) - pH);
+                float orrRefl = pow(max(dot(rF, orrDir), 0.0), mix(16.0, 58.0, puddleMask)) * (0.28 * wetMask + 0.88 * puddleMask);
+                reflF += mix(vec3(1.65, 0.92, 0.42), mix(acc1, acc2, 0.5), 0.48) * orrRefl * 0.85;
+                int pReflN = min(u_studio_prop_count, 4);
+                for (int pi = 0; pi < 4; pi++) {
+                    if (pi >= pReflN) break;
+                    vec3 mPos = vec3(u_studio_props[pi].x, 2.4, u_studio_props[pi].z);
+                    vec3 mDir = normalize(mPos - pH);
+                    float mRefl = pow(max(dot(rF, mDir), 0.0), mix(24.0, 88.0, puddleMask)) * puddleMask * exp(-length(mPos.xz - pH.xz) * 0.085);
+                    reflF += ((mod(float(pi), 2.0) < 0.5) ? acc1 : acc2) * mRefl * 1.25;
+                }
+                float reflGain = (siteKind >= 1.5) ? mix(0.14, 0.42, max(wetMask, puddleMask)) : mix(0.16, 0.72, max(wetMask * 0.75, puddleMask));
                 vec3 surf = baseStone * (0.24 + 0.88 * max(sunDir.y, 0.0) * sh) * floorAO
                           + vec3(0.98, 0.92, 0.86) * specF * sh * 0.42 * floorAO
                           + reflF * fresF * reflGain * (0.45 + 0.55 * floorAO)
@@ -7045,26 +7208,29 @@ vec3 renderWalkableHangout(vec2 uv) {
             vec3 reflEnv = evalHangoutSky(reflect(rd, nH), siteKind, sunDir);
 
             if (hitMat < 40.5) {
-                // Monumental Brushed Basalt-Obsidian Megastructure + Lit Interior Observatory Atrium Galleries!
+                // Monumental Brushed Fluted Titanium-Obsidian Megastructure + Recessed Mullioned Interior Observatory Galleries!
                 float gSt = fbm3(pH.xz * 0.35 + vec2(0.0, pH.y * 0.20));
-                float rgh = mix(0.18, 0.40, gSt);
+                float flute = 0.5 + 0.5 * sin((pH.x + pH.z) * 5.2);
+                float rgh = mix(0.15, 0.36, gSt * 0.75 + flute * 0.25);
                 float spc = D_GGX(ndh, rgh) * V_SmithGGX_Hammon(ndv, ndl, rgh) * ndl;
                 float slit = smoothstep(0.93, 0.99, sin(pH.y * 0.85)) * step(3.5, pH.y);
-                // Recessed multi-story panoramic observatory windows strictly on monumental spires (zero rail/truss bleed!)
+                // Recessed multi-story panoramic observatory windows with dark mullions & warm ceiling-to-floor interior gradient!
                 float isTowerWin = (siteKind < 0.5) ? step(15.0, pH.z) : ((siteKind < 1.5) ? step(24.0, pH.z) : 0.0);
                 float flrY = fract(pH.y * 0.38);
                 float bayX = fract((pH.x + pH.z) * 0.42);
                 float roomOcc = hash12(floor(vec2((pH.x + pH.z) * 0.42, pH.y * 0.38)));
-                float winBox = isTowerWin
-                             * smoothstep(0.28, 0.36, flrY) * smoothstep(0.72, 0.64, flrY)
-                             * smoothstep(0.16, 0.26, bayX) * smoothstep(0.84, 0.74, bayX)
+                float mullion = smoothstep(0.04, 0.09, abs(fract(bayX * 3.0) - 0.5));
+                float ceilGrad = mix(0.55, 1.28, smoothstep(0.30, 0.68, flrY));
+                float winBox = isTowerWin * mullion
+                             * smoothstep(0.28, 0.35, flrY) * smoothstep(0.72, 0.65, flrY)
+                             * smoothstep(0.15, 0.24, bayX) * smoothstep(0.85, 0.76, bayX)
                              * step(4.0, pH.y) * smoothstep(0.32, 0.58, roomOcc) * (1.0 - abs(nH.y));
                 vec3 winTint = (roomOcc > 0.78) ? mix(acc1, acc2, fract(roomOcc * 7.3)) * 1.15 : vec3(1.52, 0.96, 0.52);
-                vec3 alb = mix(vec3(0.055, 0.068, 0.095), vec3(0.14, 0.16, 0.21), gSt);
+                vec3 alb = mix(vec3(0.048, 0.060, 0.088), vec3(0.15, 0.175, 0.23), gSt * 0.70 + flute * 0.30);
                 col = alb * (skyAmb * 0.65 + vec3(1.18, 0.92, 0.76) * ndl * sh + fireCol * fireLit * 0.8) * ao
-                    + vec3(1.1, 0.94, 0.82) * spc * sh * 0.8 + reflEnv * fres * 0.55
+                    + vec3(1.12, 0.96, 0.86) * spc * sh * (0.78 + 0.35 * flute) + reflEnv * fres * 0.58
                     + vec3(1.35, 0.88, 0.48) * slit * 0.68
-                    + winTint * winBox * 0.85;
+                    + winTint * winBox * ceilGrad * 0.88;
             } else if (hitMat < 41.5) {
                 float spD = D_GGX(ndh, 0.06) * V_SmithGGX_Hammon(ndv, ndl, 0.06) * ndl;
                 col = mix(vec3(0.03, 0.08, 0.16), reflEnv, clamp(0.22 + 0.78 * fres, 0.0, 0.92)) + vec3(1.5, 1.0, 0.7) * spD;
@@ -7088,13 +7254,17 @@ vec3 renderWalkableHangout(vec2 uv) {
                 float gridS = smoothstep(0.05, 0.01, min(abs(fract(pH.x * 8.0) - 0.5), abs(fract(pH.y * 8.0) - 0.5)));
                 col = vec3(0.025, 0.038, 0.068) + acc1 * gridS * 0.45 + mix(acc1, acc2, 0.5 + 0.5 * sin(pH.x * 4.0 + u_time)) * wave * 2.1 + reflEnv * fres * 0.35;
             } else if (hitMat < 48.2) {
-                // Parked F-35X Customizable Stealth Hull + Pulsing Wingtip Nav Strobes!
-                vec3 hullRgb = (u_studio_exhaust.w > 0.5) ? u_studio_ship.xyz : vec3(0.048, 0.056, 0.074);
-                float spS = D_GGX(ndh, 0.18) * V_SmithGGX_Hammon(ndv, ndl, 0.18) * ndl;
-                col = hullRgb * (skyAmb * 0.72 + vec3(1.18, 0.98, 0.88) * ndl * sh + fireCol * fireLit * 0.72) * ao
-                    + vec3(1.0, 0.96, 0.92) * spS * sh * 1.05 + reflEnv * fres * 0.65;
+                // Parked Multi-Gen Fighter Stealth Hull + Sawtooth RAM Panel Seams + Pad Uplight + Pulsing Nav Strobes!
+                vec3 hullRgb = (u_fleet_exh.w > 0.5) ? u_fleet_hull.xyz : ((u_studio_exhaust.w > 0.5) ? u_studio_ship.xyz : vec3(0.048, 0.056, 0.074));
                 vec3 sLoc = pH - ((siteKind < 0.5) ? vec3(-13.5, 1.35, -3.0) : ((siteKind < 1.5) ? vec3(-14.5, 1.35, -2.0) : vec3(-13.0, 1.35, -1.5)));
                 sLoc.xz = rot2(-0.55) * sLoc.xz;
+                float ramSeam = smoothstep(0.95, 0.995, max(abs(sin(sLoc.z * 3.4 + abs(sLoc.x) * 2.2)), abs(sin(sLoc.x * 4.2))));
+                float spS = D_GGX(ndh, 0.15) * V_SmithGGX_Hammon(ndv, ndl, 0.15) * ndl;
+                float padUplight = max(0.0, -nH.y) * exp(-max(0.0, pH.y) * 0.85);
+                vec3 hullMod = mix(hullRgb, hullRgb * 1.48 + vec3(0.035, 0.042, 0.055), ramSeam * 0.65);
+                col = hullMod * (skyAmb * 0.78 + vec3(1.22, 0.98, 0.88) * ndl * sh + fireCol * fireLit * 0.72) * ao
+                    + vec3(1.08, 1.04, 1.00) * spS * sh * 1.18 + reflEnv * fres * 0.78
+                    + mix(acc1, acc2, 0.5) * padUplight * 0.28;
                 float strobePulse = 0.55 + 0.45 * pow(max(0.0, sin(u_time * 3.8)), 4.0);
                 float portNav = exp(-dot(sLoc - vec3(-4.35, 0.34, -1.10), sLoc - vec3(-4.35, 0.34, -1.10)) * 22.0);
                 float stbdNav = exp(-dot(sLoc - vec3( 4.35, 0.34, -1.10), sLoc - vec3( 4.35, 0.34, -1.10)) * 22.0);
@@ -7137,11 +7307,13 @@ vec3 renderWalkableHangout(vec2 uv) {
                 if (hitMat < 50.5) {
                     vec3 sRgb = (u_studio_exhaust.w > 0.5) ? u_studio_suit.xyz : vec3(0.14, 0.17, 0.23);
                     float panelSeam = smoothstep(0.90, 0.99, abs(sin(pH.y * 24.0)));
-                    float upperAcc = smoothstep(1.28, 1.48, pH.y) * 0.18;
+                    float carbonWeave = 0.92 + 0.08 * sin((pH.x + pH.y) * 95.0) * cos((pH.z - pH.y) * 95.0);
+                    float upperAcc = smoothstep(1.28, 1.48, pH.y) * 0.20;
                     float collarTrim = smoothstep(0.032, 0.006, abs(pH.y - 1.455)) * 0.82;
-                    vec3 armorRgb = mix(sRgb * (1.0 - 0.32 * panelSeam), vec3(0.72, 0.76, 0.84), upperAcc);
-                    col = armorRgb * (skyAmb * 0.74 + vec3(1.18, 0.96, 0.84) * ndl * sh + fireCol * fireLit * 1.15) * ao
-                        + vec3(1.0, 0.96, 0.92) * spA * 0.95 + reflEnv * fres * 0.55 + acc1 * fres * 0.30
+                    vec3 armorRgb = mix(sRgb * carbonWeave * (1.0 - 0.32 * panelSeam), vec3(0.76, 0.80, 0.88), upperAcc);
+                    float rimWrap = pow(1.0 - ndv, 2.8);
+                    col = armorRgb * (skyAmb * 0.76 + vec3(1.22, 0.98, 0.86) * ndl * sh + fireCol * fireLit * 1.15) * ao
+                        + vec3(1.05, 1.00, 0.96) * spA * 1.05 + reflEnv * fres * 0.58 + acc1 * rimWrap * 0.36
                         + mix(acc1, acc2, 0.5) * collarTrim * 1.15;
                 } else if (hitMat < 51.5) {
                     float vCode = (u_studio_exhaust.w > 0.5) ? u_studio_suit.w : 0.0;
@@ -7160,13 +7332,15 @@ vec3 renderWalkableHangout(vec2 uv) {
                 float spk = (cIdx == 0) ? u_hng_comp_col[0].w : ((cIdx == 1) ? u_hng_comp_col[1].w : u_hng_comp_col[2].w);
                 float spC = D_GGX(ndh, 0.18) * V_SmithGGX_Hammon(ndv, ndl, 0.18) * ndl;
                 if (hitMat < 62.5) {
-                    // Tailored Obsidian-Titanium & Satin-Pearl Nuclide Studio EVA Flight Suit + Milled Armor Seams
+                    // Tailored Obsidian-Titanium & Satin-Pearl Nuclide Studio EVA Flight Suit + Woven Carbon Micro-Relief
                     float panelC = smoothstep(0.90, 0.99, abs(sin(pH.y * 24.0)));
+                    float weaveC = 0.92 + 0.08 * sin((pH.x + pH.y) * 95.0) * cos((pH.z - pH.y) * 95.0);
                     float upperTone = smoothstep(0.95, 1.35, pH.y);
-                    vec3 suitBase = mix(vec3(0.068, 0.082, 0.112), vec3(0.76, 0.80, 0.88), upperTone * 0.72) * (1.0 - 0.28 * panelC);
+                    vec3 suitBase = mix(vec3(0.068, 0.082, 0.112), vec3(0.78, 0.82, 0.90), upperTone * 0.74) * weaveC * (1.0 - 0.28 * panelC);
                     suitBase = mix(suitBase, acc * 0.55, 0.16);
-                    col = suitBase * (skyAmb * 0.72 + vec3(1.18, 0.96, 0.84) * ndl * sh + fireCol * fireLit * 1.15) * ao
-                        + vec3(1.0, 0.96, 0.92) * spC * 0.90 + reflEnv * fres * 0.35 + acc * fres * (0.40 + 0.95 * spk);
+                    float rimWrapC = pow(1.0 - ndv, 2.8);
+                    col = suitBase * (skyAmb * 0.74 + vec3(1.22, 0.98, 0.86) * ndl * sh + fireCol * fireLit * 1.15) * ao
+                        + vec3(1.04, 1.00, 0.96) * spC * 1.02 + reflEnv * fres * 0.40 + acc * rimWrapC * (0.42 + 0.95 * spk);
                 } else if (hitMat < 65.5) {
                     float ccCompV = D_GGX(ndh, 0.034) * V_SmithGGX_Hammon(ndv, ndl, 0.034) * ndl;
                     col = mix(acc * 0.22, reflEnv * 0.85 + acc * 0.55, clamp(0.32 + 0.68 * fres, 0.0, 0.95))
@@ -7282,6 +7456,19 @@ vec3 renderWalkableHangout(vec2 uv) {
                     float bars = 0.55 + 0.45 * abs(sin(aH * 12.0 - u_time * 9.0));
                     col += u_hng_comp_col[ci].rgb * ring * bars * spk * 1.65;
                 }
+            }
+        }
+    }
+    if (siteKind < 0.5) {
+        // Sky-Piercing Sapphire-Pink Optical Laser Beacon rising from the TRAPPIST-1 e Observatory Spire Crown!
+        vec2 dSpXZ = vec2(18.0, 26.0) - ro.xz;
+        float tSp = dot(dSpXZ, rd.xz) / max(dot(rd.xz, rd.xz), 1e-4);
+        if (tSp > 1.0 && tSp < hitT) {
+            vec3 pSp = ro + rd * tSp;
+            if (pSp.y > 41.5) {
+                float rSp = length(pSp.xz - vec2(18.0, 26.0));
+                float crownBeam = exp(-rSp * 3.8) * smoothstep(41.5, 45.0, pSp.y) * exp(-(pSp.y - 41.5) * 0.012);
+                col += mix(acc1, acc2, smoothstep(42.0, 120.0, pSp.y)) * crownBeam * 0.65;
             }
         }
     }
@@ -7508,9 +7695,11 @@ void main() {
     ) * vec3(0.68, 0.86, 1.18);
     vec3 hdr = sharp + bloom * u_bloom_str + max(anam - vec3(0.46), vec3(0.0)) * (u_bloom_str * 0.22);
 
-    // Stephen Hill ACES Filmic Tone Mapping + subtle lens vignette + physiological G-LOC greyout/redout!
+    // Stephen Hill ACES Filmic Tone Mapping + OLED-deep shadow toe anchor + subtle lens vignette!
     vec3 mapped = acesHill(hdr * 1.12);
-    mapped *= clamp(1.0 - r2 * 0.18, 0.78, 1.0);
+    float toeLum = dot(mapped, vec3(0.299, 0.587, 0.114));
+    float toeAnchor = 0.86 + 0.14 * smoothstep(0.0, 0.24, toeLum);
+    mapped *= toeAnchor * clamp(1.0 - r2 * 0.18, 0.78, 1.0);
     float greyout = clamp(u_physio_fx.x, 0.0, 0.95);
     float redout  = clamp(u_physio_fx.y, 0.0, 0.90);
     if (greyout > 0.01) {
@@ -9145,6 +9334,8 @@ class GemFlightSimulatorView:
         initial_hangout_site: str = "trappist_1e_promenade",
         initial_copilot: str = "antigravity",
         initial_hud_style: str = "obsidian",
+        initial_aircraft: str = "f35x",
+        initial_helmet_visor: bool = False,
         initial_f35_chase: bool = True,
         enable_comms_services: bool = True,
         enable_voice_tts: bool = True,
@@ -9226,6 +9417,8 @@ class GemFlightSimulatorView:
         self._comms_snap: dict[str, Any] = self._comms_hub.snapshot()
         self._copilot_dir = CoPilotDirector(start_id=initial_copilot)
         self._copilot_snap: dict[str, Any] = self._copilot_dir.evaluate(cam_mode=self._cam_mode)
+        self._fleet_dir = FighterFleetDirector(initial_aircraft=initial_aircraft, helmet_visor_on=bool(initial_helmet_visor))
+        self._fleet_snap: dict[str, Any] = self._fleet_dir.snapshot()
         self._hud_style: str = str(initial_hud_style or "obsidian").strip().lower()
         if self._hud_style not in ("obsidian", "f35", "cern"):
             self._hud_style = "obsidian"
@@ -9458,6 +9651,25 @@ class GemFlightSimulatorView:
         self._hmds_btn.set_tooltip_text("Cycle HUD theme: Obsidian Studio -> F-35 Emerald -> CERN CCC -> Off (Key: H)")
         self._hmds_btn.connect("clicked", lambda *_: self.cycle_hud_style())
         bar.pack_end(self._hmds_btn, False, False, 0)
+
+        self._helmet_btn = Gtk.Button(label="Helmet: ON" if self._fleet_dir.helmet_visor_on else "Helmet: OFF")
+        self._helmet_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._helmet_btn.set_can_focus(False)
+        self._helmet_btn.get_style_context().add_class("gem-flt-chip")
+        if self._fleet_dir.helmet_visor_on:
+            self._helmet_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._helmet_btn.set_tooltip_text("Toggle ZSh-10X / HMDS Panoramic AR Helmet Visor & Off-Boresight Lock Cue (Keys: J / F4 / /helmet)")
+        self._helmet_btn.connect("clicked", lambda *_: self.toggle_helmet_visor())
+        bar.pack_end(self._helmet_btn, False, False, 0)
+
+        self._fleet_btn = Gtk.Button(label=f"Jet: {self._fleet_snap['short_name']}")
+        self._fleet_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._fleet_btn.set_can_focus(False)
+        self._fleet_btn.get_style_context().add_class("gem-flt-chip")
+        self._fleet_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._fleet_btn.set_tooltip_text("Cycle Full Multi-Gen Fighter Fleet: F-15EX -> F-16V -> F/A-18E -> F-22A -> F-35X -> Su-57 -> F-47 NGAD -> MiG-41 PAK DP (Keys: F9/F10)")
+        self._fleet_btn.connect("clicked", lambda *_: self.cycle_aircraft(1))
+        bar.pack_end(self._fleet_btn, False, False, 2)
 
         self._studio_toggle_btn = Gtk.Button(label="GEM-N Studio")
         self._studio_toggle_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -10162,7 +10374,7 @@ class GemFlightSimulatorView:
             self._invalidate_hud(full=True)
             return tp
         self._f35_chase_view = not self._f35_chase_view
-        self._chase_btn.set_label("View: 3D F-35X" if self._f35_chase_view else "View: Visor")
+        self._chase_btn.set_label(f"View: 3D {self._fleet_snap.get('short_name', 'F-35X')}" if self._f35_chase_view else "View: Visor")
         ctx = self._chase_btn.get_style_context()
         if self._f35_chase_view:
             ctx.add_class("gem-flt-chip-active")
@@ -10171,6 +10383,56 @@ class GemFlightSimulatorView:
         self._gl_area.queue_render()
         self._invalidate_hud(full=True)
         return self._f35_chase_view
+
+    def select_aircraft(self, aircraft_id: str, *, auto_helmet: bool = True) -> dict[str, Any]:
+        """Switch live 3D airframe, propulsion physics, radar & helmet across Gen 4 F-15EX -> Gen 6+ MiG-41 PAK DP."""
+        self._fleet_snap = self._fleet_dir.select(aircraft_id, auto_helmet=auto_helmet)
+        sn = str(self._fleet_snap["short_name"])
+        self._fleet_btn.set_label(f"Jet: {sn}")
+        self._helmet_btn.set_label("Helmet: ON" if self._fleet_dir.helmet_visor_on else "Helmet: OFF")
+        hctx = self._helmet_btn.get_style_context()
+        if self._fleet_dir.helmet_visor_on:
+            hctx.add_class("gem-flt-chip-active")
+        else:
+            hctx.remove_class("gem-flt-chip-active")
+        if self._cam_mode != HANGOUT_MODE_CODE:
+            self._chase_btn.set_label(f"View: 3D {sn}" if self._f35_chase_view else "View: Visor")
+        self._comms_hub.post_system_notice(
+            f"Fleet Active: {self._fleet_snap['name']} ({self._fleet_snap['generation']}) · Max M{self._fleet_snap['max_mach']:.2f} · {self._fleet_snap['helmet']} · {self._fleet_snap['radar']}."
+        )
+        self._audio.synth.trigger_event("time_jump")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._fleet_snap
+
+    def cycle_aircraft(self, delta: int = 1) -> dict[str, Any]:
+        self._fleet_snap = self._fleet_dir.cycle(delta)
+        return self.select_aircraft(self._fleet_dir.aircraft_id, auto_helmet=(self._fleet_dir.aircraft_id == "mig41"))
+
+    def toggle_helmet_visor(self, active: bool | None = None) -> bool:
+        on = self._fleet_dir.toggle_helmet_visor(active)
+        self._fleet_snap = self._fleet_dir.snapshot()
+        self._helmet_btn.set_label("Helmet: ON" if on else "Helmet: OFF")
+        hctx = self._helmet_btn.get_style_context()
+        if on:
+            hctx.add_class("gem-flt-chip-active")
+        else:
+            hctx.remove_class("gem-flt-chip-active")
+        self._comms_hub.post_system_notice(
+            f"{self._fleet_snap['helmet']} AR Visor {'ENGAGED' if on else 'STOWED'}."
+        )
+        self._invalidate_hud(full=True)
+        return on
+
+    def toggle_plasma_stealth(self, active: bool | None = None) -> bool:
+        on = self._fleet_dir.toggle_plasma_stealth(active)
+        self._fleet_snap = self._fleet_dir.snapshot()
+        self._comms_hub.post_system_notice(
+            f"Active Plasma-Stealth Ion-Sheath {'ENGAGED' if on else 'OFF'} (RCS {self._fleet_snap['rcs_dbsm']:+.1f} dBsm)."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return on
 
     def toggle_flight_path(self) -> bool:
         self._show_flight_path = not self._show_flight_path
@@ -11141,6 +11403,16 @@ class GemFlightSimulatorView:
                 self._comms_hub.post_system_notice(
                     "Squad Gather active: all 3 companions walking into hangout arc beside you on ALL SQUAD."
                 )
+            elif act == "fleet_select":
+                self.select_aircraft(str(cmd.get("aircraft") or "mig41"))
+            elif act == "fleet_cycle":
+                self.cycle_aircraft(1)
+            elif act == "helmet_toggle":
+                v_arg = str(cmd.get("value") or "").strip().lower()
+                self.toggle_helmet_visor(True if v_arg in ("on", "1", "true") else (False if v_arg in ("off", "0", "false") else None))
+            elif act == "plasma_toggle":
+                v_arg = str(cmd.get("value") or "").strip().lower()
+                self.toggle_plasma_stealth(True if v_arg in ("on", "1", "true") else (False if v_arg in ("off", "0", "false") else None))
             elif act == "studio_toggle":
                 self.toggle_gemn_studio()
             elif act == "studio_prompt":
@@ -11556,6 +11828,10 @@ class GemFlightSimulatorView:
                 self._invalidate_hud(full=True)
             elif act == "photo_snap":
                 self.capture_photo_mode(hide_hud=False)
+            elif act == "cycle_aircraft":
+                self.cycle_aircraft(1)
+            elif act == "toggle_helmet_visor":
+                self.toggle_helmet_visor()
             return False
 
         self._GLib.idle_add(_apply)
@@ -12211,6 +12487,15 @@ class GemFlightSimulatorView:
             self._c_state.g_load = 0.0
             self._c_state.tick_count += 1
 
+        # Step active Multi-Generation Fighter Fleet telemetry (Mach 4.5 ramjet/pulse-detonation, T_skin, Zaslon-X radar)
+        self._fleet_snap = self._fleet_dir.step(
+            dt,
+            throttle=float(self._c_state.throttle),
+            base_mach=float(self._c_state.mach),
+            alt_km=float(self._c_state.pos_y),
+            cam_mode=self._cam_mode,
+        )
+
         # Push real-time flight + Mars + Solar + VTG v5.0 Black Hole / STOVL / 4D Universe telemetry into PipeWire audio synth
         vtg_svcs = vtg_snap.get("services") or {}
         vtg_gpuc = vtg_snap.get("gpu_clocks") or {}
@@ -12399,6 +12684,15 @@ class GemFlightSimulatorView:
             return True
         if kv == Gdk.KEY_F8:
             self.toggle_hangout_gather()
+            return True
+        if kv == Gdk.KEY_F9:
+            self.cycle_aircraft(-1)
+            return True
+        if kv == Gdk.KEY_F10:
+            self.cycle_aircraft(1)
+            return True
+        if kv in (Gdk.KEY_F4, Gdk.KEY_j, Gdk.KEY_J):
+            self.toggle_helmet_visor()
             return True
         if kv == Gdk.KEY_F12:
             shift_held = bool(int(getattr(ev, "state", 0)) & int(Gdk.ModifierType.SHIFT_MASK))
@@ -12783,6 +13077,10 @@ class GemFlightSimulatorView:
                 "u_stn_view",
                 "u_studio_ship",
                 "u_studio_exhaust",
+                "u_fleet_geom",
+                "u_fleet_spec",
+                "u_fleet_hull",
+                "u_fleet_exh",
             ):
                 self._gl_u_main[uname] = int(GL.glGetUniformLocation(self._gl_prog_main, uname))
             for hname in (
@@ -12808,6 +13106,10 @@ class GemFlightSimulatorView:
                 "u_studio_prop_count",
                 "u_studio_props",
                 "u_studio_prop_meta",
+                "u_fleet_geom",
+                "u_fleet_spec",
+                "u_fleet_hull",
+                "u_fleet_exh",
             ):
                 self._gl_u_hangout[hname] = int(GL.glGetUniformLocation(self._gl_prog_hangout, hname))
             for pname in ("u_tex", "u_bloom_tex", "u_texel", "u_uv_scale", "u_uv_max", "u_bloom_str", "u_frame_seq", "u_physio_fx"):
@@ -13041,6 +13343,15 @@ class GemFlightSimulatorView:
             GL.glUniform4f(u["u_studio_ship"], *st_pkt["ship"])
         if u.get("u_studio_exhaust", -1) >= 0:
             GL.glUniform4f(u["u_studio_exhaust"], *st_pkt["exhaust"])
+        fpkt = self._fleet_dir.build_gpu_uniforms()
+        if u.get("u_fleet_geom", -1) >= 0:
+            GL.glUniform4f(u["u_fleet_geom"], *fpkt["geom"])
+        if u.get("u_fleet_spec", -1) >= 0:
+            GL.glUniform4f(u["u_fleet_spec"], *fpkt["spec"])
+        if u.get("u_fleet_hull", -1) >= 0:
+            GL.glUniform4f(u["u_fleet_hull"], *fpkt["hull"])
+        if u.get("u_fleet_exh", -1) >= 0:
+            GL.glUniform4f(u["u_fleet_exh"], *fpkt["exhaust"])
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
 
     def _on_gl_render(self, area: Any, _ctx: Any) -> bool:
@@ -13171,6 +13482,15 @@ class GemFlightSimulatorView:
                 GL.glUniform4fv(uh["u_studio_props"], MAX_STUDIO_PROPS, st_pkt["prop_pos"])
             if uh.get("u_studio_prop_meta", -1) >= 0:
                 GL.glUniform4fv(uh["u_studio_prop_meta"], MAX_STUDIO_PROPS, st_pkt["prop_meta"])
+            fpkt_h = self._fleet_dir.build_gpu_uniforms()
+            if uh.get("u_fleet_geom", -1) >= 0:
+                GL.glUniform4f(uh["u_fleet_geom"], *fpkt_h["geom"])
+            if uh.get("u_fleet_spec", -1) >= 0:
+                GL.glUniform4f(uh["u_fleet_spec"], *fpkt_h["spec"])
+            if uh.get("u_fleet_hull", -1) >= 0:
+                GL.glUniform4f(uh["u_fleet_hull"], *fpkt_h["hull"])
+            if uh.get("u_fleet_exh", -1) >= 0:
+                GL.glUniform4f(uh["u_fleet_exh"], *fpkt_h["exhaust"])
             GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
         else:
             self._render_planetary_pass(GL, draw_w, draw_h, qcfg)
@@ -13309,6 +13629,7 @@ class GemFlightSimulatorView:
                 hangout_tags=self._hangout_sim.project_hangout_tags(w, h, speaking_companion=str(cms_now.get("speaking_companion") or "")) if self._cam_mode == HANGOUT_MODE_CODE else None,
                 comms_info=cms_now,
                 copilot_info=self._copilot_snap,
+                fleet_info=self._fleet_snap,
                 solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
                 solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
                 flight_path_info=self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
@@ -13419,6 +13740,7 @@ class GemFlightSimulatorView:
                 hangout_tags=self._hangout_sim.project_hangout_tags(w, h, speaking_companion=str(cms_now.get("speaking_companion") or "")) if self._cam_mode == HANGOUT_MODE_CODE else None,
                 comms_info=cms_now,
                 copilot_info=self._copilot_snap,
+                fleet_info=self._fleet_snap,
                 solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
                 solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
                 flight_path_info=self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
@@ -13504,6 +13826,8 @@ def launch_gem_flight_simulator(
     hangout_site: str = "trappist_1e_promenade",
     copilot: str = "antigravity",
     hud_style: str = "obsidian",
+    aircraft: str = "f35x",
+    helmet_visor: bool = False,
     f35_chase: bool = True,
     cinematic_tour: bool = False,
     companion_follow: bool = False,
@@ -13532,7 +13856,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v5.9 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v6.1 (Gen 4 F-15EX to Gen 6+ MiG-41 PAK DP Fleet · ZSh-10X AR Helmet · Obsidian Optical Studio · Walk & Hangout)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
@@ -13550,6 +13874,8 @@ def launch_gem_flight_simulator(
         initial_hangout_site=hangout_site,
         initial_copilot=copilot,
         initial_hud_style=hud_style,
+        initial_aircraft=aircraft,
+        initial_helmet_visor=helmet_visor,
         initial_f35_chase=f35_chase,
         enable_comms_services=not bool(screenshot_out),
         enable_voice_tts=bool(enable_voice_tts and not screenshot_out),

@@ -2361,8 +2361,512 @@ class WalkableHangoutSimulator:
         }
 
 
+# ============================================================================
+# 8. Multi-Generation Fighter Fleet (Gen 4 F-15EX -> Gen 6+ MiG-41 PAK DP)
+# ============================================================================
+FIGHTER_FLEET_ORDER: tuple[str, ...] = (
+    "f15ex",
+    "f16v",
+    "fa18e",
+    "f22a",
+    "f35x",
+    "su57",
+    "ngad_f47",
+    "mig41",
+)
+
+# Each fighter defines authentic aerospace envelope, avionics, helmet, and parametric 3D GPU SDF geometry:
+#   geom_vec = (hull_len_scale, wing_sweep_norm, tail_mode, engine_style)
+#     tail_mode:    0.0=single vertical fin (F-16V), 1.0=vertical twin fins (F-15EX),
+#                   2.0=canted twin stealth fins (F/A-18E/F-22A/F-35X/Su-57/MiG-41), 3.0=tailless Gen-6 (F-47 NGAD)
+#     engine_style: 1.0=single round (F-16V/F-35X), 2.0=twin round (F-15EX/F/A-18E/Su-57),
+#                   2.5=twin 2D-TVC stealth rect (F-22A), 3.0=twin wide shrouded ramjet (MiG-41),
+#                   3.5=recessed adaptive stealth slit (F-47 NGAD)
+FIGHTER_FLEET_CATALOG: dict[str, dict[str, Any]] = {
+    "f15ex": {
+        "id": "f15ex",
+        "index": 0,
+        "name": "F-15EX Eagle II",
+        "short_name": "F-15EX",
+        "generation": "Gen 4++",
+        "origin": "USA",
+        "role": "Heavy Air Superiority & Missile Truck",
+        "max_mach": 2.50,
+        "ceiling_km": 19.8,
+        "max_g": 9.0,
+        "tw_ratio": 1.18,
+        "engines": "2x F110-GE-129 Afterburning Turbofans",
+        "radar": "AN/APG-82(V)1 AESA",
+        "radar_range_km": 320.0,
+        "helmet": "JHMCS II Helmet-Mounted Cueing",
+        "helmet_code": "JHMCS-II",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 5.0,
+        "weapons": ("AIM-260 JATM", "AIM-120D AMRAAM", "AIM-9X Block II", "EPAWSS EW"),
+        "hull_rgb": [0.165, 0.185, 0.215],
+        "exhaust_rgb": [2.20, 1.08, 0.32],
+        "canopy_tint_code": 1,
+        "geom_vec": [1.14, 0.82, 1.0, 2.0],
+        "lerx_val": 0.25,
+    },
+    "f16v": {
+        "id": "f16v",
+        "index": 1,
+        "name": "F-16V Viper (Block 70)",
+        "short_name": "F-16V",
+        "generation": "Gen 4.5",
+        "origin": "USA",
+        "role": "High-Agility Multirole Fighter",
+        "max_mach": 2.05,
+        "ceiling_km": 15.2,
+        "max_g": 9.0,
+        "tw_ratio": 1.12,
+        "engines": "1x F110-GE-129 Turbofan",
+        "radar": "AN/APG-83 SABR AESA",
+        "radar_range_km": 220.0,
+        "helmet": "JHMCS Agile Visor System",
+        "helmet_code": "JHMCS",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 1.2,
+        "weapons": ("AIM-120D AMRAAM", "AIM-9X Sidewinder", "AGM-88G AARGM-ER"),
+        "hull_rgb": [0.185, 0.205, 0.232],
+        "exhaust_rgb": [2.15, 1.02, 0.28],
+        "canopy_tint_code": 0,
+        "geom_vec": [0.94, 0.78, 0.0, 1.0],
+        "lerx_val": 0.45,
+    },
+    "fa18e": {
+        "id": "fa18e",
+        "index": 2,
+        "name": "F/A-18E Super Hornet (Block III)",
+        "short_name": "F/A-18E",
+        "generation": "Gen 4.5",
+        "origin": "USA",
+        "role": "Carrier Strike & Fleet Defense",
+        "max_mach": 1.80,
+        "ceiling_km": 15.2,
+        "max_g": 7.5,
+        "tw_ratio": 0.96,
+        "engines": "2x F414-GE-400 Turbofans",
+        "radar": "AN/APG-79 AESA",
+        "radar_range_km": 240.0,
+        "helmet": "JHMCS Carrier Night-Vision",
+        "helmet_code": "JHMCS-NV",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 0.75,
+        "weapons": ("AIM-174B Long-Range", "AIM-120D", "AIM-9X", "LRASM"),
+        "hull_rgb": [0.175, 0.195, 0.220],
+        "exhaust_rgb": [2.10, 1.00, 0.30],
+        "canopy_tint_code": 1,
+        "geom_vec": [1.06, 0.62, 2.0, 2.0],
+        "lerx_val": 0.85,
+    },
+    "f22a": {
+        "id": "f22a",
+        "index": 3,
+        "name": "F-22A Raptor",
+        "short_name": "F-22A",
+        "generation": "Gen 5",
+        "origin": "USA",
+        "role": "Stealth Supercruise Air Dominance",
+        "max_mach": 2.25,
+        "ceiling_km": 19.8,
+        "max_g": 9.5,
+        "tw_ratio": 1.26,
+        "engines": "2x F119-PW-100 2D Thrust-Vectoring",
+        "radar": "AN/APG-77(V)1 LPI AESA",
+        "radar_range_km": 380.0,
+        "helmet": "Scorpion Color HMCS Visor",
+        "helmet_code": "SCORPION",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 0.0001,
+        "weapons": ("AIM-260 JATM", "AIM-120D Internal", "AIM-9X Side Bay"),
+        "hull_rgb": [0.105, 0.118, 0.142],
+        "exhaust_rgb": [0.68, 1.05, 2.45],
+        "canopy_tint_code": 0,
+        "geom_vec": [1.10, 1.02, 2.0, 2.5],
+        "lerx_val": 0.35,
+    },
+    "f35x": {
+        "id": "f35x",
+        "index": 4,
+        "name": "F-35X Void Lightning",
+        "short_name": "F-35X",
+        "generation": "Gen 5+",
+        "origin": "Nuclide / USA",
+        "role": "STOVL Orbital & 4D Spacetime Strike",
+        "max_mach": 2.80,
+        "ceiling_km": 65.0,
+        "max_g": 9.0,
+        "tw_ratio": 1.38,
+        "engines": "1x F135-X 90-deg STOVL Plasma Vector",
+        "radar": "AN/APG-85 + 360-deg DAS",
+        "radar_range_km": 420.0,
+        "helmet": "Gen-III HMDS See-Through Visor",
+        "helmet_code": "GEN-III HMDS",
+        "hud_profile": "western",
+        "stovl_capable": True,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 0.0005,
+        "weapons": ("AIM-260 JATM", "360 DAS Optical Cue", "STOVL Orbital Thruster"),
+        "hull_rgb": [0.068, 0.080, 0.098],
+        "exhaust_rgb": [0.28, 0.82, 2.85],
+        "canopy_tint_code": 0,
+        "geom_vec": [1.00, 0.96, 2.0, 1.0],
+        "lerx_val": 0.30,
+    },
+    "su57": {
+        "id": "su57",
+        "index": 5,
+        "name": "Su-57 Felon (PAK FA)",
+        "short_name": "Su-57",
+        "generation": "Gen 5",
+        "origin": "Russia",
+        "role": "Super-Maneuverable 3D-TVC Stealth Fighter",
+        "max_mach": 2.00,
+        "ceiling_km": 20.0,
+        "max_g": 10.5,
+        "tw_ratio": 1.36,
+        "engines": "2x AL-51F1 (Izdeliye 30) 3D TVC",
+        "radar": "N036 Byelka X/L-Band Multi-Array",
+        "radar_range_km": 400.0,
+        "helmet": "NSTsI-V / ZSh-10 Integrated HMSD",
+        "helmet_code": "ZSh-10 / NSTsI-V",
+        "hud_profile": "russian_pak_dp",
+        "stovl_capable": False,
+        "plasma_stealth_capable": False,
+        "rcs_m2": 0.01,
+        "weapons": ("R-37M 300km", "R-77M Active AESA", "R-74M2 90-deg Off-Bore"),
+        "hull_rgb": [0.115, 0.145, 0.175],
+        "exhaust_rgb": [0.55, 1.15, 2.55],
+        "canopy_tint_code": 2,
+        "geom_vec": [1.18, 1.10, 2.0, 2.0],
+        "lerx_val": 0.92,
+    },
+    "ngad_f47": {
+        "id": "ngad_f47",
+        "index": 6,
+        "name": "F-47 NGAD (Gen 6)",
+        "short_name": "F-47 NGAD",
+        "generation": "Gen 6",
+        "origin": "USA",
+        "role": "Tailless Adaptive-Cycle Air Dominance",
+        "max_mach": 3.20,
+        "ceiling_km": 28.0,
+        "max_g": 10.0,
+        "tw_ratio": 1.48,
+        "engines": "2x XA102 Adaptive-Cycle Stealth Nozzles",
+        "radar": "Next-Gen Multifunction RF + CCA Mesh",
+        "radar_range_km": 520.0,
+        "helmet": "NGAD Waveguide Panoramic AR-HMDS",
+        "helmet_code": "NGAD AR-HMDS",
+        "hud_profile": "western",
+        "stovl_capable": False,
+        "plasma_stealth_capable": True,
+        "rcs_m2": 0.00005,
+        "weapons": ("AIM-260X", "CCA Loyal Wingman Mesh", "Directed-Energy DEW"),
+        "hull_rgb": [0.052, 0.060, 0.076],
+        "exhaust_rgb": [0.34, 0.78, 2.95],
+        "canopy_tint_code": 1,
+        "geom_vec": [1.16, 1.24, 3.0, 3.5],
+        "lerx_val": 0.65,
+    },
+    "mig41": {
+        "id": "mig41",
+        "index": 7,
+        "name": "MiG-41 PAK DP",
+        "short_name": "MiG-41",
+        "generation": "Gen 6+",
+        "origin": "Mikoyan PAK DP",
+        "role": "Hypersonic Near-Space Interceptor",
+        "max_mach": 4.50,
+        "ceiling_km": 100.0,
+        "max_g": 11.0,
+        "tw_ratio": 1.65,
+        "engines": "2x Izdeliye-30 / Pulse-Detonation Turbo-Ramjet",
+        "radar": "Zaslon-X 600 km Phased Array + IRST-X",
+        "radar_range_km": 600.0,
+        "helmet": "ZSh-10X PAK-DP Panoramic AR Helmet",
+        "helmet_code": "ZSh-10X PAK-DP",
+        "hud_profile": "russian_pak_dp",
+        "stovl_capable": False,
+        "plasma_stealth_capable": True,
+        "rcs_m2": 0.0008,
+        "weapons": ("R-37M 400km", "MPKRDP Anti-Hypersonic", "ASAT-K Near-Space", "Laser Dazzler"),
+        "hull_rgb": [0.058, 0.068, 0.088],
+        "exhaust_rgb": [0.46, 0.76, 3.25],
+        "canopy_tint_code": 2,
+        "geom_vec": [1.46, 1.38, 2.0, 3.0],
+        "lerx_val": 1.00,
+    },
+}
+
+_FLEET_ALIASES: dict[str, str] = {
+    "f15": "f15ex",
+    "f-15": "f15ex",
+    "f-15ex": "f15ex",
+    "eagle": "f15ex",
+    "f16": "f16v",
+    "f-16": "f16v",
+    "f-16v": "f16v",
+    "viper": "f16v",
+    "f18": "fa18e",
+    "f/a-18": "fa18e",
+    "fa-18": "fa18e",
+    "hornet": "fa18e",
+    "superhornet": "fa18e",
+    "f22": "f22a",
+    "f-22": "f22a",
+    "raptor": "f22a",
+    "f35": "f35x",
+    "f-35": "f35x",
+    "f-35x": "f35x",
+    "lightning": "f35x",
+    "su-57": "su57",
+    "felon": "su57",
+    "pakfa": "su57",
+    "f47": "ngad_f47",
+    "f-47": "ngad_f47",
+    "ngad": "ngad_f47",
+    "gen6": "ngad_f47",
+    "mig-41": "mig41",
+    "mig_41": "mig41",
+    "pakdp": "mig41",
+    "pak-dp": "mig41",
+    "foxhound": "mig41",
+}
+
+
+class FighterFleetDirector:
+    """Manages the complete Gen 4 -> Gen 6+ fighter fleet (F-15EX through MiG-41 PAK DP).
+
+    Computes real-time hypersonic propulsion staging (Turbofan -> Ramjet -> Pulse-Detonation),
+    compressible stagnation skin temperature T_0 = T_inf * (1 + 0.2 * M^2), plasma-stealth
+    ion-sheath RCS reduction, Kármán near-space altitude envelope, Zaslon-X 600 km radar
+    intercept tracks, and ZSh-10X / HMDS helmet visor state.
+    """
+
+    def __init__(self, initial_aircraft: str = "f35x", *, helmet_visor_on: bool = False) -> None:
+        self.aircraft_id: str = self._resolve_id(initial_aircraft)
+        self.helmet_visor_on: bool = bool(helmet_visor_on or self.aircraft_id == "mig41")
+        self.plasma_stealth_on: bool = bool(FIGHTER_FLEET_CATALOG[self.aircraft_id]["plasma_stealth_capable"])
+        self.sim_time: float = 0.0
+        self.effective_mach: float = 1.15
+        self.skin_temp_k: float = 285.0
+        self.propulsion_stage: str = "TURBOFAN"
+        self.plasma_level: float = 0.0
+        self.active_rcs_m2: float = float(FIGHTER_FLEET_CATALOG[self.aircraft_id]["rcs_m2"])
+        self.rcs_dbsm: float = 10.0 * math.log10(max(1e-6, self.active_rcs_m2))
+        self.karman_frac: float = 0.02
+        self.radar_sweep_deg: float = 0.0
+        self.selected_weapon_idx: int = 0
+        self.radar_tracks: list[dict[str, Any]] = []
+        self.step(0.016, throttle=0.72, base_mach=1.15, alt_km=2.0)
+
+    @staticmethod
+    def _resolve_id(raw: str) -> str:
+        key = str(raw or "f35x").strip().lower().replace(" ", "")
+        if key in FIGHTER_FLEET_CATALOG:
+            return key
+        if key in _FLEET_ALIASES:
+            return _FLEET_ALIASES[key]
+        return "f35x"
+
+    def spec(self) -> dict[str, Any]:
+        return FIGHTER_FLEET_CATALOG[self.aircraft_id]
+
+    def select(self, aircraft_id: str, *, auto_helmet: bool = True) -> dict[str, Any]:
+        self.aircraft_id = self._resolve_id(aircraft_id)
+        sp = self.spec()
+        self.plasma_stealth_on = bool(sp["plasma_stealth_capable"])
+        self.selected_weapon_idx = 0
+        if auto_helmet and self.aircraft_id == "mig41":
+            self.helmet_visor_on = True
+        return self.snapshot()
+
+    def cycle(self, delta: int = 1) -> dict[str, Any]:
+        idx = FIGHTER_FLEET_ORDER.index(self.aircraft_id)
+        nxt = FIGHTER_FLEET_ORDER[(idx + int(delta)) % len(FIGHTER_FLEET_ORDER)]
+        return self.select(nxt, auto_helmet=(nxt == "mig41"))
+
+    def toggle_helmet_visor(self, active: bool | None = None) -> bool:
+        self.helmet_visor_on = (not self.helmet_visor_on) if active is None else bool(active)
+        return self.helmet_visor_on
+
+    def toggle_plasma_stealth(self, active: bool | None = None) -> bool:
+        if not self.spec()["plasma_stealth_capable"]:
+            self.plasma_stealth_on = False
+            return False
+        self.plasma_stealth_on = (not self.plasma_stealth_on) if active is None else bool(active)
+        return self.plasma_stealth_on
+
+    def step(
+        self,
+        dt: float,
+        *,
+        throttle: float = 0.65,
+        base_mach: float = 1.1,
+        alt_km: float = 2.0,
+        cam_mode: int = 0,
+    ) -> dict[str, Any]:
+        dt_c = max(0.001, min(0.2, float(dt)))
+        self.sim_time += dt_c
+        sp = self.spec()
+        max_m = float(sp["max_mach"])
+        thr = max(0.0, min(1.0, float(throttle)))
+
+        # Authentic Mach envelope scaling for each generation (MiG-41 rockets up to Mach 4.50!)
+        if self.aircraft_id == "mig41":
+            target_mach = min(max_m, max(0.85 + thr * (max_m - 0.85), min(base_mach, max_m)))
+            if cam_mode in (8, 9, 11, 12):
+                target_mach = max(target_mach, 4.42)
+        else:
+            target_mach = max(0.35, min(max_m, base_mach * (max_m / 2.2) * (0.55 + 0.55 * thr)))
+        self.effective_mach += (target_mach - self.effective_mach) * min(1.0, dt_c * 2.8)
+
+        # ISA Stratospheric ambient temperature T_inf(h) & compressible stagnation skin temp T_0 = T_inf * (1 + 0.175 * M^2)
+        h_km = max(0.0, float(alt_km))
+        if h_km <= 11.0:
+            t_amb = 288.15 - 6.5 * h_km
+        elif h_km <= 20.0:
+            t_amb = 216.65
+        elif h_km <= 47.0:
+            t_amb = 216.65 + (h_km - 20.0) * 1.9
+        else:
+            t_amb = max(186.0, 268.0 - (h_km - 47.0) * 2.2)
+        # Recovery factor r ~ 0.88 for turbulent supersonic boundary layer -> 0.176 * M^2
+        self.skin_temp_k = t_amb * (1.0 + 0.176 * self.effective_mach * self.effective_mach)
+
+        # Real propulsion staging
+        if self.aircraft_id == "mig41":
+            if self.effective_mach >= 3.55:
+                self.propulsion_stage = "PULSE-DETONATION HYPERSONIC"
+            elif self.effective_mach >= 2.15:
+                self.propulsion_stage = "DUAL RAMJET IGNITION"
+            else:
+                self.propulsion_stage = "IZDELIYE-30 TURBOFAN"
+        elif self.aircraft_id == "ngad_f47":
+            self.propulsion_stage = "ADAPTIVE HIGH-BYPASS" if thr < 0.5 else "XA102 SUPERCRUISE"
+        elif self.aircraft_id == "f35x":
+            self.propulsion_stage = "F135-X PLASMA VECTOR" if cam_mode in (8, 9, 10, 11, 12) else "F135-X AFTERBURNER"
+        elif self.effective_mach >= 1.50 and self.aircraft_id in ("f22a", "su57"):
+            self.propulsion_stage = "SUPERCRUISE (DRY)"
+        elif thr >= 0.78:
+            self.propulsion_stage = "FULL AFTERBURNER"
+        else:
+            self.propulsion_stage = "MILITARY POWER"
+
+        # Plasma-Stealth Ion-Sheath & Dynamic RCS
+        if self.plasma_stealth_on and sp["plasma_stealth_capable"]:
+            self.plasma_level = max(0.35, min(1.0, (self.effective_mach - 1.2) / 2.6))
+            self.active_rcs_m2 = float(sp["rcs_m2"])
+        else:
+            self.plasma_level = max(0.0, (self.effective_mach - 3.0) / 1.8) * 0.45
+            self.active_rcs_m2 = float(sp["rcs_m2"]) * (45.0 if sp["plasma_stealth_capable"] else 1.0)
+        self.rcs_dbsm = 10.0 * math.log10(max(1e-6, self.active_rcs_m2))
+        self.karman_frac = max(0.0, min(1.0, h_km / 100.0))
+
+        # Zaslon-X / AESA Phased-Array Radar Sweep & Intercept Tracks
+        self.radar_sweep_deg = (self.radar_sweep_deg + dt_c * 72.0) % 120.0 - 60.0
+        r_max = float(sp["radar_range_km"])
+        t = self.sim_time
+        self.radar_tracks = [
+            {
+                "id": "HGV-01",
+                "label": "HGV M8.2",
+                "az_deg": round(-18.0 + 14.0 * math.sin(t * 0.24), 1),
+                "range_km": round(r_max * (0.42 + 0.12 * math.cos(t * 0.17)), 1),
+                "alt_km": 48.5,
+                "vc_mach": 6.4,
+                "locked": True,
+                "weapon_rec": sp["weapons"][0],
+            },
+            {
+                "id": "LEO-42",
+                "label": "ORB-SAT",
+                "az_deg": round(26.0 + 12.0 * math.cos(t * 0.19), 1),
+                "range_km": round(r_max * (0.68 + 0.08 * math.sin(t * 0.13)), 1),
+                "alt_km": 94.0,
+                "vc_mach": 9.8,
+                "locked": False,
+                "weapon_rec": sp["weapons"][min(2, len(sp["weapons"]) - 1)],
+            },
+            {
+                "id": "STR-07",
+                "label": "STRATO-B",
+                "az_deg": round(-4.0 + 22.0 * math.sin(t * 0.15 + 1.4), 1),
+                "range_km": round(r_max * (0.29 + 0.09 * math.cos(t * 0.21)), 1),
+                "alt_km": 22.0,
+                "vc_mach": 3.1,
+                "locked": False,
+                "weapon_rec": sp["weapons"][min(1, len(sp["weapons"]) - 1)],
+            },
+        ]
+        return self.snapshot()
+
+    def build_gpu_uniforms(self) -> dict[str, tuple[float, float, float, float]]:
+        sp = self.spec()
+        gv = sp["geom_vec"]
+        hr = sp["hull_rgb"]
+        ex = sp["exhaust_rgb"]
+        return {
+            "geom": (float(gv[0]), float(gv[1]), float(gv[2]), float(gv[3])),
+            "spec": (float(sp["index"]), float(self.effective_mach), float(self.plasma_level), float(sp["lerx_val"])),
+            "hull": (float(hr[0]), float(hr[1]), float(hr[2]), float(sp["canopy_tint_code"])),
+            "exhaust": (float(ex[0]), float(ex[1]), float(ex[2]), 1.0 if self.aircraft_id != "f35x" else 0.0),
+        }
+
+    def snapshot(self) -> dict[str, Any]:
+        sp = self.spec()
+        return {
+            "id": self.aircraft_id,
+            "index": int(sp["index"]),
+            "total_fleet": len(FIGHTER_FLEET_ORDER),
+            "name": str(sp["name"]),
+            "short_name": str(sp["short_name"]),
+            "generation": str(sp["generation"]),
+            "origin": str(sp["origin"]),
+            "role": str(sp["role"]),
+            "max_mach": float(sp["max_mach"]),
+            "effective_mach": round(self.effective_mach, 2),
+            "ceiling_km": float(sp["ceiling_km"]),
+            "max_g": float(sp["max_g"]),
+            "tw_ratio": float(sp["tw_ratio"]),
+            "engines": str(sp["engines"]),
+            "propulsion_stage": self.propulsion_stage,
+            "skin_temp_k": round(self.skin_temp_k, 1),
+            "radar": str(sp["radar"]),
+            "radar_range_km": float(sp["radar_range_km"]),
+            "radar_sweep_deg": round(self.radar_sweep_deg, 1),
+            "radar_tracks": list(self.radar_tracks),
+            "helmet": str(sp["helmet"]),
+            "helmet_code": str(sp["helmet_code"]),
+            "helmet_visor_on": bool(self.helmet_visor_on),
+            "hud_profile": str(sp["hud_profile"]),
+            "stovl_capable": bool(sp["stovl_capable"]),
+            "plasma_stealth_capable": bool(sp["plasma_stealth_capable"]),
+            "plasma_stealth_on": bool(self.plasma_stealth_on),
+            "plasma_level": round(self.plasma_level, 3),
+            "active_rcs_m2": round(self.active_rcs_m2, 6),
+            "rcs_dbsm": round(self.rcs_dbsm, 1),
+            "karman_frac": round(self.karman_frac, 3),
+            "weapons": list(sp["weapons"]),
+            "selected_weapon": str(sp["weapons"][self.selected_weapon_idx % len(sp["weapons"])]),
+            "is_mig41": self.aircraft_id == "mig41",
+            "fleet_order": list(FIGHTER_FLEET_ORDER),
+        }
+
+
 def build_vtg5_diagnostic_report() -> dict[str, Any]:
-    """Build a SHA-384 sealed diagnostic report proving all VTG v5.1 subsystems."""
+    """Build a SHA-384 sealed diagnostic report proving all VTG v6.1 subsystems & full fighter fleet."""
     arc = load_universe_blackholes_archive()
     bh = BlackHoleSimulator("sgr_a")
     m87 = BlackHoleSimulator("m87_star")
@@ -2372,6 +2876,8 @@ def build_vtg5_diagnostic_report() -> dict[str, Any]:
     stn = SpaceStationSimulator("earth_leo")
     hng = WalkableHangoutSimulator("trappist_1e_promenade")
     cop = CoPilotDirector("antigravity")
+    fleet = FighterFleetDirector("mig41", helmet_visor_on=True)
+    fleet.step(0.5, throttle=1.0, base_mach=4.35, alt_km=42.0)
     st = SpacetimeNavigator()
     st.step(1.0, speed_km_s=0.866 * C_LIGHT_KM_S, r_over_rs=5.0)
     turb = SpaceTurbulenceGForceModel()
@@ -2405,6 +2911,11 @@ def build_vtg5_diagnostic_report() -> dict[str, Any]:
         "space_station": stn.snapshot(),
         "hangout_walk": hng.snapshot(),
         "copilot": cop.evaluate(cam_mode=13, hangout_info=hng.snapshot()),
+        "fighter_fleet": {
+            "count": len(FIGHTER_FLEET_ORDER),
+            "order": list(FIGHTER_FLEET_ORDER),
+            "mig41_sample": fleet.snapshot(),
+        },
         "earth_mars_hohmann": hoh,
         "landing_worlds": len(LANDING_BODY_ORDER),
         "universe_landmarks": uni.snapshot()["total_landmarks"],

@@ -5010,6 +5010,13 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["obsidian", "f35", "cern"],
         help="Initial HUD style: obsidian (Nuclide Optical Studio), f35 (Gen-III HMDS Emerald), or cern (CCC Glass Cockpit).",
     )
+    st_flt.add_argument(
+        "--aircraft",
+        default="f35x",
+        choices=["f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41"],
+        help="Active multi-generation fighter airframe (Gen 4 F-15EX through Gen 6+ MiG-41 PAK DP).",
+    )
+    st_flt.add_argument("--helmet-visor", action="store_true", help="Enable ZSh-10X / HMDS panoramic AR helmet visor overlay on launch.")
     st_flt.add_argument("--no-chase", action="store_true", help="Start in Inside-Canopy HMDS Visor view instead of 3D F-35X Chase view.")
     st_flt.add_argument("--tour", action="store_true", help="Start Walk & Hangout in smooth auto-yielding Cinematic Showcase Tour camera (F6 / /tour).")
     st_flt.add_argument("--follow", action="store_true", help="Enable Antigravity wingman Follow-Me AI walking beside you on the promenade (F7 / /follow).")
@@ -10281,6 +10288,8 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         hangout_site=str(getattr(args, "hangout_site", "trappist_1e_promenade") or "trappist_1e_promenade"),
         copilot=str(getattr(args, "copilot", "antigravity") or "antigravity"),
         hud_style=str(getattr(args, "hud", "obsidian") or "obsidian"),
+        aircraft=str(getattr(args, "aircraft", "f35x") or "f35x"),
+        helmet_visor=bool(getattr(args, "helmet_visor", False)),
         f35_chase=not bool(getattr(args, "no_chase", False)),
         cinematic_tour=bool(getattr(args, "tour", False)),
         companion_follow=bool(getattr(args, "follow", False)),

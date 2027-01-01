@@ -50,6 +50,7 @@ def draw_f35_hmds_hud(
     hangout_tags: list[Mapping[str, Any]] | None = None,
     comms_info: Mapping[str, Any] | None = None,
     copilot_info: Mapping[str, Any] | None = None,
+    fleet_info: Mapping[str, Any] | None = None,
     solar_info: Mapping[str, Any] | None = None,
     solar_markers: Mapping[str, Any] | None = None,
     flight_path_info: Mapping[str, Any] | None = None,
@@ -112,9 +113,24 @@ def draw_f35_hmds_hud(
     hng = dict(hangout_info or {})
     cm = dict(comms_info or {})
     cop = dict(copilot_info or {})
+    flt = dict(fleet_info or {})
     so = dict(solar_info or {})
     fp = dict(flight_path_info or {})
     sm = dict(solar_markers or {})
+
+    is_mig41 = bool(flt.get("is_mig41", False))
+    is_russian_hud = str(flt.get("hud_profile") or "western") == "russian_pak_dp"
+    helmet_visor_on = bool(flt.get("helmet_visor_on", False))
+    ac_short = str(flt.get("short_name") or "F-35X")
+    ac_name = str(flt.get("name") or "F-35X Void Lightning")
+    ac_gen = str(flt.get("generation") or "Gen 5+")
+    ac_helmet = str(flt.get("helmet_code") or "GEN-III HMDS")
+
+    # Russian PAK-DP / MiG-41 signature HUD accent override (emerald-cyan-amber hypersonic interceptor optics)
+    if is_russian_hud and is_obsidian:
+        HMDS = (0.196, 0.965, 0.620) if is_mig41 else (0.280, 0.945, 0.680)
+        CYAN = (0.220, 0.851, 1.000)
+        AMBER = (1.000, 0.682, 0.180)
 
     cx = w * 0.5
     cy = h * 0.5
@@ -358,6 +374,8 @@ def draw_f35_hmds_hud(
             if sx < 44.0 or sx > w - 44.0 or sy < 62.0 or sy > h - 86.0:
                 continue
             lbl = str(tg.get("label") or "")
+            if lbl == "F-35X VOID LIGHTNING" and flt:
+                lbl = ac_name.upper()
             sub = str(tg.get("sublabel") or "")
             pill_w = max(118.0, max(len(lbl), len(sub)) * 6.5 + 28.0)
             tag_items.append({
@@ -388,6 +406,8 @@ def draw_f35_hmds_hud(
             acc = tg.get("accent_rgb") or [0.376, 0.647, 0.980]
             tcol = (float(acc[0]), float(acc[1]), float(acc[2]))
             lbl = str(tg.get("label") or "")
+            if lbl == "F-35X VOID LIGHTNING" and flt:
+                lbl = ac_name.upper()
             sub = str(tg.get("sublabel") or "")
             is_spk = bool(tg.get("speaking"))
             px = sx - pill_w * 0.5
@@ -440,10 +460,10 @@ def draw_f35_hmds_hud(
         _txt(bx_r + 113.0, by_r + 20.0, "|", 9.2, TRIAD_BLUE, 0.98, bold=True)
         _txt(bx_r + 119.0, by_r + 20.0, "|", 9.2, TRIAD_WHITE, 0.98, bold=True)
         _txt(bx_r + 125.0, by_r + 20.0, "|", 9.2, TRIAD_PINK, 0.98, bold=True)
-        _txt(bx_r + cw - 12.0, by_r + 20.0, "VTG v5.9", 8.2, HMDS_D, 0.92, bold=True, align="right")
+        _txt(bx_r + cw - 12.0, by_r + 20.0, "VTG v6.1", 8.2, HMDS_D, 0.92, bold=True, align="right")
         _txt(bx_r + 12.0, by_r + 38.0, f"HDR32F {fbo_w}x{fbo_h}  ·  {fps:04.1f} FPS ({ms:04.1f}ms)", 8.3, CYAN, 0.96, bold=True)
-        _txt(bx_r + 12.0, by_r + 54.0, "WASD Walk · Space Jump · Tab GEM-N Studio", 7.6, HMDS_D, 0.92)
-        _txt(bx_r + 12.0, by_r + 68.0, "Enter Chat · Y Voice · F Board F-35X", 7.6, FROST, 0.94, bold=True)
+        _txt(bx_r + 12.0, by_r + 54.0, f"FLEET: {ac_short} ({ac_gen}) · F9/F10 Jet · Tab Studio", 7.6, HMDS_D, 0.92)
+        _txt(bx_r + 12.0, by_r + 68.0, f"Enter Chat · Y Voice · F Board {ac_short}", 7.6, FROST, 0.94, bold=True)
 
         cr.restore()
         return
@@ -581,6 +601,107 @@ def draw_f35_hmds_hud(
                 _txt(lx, ly + 3.0, lbl, 8.6 if sel else 7.8, col_u, 0.96 if sel else 0.72, bold=sel)
 
     # ------------------------------------------------------------------
+    # 0. Panoramic Next-Gen AR Helmet Visor Frame (ZSh-10X PAK-DP / HMDS / Scorpion)
+    # ------------------------------------------------------------------
+    if cam_mode != 13 and (helmet_visor_on or not f35_chase_view):
+        # Sculpted obsidian-titanium visor brow & lower cheek seal with anti-radiation optical edge sheen
+        brow_h = max(24.0, h * 0.044)
+        cheek_w = max(26.0, w * 0.032)
+        cr.save()
+        # Top helmet brow silhouette
+        cr.move_to(0.0, 0.0)
+        cr.line_to(w, 0.0)
+        cr.line_to(w, brow_h * 1.45)
+        cr.curve_to(w * 0.72, brow_h * 0.42, w * 0.28, brow_h * 0.42, 0.0, brow_h * 1.45)
+        cr.close_path()
+        grad_brow = cairo.LinearGradient(0.0, 0.0, 0.0, brow_h * 1.6)
+        grad_brow.add_color_stop_rgba(0.0, 0.015, 0.020, 0.030, 0.94)
+        grad_brow.add_color_stop_rgba(1.0, 0.025, 0.034, 0.052, 0.72)
+        cr.set_source(grad_brow)
+        cr.fill()
+        # Luminous optical visor edge seal along the brow
+        cr.move_to(0.0, brow_h * 1.45)
+        cr.curve_to(w * 0.28, brow_h * 0.42, w * 0.72, brow_h * 0.42, w, brow_h * 1.45)
+        visor_rim = (0.196, 0.965, 0.620) if is_russian_hud else CYAN
+        cr.set_source_rgba(visor_rim[0], visor_rim[1], visor_rim[2], 0.42)
+        cr.set_line_width(1.6)
+        cr.stroke()
+
+        # Lateral helmet temple cheek seals (subtle curved peripheral armor)
+        for side_s in (-1.0, 1.0):
+            ex = 0.0 if side_s < 0 else float(w)
+            in_x = cheek_w if side_s < 0 else (w - cheek_w)
+            cr.move_to(ex, brow_h * 1.3)
+            cr.curve_to(in_x, h * 0.34, in_x, h * 0.66, ex, h - 18.0)
+            cr.line_to(ex, h)
+            cr.line_to(ex, brow_h * 1.3)
+            cr.close_path()
+            cr.set_source_rgba(0.014, 0.018, 0.028, 0.78)
+            cr.fill()
+            # Inner optical collimation arc (dual-eye AR waveguide cue)
+            arc_x = (w * 0.145) if side_s < 0 else (w * 0.855)
+            arc_r = min(w, h) * 0.38
+            cr.new_sub_path()
+            if side_s < 0:
+                cr.arc(arc_x + arc_r * 0.72, cy, arc_r, math.pi * 0.78, math.pi * 1.22)
+            else:
+                cr.arc(arc_x - arc_r * 0.72, cy, arc_r, -math.pi * 0.22, math.pi * 0.22)
+            cr.set_source_rgba(visor_rim[0], visor_rim[1], visor_rim[2], 0.22)
+            cr.set_line_width(1.2)
+            cr.stroke()
+
+        # Subtle ZSh-10X / HMDS corner calibration cross-marks & off-boresight helmet lock cue
+        for cx_m, cy_m in ((w * 0.10, h * 0.16), (w * 0.90, h * 0.16), (w * 0.10, h * 0.78), (w * 0.90, h * 0.78)):
+            cr.set_source_rgba(visor_rim[0], visor_rim[1], visor_rim[2], 0.35)
+            cr.set_line_width(1.0)
+            cr.move_to(cx_m - 7.0, cy_m)
+            cr.line_to(cx_m + 7.0, cy_m)
+            cr.move_to(cx_m, cy_m - 7.0)
+            cr.line_to(cx_m, cy_m + 7.0)
+            cr.stroke()
+
+        # Top-right compact Helmet AR Status Badge
+        hv_w = 248.0
+        hv_x = w - hv_w - 18.0
+        hv_y = 14.0
+        _draw_obsidian_panel(hv_x, hv_y, hv_w, 46.0, r=10.0, alpha=0.80, triad_top=not is_russian_hud, accent_border=visor_rim, border_alpha=0.55)
+        h_title = f"ЗШ-10Х · {ac_helmet}" if is_mig41 else f"{ac_helmet} · {ac_gen}"
+        _txt(hv_x + 12.0, hv_y + 18.0, h_title, 9.0, visor_rim, 0.98, bold=True)
+        skin_k = float(flt.get("skin_temp_k", 285.0))
+        rcs_db = float(flt.get("rcs_dbsm", -20.0))
+        p_tag = "PLASMA STEALTH ON" if flt.get("plasma_stealth_on") else f"MAX M{float(flt.get('max_mach', 2.8)):.1f}"
+        _txt(hv_x + 12.0, hv_y + 35.0, f"T_SKIN {skin_k:04.0f}K · RCS {rcs_db:+.1f}dB · {p_tag}", 7.9, AMBER if skin_k > 750.0 else FROST, 0.92, bold=True)
+
+        # Shchel-Next / HMDS 90-deg Off-Boresight Helmet Target Lock Box (projects primary Zaslon-X / AESA track!)
+        r_tracks = list(flt.get("radar_tracks") or [])
+        if r_tracks:
+            t0 = r_tracks[0]
+            taz = float(t0.get("az_deg", -14.0))
+            tx_p = max(160.0, min(w - 160.0, cx + taz * (w * 0.0085)))
+            ty_p = max(130.0, min(h - 210.0, cy - h * 0.14 + math.sin(taz * 0.15) * 18.0))
+            tcol = AMBER if is_mig41 else ROSE
+            # Segmented corner target lock brackets
+            br = 15.0
+            for dx_b in (-1.0, 1.0):
+                for dy_b in (-1.0, 1.0):
+                    cr.move_to(tx_p + dx_b * br, ty_p + dy_b * (br - 6.0))
+                    cr.line_to(tx_p + dx_b * br, ty_p + dy_b * br)
+                    cr.line_to(tx_p + dx_b * (br - 6.0), ty_p + dy_b * br)
+            _stroke_glow(tcol, lw=1.5, alpha=0.92)
+            # Dashed helmet sight cue line from boresight to target
+            cr.set_dash([4.0, 4.0])
+            cr.move_to(cx + (tx_p - cx) * 0.18, cy + (ty_p - cy) * 0.18)
+            cr.line_to(tx_p - (tx_p - cx) * 0.12, ty_p - (ty_p - cy) * 0.12)
+            cr.set_source_rgba(tcol[0], tcol[1], tcol[2], 0.45)
+            cr.set_line_width(1.0)
+            cr.stroke()
+            cr.set_dash([])
+            lock_lbl = f"ЗАХВАТ {t0.get('id', 'HGV-01')} · {float(t0.get('range_km', 220.0)):.0f}km · {t0.get('weapon_rec', 'R-37M')}" if is_mig41 else f"LOCK {t0.get('id', 'HGV-01')} · {float(t0.get('range_km', 180.0)):.0f}km"
+            _txt(tx_p + 20.0, ty_p - 4.0, lock_lbl, 8.2, tcol, 0.96, bold=True)
+            _txt(tx_p + 20.0, ty_p + 9.0, f"ALT {float(t0.get('alt_km', 48.0)):.0f}km · Vc M{float(t0.get('vc_mach', 6.4)):.1f}", 7.6, FROST, 0.88)
+        cr.restore()
+
+    # ------------------------------------------------------------------
     # 3. Top Heading Tape + 4D Spacetime Dual-Clock Ribbon (Obsidian Optical Studio)
     # ------------------------------------------------------------------
     tape_w = min(460.0, w * 0.36)
@@ -629,15 +750,21 @@ def draw_f35_hmds_hud(
     age_gyr = float(st.get("cosmic_age_gyr", 13.8035))
     z_cos = float(st.get("redshift_z", 0.0))
     causal = str(st.get("causal_class") or "TIMELIKE")
-    view_tag = "3D CHASE" if f35_chase_view else "VISOR"
+    view_tag = "ZSh-10X AR" if (is_mig41 and (helmet_visor_on or not f35_chase_view)) else ("3D CHASE" if f35_chase_view else "VISOR")
     if earth_t >= 3600.0:
         t_earth_s = f"{earth_t / 3600.0:.1f}hr"
     else:
         t_earth_s = f"{earth_t:06.1f}s"
-    st_line = (
-        f"F-35X [{view_tag}]  ·  \u03c4 {ship_tau:06.1f}s   t {t_earth_s}   "
-        f"d\u03c4/dt {dil:.4f}  ·  EPOCH {age_gyr:.3f} Gyr (z={z_cos:+.2f})  ·  ds\u00b2 {causal}"
-    )
+    if is_mig41:
+        st_line = (
+            f"МиГ-41 ПАК ДП · {ac_gen} [{view_tag}]  ·  M {float(flt.get('effective_mach', 4.3)):.2f}  ·  "
+            f"{str(flt.get('propulsion_stage', 'PULSE-DETONATION'))}  ·  T {float(flt.get('skin_temp_k', 980.0)):.0f}K  ·  ds\u00b2 {causal}"
+        )
+    else:
+        st_line = (
+            f"{ac_short} {ac_gen} [{view_tag}]  ·  \u03c4 {ship_tau:06.1f}s   t {t_earth_s}   "
+            f"d\u03c4/dt {dil:.4f}  ·  EPOCH {age_gyr:.3f} Gyr (z={z_cos:+.2f})  ·  ds\u00b2 {causal}"
+        )
     _txt(cx, st_y + 14.5, st_line, 8.9, ROSE if inv_hor else (FROST if is_obsidian else HMDS), 0.96, bold=True, align="center")
 
     # Live Co-Pilot Comms Radio Ribbon (when Wing-2 / 9-Sister Co-Pilot active!)
@@ -773,9 +900,10 @@ def draw_f35_hmds_hud(
         spd_str = f"{beta_c:.3f}c" if beta_c >= 0.01 else f"{s_vel:,.1f}"
         sub_spd = f"V_O {float(so.get('v_orb_kms', 0.0)):.1f}"
     else:
-        spd_hdr = "KCAS"
-        spd_str = f"{float(state.get('speed_km_s', 0.38)) * 1943.84:04.0f}"
-        sub_spd = f"M {float(state.get('mach', 1.1)):04.2f}"
+        spd_hdr = "MACH / KCAS" if is_mig41 else "KCAS"
+        m_live = float(flt.get("effective_mach", float(state.get("mach", 1.1))))
+        spd_str = f"M {m_live:04.2f}" if is_mig41 else f"{float(state.get('speed_km_s', 0.38)) * 1943.84:04.0f}"
+        sub_spd = f"T {float(flt.get('skin_temp_k', 285.0)):04.0f}K" if is_mig41 else f"M {m_live:04.2f}"
 
     _txt(lt_x + 8.0, lt_y + 15.0, spd_hdr, 9.2, HMDS, 0.96, bold=True)
     for i in range(-3, 4):
@@ -1013,9 +1141,9 @@ def draw_f35_hmds_hud(
         _txt(tx, bl_y + 136.0, "KEYS: ,/. TIME-EPOCH · P:PATH · V:3D CHASE", 8.0, HMDS_D, 0.92)
 
     # ------------------------------------------------------------------
-    # 9. Bottom-Right MFD: F-35X Systems, GPU Performance & Spacetime Controls
+    # 9. Bottom-Right MFD: Active Fleet Fighter Systems, Live Zaslon-X / AESA Radar Scope & GPU
     # ------------------------------------------------------------------
-    br_w = 372.0
+    br_w = 408.0 if flt else 372.0
     br_x = w - br_w - 18.0
     br_y = h - mfd_h - 14.0
     _draw_obsidian_panel(br_x, br_y, br_w, mfd_h, r=12.0, alpha=0.82 if is_obsidian else 0.78, triad_top=True)
@@ -1025,13 +1153,65 @@ def draw_f35_hmds_hud(
     fps = float(gpu_info.get("fps", 0.0))
     ms = float(gpu_info.get("frame_ms", 0.0))
     aud_s = "AUDIO ON" if audio_on else "MUTED"
-    _txt(br_x + 12.0, br_y + 19.0, "F-35X VOID LIGHTNING  ·  VTG v5.9", 9.4, FROST if is_obsidian else HMDS, 0.98, bold=True, sans=True)
-    _txt(br_x + 12.0, br_y + 38.0, f"HDR32F  : {fbo_w}x{fbo_h}  ·  {fps:04.1f} FPS ({ms:04.1f} ms)", 9.0, CYAN, 0.98, bold=True)
-    _txt(br_x + 12.0, br_y + 55.0, f"AIRFRAME: {'3D CHASE (V)' if f35_chase_view else 'CANOPY VISOR (V)'} · {aud_s}", 8.6, FROST, 0.92)
-    _txt(br_x + 12.0, br_y + 72.0, f"LOAD/GLC: Gz {gz:+04.1f} · GREY {float(tb.get('greyout_level', 0.0))*100:02.0f}% · RED {float(tb.get('redout_level', 0.0))*100:02.0f}%", 8.5, g_col, 0.96, bold=True)
-    _txt(br_x + 12.0, br_y + 89.0, f"SPACETIME: c\u00b7t={float(st.get('ct_distance_ls', 0.0)):06.1f} ls · dr={float(st.get('spatial_distance_ls', 0.0)):06.2f} ls", 8.4, CYAN, 0.92)
-    _txt(br_x + 12.0, br_y + 106.0, "MODES   : 9:SOLAR · 0:BH · -:LAND · =:UNI · \\:STN", 8.0, HMDS_D, 0.94)
-    _txt(br_x + 12.0, br_y + 122.0, "CONTROLS: WASD/DRAG · ,/. TIME · ':COPILOT · I:DIVE", 8.0, HMDS_D, 0.92)
+
+    # Left text column inside Bottom-Right MFD + Right Live Phased-Array Radar Scope!
+    if flt:
+        rad_w = 104.0
+        rad_h = 108.0
+        rad_x = br_x + br_w - rad_w - 10.0
+        rad_y = br_y + 28.0
+        _rounded_rect(rad_x, rad_y, rad_w, rad_h, 8.0)
+        cr.set_source_rgba(GLASS_INSET[0], GLASS_INSET[1], GLASS_INSET[2], 0.94)
+        cr.fill_preserve()
+        cr.set_source_rgba(HMDS[0], HMDS[1], HMDS[2], 0.34)
+        cr.set_line_width(0.9)
+        cr.stroke()
+
+        # Radar Range Rings (200 / 400 / 600 km for Zaslon-X!) + Live Azimuth Sweep Beam
+        rcx = rad_x + rad_w * 0.5
+        rcy = rad_y + rad_h - 12.0
+        r_rad = rad_w * 0.45
+        for frac in (0.35, 0.68, 1.0):
+            cr.new_sub_path()
+            cr.arc(rcx, rcy, r_rad * frac, -math.pi * 0.85, -math.pi * 0.15)
+            cr.set_source_rgba(HMDS[0], HMDS[1], HMDS[2], 0.28)
+            cr.set_line_width(0.7)
+            cr.stroke()
+        sw_rad = math.radians(float(flt.get("radar_sweep_deg", 0.0))) - math.pi * 0.5
+        cr.set_source_rgba(HMDS[0], HMDS[1], HMDS[2], 0.82)
+        cr.set_line_width(1.3)
+        cr.move_to(rcx, rcy)
+        cr.line_to(rcx + math.cos(sw_rad) * r_rad, rcy + math.sin(sw_rad) * r_rad)
+        cr.stroke()
+        r_max_km = max(100.0, float(flt.get("radar_range_km", 400.0)))
+        for tk in list(flt.get("radar_tracks") or []):
+            t_ang = math.radians(float(tk.get("az_deg", 0.0))) - math.pi * 0.5
+            t_dist = min(0.96, max(0.16, float(tk.get("range_km", 200.0)) / r_max_km))
+            bx_r = rcx + math.cos(t_ang) * r_rad * t_dist
+            by_r = rcy + math.sin(t_ang) * r_rad * t_dist
+            bcol = AMBER if tk.get("locked") else CYAN
+            cr.set_source_rgba(bcol[0], bcol[1], bcol[2], 0.96)
+            cr.rectangle(bx_r - 2.3, by_r - 2.3, 4.6, 4.6)
+            cr.fill()
+        _txt(rad_x + 5.0, rad_y + 11.0, "ZASLON-X" if is_mig41 else "AESA", 7.2, HMDS, 0.92, bold=True)
+        _txt(rad_x + rad_w - 5.0, rad_y + 11.0, f"{r_max_km:.0f}km", 7.2, CYAN, 0.92, align="right")
+        _txt(rad_x + rad_w * 0.5, rad_y + rad_h - 3.0, str(flt.get("selected_weapon") or "R-37M")[:15], 7.1, AMBER, 0.94, bold=True, align="center")
+
+    hdr_ac = f"{ac_name.upper()} · {ac_gen.upper()} · VTG v6.1"
+    _txt(br_x + 12.0, br_y + 19.0, hdr_ac[:44], 9.1, FROST if is_obsidian else HMDS, 0.98, bold=True, sans=True)
+    _txt(br_x + 12.0, br_y + 38.0, f"HDR32F : {fbo_w}x{fbo_h} · {fps:04.1f} FPS ({ms:04.1f}ms)", 8.7, CYAN, 0.98, bold=True)
+    if flt:
+        _txt(br_x + 12.0, br_y + 54.0, f"DRIVE  : {str(flt.get('propulsion_stage', 'TURBOFAN')).replace('PULSE-DETONATION HYPERSONIC', 'PULSE-DET HYPERSONIC')[:24]}", 8.3, AMBER if is_mig41 else FROST, 0.95, bold=True)
+        _txt(br_x + 12.0, br_y + 70.0, f"HELMET : {ac_helmet} ({'ON' if helmet_visor_on else 'OFF'}) · MAX {float(flt.get('max_g', 9.0)):.1f}G", 8.2, HMDS, 0.94)
+        _txt(br_x + 12.0, br_y + 86.0, f"ENVEL  : M{float(flt.get('max_mach', 2.8)):.1f} · CEIL {float(flt.get('ceiling_km', 65.0)):.0f}km · {aud_s}", 8.1, CYAN, 0.92)
+        _txt(br_x + 12.0, br_y + 102.0, f"LOAD   : Gz {gz:+04.1f} · T_SKIN {float(flt.get('skin_temp_k', 285.0)):.0f}K · RCS {float(flt.get('rcs_dbsm', -20.0)):+.0f}dB", 8.1, g_col, 0.95, bold=True)
+        _txt(br_x + 12.0, br_y + 118.0, "FLEET  : F9/F10:JET · J/F4:HELMET · V:CHASE · H:HUD", 7.8, HMDS_D, 0.92)
+    else:
+        _txt(br_x + 12.0, br_y + 55.0, f"AIRFRAME: {'3D CHASE (V)' if f35_chase_view else 'CANOPY VISOR (V)'} · {aud_s}", 8.6, FROST, 0.92)
+        _txt(br_x + 12.0, br_y + 72.0, f"LOAD/GLC: Gz {gz:+04.1f} · GREY {float(tb.get('greyout_level', 0.0))*100:02.0f}% · RED {float(tb.get('redout_level', 0.0))*100:02.0f}%", 8.5, g_col, 0.96, bold=True)
+        _txt(br_x + 12.0, br_y + 89.0, f"SPACETIME: c\u00b7t={float(st.get('ct_distance_ls', 0.0)):06.1f} ls · dr={float(st.get('spatial_distance_ls', 0.0)):06.2f} ls", 8.4, CYAN, 0.92)
+        _txt(br_x + 12.0, br_y + 106.0, "MODES   : 9:SOLAR · 0:BH · -:LAND · =:UNI · \\:STN", 8.0, HMDS_D, 0.94)
+        _txt(br_x + 12.0, br_y + 122.0, "CONTROLS: WASD/DRAG · ,/. TIME · ':COPILOT · I:DIVE", 8.0, HMDS_D, 0.92)
     if is_obsidian:
         _txt(br_x + 12.0, br_y + 140.0, "Nuclide Research", 8.4, FROST, 0.96, bold=True, sans=True)
         _txt(br_x + 106.0, br_y + 140.0, "|", 8.8, TRIAD_BLUE, 0.98, bold=True)
@@ -1047,9 +1227,9 @@ def draw_f35_hmds_hud(
 
     # Bottom Center Quick-Key Strip (Crisp Smoked-Obsidian Pill for 100% Contrast Over Any Sky/Dust!)
     qk_txt = (
-        "F: Walk & Hangout  ·  Tab: GEM-N Studio  ·  F5: Preset  ·  F12: Photo  ·  Enter: Chat  ·  Y: Voice  ·  H: HUD"
+        f"F9/F10: Fleet ({ac_short})  ·  J/F4: Helmet  ·  F: Walk & Hangout  ·  Tab: GEM-N Studio  ·  Enter: Chat  ·  Y: Voice"
         if is_obsidian
-        else "F-35X 4D SPACETIME  |  F: WALK & HANGOUT  ·  TAB: GEM-N  ·  ENTER: CHAT  ·  Y: VOICE  ·  ': CO-PILOT  ·  ,/.: TIME"
+        else f"{ac_short} {ac_gen}  |  F9/F10: FLEET  ·  J/F4: HELMET  ·  F: WALK  ·  TAB: GEM-N  ·  ENTER: CHAT  ·  Y: VOICE"
     )
     if is_obsidian:
         qk_w = min(w - 780.0, max(440.0, len(qk_txt) * 5.2 + 32.0))

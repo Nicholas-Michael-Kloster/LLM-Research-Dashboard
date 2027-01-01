@@ -81,6 +81,8 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "toggle_gather",
         "cycle_site",
         "photo_snap",
+        "cycle_aircraft",
+        "toggle_helmet_visor",
     }
 )
 
@@ -832,6 +834,8 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     <button class="btn lav" data-act="toggle_follow">Follow Me</button>
     <button class="btn lav" data-act="toggle_gather">Gather Squad</button>
     <button class="btn mint" data-act="solar_cruise">Super-Cruise</button>
+    <button class="btn mint" data-act="cycle_aircraft">Next Jet</button>
+    <button class="btn mint" data-act="toggle_helmet_visor">Helmet AR</button>
   </div>
 
   <div class="actions">

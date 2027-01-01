@@ -293,6 +293,28 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "studio_suit", "value": arg or "obsidian_studio"}
     if cmd in ("preset",):
         return {"action": "studio_preset", "preset": arg or "alien_utopia"}
+    if cmd in ("mig41", "mig-41", "pakdp"):
+        return {"action": "fleet_select", "aircraft": "mig41"}
+    if cmd in ("f15", "f15ex", "eagle"):
+        return {"action": "fleet_select", "aircraft": "f15ex"}
+    if cmd in ("f16", "f16v", "viper"):
+        return {"action": "fleet_select", "aircraft": "f16v"}
+    if cmd in ("f18", "fa18", "fa18e", "hornet"):
+        return {"action": "fleet_select", "aircraft": "fa18e"}
+    if cmd in ("f22", "f22a", "raptor"):
+        return {"action": "fleet_select", "aircraft": "f22a"}
+    if cmd in ("f35x", "lightning"):
+        return {"action": "fleet_select", "aircraft": "f35x"}
+    if cmd in ("su57", "su-57", "felon"):
+        return {"action": "fleet_select", "aircraft": "su57"}
+    if cmd in ("ngad", "f47", "f-47"):
+        return {"action": "fleet_select", "aircraft": "ngad_f47"}
+    if cmd in ("fleet", "jet", "aircraft"):
+        return {"action": "fleet_select", "aircraft": arg} if arg else {"action": "fleet_cycle"}
+    if cmd in ("helmet", "visor", "zsh10", "hmds"):
+        return {"action": "helmet_toggle", "value": arg}
+    if cmd in ("plasma", "stealth"):
+        return {"action": "plasma_toggle", "value": arg}
     if cmd in ("photo", "snap", "screenshot", "wallpaper"):
         return {"action": "photo_mode", "clean": (cmd == "wallpaper" or "clean" in arg or "nohud" in arg)}
     if cmd in ("help", "?"):
@@ -539,7 +561,7 @@ class VtgCommsHub:
                 sender="Comms",
                 callsign="SYS",
                 channel=self.active_channel,
-                text="Commands: /walk /fly /home /mars /station /follow /gather /tour /midnight /aurora /orbital /utopia /build /preset /gravity /photo /wave /sit /voice on|off",
+                text="Commands: /mig41 /f15 /f16 /f18 /f22 /f35x /su57 /ngad /fleet /helmet /plasma /walk /fly /home /mars /station /follow /gather /tour /photo /voice",
                 accent_rgb=(0.58, 0.84, 1.0),
                 via="system",
             )

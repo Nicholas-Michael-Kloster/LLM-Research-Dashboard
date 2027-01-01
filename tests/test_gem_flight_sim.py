@@ -1547,8 +1547,8 @@ def test_vtg_v55_coastal_galleries_spatial_footsteps_and_mood_commands() -> None
 
     # 1. Verify VTG v5.5/v5.6/v5.7 GLSL shader features (FXAA 3.11 HDR AA, coastal foam, observatory galleries,
     #    airlock collar, floor bounce glow, horizon mist dissolve, zenith meridian, time-flow stardust)
-    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "exhBounce", "compBounce", "merRing", "VTG v5.9"):
-        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.9 hangout shader marker {marker}"
+    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "exhBounce", "compBounce", "merRing", "VTG v6.0"):
+        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v6.0 hangout shader marker {marker}"
     for marker in ("fxaaLuma", "edgeMask", "rgbA", "rgbB"):
         assert marker in POST_FRAG_GLSL, f"missing FXAA 3.11 marker {marker}"
     assert "vec3 skyBg = col;" in PLANETARY_FRAG_GLSL
@@ -1671,6 +1671,114 @@ def test_vtg_v59_per_site_soundscapes_cupola_sheen_and_phone_world_photo() -> No
     for tok in ("cycle_site", "photo_snap", "toggle_gather", "solar_toggle_cern"):
         assert tok in html
     assert "\u2014" not in html
+
+
+def test_vtg_v60_puddles_smin_suits_fluted_mullions_ram_seams_and_filmic_toe() -> None:
+    from caustic.gem_flight_sim import HANGOUT_FRAG_GLSL, POST_FRAG_GLSL
+
+    for marker in (
+        "sminAv",
+        "puddleMask",
+        "tileBevel",
+        "orrRefl",
+        "mRefl",
+        "flute",
+        "mullion",
+        "ceilGrad",
+        "ramSeam",
+        "padUplight",
+        "carbonWeave",
+        "crownBeam",
+    ):
+        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v6.0 PBR realism marker {marker}"
+    assert "toeAnchor" in POST_FRAG_GLSL
+    assert "\u2014" not in HANGOUT_FRAG_GLSL
+    assert "\u2014" not in POST_FRAG_GLSL
+
+
+def test_vtg_v61_full_multi_gen_fleet_mig41_capabilities_hud_and_zsh10x_helmet() -> None:
+    import cairo
+    from caustic.cli import build_parser
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_flight_sim import HANGOUT_FRAG_GLSL, PLANETARY_FRAG_GLSL
+    from caustic.gem_universe_f35_engine import (
+        FIGHTER_FLEET_CATALOG,
+        FIGHTER_FLEET_ORDER,
+        FighterFleetDirector,
+        build_vtg5_diagnostic_report,
+    )
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+    from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
+
+    # 1. Full 8-generation fleet catalog from Gen 4++ F-15EX through Gen 6+ MiG-41 PAK DP
+    assert FIGHTER_FLEET_ORDER == ("f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41")
+    assert len(FIGHTER_FLEET_CATALOG) == 8
+
+    fleet = FighterFleetDirector("f15ex")
+    seen_ids = []
+    for _ in range(len(FIGHTER_FLEET_ORDER)):
+        snap = fleet.snapshot()
+        seen_ids.append(snap["id"])
+        uni = fleet.build_gpu_uniforms()
+        assert len(uni["geom"]) == 4 and len(uni["spec"]) == 4
+        fleet.cycle(1)
+    assert seen_ids == list(FIGHTER_FLEET_ORDER)
+
+    # 2. MiG-41 PAK DP hypersonic near-space capabilities: Mach 4.5, Pulse-Detonation Ramjet, T_skin, Zaslon-X 600km, ZSh-10X AR Helmet
+    m41 = fleet.select("mig41")
+    assert m41["is_mig41"] is True
+    assert m41["helmet_visor_on"] is True
+    assert m41["max_mach"] >= 4.5
+    assert m41["ceiling_km"] >= 100.0
+    assert m41["max_g"] >= 11.0
+    assert m41["radar_range_km"] >= 600.0
+    assert m41["hud_profile"] == "russian_pak_dp"
+    assert "ZSh-10X" in m41["helmet_code"]
+
+    for _ in range(40):
+        m41 = fleet.step(0.1, throttle=1.0, base_mach=4.35, alt_km=42.0, cam_mode=0)
+    assert m41["effective_mach"] >= 4.2
+    assert m41["propulsion_stage"] == "PULSE-DETONATION HYPERSONIC"
+    assert m41["skin_temp_k"] > 900.0
+    assert len(m41["radar_tracks"]) == 3
+    rcs_on = m41["active_rcs_m2"]
+    fleet.toggle_plasma_stealth(False)
+    m41_off = fleet.step(0.1, throttle=1.0, base_mach=4.35, alt_km=42.0, cam_mode=0)
+    assert m41_off["active_rcs_m2"] > rcs_on * 10.0
+
+    # 3. Render MiG-41 PAK DP Russian/Bilingual HUD + ZSh-10X AR Helmet Visor + Zaslon-X 600km Radar Scope via PyCairo
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+    cr = cairo.Context(surf)
+    draw_f35_hmds_hud(
+        cr,
+        1600,
+        900,
+        cam_mode=9,
+        state={"pitch": 0.04, "roll": -0.12, "yaw": 0.35, "mach": 4.35, "pos_y": 42.0},
+        gpu_info={"draw_w": 1600, "draw_h": 900, "fps": 44.0, "frame_ms": 22.7},
+        fleet_info=m41,
+        f35_chase_view=True,
+        hud_theme="obsidian",
+    )
+    assert any(b != 0 for b in bytes(surf.get_data()))
+
+    # 4. Shader multi-gen parametric markers, slash commands, phone actions, CLI flags & diagnostic report
+    for sym in ("u_fleet_geom", "u_fleet_spec", "u_fleet_hull", "u_fleet_exh", "isMig41", "vortStr", "plasmaLv"):
+        assert sym in PLANETARY_FRAG_GLSL
+    for sym in ("u_fleet_geom", "u_fleet_spec", "u_fleet_hull", "u_fleet_exh"):
+        assert sym in HANGOUT_FRAG_GLSL
+    assert parse_comms_slash_command("/mig41") == {"action": "fleet_select", "aircraft": "mig41"}
+    assert parse_comms_slash_command("/f15") == {"action": "fleet_select", "aircraft": "f15ex"}
+    assert parse_comms_slash_command("/helmet on") == {"action": "helmet_toggle", "value": "on"}
+    assert "cycle_aircraft" in _ALLOWED_PHONE_ACTIONS and "toggle_helmet_visor" in _ALLOWED_PHONE_ACTIONS
+    html = render_phone_controller_html("testtok61")
+    assert "cycle_aircraft" in html and "toggle_helmet_visor" in html
+    ns = build_parser().parse_args(["flight-sim", "--aircraft", "mig41", "--helmet-visor"])
+    assert ns.aircraft == "mig41" and ns.helmet_visor is True
+    rep = build_vtg5_diagnostic_report()
+    assert rep["fighter_fleet"]["count"] == 8
+    assert rep["fighter_fleet"]["mig41_sample"]["is_mig41"] is True
+
 
 
 
