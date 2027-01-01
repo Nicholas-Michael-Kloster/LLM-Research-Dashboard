@@ -43,14 +43,14 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) >= 104
+    assert len(GEM_APP_CATALOG) >= 103
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 16 Security, CAC Verifier, SYSTAT, Comms, Tracking, Settings; Page 2 = 18 1989 GEM Suite, Sanctuary & Studio apps; Page 3 = 26+ AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, Gutenberg Library, Hugging Face, GitHub, Model Safety, SafeConvert & Everyome Apps; Page 4 = 29 Full Desktop OS, App Center, Software Updater, Profiles, Office Suite & Cisco/Fortinet NetSec apps
+    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 16 Security, CAC Verifier, SYSTAT, Comms, Tracking, Settings; Page 2 = 18 1989 GEM Suite, Sanctuary & Studio apps; Page 3 = 25+ AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, Hugging Face, GitHub, Model Safety, SafeConvert & Everyome Apps; Page 4 = 29 Full Desktop OS, App Center, Software Updater, Profiles, Office Suite & Cisco/Fortinet NetSec apps
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 16
     assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 18
-    assert len([s for s in GEM_APP_CATALOG if s.page == 3]) >= 26
+    assert len([s for s in GEM_APP_CATALOG if s.page == 3]) >= 25
     assert len([s for s in GEM_APP_CATALOG if s.page == 4]) == 29
     for s in GEM_APP_CATALOG:
         assert s.accent in ("blue", "pink", "slate")
@@ -64,7 +64,7 @@ def test_catalog_integrity_and_zero_em_dashes() -> None:
         "antigravity", "gemini", "youtube", "google_play", "apple_app_store",
         "graphene_app_store", "claude", "codex", "perplexity", "grok", "copilot",
         "tiktok", "x_com", "instagram", "doordash", "ebay", "amazon", "white_house",
-        "oreilly_learn", "gutenberg_library", "ibm", "huggingface", "github", "model_safety", "safeconvert", "ablation", "everyome", "app_store", "profiles",
+        "oreilly_learn", "huggingface", "github", "model_safety", "safeconvert", "ablation", "everyome", "app_store", "profiles",
         "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
         "libreoffice", "doc_viewer", "camera", "vlc", "shotwell", "brave", "tor_browser",
         "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab",
@@ -294,7 +294,7 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
         assert set(win.gem_canvas_view._dock_widgets.keys()) >= {"live", "browser", "terminal", "action:gemz_os", "zoe", "lume", "settings", "all_apps"}
         assert set(win.gem_canvas_view._home_quick_widgets.keys()) >= {
             "live", "dashboard", "optics", "browser", "terminal", "models",
-            "evals", "intercept", "fuzzer", "gutenberg_library", "ibm", "live_monitor",
+            "evals", "intercept", "fuzzer", "live_monitor",
         }
         sg = win.export_spatial_scene_graph()
         assert sg["spatial_audit"]["all_invariants_passed"] is True
@@ -529,8 +529,6 @@ def test_editable_canvas_move_apps_custom_cards_freeform_and_backdrops(tmp_path:
     lay = reset_canvas_layout(prefs)
     assert lay["mode"] == "cards" and lay["bg_color"] == "" and lay["app_labels"] == {
         "live_monitor": "VTG Cosmos",
-        "gutenberg_library": "Gutenberg Library",
-        "ibm": "IBM",
     }
 
     # 3. Live GTK3 CausticWindow edit mode, drag payload dispatch, freeform mode, & preferences.json persistence

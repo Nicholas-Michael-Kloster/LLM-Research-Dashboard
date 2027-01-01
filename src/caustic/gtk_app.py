@@ -3556,6 +3556,11 @@ class CausticWindow(Gtk.ApplicationWindow):
             "cisco",
             "fortinet",
             "darpa_internet",
+            "ibm",
+            "gutenberg_library",
+            "cern_hci",
+            "storage",
+            "rome_os",
         ):
             if self.is_show_apps_open():
                 self.toggle_show_apps(False)
@@ -3588,6 +3593,63 @@ class CausticWindow(Gtk.ApplicationWindow):
                             home / "research" / "PALA" / "target" / "release" / "pala",
                             home / ".cargo" / "bin" / "pala",
                         ],
+                        "spectral": [
+                            home / "research" / "spectral" / "target" / "release" / "spectral",
+                            home / ".cargo" / "bin" / "spectral",
+                        ],
+                        "bare": [
+                            home / "research" / "BARE" / "target" / "release" / "bare",
+                            home / ".cargo" / "bin" / "bare",
+                        ],
+                        "visorbishop": [
+                            home / "research" / "VisorBishop" / "visorbishop",
+                            home / "go" / "bin" / "visorbishop",
+                        ],
+                        "visorgraph": [
+                            home / "research" / "VisorGraph" / "visorgraph",
+                            home / "go" / "bin" / "visorgraph",
+                        ],
+                        "visorbait": [
+                            home / "research" / "visorbait" / "visorbait",
+                            home / "go" / "bin" / "visorbait",
+                        ],
+                        "aimap": [
+                            home / "research" / "aimap" / "aimap",
+                            home / "bin" / "aimap",
+                        ],
+                        "kevlar": [
+                            home / "bin" / "kevlar",
+                        ],
+                        "cryptogate": [
+                            home / "bin" / "cryptogate",
+                            home / "research" / "nuclide-cryptogate" / "cryptogate",
+                        ],
+                        "avf-doctor": [
+                            home / "bin" / "avf-doctor",
+                            home / "research" / "avf-doctor" / "avf-doctor",
+                        ],
+                        "esim-sgp22-lint": [
+                            home / "bin" / "esim-sgp22-lint",
+                            home / "research" / "esim-sgp22-lint" / "esim-sgp22-lint",
+                        ],
+                        "atau-proxy": [
+                            home / "bin" / "atau-proxy",
+                            home / "research" / "atau-proxy" / "atau-proxy",
+                        ],
+                        "betterconnect": [
+                            home / "bin" / "betterconnect",
+                            home / "research" / "BetterConnect" / "betterconnect",
+                        ],
+                        "nuclide-workbench": [
+                            home / "bin" / "nuclide-workbench",
+                            home / "research" / "nuclide-workbench" / "nuclide-workbench",
+                        ],
+                        "zoe-app": [home / "bin" / "zoe-app"],
+                        "zoe-gate": [home / "bin" / "zoe-gate"],
+                        "zoe-voice": [home / "bin" / "zoe-voice"],
+                        "zoe-frontier": [home / "bin" / "zoe-frontier"],
+                        "gem-lcb-gate": [home / "bin" / "gem-lcb-gate"],
+                        "gem-dashboard": [home / "bin" / "gem-dashboard"],
                     }
                     for cand in fallback_map.get(exe_name, ()):
                         if cand.is_file() and os.access(cand, os.X_OK):

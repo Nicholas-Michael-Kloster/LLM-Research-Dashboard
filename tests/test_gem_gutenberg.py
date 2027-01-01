@@ -161,23 +161,18 @@ def test_gutenberg_hygiene_security_and_shell_registration(tmp_path: Path) -> No
     assert is_gutenberg_allowed_url("file:///etc/passwd") is False
     assert is_gutenberg_allowed_url("javascript:alert(1)") is False
 
-    # Shell catalog, spatial layout, Panel PT, default Canvas, and icon pack parity
-    spec = GEM_APP_BY_ID["gutenberg_library"]
-    assert spec.label == "Gutenberg Library"
-    assert spec.supports_popout is True
-    assert "gutenberg_library" in AI_AND_WEB_APP_IDS
+    # Optional GEM App Center Store Catalog entry (zero default Canvas clutter), Panel PT & icon parity
+    from caustic.gem_app_store_registry import BUNDLED_CATALOG_PATH, verify_catalog_document
+
+    assert "gutenberg_library" not in GEM_APP_BY_ID
+    cat_ver = verify_catalog_document(json.loads(BUNDLED_CATALOG_PATH.read_text(encoding="utf-8")))
+    assert cat_ver["ok"] is True
+    gut_entry = {e.app_id: e for e in cat_ver["entries"]}["gutenberg_library"]
+    assert gut_entry.title == "Gutenberg Library" and gut_entry.default_on_canvas is False
+    assert gut_entry.category == "Books & Texts"
     assert "gutenberg_library" in ALL_GEM_PAGE_IDS
     assert APP_ROLE_CUES["gutenberg_library"] == "Books, Lume & Zoe"
     assert PANEL_PT_BY_ID["gutenberg_library"].dos_name == "GUTNBGPT"
-
-    layout = default_canvas_layout()
-    assert "gutenberg_library" in layout["quick_dock_ids"]
-    assert any("gutenberg_library" in z["app_ids"] for z in layout["zones"])
-
-    hits = filter_app_catalog("gutenberg")
-    assert hits and hits[0].id == "gutenberg_library"
-    hits_zoe = filter_app_catalog("audiobook")
-    assert any(h.id == "gutenberg_library" for h in hits_zoe)
 
     # Icon file + procedural PyCairo icon packs at 1x and 2x
     icon_file = BUILTIN_APP_ICON_FILES["gutenberg_library"]

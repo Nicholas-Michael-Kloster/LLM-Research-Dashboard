@@ -228,8 +228,6 @@ AI_AND_WEB_APP_IDS: tuple[str, ...] = (
     "amazon",
     "white_house",
     "oreilly_learn",
-    "gutenberg_library",
-    "ibm",
     "huggingface",
     "github",
     "model_safety",

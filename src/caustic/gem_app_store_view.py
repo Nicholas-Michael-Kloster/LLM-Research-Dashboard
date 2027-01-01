@@ -210,6 +210,16 @@ FEATURED_APP_IDS: tuple[str, ...] = (
     "cisco",
     "fortinet",
     "darpa_internet",
+    "all_religious_texts",
+    "x_academy_xpert",
+    "cern_hci",
+    "gem_sr71_flight",
+    "gem_computer",
+    "zoe_desktop",
+    "spectral",
+    "atau_proxy",
+    "betterconnect",
+    "universe_map",
     "profiles",
     "apple_app_store",
     "graphene_app_store",
@@ -853,11 +863,11 @@ class GemAppStoreView:
         elif self._active_section == "explore":
             by_id = {it.id: it for it in all_items}
             featured = [by_id[aid] for aid in FEATURED_APP_IDS if aid in by_id]
-            # Surface featured optional store-only apps first so users discover new catalog additions immediately
-            featured_avail = [it for it in featured if it.state == "available"]
+            # Surface top featured optional store-only apps first so users discover new catalog additions immediately
+            featured_avail = [it for it in featured if it.state == "available"][:9]
             seen_avail = {it.id for it in featured_avail}
             other_avail = [it for it in available_items if it.id not in seen_avail]
-            items = featured_avail + other_avail[: max(0, 6 - len(featured_avail))] + [it for it in featured if it.state != "available"]
+            items = featured_avail + other_avail[: max(0, 9 - len(featured_avail))] + [it for it in featured if it.state != "available"]
         elif self._active_section == "catalog":
             items = sorted(available_items, key=lambda it: it.label.lower())
         elif self._active_section == "manage":

@@ -177,14 +177,18 @@ def test_ibm_icons_desktop_shell_cli_and_mcp(tmp_path: Path, capsys: pytest.Capt
     assert (w, h) == (128, 128)
 
     # GEM Shell, Spatial Layout, Icon Pack, Panel PT, Desktop Entry wiring
-    assert "ibm" in GEM_APP_BY_ID
-    assert GEM_APP_BY_ID["ibm"].label == "IBM"
-    assert "ibm" in AI_AND_WEB_APP_IDS
+    # Optional GEM App Center Store Catalog entry (zero default Canvas clutter)
+    from caustic.gem_app_store_registry import BUNDLED_CATALOG_PATH, verify_catalog_document
+
+    assert "ibm" not in GEM_APP_BY_ID
+    cat_ver = verify_catalog_document(json.loads(BUNDLED_CATALOG_PATH.read_text(encoding="utf-8")))
+    assert cat_ver["ok"] is True
+    ibm_entry = {e.app_id: e for e in cat_ver["entries"]}["ibm"]
+    assert ibm_entry.title == "IBM" and ibm_entry.default_on_canvas is False
     assert "ibm" in ALL_GEM_PAGE_IDS
     assert "ibm" in APP_ROLE_CUES
     assert "ibm" in PANEL_PT_BY_ID and PANEL_PT_BY_ID["ibm"].dos_name == "IBMPT"
     assert "ibm" in BUILTIN_APP_ICON_FILES and BUILTIN_APP_ICON_FILES["ibm"].is_file()
-    assert "ibm" in default_canvas_layout()["app_labels"]
 
     dtxt = ibm_desktop_entry_text()
     assert "Name=IBM" in dtxt and f"Icon={IBM_APP_ID}" in dtxt
