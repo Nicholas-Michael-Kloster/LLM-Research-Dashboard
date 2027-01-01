@@ -852,6 +852,613 @@ def _draw_plate_frame(
 
 
 # ---------------------------------------------------------------------------
+# GEM App Store 100-App Expansion + Open Reality Bespoke Procedural Icons
+# ---------------------------------------------------------------------------
+
+EXPANSION_STORE_ICON_MOTIFS: dict[str, str] = {
+    # 1. Productivity (15)
+    "kanban_rail": "kanban",
+    "clipvault": "clipboard",
+    "omnicalc_rpn": "calculator",
+    "pomodoro_pulse": "timer",
+    "markdown_press": "document_pen",
+    "tablecraft": "grid_table",
+    "slidebench": "slides",
+    "mindlattice": "hex_graph",
+    "inkannotate": "document_pen",
+    "timeledger": "timer",
+    "diffdoc": "split_diff",
+    "notegraph": "hex_graph",
+    "formforge": "checklist",
+    "quickocr": "scanner_frame",
+    "briefcast": "waveform",
+    # 2. Development (15)
+    "hexlens": "hex_grid",
+    "sqlite_studio_gem": "database",
+    "gitgraph_native": "git_branch",
+    "regex_workbench": "regex_slash",
+    "api_bench": "api_plug",
+    "z80_68k_disasm": "cpu_chip",
+    "container_deck": "container_box",
+    "waveview_vcd": "waveform",
+    "sympy_scratchpad": "sigma_math",
+    "schemalint": "checklist",
+    "perfflame": "flame_chart",
+    "cronpilot": "timer",
+    "glyphforge": "type_glyph",
+    "colorprism": "prism_tri",
+    "buildmatrix": "matrix_grid",
+    # 3. AI & Web (15)
+    "promptdiff_lab": "split_diff",
+    "gguf_inspector": "hex_grid",
+    "rag_atlas": "hex_graph",
+    "tokenizer_xray": "scanner_frame",
+    "dataset_curator": "grid_table",
+    "lora_forge": "flame_chart",
+    "rss_folio": "signal_waves",
+    "webarchive_vault": "vault_box",
+    "audio_forensics_lab": "waveform",
+    "visiongrid_eval": "matrix_grid",
+    "mcp_inspector": "api_plug",
+    "agent_trace_replay": "git_branch",
+    "synthbench_studio": "checklist",
+    "ollama_fleet": "container_box",
+    "tableharvest_sandbox": "grid_table",
+    # 4. Social & Shop (12)
+    "signal_deck": "chat_bubble",
+    "fediverse_deck": "signal_waves",
+    "podcast_studio": "waveform",
+    "streamchat_overlay": "chat_bubble",
+    "newsletter_press": "document_pen",
+    "pricewatch_local": "flame_chart",
+    "bom_parts_cart": "checklist",
+    "event_radar": "timer",
+    "changelog_hub": "slides",
+    "creator_analytics": "flame_chart",
+    "forum_bridge": "chat_bubble",
+    "bookmark_bazaar": "vault_box",
+    # 5. Science & Bio (15)
+    "molviewer_3d": "molecule",
+    "seqalign_bench": "helix_dna",
+    "chemsketch_rd": "molecule",
+    "mri_slice_atlas": "scanner_frame",
+    "signalscope_fft": "waveform",
+    "orbitsim_nbody": "orbit_ring",
+    "circuitspice_lab": "cpu_chip",
+    "statsgate": "sigma_math",
+    "geogis_tilelab": "globe_grid",
+    "nuclide_chart": "orbit_ring",
+    "opticsray_bench": "prism_tri",
+    "matsim_fea": "matrix_grid",
+    "latex_figure_lab": "slides",
+    "unitdim_verifier": "sigma_math",
+    "labnotebook_sealed": "vault_box",
+    # 6. Books & Texts (13)
+    "epub_djvu_reader": "book_open",
+    "bibtex_vault": "book_open",
+    "folio_study_desk": "book_open",
+    "concordance_engine": "regex_slash",
+    "classical_lexicon": "type_glyph",
+    "rfc_reader": "document_pen",
+    "manpage_atlas": "book_open",
+    "sheetmusic_folio": "waveform",
+    "screenplay_studio": "slides",
+    "audiobook_deck": "waveform",
+    "typespecimen_vault": "type_glyph",
+    "patent_reader": "document_pen",
+    "open_library_shelf": "book_open",
+    # 7. System & Privacy (15)
+    "wireguard_mesh": "shield_lock",
+    "firewall_matrix": "shield_lock",
+    "passvault_kee": "key_lock",
+    "certaudit_tls": "shield_lock",
+    "usb_guard": "cpu_chip",
+    "pipewire_patchbay": "api_plug",
+    "gpu_thermal_dyno": "flame_chart",
+    "disk_sentinel": "database",
+    "backup_snapvault": "vault_box",
+    "sandbox_launcher": "container_box",
+    "packetscope_pcap": "signal_waves",
+    "metadata_scrubber": "scanner_frame",
+    "ssh_key_studio": "key_lock",
+    "hash_verifier": "key_lock",
+    "display_calibrator": "prism_tri",
+    # Flagship #101: Open Reality (Blue Bloods & Red Bloods)
+    "open_reality": "open_reality_crown",
+}
+
+
+def _draw_expansion_store_motif(
+    cr: cairo.Context,
+    motif: str,
+    p: float,
+    w: float,
+    s: float,
+    cx: float,
+    cy: float,
+    ink: tuple[float, float, float],
+    acc: tuple[float, float, float],
+    mid: tuple[float, float, float],
+    *,
+    optical: bool = False,
+) -> None:
+    """Render clean-room procedural Cairo glyphs for the 101 GEM App Store expansion apps."""
+    lw = max(1.3, s * (0.042 if optical else 0.046))
+    cr.set_line_width(lw)
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+
+    if motif == "open_reality_crown":
+        # Sapphire Blue Blood & Crimson Red Blood interlocking orbits + 4-point starlight crown
+        blue_col = (0.22, 0.72, 1.00)
+        red_col = (0.98, 0.28, 0.52)
+        cr.save()
+        cr.translate(cx, cy)
+        cr.rotate(-0.42)
+        cr.scale(1.0, 0.46)
+        cr.set_source_rgb(*blue_col)
+        cr.arc(0.0, 0.0, w * 0.44, 0.0, math.tau)
+        cr.stroke()
+        cr.restore()
+
+        cr.save()
+        cr.translate(cx, cy)
+        cr.rotate(0.42)
+        cr.scale(1.0, 0.46)
+        cr.set_source_rgb(*red_col)
+        cr.arc(0.0, 0.0, w * 0.44, 0.0, math.tau)
+        cr.stroke()
+        cr.restore()
+
+        # 4-point luminous diamond starlight crown at center
+        cr.set_source_rgb(*ink)
+        r_out, r_in = w * 0.24, w * 0.08
+        for idx in range(8):
+            ang = idx * (math.pi * 0.25)
+            rad = r_out if idx % 2 == 0 else r_in
+            px_i = cx + math.cos(ang) * rad
+            py_i = cy + math.sin(ang) * rad
+            if idx == 0:
+                cr.move_to(px_i, py_i)
+            else:
+                cr.line_to(px_i, py_i)
+        cr.close_path()
+        cr.fill()
+        # Twin bloodline orbital beacons
+        cr.set_source_rgb(*blue_col)
+        cr.arc(p + w * 0.18, p + w * 0.30, w * 0.07, 0.0, math.tau)
+        cr.fill()
+        cr.set_source_rgb(*red_col)
+        cr.arc(p + w * 0.82, p + w * 0.70, w * 0.07, 0.0, math.tau)
+        cr.fill()
+    elif motif == "kanban":
+        cr.set_source_rgb(*ink)
+        for idx, h_frac in enumerate((0.66, 0.46, 0.74)):
+            bx = p + w * (0.08 + idx * 0.30)
+            cr.rectangle(bx, p + w * 0.14, w * 0.22, w * h_frac)
+            cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.rectangle(p + w * 0.38, p + w * 0.14, w * 0.22, w * 0.18)
+        cr.fill()
+    elif motif == "clipboard":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.18, p + w * 0.18, w * 0.64, w * 0.72)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.rectangle(p + w * 0.34, p + w * 0.08, w * 0.32, w * 0.16)
+        cr.fill()
+        for row in (0.42, 0.58, 0.74):
+            cr.set_source_rgb(*mid)
+            cr.move_to(p + w * 0.30, p + w * row)
+            cr.line_to(p + w * 0.70, p + w * row)
+            cr.stroke()
+    elif motif == "calculator":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.16, p + w * 0.10, w * 0.68, w * 0.80)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.rectangle(p + w * 0.24, p + w * 0.18, w * 0.52, w * 0.18)
+        cr.fill()
+        cr.set_source_rgb(*ink)
+        for r in range(3):
+            for c in range(3):
+                cr.arc(p + w * (0.30 + c * 0.20), p + w * (0.48 + r * 0.15), w * 0.04, 0.0, math.tau)
+                cr.fill()
+    elif motif == "timer":
+        cr.set_source_rgb(*ink)
+        cr.arc(cx, cy + w * 0.05, w * 0.38, 0.0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, cy + w * 0.05, w * 0.28, -math.pi * 0.5, math.pi * 0.4)
+        cr.stroke()
+        cr.set_source_rgb(*ink)
+        cr.move_to(cx - w * 0.12, p + w * 0.08)
+        cr.line_to(cx + w * 0.12, p + w * 0.08)
+        cr.move_to(cx, cy + w * 0.05)
+        cr.line_to(cx + w * 0.16, cy - w * 0.10)
+        cr.stroke()
+    elif motif == "document_pen":
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.18, p + w * 0.10)
+        cr.line_to(p + w * 0.62, p + w * 0.10)
+        cr.line_to(p + w * 0.78, p + w * 0.26)
+        cr.line_to(p + w * 0.78, p + w * 0.88)
+        cr.line_to(p + w * 0.18, p + w * 0.88)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(p + w * 0.46, p + w * 0.74)
+        cr.line_to(p + w * 0.84, p + w * 0.36)
+        cr.stroke()
+    elif motif == "grid_table":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.12, p + w * 0.16, w * 0.76, w * 0.68)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.rectangle(p + w * 0.12, p + w * 0.16, w * 0.76, w * 0.18)
+        cr.fill()
+        cr.set_source_rgb(*mid)
+        for frac in (0.50, 0.68):
+            cr.move_to(p + w * 0.12, p + w * frac)
+            cr.line_to(p + w * 0.88, p + w * frac)
+        for frac in (0.38, 0.64):
+            cr.move_to(p + w * frac, p + w * 0.34)
+            cr.line_to(p + w * frac, p + w * 0.84)
+        cr.stroke()
+    elif motif == "slides":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.08, p + w * 0.16, w * 0.84, w * 0.56)
+        cr.stroke()
+        cr.move_to(cx, p + w * 0.72)
+        cr.line_to(cx, p + w * 0.88)
+        cr.move_to(cx - w * 0.22, p + w * 0.88)
+        cr.line_to(cx + w * 0.22, p + w * 0.88)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.rectangle(p + w * 0.18, p + w * 0.28, w * 0.34, w * 0.10)
+        cr.fill()
+        cr.rectangle(p + w * 0.58, p + w * 0.28, w * 0.22, w * 0.30)
+        cr.stroke()
+    elif motif == "hex_graph":
+        pts = [
+            (cx + math.cos(k * math.pi / 3.0) * w * 0.36, cy + math.sin(k * math.pi / 3.0) * w * 0.36)
+            for k in range(6)
+        ]
+        cr.set_source_rgb(*mid)
+        for px_i, py_i in pts:
+            cr.move_to(cx, cy)
+            cr.line_to(px_i, py_i)
+        cr.stroke()
+        cr.set_source_rgb(*ink)
+        for px_i, py_i in pts:
+            cr.arc(px_i, py_i, w * 0.06, 0.0, math.tau)
+            cr.fill()
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, cy, w * 0.11, 0.0, math.tau)
+        cr.fill()
+    elif motif == "split_diff":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.10, p + w * 0.16, w * 0.36, w * 0.68)
+        cr.rectangle(p + w * 0.54, p + w * 0.16, w * 0.36, w * 0.68)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(p + w * 0.18, p + w * 0.42)
+        cr.line_to(p + w * 0.38, p + w * 0.42)
+        cr.move_to(p + w * 0.62, p + w * 0.58)
+        cr.line_to(p + w * 0.82, p + w * 0.58)
+        cr.stroke()
+    elif motif == "checklist":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.14, p + w * 0.12, w * 0.72, w * 0.76)
+        cr.stroke()
+        for idx, ry in enumerate((0.30, 0.50, 0.70)):
+            cr.set_source_rgb(*(acc if idx < 2 else mid))
+            cr.move_to(p + w * 0.24, p + w * ry)
+            cr.line_to(p + w * 0.31, p + w * (ry + 0.06))
+            cr.line_to(p + w * 0.42, p + w * (ry - 0.05))
+            cr.stroke()
+            cr.set_source_rgb(*ink)
+            cr.move_to(p + w * 0.50, p + w * ry)
+            cr.line_to(p + w * 0.76, p + w * ry)
+            cr.stroke()
+    elif motif == "scanner_frame":
+        cr.set_source_rgb(*ink)
+        tk = w * 0.20
+        for (x0, y0, dx, dy) in (
+            (p + w * 0.12, p + w * 0.12, tk, tk),
+            (p + w * 0.88, p + w * 0.12, -tk, tk),
+            (p + w * 0.12, p + w * 0.88, tk, -tk),
+            (p + w * 0.88, p + w * 0.88, -tk, -tk),
+        ):
+            cr.move_to(x0 + dx, y0)
+            cr.line_to(x0, y0)
+            cr.line_to(x0, y0 + dy)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(p + w * 0.16, cy)
+        cr.line_to(p + w * 0.84, cy)
+        cr.stroke()
+    elif motif == "waveform":
+        cr.set_source_rgb(*acc)
+        pts = [
+            (0.10, 0.50), (0.22, 0.50), (0.30, 0.24), (0.40, 0.76),
+            (0.52, 0.18), (0.64, 0.78), (0.74, 0.36), (0.82, 0.50), (0.90, 0.50),
+        ]
+        for idx, (fx, fy) in enumerate(pts):
+            if idx == 0:
+                cr.move_to(p + w * fx, p + w * fy)
+            else:
+                cr.line_to(p + w * fx, p + w * fy)
+        cr.stroke()
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.10, p + w * 0.86)
+        cr.line_to(p + w * 0.90, p + w * 0.86)
+        cr.stroke()
+    elif motif == "hex_grid":
+        for r in range(3):
+            for c in range(3):
+                cr.set_source_rgb(*(acc if (r == 1 and c == 1) else ink))
+                cr.rectangle(p + w * (0.14 + c * 0.26), p + w * (0.14 + r * 0.26), w * 0.18, w * 0.18)
+                if r == 1 and c == 1:
+                    cr.fill()
+                else:
+                    cr.stroke()
+    elif motif == "database":
+        cr.set_source_rgb(*ink)
+        for ry in (0.26, 0.50, 0.74):
+            cr.rectangle(p + w * 0.18, p + w * (ry - 0.10), w * 0.64, w * 0.18)
+            cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.arc(p + w * 0.30, p + w * 0.25, w * 0.04, 0.0, math.tau)
+        cr.arc(p + w * 0.30, p + w * 0.49, w * 0.04, 0.0, math.tau)
+        cr.fill()
+    elif motif == "git_branch":
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.30, p + w * 0.18)
+        cr.line_to(p + w * 0.30, p + w * 0.82)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(p + w * 0.30, p + w * 0.62)
+        cr.line_to(p + w * 0.68, p + w * 0.34)
+        cr.stroke()
+        for (fx, fy, col) in ((0.30, 0.20, ink), (0.30, 0.80, ink), (0.68, 0.34, acc)):
+            cr.set_source_rgb(*col)
+            cr.arc(p + w * fx, p + w * fy, w * 0.09, 0.0, math.tau)
+            cr.fill()
+    elif motif == "regex_slash":
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.24, p + w * 0.82)
+        cr.line_to(p + w * 0.40, p + w * 0.18)
+        cr.move_to(p + w * 0.60, p + w * 0.82)
+        cr.line_to(p + w * 0.76, p + w * 0.18)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, cy, w * 0.09, 0.0, math.tau)
+        cr.fill()
+    elif motif == "api_plug":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.10, p + w * 0.34, w * 0.28, w * 0.32)
+        cr.rectangle(p + w * 0.62, p + w * 0.34, w * 0.28, w * 0.32)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(p + w * 0.38, cy)
+        cr.line_to(p + w * 0.62, cy)
+        cr.stroke()
+        cr.arc(cx, cy, w * 0.07, 0.0, math.tau)
+        cr.fill()
+    elif motif == "cpu_chip":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.24, p + w * 0.24, w * 0.52, w * 0.52)
+        cr.stroke()
+        for frac in (0.34, 0.50, 0.66):
+            cr.move_to(p + w * frac, p + w * 0.10)
+            cr.line_to(p + w * frac, p + w * 0.24)
+            cr.move_to(p + w * frac, p + w * 0.76)
+            cr.line_to(p + w * frac, p + w * 0.90)
+            cr.move_to(p + w * 0.10, p + w * frac)
+            cr.line_to(p + w * 0.24, p + w * frac)
+            cr.move_to(p + w * 0.76, p + w * frac)
+            cr.line_to(p + w * 0.90, p + w * frac)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.rectangle(p + w * 0.38, p + w * 0.38, w * 0.24, w * 0.24)
+        cr.fill()
+    elif motif == "container_box":
+        cr.set_source_rgb(*ink)
+        cr.move_to(cx, p + w * 0.10)
+        cr.line_to(p + w * 0.86, p + w * 0.30)
+        cr.line_to(p + w * 0.86, p + w * 0.70)
+        cr.line_to(cx, p + w * 0.90)
+        cr.line_to(p + w * 0.14, p + w * 0.70)
+        cr.line_to(p + w * 0.14, p + w * 0.30)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(p + w * 0.14, p + w * 0.30)
+        cr.line_to(cx, cy)
+        cr.line_to(p + w * 0.86, p + w * 0.30)
+        cr.move_to(cx, cy)
+        cr.line_to(cx, p + w * 0.90)
+        cr.stroke()
+    elif motif == "sigma_math":
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.78, p + w * 0.18)
+        cr.line_to(p + w * 0.22, p + w * 0.18)
+        cr.line_to(p + w * 0.54, cy)
+        cr.line_to(p + w * 0.22, p + w * 0.82)
+        cr.line_to(p + w * 0.78, p + w * 0.82)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.arc(p + w * 0.76, cy, w * 0.08, 0.0, math.tau)
+        cr.fill()
+    elif motif == "flame_chart":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.12, p + w * 0.70, w * 0.76, w * 0.14)
+        cr.rectangle(p + w * 0.18, p + w * 0.50, w * 0.56, w * 0.14)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.rectangle(p + w * 0.28, p + w * 0.30, w * 0.36, w * 0.14)
+        cr.rectangle(p + w * 0.38, p + w * 0.14, w * 0.16, w * 0.10)
+        cr.fill()
+    elif motif == "type_glyph":
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.18, p + w * 0.82)
+        cr.line_to(cx, p + w * 0.16)
+        cr.line_to(p + w * 0.82, p + w * 0.82)
+        cr.move_to(p + w * 0.30, p + w * 0.58)
+        cr.line_to(p + w * 0.70, p + w * 0.58)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.rectangle(p + w * 0.14, p + w * 0.12, w * 0.14, w * 0.14)
+        cr.fill()
+    elif motif == "prism_tri":
+        cr.set_source_rgb(*ink)
+        cr.move_to(cx, p + w * 0.14)
+        cr.line_to(p + w * 0.84, p + w * 0.82)
+        cr.line_to(p + w * 0.16, p + w * 0.82)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(p + w * 0.08, cy)
+        cr.line_to(cx, cy)
+        cr.line_to(p + w * 0.90, p + w * 0.34)
+        cr.move_to(cx, cy)
+        cr.line_to(p + w * 0.90, p + w * 0.66)
+        cr.stroke()
+    elif motif == "matrix_grid":
+        for r in range(3):
+            for c in range(3):
+                cr.set_source_rgb(*(acc if r == c else ink))
+                cr.arc(p + w * (0.22 + c * 0.28), p + w * (0.22 + r * 0.28), w * 0.075, 0.0, math.tau)
+                cr.fill()
+    elif motif == "signal_waves":
+        cr.set_source_rgb(*acc)
+        cr.arc(p + w * 0.24, p + w * 0.76, w * 0.09, 0.0, math.tau)
+        cr.fill()
+        cr.set_source_rgb(*ink)
+        for rad in (0.28, 0.48, 0.66):
+            cr.arc(p + w * 0.24, p + w * 0.76, w * rad, -math.pi * 0.5, 0.0)
+            cr.stroke()
+    elif motif == "vault_box":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.14, p + w * 0.14, w * 0.72, w * 0.72)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, cy, w * 0.18, 0.0, math.tau)
+        cr.stroke()
+        cr.arc(cx, cy, w * 0.06, 0.0, math.tau)
+        cr.fill()
+    elif motif == "chat_bubble":
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.12, p + w * 0.18, w * 0.62, w * 0.44)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.rectangle(p + w * 0.26, p + w * 0.42, w * 0.62, w * 0.40)
+        cr.stroke()
+    elif motif == "molecule":
+        pts = [
+            (cx + math.cos(k * math.pi / 3.0) * w * 0.26, cy + math.sin(k * math.pi / 3.0) * w * 0.26)
+            for k in range(6)
+        ]
+        cr.set_source_rgb(*ink)
+        for idx, (px_i, py_i) in enumerate(pts):
+            if idx == 0:
+                cr.move_to(px_i, py_i)
+            else:
+                cr.line_to(px_i, py_i)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        for k in (0, 2, 4):
+            px_i, py_i = pts[k]
+            ox = cx + math.cos(k * math.pi / 3.0) * w * 0.42
+            oy = cy + math.sin(k * math.pi / 3.0) * w * 0.42
+            cr.move_to(px_i, py_i)
+            cr.line_to(ox, oy)
+            cr.stroke()
+            cr.arc(ox, oy, w * 0.06, 0.0, math.tau)
+            cr.fill()
+    elif motif == "helix_dna":
+        for step in range(5):
+            y = p + w * (0.16 + step * 0.17)
+            dx = math.sin(step * 1.1) * w * 0.24
+            cr.set_source_rgb(*mid)
+            cr.move_to(cx - dx, y)
+            cr.line_to(cx + dx, y)
+            cr.stroke()
+            cr.set_source_rgb(*ink)
+            cr.arc(cx - dx, y, w * 0.055, 0.0, math.tau)
+            cr.fill()
+            cr.set_source_rgb(*acc)
+            cr.arc(cx + dx, y, w * 0.055, 0.0, math.tau)
+            cr.fill()
+    elif motif == "orbit_ring":
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, cy, w * 0.15, 0.0, math.tau)
+        cr.fill()
+        cr.save()
+        cr.translate(cx, cy)
+        cr.rotate(-0.48)
+        cr.scale(1.0, 0.45)
+        cr.set_source_rgb(*ink)
+        cr.arc(0.0, 0.0, w * 0.42, 0.0, math.tau)
+        cr.stroke()
+        cr.restore()
+        cr.set_source_rgb(*ink)
+        cr.arc(p + w * 0.78, p + w * 0.28, w * 0.065, 0.0, math.tau)
+        cr.fill()
+    elif motif == "globe_grid":
+        cr.set_source_rgb(*ink)
+        cr.arc(cx, cy, w * 0.38, 0.0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(cx - w * 0.38, cy)
+        cr.line_to(cx + w * 0.38, cy)
+        cr.move_to(cx, cy - w * 0.38)
+        cr.line_to(cx, cy + w * 0.38)
+        cr.stroke()
+    elif motif == "book_open":
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.12, p + w * 0.22)
+        cr.line_to(cx, p + w * 0.30)
+        cr.line_to(p + w * 0.88, p + w * 0.22)
+        cr.line_to(p + w * 0.88, p + w * 0.80)
+        cr.line_to(cx, p + w * 0.86)
+        cr.line_to(p + w * 0.12, p + w * 0.80)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(cx, p + w * 0.30)
+        cr.line_to(cx, p + w * 0.86)
+        cr.stroke()
+    elif motif == "shield_lock":
+        cr.set_source_rgb(*ink)
+        cr.move_to(cx, p + w * 0.10)
+        cr.line_to(p + w * 0.84, p + w * 0.26)
+        cr.line_to(p + w * 0.76, p + w * 0.66)
+        cr.line_to(cx, p + w * 0.90)
+        cr.line_to(p + w * 0.24, p + w * 0.66)
+        cr.line_to(p + w * 0.16, p + w * 0.26)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, cy, w * 0.10, 0.0, math.tau)
+        cr.fill()
+    else:  # key_lock
+        cr.set_source_rgb(*acc)
+        cr.arc(p + w * 0.32, cy, w * 0.18, 0.0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.50, cy)
+        cr.line_to(p + w * 0.88, cy)
+        cr.move_to(p + w * 0.72, cy)
+        cr.line_to(p + w * 0.72, cy + w * 0.16)
+        cr.move_to(p + w * 0.84, cy)
+        cr.line_to(p + w * 0.84, cy + w * 0.12)
+        cr.stroke()
+
+
+# ---------------------------------------------------------------------------
 # 1987 Technical Presentation Instrument Glyphs (24 Clean-Room Icons)
 # ---------------------------------------------------------------------------
 
@@ -3016,6 +3623,21 @@ def _draw_presentation_glyph(
             cr.line_to(p + w * 0.74, cy - w * 0.10)
             cr.stroke()
 
+    elif app_id in EXPANSION_STORE_ICON_MOTIFS:
+        _draw_expansion_store_motif(
+            cr,
+            EXPANSION_STORE_ICON_MOTIFS[app_id],
+            p,
+            w,
+            s,
+            cx,
+            cy,
+            ink,
+            acc,
+            mid,
+            optical=False,
+        )
+
     elif app_id == "action:popout":
         # Notched Window Frame + Bold Solid 1987 Breakout Block Arrow (ARROW07 spirit)
         cr.set_source_rgb(*ink)
@@ -4029,6 +4651,20 @@ def _draw_optical_glyph(
         cr.move_to(cx + w * 0.16, cy - w * 0.16)
         cr.line_to(cx - w * 0.16, cy + w * 0.16)
         cr.stroke()
+    elif app_id in EXPANSION_STORE_ICON_MOTIFS:
+        _draw_expansion_store_motif(
+            cr,
+            EXPANSION_STORE_ICON_MOTIFS[app_id],
+            p,
+            w,
+            s,
+            cx,
+            cy,
+            fg,
+            rim,
+            fg,
+            optical=True,
+        )
     elif app_id == "action:popout":
         _rounded_rect(cr, p, p + w * 0.24, w * 0.68, w * 0.68, s * 0.06)
         cr.stroke()

@@ -1,8 +1,8 @@
 {
   "contract": "gem-app-store-catalog/v1.0",
-  "epoch": 8,
+  "epoch": 9,
   "publisher": "Nuclide Research",
-  "updated_at": "2027-01-01T19:15:31Z",
+  "updated_at": "2027-01-01T23:44:29Z",
   "constitutional": {
     "advisory_only": true,
     "clinical_action_authorized": false,
@@ -35,6 +35,36 @@
       "entry_kind": "web",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/ablation-edge",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "agent_trace_replay",
+      "title": "Agent Trace Replay",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Deterministic step-by-step JSONL transcript replayer showing tool diffs, token budgets, and branches.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "agents",
+        "trace",
+        "replay",
+        "jsonl",
+        "transcript",
+        "debug"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "agent_trace_replay"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -109,6 +139,37 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "api_bench",
+      "title": "API Bench",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Offline-first REST, GraphQL, gRPC, and WebSocket client with deterministic diff assertions.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "api",
+        "http",
+        "rest",
+        "graphql",
+        "grpc",
+        "websocket",
+        "client"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "api_bench"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "arxiv_reader",
       "title": "arXiv Papers",
       "version": "1.0.0",
@@ -162,6 +223,66 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "audio_forensics_lab",
+      "title": "AudioForensics Lab",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Local audio spectrogram and synthetic-speech artifact inspector for authenticating recordings and noise floors.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "audio",
+        "spectrogram",
+        "forensics",
+        "asr",
+        "voice",
+        "dsp"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "audio_forensics_lab"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "audiobook_deck",
+      "title": "Audiobook Deck",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Local M4B, MP3, and Opus audiobook player with variable speed, chapter bookmarks, and transcript search.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "audiobook",
+        "m4b",
+        "opus",
+        "chapters",
+        "player",
+        "books"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "audiobook_deck"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "avf_doctor",
       "title": "AVF Doctor",
       "version": "1.0.0",
@@ -185,6 +306,36 @@
       "launch_command": [
         "avf-doctor",
         "--help"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "backup_snapvault",
+      "title": "Backup SnapVault",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Encrypted deduplicated Borg and Restic snapshot scheduler with restore-point file browser and USB sync.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "backup",
+        "borg",
+        "restic",
+        "snapshots",
+        "encrypted",
+        "restore"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "backup_snapvault"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -251,6 +402,36 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "bibtex_vault",
+      "title": "BibTeX Vault",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Local reference manager indexing PDFs, DOIs, arXiv IDs, and BibTeX/CSL citations with one-click copy.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "bibtex",
+        "citations",
+        "references",
+        "doi",
+        "arxiv",
+        "latex"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "bibtex_vault"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "bicameral_llm_os",
       "title": "Bicameral LLM OS",
       "version": "1.0.0",
@@ -276,6 +457,67 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "bom_parts_cart",
+      "title": "BOM & Parts Cart",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Electronics and mechanical Bill-of-Materials organizer comparing component specs and totals locally.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "bom",
+        "electronics",
+        "parts",
+        "digikey",
+        "mouser",
+        "cad",
+        "cart"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "bom_parts_cart"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "bookmark_bazaar",
+      "title": "Bookmark Bazaar",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Taggable local link library with dead-link detection, archive snapshot links, and Markdown export.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "bookmarks",
+        "links",
+        "library",
+        "archive",
+        "markdown",
+        "tags"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "bookmark_bazaar"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "brain_gem",
       "title": "Brain GEM Notebook",
       "version": "1.0.0",
@@ -295,6 +537,67 @@
       "entry_kind": "web",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/brain-gem",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "briefcast",
+      "title": "BriefCast",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Local meeting and lecture recorder with offline transcription timestamps and action-item extraction.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "meeting",
+        "recorder",
+        "transcript",
+        "audio",
+        "notes",
+        "offline"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "briefcast"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "buildmatrix",
+      "title": "BuildMatrix",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Multi-repo make, pytest, cargo, and C99 local CI runner with parallel build cards and SHA-384 receipts.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "build",
+        "ci",
+        "make",
+        "pytest",
+        "cargo",
+        "c99",
+        "sha384"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "buildmatrix"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -384,6 +687,126 @@
       "launch_command": [
         "cerotto",
         "--help"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "certaudit_tls",
+      "title": "CertAudit TLS",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Local X.509 certificate chain inspector, TLS 1.3 cipher grader, and internal test-CA generator.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "tls",
+        "x509",
+        "ssl",
+        "certificates",
+        "cipher",
+        "audit",
+        "security"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "certaudit_tls"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "changelog_hub",
+      "title": "Changelog Hub",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Release-note workspace drafting synchronized GitHub release notes, website summaries, and social drafts.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "changelog",
+        "release",
+        "github",
+        "announcements",
+        "copy"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "changelog_hub"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "chemsketch_rd",
+      "title": "ChemSketch RD",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Offline SMILES and InChI molecular editor computing Lipinski descriptors, TPSA, logP, and substructure matches.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "smiles",
+        "inchi",
+        "chemistry",
+        "descriptors",
+        "lipinski",
+        "molecule"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "chemsketch_rd"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "circuitspice_lab",
+      "title": "CircuitSpice Lab",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Schematic capture and SPICE transient and AC Bode plot simulator for analog filters and power rails.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "spice",
+        "circuit",
+        "analog",
+        "bode",
+        "schematic",
+        "electronics"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "circuitspice_lab"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -607,6 +1030,66 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "classical_lexicon",
+      "title": "Classical Lexicon",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Offline etymology, Greek, Latin, and Old English root lookup, and technical glossary browser.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "lexicon",
+        "etymology",
+        "greek",
+        "latin",
+        "dictionary",
+        "glossary"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "classical_lexicon"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "clipvault",
+      "title": "ClipVault",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Encrypted searchable clipboard history manager with automatic secret redaction and one-key snippet paste.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "clipboard",
+        "snippets",
+        "vault",
+        "redaction",
+        "history",
+        "productivity"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "clipvault"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "colab_notebooks",
       "title": "Colab Notebooks",
       "version": "1.0.0",
@@ -625,6 +1108,97 @@
       "entry_kind": "web",
       "launch_url": "https://colab.research.google.com/",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "colorprism",
+      "title": "ColorPrism",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Precision WCAG contrast auditor, OKLCH palette calibrator, and strict-CSP CSS token exporter.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "color",
+        "wcag",
+        "contrast",
+        "oklch",
+        "palette",
+        "css",
+        "design"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "colorprism"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "concordance_engine",
+      "title": "Concordance Engine",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Instant full-text concordance, n-gram frequency, collocation, and cross-reference search across large corpora.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "concordance",
+        "corpus",
+        "ngrams",
+        "linguistics",
+        "search",
+        "texts"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "concordance_engine"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "container_deck",
+      "title": "Container Deck",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Local Docker and Podman image layer inspector, compose orchestrator, live log tailer, and port monitor.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "docker",
+        "podman",
+        "containers",
+        "compose",
+        "layers",
+        "devops"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "container_deck"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -684,11 +1258,71 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "creator_analytics",
+      "title": "Creator Analytics",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Local-first dashboard tracking video views, watch time, retention curves, and GitHub stars without trackers.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "analytics",
+        "creator",
+        "views",
+        "retention",
+        "stars",
+        "metrics"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "creator_analytics"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "cronpilot",
+      "title": "CronPilot",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Visual systemd user timer and cron schedule builder with next-50-run calendar preview and failure logs.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "cron",
+        "systemd",
+        "timers",
+        "schedule",
+        "daemon",
+        "automation"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "cronpilot"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "darpa_internet",
       "title": "DARPA Internet",
       "version": "1.0.0",
       "category": "Science & Bio",
-      "description": "DARPA Internet embedded in GEM-N: 1969 ARPANET IMP -> modern 10-RFC Atlas, Dijkstra link-cut rerouting with Halbwachs loop-free guards & Kloster A_tau route diversity, TCP AIMD, BGP RPKI hijack filter, DNS trace & read-only Camera/Firmware ",
+      "description": "DARPA Internet embedded in GEM-N: 1969 ARPANET IMP -> modern 10-RFC Atlas, Dijkstra link-cut rerouting with Halbwachs loop-free guards & Kloster A_tau route diversity, TCP AIMD, BGP RPKI hijack filter, DNS trace & read-only Camera/Firmware",
       "accent": "blue",
       "publisher": "Nuclide Research",
       "keywords": [
@@ -722,6 +1356,36 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "dataset_curator",
+      "title": "Dataset Curator",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Local JSONL and Parquet deduplicator, PII scrubber, contamination checker, and split balancer.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "dataset",
+        "jsonl",
+        "parquet",
+        "dedup",
+        "pii",
+        "curation"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "dataset_curator"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "desmos_graphing",
       "title": "Desmos Graphing",
       "version": "1.0.0",
@@ -740,6 +1404,127 @@
       "entry_kind": "web",
       "launch_url": "https://www.desmos.com/calculator",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "diffdoc",
+      "title": "DiffDoc",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Side-by-side semantic document comparator for Markdown, text, and LaTeX manuscripts.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "diff",
+        "compare",
+        "documents",
+        "markdown",
+        "latex",
+        "manuscript"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "diffdoc"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "disk_sentinel",
+      "title": "SMART Disk Sentinel",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "NVMe and SSD wear-level, temperature, SMART self-test scheduler, and treemap disk-usage analyzer.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "smart",
+        "nvme",
+        "ssd",
+        "disk",
+        "storage",
+        "health",
+        "treemap"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "disk_sentinel"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "display_calibrator",
+      "title": "Display Calibrator",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Wayland multi-monitor layout, fractional scaling, ICC profile loader, Kelvin night-light, and test patterns.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "wayland",
+        "display",
+        "monitor",
+        "icc",
+        "color",
+        "calibrator"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "display_calibrator"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "epub_djvu_reader",
+      "title": "EPUB & DjVu Reader",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Obsidian-themed distraction-free reader for local .epub, .djvu, .mobi, and .cbz book archives.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "epub",
+        "djvu",
+        "ebook",
+        "reader",
+        "books",
+        "offline"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "epub_djvu_reader"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -776,6 +1561,36 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "event_radar",
+      "title": "Event Radar",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Conference CFP, NeurIPS/ICML/DEF CON deadline, and local meetup tracker with .ics calendar export.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "events",
+        "cfp",
+        "neurips",
+        "icml",
+        "calendar",
+        "ics"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "event_radar"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "excalidraw_board",
       "title": "Excalidraw Canvas",
       "version": "1.0.0",
@@ -793,6 +1608,36 @@
       "entry_kind": "web",
       "launch_url": "https://excalidraw.com/",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "fediverse_deck",
+      "title": "Fediverse Deck",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Multi-column chronological Bluesky ATProto and Mastodon ActivityPub reader without algorithmic throttling.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "bluesky",
+        "mastodon",
+        "atproto",
+        "activitypub",
+        "fediverse",
+        "social"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "fediverse_deck"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -819,6 +1664,95 @@
       "entry_kind": "web",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/fieldglass",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "firewall_matrix",
+      "title": "Firewall Matrix",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Graphical front-end for nftables and ufw with live outbound connection logs and per-app network isolation.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "firewall",
+        "nftables",
+        "ufw",
+        "network",
+        "isolation",
+        "security"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "firewall_matrix"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "folio_study_desk",
+      "title": "Folio Study Desk",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Chapter digest, spaced-repetition flashcard, and cross-book synthesis organizer for private reading notes.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "folio",
+        "study",
+        "flashcards",
+        "reading",
+        "synthesis",
+        "notes"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "folio_study_desk"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "formforge",
+      "title": "FormForge",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Offline JSON Schema form builder and structured checklist runner for engineering and lab protocols.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "forms",
+        "json-schema",
+        "checklist",
+        "protocol",
+        "offline"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "formforge"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -908,6 +1842,35 @@
       "entry_kind": "web",
       "launch_url": "https://docs.fortinet.com/",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "forum_bridge",
+      "title": "Forum Bridge",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Clean desktop reader for Discourse, Lemmy, and GitHub Discussions threads with offline reply drafts.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "forum",
+        "discourse",
+        "lemmy",
+        "discussions",
+        "community"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "forum_bridge"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -1208,6 +2171,159 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "geogis_tilelab",
+      "title": "GeoGIS TileLab",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Offline GeoJSON, Shapefile, and elevation DEM map explorer with geodesic distance and projection tools.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "gis",
+        "geojson",
+        "maps",
+        "elevation",
+        "geodesic",
+        "spatial"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "geogis_tilelab"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "gguf_inspector",
+      "title": "GGUF Inspector",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Local GGUF and Safetensors header viewer, tensor quantization map, VRAM estimator, and SHA-256 verifier.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "gguf",
+        "safetensors",
+        "quantization",
+        "vram",
+        "weights",
+        "llm"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "gguf_inspector"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "gitgraph_native",
+      "title": "GitGraph Native",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Fast visual commit DAG browser, interactive hunk stager, blame heatmap, and merge conflict resolver.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "git",
+        "dag",
+        "commits",
+        "diff",
+        "blame",
+        "merge",
+        "vcs"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "gitgraph_native"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "glyphforge",
+      "title": "GlyphForge",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Bitmap, WOFF2, and 1-bit GEM .FNT and SVG glyph inspector with kerning pair metrics and subsetting.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "fonts",
+        "woff2",
+        "fnt",
+        "glyphs",
+        "kerning",
+        "typography",
+        "svg"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "glyphforge"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "gpu_thermal_dyno",
+      "title": "GPU & Thermal Dyno",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Live Intel, AMD, and NVIDIA GPU load, VA-API encoder status, CPU clocks, fan RPM, and battery watt monitor.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "gpu",
+        "thermal",
+        "vaapi",
+        "cpu",
+        "battery",
+        "hardware",
+        "monitor"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "gpu_thermal_dyno"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "gutenberg_library",
       "title": "Gutenberg Library",
       "version": "1.0.0",
@@ -1266,6 +2382,67 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "hash_verifier",
+      "title": "Hash & Bundle Verifier",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Drag-and-drop SHA-256, SHA-384, and BLAKE3 checksum, Ed25519 detached signature, and .gemss.zip verifier.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "sha384",
+        "sha256",
+        "blake3",
+        "ed25519",
+        "checksum",
+        "verify"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "hash_verifier"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "hexlens",
+      "title": "HexLens",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Interactive binary hex editor and struct template inspector for ELF, PE, Mach-O, .COM, and .GEM binaries.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "hex",
+        "binary",
+        "elf",
+        "pe",
+        "com",
+        "gem",
+        "inspector"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "hexlens"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "ibm",
       "title": "IBM",
       "version": "1.1.0",
@@ -1295,6 +2472,67 @@
         "gem-dashboard",
         "ibm",
         "app"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "inkannotate",
+      "title": "InkAnnotate",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "High-speed PDF and image margin annotator with vector callouts, redaction bars, and citation export.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "pdf",
+        "annotate",
+        "markup",
+        "redaction",
+        "callout",
+        "citations"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "inkannotate"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "kanban_rail",
+      "title": "Kanban Rail",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Local-first swimlane project board stored as plain JSON and Markdown with offline Git sync and keyboard triage.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "kanban",
+        "board",
+        "tasks",
+        "agile",
+        "local",
+        "markdown",
+        "productivity"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "kanban_rail"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -1356,6 +2594,67 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "labnotebook_sealed",
+      "title": "LabNotebook Sealed",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Timestamped electronic research notebook sealing every experiment entry with a SHA-384 tamper-evident hash chain.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "notebook",
+        "lab",
+        "sha384",
+        "experiments",
+        "research",
+        "audit"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "labnotebook_sealed"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "latex_figure_lab",
+      "title": "LaTeX Figure Lab",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Monochrome Halbwachs and publication-grade SVG and PDF figure builder with exact serif and mono typography.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "latex",
+        "figures",
+        "halbwachs",
+        "svg",
+        "pdf",
+        "charts",
+        "paper"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "latex_figure_lab"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "lcb_superlevel_gate",
       "title": "LCB Superlevel Gate",
       "version": "1.0.0",
@@ -1379,6 +2678,36 @@
       "launch_command": [
         "gem-lcb-gate",
         "--help"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "lora_forge",
+      "title": "LoRA Forge",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Visual adapter configuration, loss and gradient curve monitor, and calibration harness for local fine-tuning.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "lora",
+        "adapter",
+        "finetune",
+        "training",
+        "calibration",
+        "llm"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "lora_forge"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -1413,6 +2742,219 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "manpage_atlas",
+      "title": "ManPage Atlas",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Hyperlinked graphical browser for Linux man, info, and syscall manuals with runnable command snippets.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "man",
+        "manpages",
+        "linux",
+        "syscalls",
+        "docs",
+        "manual"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "manpage_atlas"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "markdown_press",
+      "title": "Markdown Press",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Split-pane Markdown, Mermaid, and LaTeX technical editor compiling clean zero-CDN HTML and PDF memos.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "markdown",
+        "mermaid",
+        "latex",
+        "editor",
+        "html",
+        "pdf",
+        "memo"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "markdown_press"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "matsim_fea",
+      "title": "MatSim FEA",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Lightweight 2D and 3D thermal conduction and structural beam stress-strain solver for open CAD prototypes.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "fea",
+        "thermal",
+        "structural",
+        "cad",
+        "mechanics",
+        "solver"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "matsim_fea"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "mcp_inspector",
+      "title": "MCP Inspector",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Interactive Model Context Protocol server browser, JSON-RPC schema tester, and permission auditor.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "mcp",
+        "json-rpc",
+        "tools",
+        "inspector",
+        "agents",
+        "audit"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "mcp_inspector"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "metadata_scrubber",
+      "title": "Metadata Scrubber",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Batch EXIF, XMP, PDF author, and audio-tag stripper cleaning files before publishing or git commits.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "exif",
+        "metadata",
+        "privacy",
+        "scrub",
+        "pdf",
+        "images",
+        "clean"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "metadata_scrubber"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "mindlattice",
+      "title": "MindLattice",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Hexagonal and radial concept mapper for structuring architectures, literature reviews, and decision trees.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "mindmap",
+        "hex",
+        "graph",
+        "architecture",
+        "brainstorm",
+        "notes"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "mindlattice"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "molviewer_3d",
+      "title": "MolViewer 3D",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Local 3D protein and small-molecule PDB, SDF, and mmCIF viewer with pocket inspection (research only).",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "protein",
+        "molecule",
+        "pdb",
+        "sdf",
+        "mmcif",
+        "3d",
+        "bio"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "molviewer_3d"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "mpm_frontier",
       "title": "MP/M Frontier RTOS",
       "version": "1.0.0",
@@ -1432,6 +2974,125 @@
       "entry_kind": "web",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/mpm-frontier",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "mri_slice_atlas",
+      "title": "MRI Slice Atlas",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Orthogonal axial, coronal, and sagittal NIfTI volumetric viewer with MNI152 coordinates (non-clinical research).",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "mri",
+        "nifti",
+        "mni152",
+        "volumetric",
+        "imaging",
+        "research"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "mri_slice_atlas"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "newsletter_press",
+      "title": "Newsletter Press",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Local-first research dispatch composer with clean HTML email preview and link integrity checks.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "newsletter",
+        "email",
+        "dispatch",
+        "publishing",
+        "markdown"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "newsletter_press"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "notegraph",
+      "title": "NoteGraph",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Local bidirectional Zettelkasten knowledge graph over plain Markdown folders with instant backlink search.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "notes",
+        "zettelkasten",
+        "backlinks",
+        "wiki",
+        "markdown",
+        "graph"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "notegraph"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "nuclide_chart",
+      "title": "Nuclide Chart",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Interactive Segre chart of nuclides and periodic table with decay chains, half-lives, and spectral lines.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "nuclide",
+        "isotopes",
+        "periodic",
+        "physics",
+        "decay",
+        "spectra"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "nuclide_chart"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -1522,6 +3183,66 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "ollama_fleet",
+      "title": "Ollama Fleet Manager",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Visual manager for local Ollama and llama.cpp models, Modelfiles, GPU offload layers, and queues.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "ollama",
+        "llamacpp",
+        "models",
+        "fleet",
+        "local-llm",
+        "gpu"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "ollama_fleet"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "omnicalc_rpn",
+      "title": "OmniCalc RPN",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Programmable scientific, matrix, unit-conversion, and HP-style RPN calculator with symbolic tape export.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "calculator",
+        "rpn",
+        "scientific",
+        "units",
+        "math",
+        "matrix"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "omnicalc_rpn"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "omr_suite",
       "title": "OMR Benchmark Suite",
       "version": "2.12.0",
@@ -1541,6 +3262,159 @@
       "entry_kind": "web",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "open_library_shelf",
+      "title": "Open Library Shelf",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Organizer for public-domain Open Library books and historical computing manuals from DRI, CP/M, and GEM.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "openlibrary",
+        "archive",
+        "manuals",
+        "cpm",
+        "dri",
+        "gem",
+        "books"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "open_library_shelf"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "open_reality",
+      "title": "Open Reality: Blue & Red Bloods",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "All-women Open Universe & Open Reality sandbox across 361,119 stars where autonomous AI Blue Bloods and Human Red Bloods fly, colonize planets, build crystal cities, and manifest custom worlds together.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "open-reality",
+        "open-universe",
+        "blue-bloods",
+        "red-bloods",
+        "colonize",
+        "ai",
+        "cosmos",
+        "game"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_open_reality",
+        "launch"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "opticsray_bench",
+      "title": "OpticsRay Bench",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "2D geometric ray-tracing sandbox for lenses, prisms, gratings, and 470-940 nm spectral attenuation curves.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "optics",
+        "raytrace",
+        "lenses",
+        "prism",
+        "spectra",
+        "photonics"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "opticsray_bench"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "orbitsim_nbody",
+      "title": "OrbitSim N-Body",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Symplectic Keplerian and N-body orbital mechanics simulator with delta-v transfer and stability maps.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "orbit",
+        "kepler",
+        "nbody",
+        "astrophysics",
+        "deltav",
+        "simulation"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "orbitsim_nbody"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "packetscope_pcap",
+      "title": "PacketScope PCAP",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Lightweight local .pcap and .pcapng dissector for DNS, HTTP/3, TLS SNI, RTMP, and WebSocket streams.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "pcap",
+        "packets",
+        "network",
+        "dns",
+        "tls",
+        "rtmp",
+        "dissector"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "packetscope_pcap"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -1577,6 +3451,67 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "passvault_kee",
+      "title": "PassVault Kee",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Local-only KeePassXC-compatible .kdbx password, TOTP 2FA, and passkey vault with Argon2id encryption.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "passwords",
+        "kdbx",
+        "totp",
+        "2fa",
+        "vault",
+        "argon2",
+        "privacy"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "passvault_kee"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "patent_reader",
+      "title": "Patent Reader",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Structured reader for public USPTO, EPO, and WIPO filings with claim-tree diagrams and prior-art notes.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "patent",
+        "uspto",
+        "epo",
+        "claims",
+        "prior-art",
+        "legal"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "patent_reader"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "pdf_signature_toolkit",
       "title": "PDF Signature Kit",
       "version": "1.0.0",
@@ -1602,6 +3537,96 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "perfflame",
+      "title": "PerfFlame",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Interactive CPU flamegraph, memory-allocation timeline, and C99/Python microbenchmark regression viewer.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "perf",
+        "flamegraph",
+        "profiler",
+        "benchmark",
+        "cpu",
+        "memory"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "perfflame"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "pipewire_patchbay",
+      "title": "PipeWire Patchbay",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Visual node-and-wire audio and video routing graph for PipeWire mics, loopback sinks, and cameras.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "pipewire",
+        "audio",
+        "patchbay",
+        "routing",
+        "pulseaudio",
+        "linux"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "pipewire_patchbay"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "podcast_studio",
+      "title": "Podcast Studio",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Multi-track local podcast recorder, -16 LUFS loudness normalizer, chapter editor, and RSS XML packager.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "podcast",
+        "audio",
+        "lufs",
+        "chapters",
+        "rss",
+        "studio"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "podcast_studio"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "poetry_geometry",
       "title": "Poetry Geometry",
       "version": "1.0.0",
@@ -1621,6 +3646,96 @@
       "entry_kind": "web",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/poetry",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "pomodoro_pulse",
+      "title": "Pomodoro Pulse",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Deep-work interval timer with GNOME Do Not Disturb auto-lock and local focus telemetry.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "pomodoro",
+        "timer",
+        "focus",
+        "dnd",
+        "deep-work",
+        "productivity"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "pomodoro_pulse"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "pricewatch_local",
+      "title": "PriceWatch Local",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Zero-tracking hardware and lab-component price and stock tracker for GPUs, SBCs, and SSDs.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "price",
+        "hardware",
+        "gpu",
+        "sbc",
+        "tracker",
+        "shop"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "pricewatch_local"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "promptdiff_lab",
+      "title": "PromptDiff Lab",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Controlled A/B prompt comparison showing output logprob divergence, latency, and token cost side by side.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "prompt",
+        "diff",
+        "logprob",
+        "ab-test",
+        "llm",
+        "eval"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "promptdiff_lab"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -1674,6 +3789,127 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "quickocr",
+      "title": "QuickOCR",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Drag-and-drop local OCR extractor turning screenshots and scans into clean text and math.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "ocr",
+        "text",
+        "screenshots",
+        "scans",
+        "extract",
+        "local"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "quickocr"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "rag_atlas",
+      "title": "RAG Atlas",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Local document chunking inspector, embedding neighbor-map visualizer, and retrieval precision debugger.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "rag",
+        "embeddings",
+        "retrieval",
+        "chunks",
+        "vectors",
+        "search"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "rag_atlas"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "regex_workbench",
+      "title": "Regex Workbench",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Real-time PCRE2, Python, and JS regular-expression tester with catastrophic-backtracking warnings.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "regex",
+        "regexp",
+        "pcre",
+        "pattern",
+        "backtracking",
+        "parser"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "regex_workbench"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "rfc_reader",
+      "title": "RFC & Standards Reader",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Searchable offline reader for IETF RFCs, POSIX specifications, ISO C99/C11 drafts, and W3C standards.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "rfc",
+        "ietf",
+        "posix",
+        "c99",
+        "standards",
+        "specs",
+        "reader"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "rfc_reader"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "rome_os",
       "title": "GEM Rome OS",
       "version": "1.0.0",
@@ -1699,6 +3935,278 @@
         "gem-dashboard",
         "vdi",
         "--help"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "rss_folio",
+      "title": "RSS Folio",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Distraction-free Atom, RSS, and JSON-Feed reader for AI labs, arXiv feeds, and security advisories.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "rss",
+        "atom",
+        "feeds",
+        "news",
+        "arxiv",
+        "reader"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "rss_folio"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "sandbox_launcher",
+      "title": "Sandbox Launcher",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "One-click Bubblewrap and Firejail ephemeral runner restricting filesystem, network, camera, and mic.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "sandbox",
+        "bubblewrap",
+        "firejail",
+        "isolation",
+        "privacy",
+        "linux"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "sandbox_launcher"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "schemalint",
+      "title": "SchemaLint",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Validator and codegen studio for JSON Schema, OpenAPI 3.1, Protobuf, and TOML/YAML contracts.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "schema",
+        "openapi",
+        "protobuf",
+        "json",
+        "toml",
+        "yaml",
+        "lint"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "schemalint"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "screenplay_studio",
+      "title": "Screenplay Studio",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Fountain and Markdown scriptwriter with industry-standard scene pagination, character breakdown, and beat cards.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "screenplay",
+        "fountain",
+        "script",
+        "writing",
+        "scenes",
+        "story"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "screenplay_studio"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "seqalign_bench",
+      "title": "SeqAlign Bench",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Fast local FASTA and FASTQ DNA, RNA, and protein multiple-sequence aligner with conservation heatmaps.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "fasta",
+        "fastq",
+        "dna",
+        "rna",
+        "protein",
+        "alignment",
+        "bio"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "seqalign_bench"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "sheetmusic_folio",
+      "title": "SheetMusic Folio",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Local MusicXML, ABC notation, and MIDI score viewer with tempo-controlled playback and transposition.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "music",
+        "sheetmusic",
+        "midi",
+        "musicxml",
+        "abc",
+        "score"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "sheetmusic_folio"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "signal_deck",
+      "title": "Signal Deck",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Privacy-hardened messaging hub for Signal, Matrix, and Session with automatic DND sync during live streams.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "signal",
+        "matrix",
+        "messaging",
+        "privacy",
+        "dnd",
+        "chat"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "signal_deck"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "signalscope_fft",
+      "title": "SignalScope FFT",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Real-time oscilloscope, spectrogram, FIR/IIR filter designer, and PSD analyzer for scientific time series.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "fft",
+        "oscilloscope",
+        "spectrogram",
+        "dsp",
+        "filter",
+        "psd"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "signalscope_fft"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "slidebench",
+      "title": "SlideBench",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Vector deck composer for .PTP, SVG, and PDF technical talks with live presenter timer notes.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "slides",
+        "deck",
+        "presentation",
+        "ptp",
+        "svg",
+        "vector"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "slidebench"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -1736,6 +4244,96 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "sqlite_studio_gem",
+      "title": "SQLite Studio GEM",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Visual schema explorer, query profiler, and EXPLAIN plan debugger for SQLite and DuckDB databases.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "sqlite",
+        "sql",
+        "database",
+        "duckdb",
+        "schema",
+        "query"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "sqlite_studio_gem"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "ssh_key_studio",
+      "title": "SSH & Keyring Studio",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Ed25519 and FIDO2 SSH and GPG key lifecycle manager, ssh_config host book, and hardware-key tester.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "ssh",
+        "ed25519",
+        "fido2",
+        "gpg",
+        "keyring",
+        "security"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "ssh_key_studio"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "statsgate",
+      "title": "StatsGate",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Statistical testing workbench for McNemar exact tests, Holm-Bonferroni FWER, BCa 95% CIs, and power curves.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "statistics",
+        "mcnemar",
+        "holm",
+        "bootstrap",
+        "ci",
+        "hypothesis"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "statsgate"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "storage",
       "title": "Storage & Pools",
       "version": "1.0.0",
@@ -1760,6 +4358,277 @@
         "gem-dashboard",
         "storage",
         "--help"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "streamchat_overlay",
+      "title": "StreamChat Overlay",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Unified live chat monitor and strict-CSP browser overlay built to pair with BetterConnect and Upload Live.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "stream",
+        "chat",
+        "overlay",
+        "betterconnect",
+        "upload",
+        "live"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "streamchat_overlay"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "sympy_scratchpad",
+      "title": "SymPy Scratchpad",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Live local symbolic algebra, calculus, matrix proof, and LaTeX equation verification notebook.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "sympy",
+        "symbolic",
+        "algebra",
+        "proof",
+        "calculus",
+        "latex"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "sympy_scratchpad"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "synthbench_studio",
+      "title": "SynthBench Studio",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Seed-controlled synthetic test-case generator with exact deduplication and deterministic verifier templates.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "synthetic",
+        "benchmark",
+        "eval",
+        "seed",
+        "verifier",
+        "testing"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "synthbench_studio"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "tablecraft",
+      "title": "TableCraft",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Native CSV, Parquet, and SQLite spreadsheet workbench with SQL formulas and local pivot charts.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "csv",
+        "parquet",
+        "spreadsheet",
+        "sql",
+        "pivot",
+        "tables",
+        "data"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "tablecraft"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "tableharvest_sandbox",
+      "title": "TableHarvest Sandbox",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Polite robots.txt-respecting structured HTML and JSON table extractor with local selector preview.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "html",
+        "tables",
+        "extract",
+        "json",
+        "sandbox",
+        "web"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "tableharvest_sandbox"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "timeledger",
+      "title": "TimeLedger",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Local project time tracker with per-repo activity tags, milestone burn-down charts, and CSV logs.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "time",
+        "tracker",
+        "ledger",
+        "hours",
+        "milestones",
+        "csv"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "timeledger"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "tokenizer_xray",
+      "title": "Tokenizer X-Ray",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Multi-family BPE and SentencePiece boundary viewer comparing token fertility and byte splits across models.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "tokenizer",
+        "bpe",
+        "sentencepiece",
+        "tokens",
+        "llm",
+        "xray"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "tokenizer_xray"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "typespecimen_vault",
+      "title": "TypeSpecimen Vault",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Editorial typography specimen book comparing OFL and system fonts, optical sizes, leading, and measure.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "typography",
+        "specimen",
+        "fonts",
+        "ofl",
+        "editorial",
+        "design"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "typespecimen_vault"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "unitdim_verifier",
+      "title": "UnitDim Verifier",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Dimensional-analysis equation checker catching SI, CGS, and natural-unit mismatches across formulas.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "units",
+        "dimensions",
+        "si",
+        "physics",
+        "verifier",
+        "equations"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "unitdim_verifier"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -1815,6 +4684,66 @@
       "entry_kind": "web",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/upload",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "usb_guard",
+      "title": "USB Guard",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Hardware USB and Thunderbolt port allowlist monitor flagging unauthorized HID and BadUSB devices.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "usb",
+        "thunderbolt",
+        "hid",
+        "badusb",
+        "hardware",
+        "security"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "usb_guard"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "visiongrid_eval",
+      "title": "VisionGrid Eval",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Batch VLM image-prompt evaluation matrix with target-masked control ablations and overlay inspection.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "vlm",
+        "vision",
+        "eval",
+        "ablation",
+        "multimodal",
+        "grid"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "visiongrid_eval"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -1908,6 +4837,67 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "waveview_vcd",
+      "title": "WaveView VCD",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Digital hardware waveform viewer for .vcd and .fst RTL simulations with bus-radix decoders and markers.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "vcd",
+        "fst",
+        "rtl",
+        "fpga",
+        "verilog",
+        "waveform",
+        "hardware"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "waveview_vcd"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "webarchive_vault",
+      "title": "WebArchive Vault",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Single-file offline HTML and WARC page clipper with SHA-384 timestamping and local full-text search.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "archive",
+        "warc",
+        "html",
+        "offline",
+        "clipper",
+        "sha384"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "webarchive_vault"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "wikipedia_ref",
       "title": "Wikipedia Reference",
       "version": "1.0.0",
@@ -1925,6 +4915,36 @@
       "entry_kind": "web",
       "launch_url": "https://en.wikipedia.org/",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "wireguard_mesh",
+      "title": "WireGuard Mesh",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Visual WireGuard peer manager, QR config generator, handshake RTT monitor, and split-tunnel kill-switch.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "wireguard",
+        "vpn",
+        "mesh",
+        "tunnel",
+        "network",
+        "privacy"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "wireguard_mesh"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -1961,6 +4981,37 @@
         "-m",
         "caustic.gem_x_academy_xpert",
         "curriculum"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "z80_68k_disasm",
+      "title": "Z80 & 68K Disasm",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Interactive Z80 and Motorola 68000 disassembler, cycle counter, and register trace stepper.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "z80",
+        "68k",
+        "68000",
+        "disassembler",
+        "cpm",
+        "atari",
+        "assembly"
+      ],
+      "entry_kind": "command",
+      "launch_url": "",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_store_apps_100",
+        "run",
+        "z80_68k_disasm"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -2137,5 +5188,5 @@
       "default_on_canvas": false
     }
   ],
-  "catalog_sha384": "cbf2015d37936cdec0d94f5fc794aab7140aea0cf3b18a45e88a1de5b91892a4581e857fb8185b57e6a601aa730835c4"
+  "catalog_sha384": "f5ca5bdd633c3377dbc5513131452daf93aeda9ac8e70873c04f157da629602c616ae8833481b777ab408f766827f92b"
 }

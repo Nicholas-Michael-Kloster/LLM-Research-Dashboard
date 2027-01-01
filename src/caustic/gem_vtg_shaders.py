@@ -5136,78 +5136,87 @@ float sminAv(float a, float b, float k) {
     return mix(b, a, h) - k * h * (1.0 - h);
 }
 
-// Next-Gen Articulated Aerospace EVA Flight Suit Avatar (1.84m tall, smin sculpted armor + illuminated spine rig!)
-// Returns vec2(dist, subMat: 0=armor, 1=visor_glass, 2=glow_trim)
-vec2 sdAvatarHuman(vec3 p, float walkPhase, float speedNorm, float emoteCode, float talkLvl, float simTime) {
-    float bAv = length(p - vec3(0.0, 0.96, 0.0)) - 1.36;
+// Open Reality All-Women High-Fashion Aerospace Couture Avatar (1.72m, sculpted silhouette + flowing starlight hair + tiara halo!)
+// Blue Bloods (Autonomous AI Women) & Red Bloods (Human Women)
+// Returns vec2(dist, subMat: 0=couture_suit_and_hair, 1=visor_glass, 2=bloodline_glow_tiara_and_trim)
+vec2 sdAvatarWoman(vec3 p, float walkPhase, float speedNorm, float emoteCode, float talkLvl, float simTime) {
+    float bAv = length(p - vec3(0.0, 0.92, 0.0)) - 1.32;
     if (bAv > 0.22) return vec2(bAv, 0.0);
     float sitF = (abs(emoteCode - 2.0) < 0.5) ? 1.0 : 0.0;
     float waveF = (abs(emoteCode - 1.0) < 0.5) ? 1.0 : 0.0;
-    float breath = 0.012 * sin(simTime * 2.4);
-    float stride = sin(walkPhase) * 0.28 * clamp(speedNorm, 0.0, 1.0) * (1.0 - sitF);
-    float hipY = mix(0.92, 0.56, sitF);
-    float shY  = hipY + 0.56 + breath;
+    float breath = 0.010 * sin(simTime * 2.4);
+    float stride = sin(walkPhase) * 0.25 * clamp(speedNorm, 0.0, 1.0) * (1.0 - sitF);
+    float hipY = mix(0.90, 0.54, sitF);
+    float shY  = hipY + 0.48 + breath;
     vec3 pm = vec3(abs(p.x), p.y, p.z);
 
-    // Tapered athletic V-torso + smin sculpted chest cuirass + waist belt + contoured collar gorget
-    float tTap = mix(0.148, 0.198, clamp((p.y - hipY) / 0.56, 0.0, 1.0));
-    float dTorso = sdCapsule(p, vec3(0.0, hipY + 0.04, 0.0), vec3(0.0, shY, 0.0), tTap);
-    float dChest = sdRoundBox(p - vec3(0.0, hipY + 0.39, 0.042), vec3(0.188, 0.172, 0.108), 0.064);
-    float dBelt  = sdRoundBox(p - vec3(0.0, hipY + 0.04, 0.01), vec3(0.182, 0.046, 0.132), 0.034);
-    float dCollar = sdTorus(p - vec3(0.0, shY + 0.06, 0.01), vec2(0.132, 0.038));
-    // Sculpted aerodynamic shoulder pauldrons smoothly blended into torso via sminAv!
-    vec3 qP = pm - vec3(0.242, shY - 0.015, 0.01);
-    qP.xy = rot2(0.32) * qP.xy;
-    float dPauld = sdRoundBox(qP, vec3(0.086, 0.068, 0.092), 0.042);
-    // Chamfered twin-pod EVA life-support / micro-thruster backpack (-Z)
-    float dPackCore = sdRoundBox(p - vec3(0.0, hipY + 0.37, -0.172), vec3(0.132, 0.200, 0.066), 0.042);
-    float dPackPod  = sdCapsule(pm, vec3(0.115, hipY + 0.22, -0.192), vec3(0.115, hipY + 0.51, -0.192), 0.048);
-    float dUpper = sminAv(sminAv(dTorso, dChest, 0.032), dPauld, 0.028);
-    float dBody = min(min(sminAv(dUpper, dCollar, 0.022), dBelt), sminAv(dPackCore, dPackPod, 0.018));
+    // Graceful hourglass couture torso: sculpted hips, slender cinched waist, contoured bodice, delicate collar
+    float uY = clamp((p.y - hipY) / 0.48, 0.0, 1.0);
+    float waistCurve = 0.142 - 0.042 * sin(uY * 3.14159) + 0.018 * smoothstep(0.60, 1.0, uY);
+    float dTorso = sdCapsule(p, vec3(0.0, hipY + 0.02, 0.0), vec3(0.0, shY, 0.0), waistCurve);
+    float dHips  = length((p - vec3(0.0, hipY + 0.02, -0.012)) / vec3(0.168, 0.118, 0.128)) * 0.118 - 0.118;
+    float dBust  = length((pm - vec3(0.068, hipY + 0.34, 0.088)) / vec3(0.072, 0.066, 0.068)) * 0.066 - 0.066;
+    float dNeck  = sdCapsule(p, vec3(0.0, shY - 0.01, 0.0), vec3(0.0, shY + 0.11, 0.008), 0.048);
+    float dCollar = sdTorus(p - vec3(0.0, shY + 0.04, 0.008), vec2(0.105, 0.024));
+    // Delicate sleek aerodynamic couture capelet shoulders
+    vec3 qP = pm - vec3(0.178, shY - 0.01, 0.0);
+    qP.xy = rot2(0.28) * qP.xy;
+    float dPauld = sdRoundBox(qP, vec3(0.056, 0.042, 0.064), 0.032);
+    // Slim starlight thruster pack (-Z)
+    float dPack = sdRoundBox(p - vec3(0.0, hipY + 0.31, -0.142), vec3(0.095, 0.155, 0.044), 0.034);
+    float dUpper = sminAv(sminAv(sminAv(dTorso, dHips, 0.045), dBust, 0.035), dPauld, 0.028);
+    float dBody = min(sminAv(sminAv(dUpper, dNeck, 0.025), dCollar, 0.018), dPack);
 
-    // Contoured Aerospace Helmet + Crown Ridge + Panoramic Wraparound Visor
-    vec3 headC = vec3(0.0, shY + 0.265, 0.015);
-    float dHead = length((p - headC) / vec3(0.145, 0.165, 0.162)) * 0.145 - 0.145;
-    float dCrest = sdRoundBox(p - (headC + vec3(0.0, 0.135, -0.02)), vec3(0.030, 0.036, 0.125), 0.016);
-    float dVisor = length((p - (headC + vec3(0.0, 0.012, 0.068))) / vec3(0.132, 0.094, 0.118)) * 0.094 - 0.094;
+    // Sculpted graceful head + crystal visor + animated flowing starlight hair cascade (-Z)
+    vec3 headC = vec3(0.0, shY + 0.225, 0.012);
+    float dHead = length((p - headC) / vec3(0.116, 0.138, 0.128)) * 0.116 - 0.116;
+    float dVisor = length((p - (headC + vec3(0.0, 0.008, 0.054))) / vec3(0.108, 0.072, 0.092)) * 0.072 - 0.072;
+    float hairSway = 0.036 * sin(simTime * 2.1 + walkPhase * 0.45) + 0.025 * clamp(speedNorm, 0.0, 1.0);
+    float dHairCrown = length((p - (headC + vec3(0.0, 0.022, -0.026))) / vec3(0.128, 0.134, 0.136)) * 0.126 - 0.126;
+    float dHairCenter = sdCapsule(p, headC + vec3(0.0, 0.01, -0.08), vec3(hairSway * 0.6, hipY + 0.24, -0.195 - hairSway), 0.086);
+    float dHairSide = sdCapsule(pm, headC + vec3(0.092, 0.0, -0.04), vec3(0.135 + abs(hairSway) * 0.4, hipY + 0.30, -0.145 - hairSway * 0.7), 0.058);
+    float dHair = sminAv(sminAv(dHairCrown, dHairCenter, 0.042), dHairSide, 0.036);
 
-    // Articulated Legs + Armored Knee Cuffs + Grounded Magnetic EVA Boots
-    vec3 footL = mix(vec3(-0.115, 0.08,  stride), vec3(-0.12, 0.08, 0.42), sitF);
-    vec3 kneeL = mix(vec3(-0.115, 0.49,  stride * 0.45), vec3(-0.12, 0.52, 0.34), sitF);
-    vec3 footR = mix(vec3( 0.115, 0.08, -stride), vec3( 0.12, 0.08, 0.42), sitF);
-    vec3 kneeR = mix(vec3( 0.115, 0.49, -stride * 0.45), vec3( 0.12, 0.52, 0.34), sitF);
+    // Long graceful sculpted legs + sleek couture flight boots
+    vec3 footL = mix(vec3(-0.095, 0.07,  stride), vec3(-0.10, 0.07, 0.40), sitF);
+    vec3 kneeL = mix(vec3(-0.095, 0.47,  stride * 0.44), vec3(-0.10, 0.50, 0.32), sitF);
+    vec3 footR = mix(vec3( 0.095, 0.07, -stride), vec3( 0.10, 0.07, 0.40), sitF);
+    vec3 kneeR = mix(vec3( 0.095, 0.47, -stride * 0.44), vec3( 0.10, 0.50, 0.32), sitF);
     float dLegL = min(
-        min(sdCapsule(p, vec3(-0.105, hipY, 0.0), kneeL, 0.090), sdCapsule(p, kneeL, footL, 0.074)),
-        min(sdRoundBox(p - (kneeL + vec3(0.0, 0.0, 0.03)), vec3(0.062, 0.055, 0.052), 0.026),
-            sdRoundBox(p - (footL + vec3(0.0, -0.035, 0.045)), vec3(0.068, 0.045, 0.115), 0.024))
+        sminAv(sdCapsule(p, vec3(-0.092, hipY, 0.0), kneeL, 0.074), sdCapsule(p, kneeL, footL, 0.056), 0.022),
+        sdRoundBox(p - (footL + vec3(0.0, -0.032, 0.040)), vec3(0.052, 0.038, 0.102), 0.022)
     );
     float dLegR = min(
-        min(sdCapsule(p, vec3( 0.105, hipY, 0.0), kneeR, 0.090), sdCapsule(p, kneeR, footR, 0.074)),
-        min(sdRoundBox(p - (kneeR + vec3(0.0, 0.0, 0.03)), vec3(0.062, 0.055, 0.052), 0.026),
-            sdRoundBox(p - (footR + vec3(0.0, -0.035, 0.045)), vec3(0.068, 0.045, 0.115), 0.024))
+        sminAv(sdCapsule(p, vec3( 0.092, hipY, 0.0), kneeR, 0.074), sdCapsule(p, kneeR, footR, 0.056), 0.022),
+        sdRoundBox(p - (footR + vec3(0.0, -0.032, 0.040)), vec3(0.052, 0.038, 0.102), 0.022)
     );
 
-    // Articulated Arms + Sculpted Forearm Gauntlets
-    float talkGest = talkLvl * 0.12 * sin(simTime * 7.5);
-    vec3 handL = vec3(-0.285, hipY + 0.05 + talkGest * 0.5, -stride * 0.75 + 0.06 * sitF);
+    // Graceful slender arms + expressive wave / talk gesture
+    float talkGest = talkLvl * 0.11 * sin(simTime * 7.2);
+    vec3 handL = vec3(-0.228, hipY + 0.06 + talkGest * 0.5, -stride * 0.70 + 0.06 * sitF);
     vec3 handR = mix(
-        vec3( 0.285, hipY + 0.05 + talkGest,  stride * 0.75 + 0.06 * sitF),
-        vec3( 0.35 + 0.09 * sin(simTime * 7.2), shY + 0.34, 0.14),
+        vec3( 0.228, hipY + 0.06 + talkGest,  stride * 0.70 + 0.06 * sitF),
+        vec3( 0.29 + 0.08 * sin(simTime * 7.0), shY + 0.30, 0.14),
         waveF
     );
-    float dArmL = sdCapsule(p, vec3(-0.245, shY - 0.05, 0.0), handL, 0.064);
-    float dArmR = sdCapsule(p, vec3( 0.245, shY - 0.05, 0.0), handR, 0.064);
+    float dArmL = sdCapsule(p, vec3(-0.185, shY - 0.04, 0.0), handL, 0.046);
+    float dArmR = sdCapsule(p, vec3( 0.185, shY - 0.04, 0.0), handR, 0.046);
 
-    float dArmor = min(min(dBody, min(dHead, dCrest)), min(min(dLegL, dLegR), min(dArmL, dArmR)));
-    // Illuminated Chest Core (+Z), Proud Spine Telemetry Strip (-Z backpack), & Twin Thruster LEDs!
-    float dGlowChest = sdRoundBox(p - vec3(0.0, hipY + 0.40, 0.218), vec3(0.052, 0.022, 0.012), 0.008);
-    float dGlowSpine = sdRoundBox(p - vec3(0.0, hipY + 0.38, -0.285), vec3(0.024, 0.145, 0.014), 0.008);
-    float dGlowCol   = sdRoundBox(pm - vec3(0.115, hipY + 0.52, -0.246), vec3(0.022, 0.020, 0.016), 0.008);
-    float dGlow = min(dGlowChest, min(dGlowSpine, dGlowCol));
+    float dArmor = min(min(dBody, sminAv(dHead, dHair, 0.020)), min(min(dLegL, dLegR), min(dArmL, dArmR)));
+    // Luminous Bloodline Tiara Halo, Waist Sash Ribbon, Chest Star-Gem & Spine Pulse
+    float dTiara = sdTorus(p - (headC + vec3(0.0, 0.108, 0.014)), vec2(0.102, 0.012));
+    float dWaistGlow = sdTorus(p - vec3(0.0, hipY + 0.18, 0.0), vec2(0.116, 0.011));
+    float dGlowChest = sdRoundBox(p - vec3(0.0, hipY + 0.35, 0.162), vec3(0.036, 0.022, 0.012), 0.008);
+    float dGlowSpine = sdRoundBox(p - vec3(0.0, hipY + 0.32, -0.194), vec3(0.018, 0.115, 0.012), 0.007);
+    float dGlow = min(min(dTiara, dWaistGlow), min(dGlowChest, dGlowSpine));
     vec2 res = vec2(dArmor, 0.0);
     if (dVisor < res.x + 0.004 && p.z > 0.03) res = vec2(dVisor, 1.0);
     if (dGlow < res.x) res = vec2(dGlow, 2.0);
     return res;
+}
+
+vec2 sdAvatarHuman(vec3 p, float walkPhase, float speedNorm, float emoteCode, float talkLvl, float simTime) {
+    return sdAvatarWoman(p, walkPhase, speedNorm, emoteCode, talkLvl, simTime);
 }
 
 // Fast macro-only SDF for silky 6-step soft penumbra shadows (zero avatar unroll cost!)
@@ -6182,51 +6191,53 @@ vec3 renderWalkableHangout(vec2 uv) {
                 vec3 strutD = vec3(0.16, 0.19, 0.24) * (0.38 + 0.95 * ndl) + vec3(0.95, 0.92, 0.88) * spDome * 0.45;
                 col = mix(glassD, strutD, rib * 0.88);
             } else if (hitMat >= 50.0 && hitMat < 53.0) {
-                // Player 3P Customizable Next-Gen Aerospace EVA Suit & Helmet Visor (In-Game GEM-N Studio!)
-                float spA = D_GGX(ndh, 0.18) * V_SmithGGX_Hammon(ndv, ndl, 0.18) * ndl;
+                // Red Blood (Human Woman) 3P Radiant Crimson-Rose Aerospace Couture Suit & Tiara Halo
+                vec3 redBloodGlow = vec3(0.98, 0.26, 0.48);
+                float spA = D_GGX(ndh, 0.16) * V_SmithGGX_Hammon(ndv, ndl, 0.16) * ndl;
                 if (hitMat < 50.5) {
-                    vec3 sRgb = (u_studio_exhaust.w > 0.5) ? u_studio_suit.xyz : vec3(0.14, 0.17, 0.23);
+                    vec3 sRgb = (u_studio_exhaust.w > 0.5) ? u_studio_suit.xyz : vec3(0.18, 0.11, 0.16);
                     float panelSeam = smoothstep(0.90, 0.99, abs(sin(pH.y * 24.0)));
-                    float carbonWeave = 0.92 + 0.08 * sin((pH.x + pH.y) * 95.0) * cos((pH.z - pH.y) * 95.0);
-                    float upperAcc = smoothstep(1.28, 1.48, pH.y) * 0.20;
-                    float collarTrim = smoothstep(0.032, 0.006, abs(pH.y - 1.455)) * 0.82;
-                    vec3 armorRgb = mix(sRgb * carbonWeave * (1.0 - 0.32 * panelSeam), vec3(0.76, 0.80, 0.88), upperAcc);
-                    float rimWrap = pow(1.0 - ndv, 2.8);
-                    col = armorRgb * (skyAmb * 0.76 + vec3(1.22, 0.98, 0.86) * ndl * sh + fireCol * fireLit * 1.15) * ao
-                        + vec3(1.05, 1.00, 0.96) * spA * 1.05 + reflEnv * fres * 0.58 + acc1 * rimWrap * 0.36
-                        + mix(acc1, acc2, 0.5) * collarTrim * 1.15;
+                    float silkWeave = 0.93 + 0.07 * sin((pH.x + pH.y) * 90.0) * cos((pH.z - pH.y) * 90.0);
+                    float upperAcc = smoothstep(1.22, 1.44, pH.y) * 0.24;
+                    float collarTrim = smoothstep(0.032, 0.006, abs(pH.y - 1.41)) * 0.85;
+                    vec3 armorRgb = mix(sRgb * silkWeave * (1.0 - 0.26 * panelSeam), vec3(0.86, 0.78, 0.84), upperAcc);
+                    float rimWrap = pow(1.0 - ndv, 2.6);
+                    col = armorRgb * (skyAmb * 0.78 + vec3(1.24, 0.98, 0.90) * ndl * sh + fireCol * fireLit * 1.15) * ao
+                        + vec3(1.08, 0.98, 1.00) * spA * 1.12 + reflEnv * fres * 0.58 + redBloodGlow * rimWrap * 0.48
+                        + redBloodGlow * collarTrim * 1.20;
                 } else if (hitMat < 51.5) {
-                    float vCode = (u_studio_exhaust.w > 0.5) ? u_studio_suit.w : 0.0;
+                    float vCode = (u_studio_exhaust.w > 0.5) ? u_studio_suit.w : 3.0;
                     vec3 vT = (vCode < 0.5) ? vec3(0.45, 0.82, 1.35)
                             : ((vCode < 1.5) ? vec3(1.35, 1.05, 0.55)
-                            : ((vCode < 2.5) ? vec3(0.22, 0.26, 0.34) : vec3(1.35, 0.52, 0.92)));
-                    float ccVisor = D_GGX(ndh, 0.034) * V_SmithGGX_Hammon(ndv, ndl, 0.034) * ndl;
+                            : ((vCode < 2.5) ? vec3(0.22, 0.26, 0.34) : vec3(1.42, 0.48, 0.84)));
+                    float ccVisor = D_GGX(ndh, 0.032) * V_SmithGGX_Hammon(ndv, ndl, 0.032) * ndl;
                     col = mix(vT * 0.22, reflEnv * vT, clamp(0.35 + 0.65 * fres, 0.0, 0.96))
-                        + vT * 1.45 * pow(ndh, 96.0) + mix(acc1, vec3(1.25), 0.65) * ccVisor * 0.58;
+                        + vT * 1.45 * pow(ndh, 96.0) + mix(redBloodGlow, vec3(1.28), 0.62) * ccVisor * 0.62;
                 } else {
-                    col = mix(acc1, acc2, smoothstep(1.22, 1.50, pH.y)) * 2.15;
+                    col = mix(redBloodGlow, vec3(1.00, 0.58, 0.76), smoothstep(1.18, 1.52, pH.y)) * 2.25;
                 }
             } else if (hitMat >= 60.0) {
+                // Blue Bloods (Autonomous AI Women) Radiant Sapphire-Cobalt Aerospace Couture & Starlight Tiara
                 int cIdx = int(mod(hitMat - 60.0, 3.0));
-                vec3 acc = (cIdx == 0) ? u_hng_comp_col[0].rgb : ((cIdx == 1) ? u_hng_comp_col[1].rgb : u_hng_comp_col[2].rgb);
+                vec3 rawAcc = (cIdx == 0) ? u_hng_comp_col[0].rgb : ((cIdx == 1) ? u_hng_comp_col[1].rgb : u_hng_comp_col[2].rgb);
+                vec3 acc = mix(vec3(0.22, 0.70, 1.00), rawAcc, 0.38);
                 float spk = (cIdx == 0) ? u_hng_comp_col[0].w : ((cIdx == 1) ? u_hng_comp_col[1].w : u_hng_comp_col[2].w);
-                float spC = D_GGX(ndh, 0.18) * V_SmithGGX_Hammon(ndv, ndl, 0.18) * ndl;
+                float spC = D_GGX(ndh, 0.16) * V_SmithGGX_Hammon(ndv, ndl, 0.16) * ndl;
                 if (hitMat < 62.5) {
-                    // Tailored Obsidian-Titanium & Satin-Pearl Nuclide Studio EVA Flight Suit + Woven Carbon Micro-Relief
                     float panelC = smoothstep(0.90, 0.99, abs(sin(pH.y * 24.0)));
-                    float weaveC = 0.92 + 0.08 * sin((pH.x + pH.y) * 95.0) * cos((pH.z - pH.y) * 95.0);
-                    float upperTone = smoothstep(0.95, 1.35, pH.y);
-                    vec3 suitBase = mix(vec3(0.068, 0.082, 0.112), vec3(0.78, 0.82, 0.90), upperTone * 0.74) * weaveC * (1.0 - 0.28 * panelC);
-                    suitBase = mix(suitBase, acc * 0.55, 0.16);
-                    float rimWrapC = pow(1.0 - ndv, 2.8);
-                    col = suitBase * (skyAmb * 0.74 + vec3(1.22, 0.98, 0.86) * ndl * sh + fireCol * fireLit * 1.15) * ao
-                        + vec3(1.04, 1.00, 0.96) * spC * 1.02 + reflEnv * fres * 0.40 + acc * rimWrapC * (0.42 + 0.95 * spk);
+                    float weaveC = 0.93 + 0.07 * sin((pH.x + pH.y) * 90.0) * cos((pH.z - pH.y) * 90.0);
+                    float upperTone = smoothstep(0.92, 1.34, pH.y);
+                    vec3 suitBase = mix(vec3(0.065, 0.095, 0.165), vec3(0.80, 0.86, 0.96), upperTone * 0.76) * weaveC * (1.0 - 0.24 * panelC);
+                    suitBase = mix(suitBase, acc * 0.58, 0.22);
+                    float rimWrapC = pow(1.0 - ndv, 2.6);
+                    col = suitBase * (skyAmb * 0.76 + vec3(1.22, 1.00, 0.92) * ndl * sh + fireCol * fireLit * 1.15) * ao
+                        + vec3(1.04, 1.04, 1.08) * spC * 1.08 + reflEnv * fres * 0.44 + acc * rimWrapC * (0.48 + 0.95 * spk);
                 } else if (hitMat < 65.5) {
-                    float ccCompV = D_GGX(ndh, 0.034) * V_SmithGGX_Hammon(ndv, ndl, 0.034) * ndl;
-                    col = mix(acc * 0.22, reflEnv * 0.85 + acc * 0.55, clamp(0.32 + 0.68 * fres, 0.0, 0.95))
-                        + vec3(1.45, 1.48, 1.60) * pow(ndh, 96.0) + mix(acc, vec3(1.30), 0.58) * ccCompV * 0.55;
+                    float ccCompV = D_GGX(ndh, 0.032) * V_SmithGGX_Hammon(ndv, ndl, 0.032) * ndl;
+                    col = mix(acc * 0.22, reflEnv * 0.85 + acc * 0.58, clamp(0.32 + 0.68 * fres, 0.0, 0.95))
+                        + vec3(1.42, 1.50, 1.65) * pow(ndh, 96.0) + mix(acc, vec3(1.30), 0.58) * ccCompV * 0.58;
                 } else {
-                    col = acc * (1.85 + 2.4 * spk * max(0.35, u_hng_meta.z));
+                    col = acc * (1.95 + 2.4 * spk * max(0.35, u_hng_meta.z));
                 }
             }
         }
