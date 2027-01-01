@@ -1536,5 +1536,41 @@ def test_vtg_v52_obsidian_studio_sympy_physics_voice_ducking_phone_and_hud(tmp_p
     assert ns_def.hud == "obsidian"
 
 
+def test_vtg_v55_coastal_galleries_spatial_footsteps_and_mood_commands() -> None:
+    import numpy as np
+    from caustic.gem_flight_sim import HANGOUT_FRAG_GLSL
+    from caustic.gem_vtg_audio import VtgAudioSynthesizer
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+
+    # 1. Verify VTG v5.5 GLSL shader features (coastal foam, observatory galleries, airlock band, time-flow stardust, collar trim)
+    for marker in ("foamA", "foamRim", "winBox", "airlockBand", "collarTrim", "tFlow", "VTG v5.5"):
+        assert marker in HANGOUT_FRAG_GLSL, f"missing VTG v5.5 shader marker {marker}"
+    assert "\u2014" not in HANGOUT_FRAG_GLSL
+
+    # 2. Verify spatial L/R EVA footstep & jump-land acoustic events produce clean non-clipping stereo audio
+    synth = VtgAudioSynthesizer(sample_rate=44100, master_gain=0.35)
+    synth.update_telemetry(cam_mode=13, phi4=0.94)
+    synth.trigger_event("footstep", pan=-0.18)
+    pcm_step = np.frombuffer(synth.render_chunk_int16(1024), dtype=np.int16)
+    assert int(np.max(np.abs(pcm_step))) > 120
+    # Left channel stronger than right channel for negative pan
+    left_rms = float(np.sqrt(np.mean(pcm_step[0::2].astype(np.float64) ** 2)))
+    right_rms = float(np.sqrt(np.mean(pcm_step[1::2].astype(np.float64) ** 2)))
+    assert left_rms > right_rms
+    synth.trigger_event("jump_land")
+    pcm_land = np.frombuffer(synth.render_chunk_int16(1024), dtype=np.int16)
+    assert int(np.max(np.abs(pcm_land))) > 150
+
+    # 3. Verify VTG v5.5 1-word instant mood & squad gather slash commands
+    assert parse_comms_slash_command("/midnight") == {"action": "studio_preset", "preset": "midnight_obsidian"}
+    assert parse_comms_slash_command("/aurora") == {"action": "studio_preset", "preset": "cyber_aurora"}
+    assert parse_comms_slash_command("/orbital") == {"action": "studio_preset", "preset": "orbital_prism"}
+    assert parse_comms_slash_command("/utopia") == {"action": "studio_preset", "preset": "alien_utopia"}
+    assert parse_comms_slash_command("/citadel") == {"action": "studio_preset", "preset": "mars_citadel"}
+    assert parse_comms_slash_command("/gather") == {"action": "hangout_gather"}
+    assert parse_comms_slash_command("/squad") == {"action": "hangout_gather"}
+
+
+
 
 

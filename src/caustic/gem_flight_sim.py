@@ -5797,7 +5797,7 @@ uniform vec4  u_hng_meta;       // x=site_kind(0..2), y=speaking_idx, z=voice_lv
 uniform vec4  u_hng_comp[3];       // xyz=companion pos, w=companion yaw
 uniform vec4  u_hng_comp_col[3];   // rgb=companion accent, w=is_speaking(0/1)
 uniform vec4  u_hng_comp_anim;     // xyz=companion walk speed [0..1], w=wave_back(0/1)
-// In-Game GEM-N World Studio Live Uniforms (VTG v5.4)
+// In-Game GEM-N World Studio Live Uniforms (VTG v5.5)
 uniform vec4  u_studio_acc1;       // xyz=primary triad RGB, w=star_brilliance
 uniform vec4  u_studio_acc2;       // xyz=secondary triad RGB, w=time_flow_mult
 uniform vec4  u_studio_atmo;       // x=sun_elev_off, y=aurora_mult, z=haze_mult, w=floor_wetness
@@ -6863,16 +6863,27 @@ vec3 renderWalkableHangout(vec2 uv) {
         if (hitMat < 0.5) {
             float rPl = length(pH.xz);
             if (siteKind < 0.5 && rPl > 24.0) {
-                float wf = exp(-hitT * 0.012);
+                // Multi-Octave Exoplanet Ocean Swell + Sunset Path Glints + Bioluminescent Coastal Surf Foam!
+                float wf = exp(-hitT * 0.011);
                 vec2 wp = pH.xz * 0.42;
-                float w1 = sin(wp.x * 1.4 + u_time * 1.4) * cos(wp.y * 1.2 - u_time * 1.0);
-                float w2 = sin(wp.x * 2.5 - wp.y * 2.1 + u_time * 1.9);
-                vec3 wN = normalize(vec3((w1 * 0.025 + w2 * 0.012) * wf, 1.0, (w2 * 0.020 - w1 * 0.014) * wf));
+                float w1 = sin(wp.x * 1.4 + u_time * 1.35) * cos(wp.y * 1.2 - u_time * 0.95);
+                float w2 = sin(wp.x * 2.7 - wp.y * 2.2 + u_time * 1.85);
+                float w3 = sin(wp.x * 5.8 + wp.y * 4.9 - u_time * 2.65) * 0.45;
+                vec3 wN = normalize(vec3((w1 * 0.026 + w2 * 0.014 + w3 * 0.008) * wf, 1.0, (w2 * 0.021 - w1 * 0.014 + w3 * 0.007) * wf));
                 vec3 rW = reflect(rd, wN);
                 float fresW = 0.04 + 0.96 * pow(1.0 - max(dot(wN, -rd), 0.01), 4.5);
                 vec3 reflSky = evalHangoutSky(rW, siteKind, sunDir);
-                float sunGl = pow(max(dot(rW, sunDir), 0.0), 110.0) * 3.8;
-                col = mix(vec3(0.012, 0.048, 0.135), reflSky, fresW) + vec3(1.45, 0.62, 0.34) * sunGl;
+                float sunGl = pow(max(dot(rW, sunDir), 0.0), 96.0) * 3.6 + pow(max(dot(rW, sunDir), 0.0), 22.0) * 0.42;
+                // Gentle lapping bioluminescent / mineral coastal surf right around the Obsidian Promenade rim!
+                float coastAng = atan(pH.z, pH.x);
+                float lapWave = 0.38 * sin(u_time * 1.45 + coastAng * 5.0) + 0.22 * cos(u_time * 2.1 - coastAng * 9.0);
+                float dShore = rPl - (24.05 + lapWave * 0.35);
+                float foamA = exp(-max(0.0, dShore) * 1.85) * smoothstep(-0.2, 0.22, dShore) * (0.55 + 0.45 * fbm3(pH.xz * 1.35 + vec2(u_time * 0.18, -u_time * 0.12)));
+                float foamRim = smoothstep(0.45, 0.0, abs(dShore - 0.55 - 0.25 * sin(u_time * 1.8 + coastAng * 3.0))) * 0.48;
+                vec3 deepSea = mix(vec3(0.008, 0.036, 0.112), vec3(0.018, 0.095, 0.185), exp(-max(0.0, dShore) * 0.22));
+                col = mix(deepSea, reflSky, fresW)
+                    + vec3(1.52, 0.64, 0.36) * sunGl
+                    + mix(vec3(0.68, 0.92, 1.05), acc1 * 1.35, 0.42) * (foamA * 0.72 + foamRim * 0.55) * wf;
             } else if (siteKind >= 1.5 && rPl > 13.5 && rPl < 22.0) {
                 vec3 earthBelow = evalHangoutSky(rd, siteKind, sunDir);
                 vec2 gx = abs(fract(pH.xz * 0.38) - 0.5);
@@ -6990,14 +7001,26 @@ vec3 renderWalkableHangout(vec2 uv) {
             vec3 reflEnv = evalHangoutSky(reflect(rd, nH), siteKind, sunDir);
 
             if (hitMat < 40.5) {
+                // Monumental Brushed Basalt-Obsidian Megastructure + Lit Interior Observatory Atrium Galleries!
                 float gSt = fbm3(pH.xz * 0.35 + vec2(0.0, pH.y * 0.20));
                 float rgh = mix(0.18, 0.40, gSt);
                 float spc = D_GGX(ndh, rgh) * V_SmithGGX_Hammon(ndv, ndl, rgh) * ndl;
                 float slit = smoothstep(0.93, 0.99, sin(pH.y * 0.85)) * step(3.5, pH.y);
+                // Recessed multi-story panoramic observatory windows strictly on monumental spires (zero rail/truss bleed!)
+                float isTowerWin = (siteKind < 0.5) ? step(15.0, pH.z) : ((siteKind < 1.5) ? step(24.0, pH.z) : 0.0);
+                float flrY = fract(pH.y * 0.38);
+                float bayX = fract((pH.x + pH.z) * 0.42);
+                float roomOcc = hash12(floor(vec2((pH.x + pH.z) * 0.42, pH.y * 0.38)));
+                float winBox = isTowerWin
+                             * smoothstep(0.28, 0.36, flrY) * smoothstep(0.72, 0.64, flrY)
+                             * smoothstep(0.16, 0.26, bayX) * smoothstep(0.84, 0.74, bayX)
+                             * step(4.0, pH.y) * smoothstep(0.32, 0.58, roomOcc) * (1.0 - abs(nH.y));
+                vec3 winTint = (roomOcc > 0.78) ? mix(acc1, acc2, fract(roomOcc * 7.3)) * 1.15 : vec3(1.52, 0.96, 0.52);
                 vec3 alb = mix(vec3(0.055, 0.068, 0.095), vec3(0.14, 0.16, 0.21), gSt);
                 col = alb * (skyAmb * 0.65 + vec3(1.18, 0.92, 0.76) * ndl * sh + fireCol * fireLit * 0.8) * ao
                     + vec3(1.1, 0.94, 0.82) * spc * sh * 0.8 + reflEnv * fres * 0.55
-                    + vec3(1.35, 0.88, 0.48) * slit * 0.75;
+                    + vec3(1.35, 0.88, 0.48) * slit * 0.68
+                    + winTint * winBox * 0.85;
             } else if (hitMat < 41.5) {
                 float spD = D_GGX(ndh, 0.06) * V_SmithGGX_Hammon(ndv, ndl, 0.06) * ndl;
                 col = mix(vec3(0.03, 0.08, 0.16), reflEnv, clamp(0.22 + 0.78 * fres, 0.0, 0.92)) + vec3(1.5, 1.0, 0.7) * spD;
@@ -7052,8 +7075,12 @@ vec3 renderWalkableHangout(vec2 uv) {
                 float foliA = fbm3(pH.xz * 0.22);
                 float foliB = fbm3(pH.xz * 0.52 + vec2(pH.y * 0.08, 1.4));
                 float baseWarm = exp(-max(0.0, pH.y - 1.5) * 0.28);
+                // Sleek warm equatorial airlock promenade glow strictly on giant colony bio-domes (r > 13m)
+                float airlockBand = smoothstep(13.0, 17.5, length(pH.xz))
+                                  * smoothstep(0.30, 0.85, pH.y) * smoothstep(2.45, 1.35, pH.y);
                 vec3 interior = mix(vec3(0.015, 0.11, 0.055), vec3(0.11, 0.48, 0.22), smoothstep(0.24, 0.78, foliA * 0.65 + foliB * 0.35)) * (0.55 + 0.65 * ndl)
-                              + vec3(0.68, 0.52, 0.24) * baseWarm * 0.55;
+                              + vec3(0.68, 0.52, 0.24) * baseWarm * 0.55
+                              + vec3(1.48, 0.96, 0.52) * airlockBand * 0.48;
                 float spDome = D_GGX(ndh, 0.07) * V_SmithGGX_Hammon(ndv, ndl, 0.07) * ndl;
                 vec3 glassD = mix(interior, reflEnv * 0.92, clamp(0.24 + 0.74 * fres, 0.0, 0.92)) + vec3(1.2, 1.0, 0.85) * spDome * 0.65;
                 vec3 strutD = vec3(0.16, 0.19, 0.24) * (0.38 + 0.95 * ndl) + vec3(0.95, 0.92, 0.88) * spDome * 0.45;
@@ -7065,9 +7092,11 @@ vec3 renderWalkableHangout(vec2 uv) {
                     vec3 sRgb = (u_studio_exhaust.w > 0.5) ? u_studio_suit.xyz : vec3(0.14, 0.17, 0.23);
                     float panelSeam = smoothstep(0.90, 0.99, abs(sin(pH.y * 24.0)));
                     float upperAcc = smoothstep(1.28, 1.48, pH.y) * 0.18;
+                    float collarTrim = smoothstep(0.032, 0.006, abs(pH.y - 1.455)) * 0.82;
                     vec3 armorRgb = mix(sRgb * (1.0 - 0.32 * panelSeam), vec3(0.72, 0.76, 0.84), upperAcc);
                     col = armorRgb * (skyAmb * 0.74 + vec3(1.18, 0.96, 0.84) * ndl * sh + fireCol * fireLit * 1.15) * ao
-                        + vec3(1.0, 0.96, 0.92) * spA * 0.95 + reflEnv * fres * 0.55 + acc1 * fres * 0.30;
+                        + vec3(1.0, 0.96, 0.92) * spA * 0.95 + reflEnv * fres * 0.55 + acc1 * fres * 0.30
+                        + mix(acc1, acc2, 0.5) * collarTrim * 1.15;
                 } else if (hitMat < 51.5) {
                     float vCode = (u_studio_exhaust.w > 0.5) ? u_studio_suit.w : 0.0;
                     vec3 vT = (vCode < 0.5) ? vec3(0.45, 0.82, 1.35)
@@ -7131,11 +7160,13 @@ vec3 renderWalkableHangout(vec2 uv) {
             }
         }
     }
-    // 6 Animated Warm Convective Plasma Embers + Subtle Drifting Atmospheric Twilight Motes!
+    // 6 Animated Warm Convective Plasma Embers + Time-Flow Reactive Atmospheric Twilight Motes!
+    float tFlow = (u_studio_exhaust.w > 0.5) ? clamp(u_studio_acc2.w, 0.0, 2.5) : 1.0;
+    float tPart = u_time * max(0.06, tFlow);
     for (int em = 0; em < 6; em++) {
         float fem = float(em);
-        float cyc = fract(u_time * (0.20 + 0.04 * fem) + fem * 0.173);
-        float eAng = fem * 1.047 + u_time * (0.75 + 0.15 * fem) + cyc * 2.4;
+        float cyc = fract(tPart * (0.20 + 0.04 * fem) + fem * 0.173);
+        float eAng = fem * 1.047 + tPart * (0.75 + 0.15 * fem) + cyc * 2.4;
         float eRad = 0.24 + 0.42 * sin(cyc * PI) * (0.65 + 0.35 * sin(fem * 2.7));
         vec3 ePos = vec3(cos(eAng) * eRad, 1.05 + cyc * 2.65, 2.0 + sin(eAng) * eRad);
         vec3 toE = ePos - ro;
@@ -7146,15 +7177,15 @@ vec3 renderWalkableHangout(vec2 uv) {
             vec3 eCol = mix(vec3(2.8, 1.35, 0.42), mix(acc1, acc2, fract(fem * 0.5)) * 1.6, 0.22);
             col += eCol * exp(-(dE * dE) / 0.0014) * eFade * 0.95;
         }
-        // Ambient drifting twilight light mote across promenade (subtle spatial parallax!)
-        float mAng = fem * 1.047 + u_time * 0.16;
-        vec3 mPos = vec3(cos(mAng) * (5.5 + 1.8 * fem), 1.4 + 1.6 * sin(u_time * 0.55 + fem * 1.7), -2.5 + sin(mAng) * (4.8 + 1.2 * fem));
+        // Ambient drifting twilight stardust mote across promenade (reacts to GEM-N Studio time flow & triad colors!)
+        float mAng = fem * 1.047 + tPart * 0.16;
+        vec3 mPos = vec3(cos(mAng) * (5.5 + 1.8 * fem), 1.4 + 1.6 * sin(tPart * 0.55 + fem * 1.7), -2.5 + sin(mAng) * (4.8 + 1.2 * fem));
         vec3 toM = mPos - ro;
         float tM = dot(toM, rd);
         if (tM > 0.5 && tM < hitT) {
             float dM = length(toM - rd * tM);
             vec3 mCol = (mod(fem, 2.0) < 0.5) ? acc1 : acc2;
-            col += mix(mCol, vec3(1.4, 1.15, 0.85), 0.45) * exp(-(dM * dM) / 0.0022) * 0.42;
+            col += mix(mCol, vec3(1.4, 1.15, 0.85), 0.45) * exp(-(dM * dM) / 0.0022) * 0.46;
         }
     }
     // Floating 3D Holographic Voice Waveform Halo hovering gracefully above actively speaking companion!
@@ -9072,6 +9103,9 @@ class GemFlightSimulatorView:
         self._f35_chase_view: bool = bool(initial_f35_chase)
         self._show_flight_path: bool = True
         self._prev_land_phase: str = self._land_sim.phase
+        self._prev_walk_step_half: int = 0
+        self._prev_hangout_grounded: bool = True
+        self._footstep_lr: float = 1.0
         self._star_pending_tex: Any = None
         self._star_tex_uploaded: bool = False
 
@@ -10920,6 +10954,13 @@ class GemFlightSimulatorView:
                 self.toggle_hangout_tour()
             elif act == "hangout_follow":
                 self.toggle_hangout_follow()
+            elif act == "hangout_gather":
+                self.toggle_hangout_follow(True)
+                self.trigger_hangout_emote("wave")
+                self._comms_hub.select_channel("all")
+                self._comms_hub.post_system_notice(
+                    "Squad Gather active: Antigravity walking wingman beside you · Zoe & Lumen open on ALL SQUAD."
+                )
             elif act == "studio_toggle":
                 self.toggle_gemn_studio()
             elif act == "studio_prompt":
@@ -11860,6 +11901,19 @@ class GemFlightSimulatorView:
                 sprint=spr_w,
                 jump=jmp_w,
             )
+            # Subtle spatial L/R EVA footsteps & low-gravity jump-touchdown acoustic synth
+            h_gnd = bool(self._hangout_snap.get("grounded", True))
+            h_spd = float(self._hangout_snap.get("speed_ms", 0.0))
+            h_ph = float(self._hangout_snap.get("walk_phase", 0.0))
+            if not self._prev_hangout_grounded and h_gnd:
+                self._audio.synth.trigger_event("jump_land")
+            self._prev_hangout_grounded = h_gnd
+            step_half = int(math.floor(h_ph / math.pi))
+            if h_gnd and h_spd > 0.65 and not bool(self._hangout_snap.get("cinematic_tour", False)):
+                if step_half != self._prev_walk_step_half:
+                    self._footstep_lr = -self._footstep_lr
+                    self._audio.synth.trigger_event("footstep", pan=0.18 * self._footstep_lr)
+            self._prev_walk_step_half = step_half
             self._c_state.sim_time += dt * max(0.0, float(self._studio.time_flow_mult))
             self._c_state.speed_km_s = float(self._hangout_snap.get("speed_ms", 0.0)) / 1000.0
             self._c_state.throttle = 0.0
@@ -13282,7 +13336,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v5.4 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v5.5 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:

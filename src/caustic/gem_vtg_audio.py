@@ -311,6 +311,14 @@ class VtgAudioSynthesizer:
             elif ev == "photo_shutter":
                 # Clean mechanical Leica-style optical shutter tick
                 self._chimes.append(_ActiveChime(1850.0, freq_end_hz=640.0, amp=0.16, decay_s=0.045, duration_s=0.09, pan=0.0, harmonic=0.12))
+            elif ev == "footstep":
+                # Soft tactile obsidian-slate EVA boot step (stereo L/R panned, ultra-low fatigue)
+                self._chimes.append(_ActiveChime(124.0, freq_end_hz=62.0, amp=0.095, decay_s=0.032, duration_s=0.065, pan=pan, harmonic=0.14))
+                self._chimes.append(_ActiveChime(860.0, freq_end_hz=420.0, amp=0.028, decay_s=0.018, duration_s=0.036, pan=pan, harmonic=0.08))
+            elif ev == "jump_land":
+                # Cushioned low-gravity dual-boot promenade landing thump + faint resonant settle
+                self._chimes.append(_ActiveChime(152.0, freq_end_hz=50.0, amp=0.16, decay_s=0.055, duration_s=0.11, pan=0.0, harmonic=0.22))
+                self._chimes.append(_ActiveChime(440.0, freq_end_hz=330.0, amp=0.048, decay_s=0.085, duration_s=0.16, pan=0.0, harmonic=0.10))
 
     def render_chunk_int16(self, num_frames: int = CHUNK_FRAMES) -> bytes:
         """Synthesize one interleaved stereo s16le PCM chunk (num_frames * 4 bytes)."""

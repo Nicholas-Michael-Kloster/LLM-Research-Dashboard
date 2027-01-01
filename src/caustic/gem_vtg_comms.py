@@ -257,6 +257,18 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "hangout_tour"}
     if cmd in ("follow", "wingman", "come", "stay"):
         return {"action": "hangout_follow"}
+    if cmd in ("gather", "squad", "meetup"):
+        return {"action": "hangout_gather"}
+    if cmd in ("midnight",):
+        return {"action": "studio_preset", "preset": "midnight_obsidian"}
+    if cmd in ("aurora",):
+        return {"action": "studio_preset", "preset": "cyber_aurora"}
+    if cmd in ("orbital", "prism"):
+        return {"action": "studio_preset", "preset": "orbital_prism"}
+    if cmd in ("utopia",):
+        return {"action": "studio_preset", "preset": "alien_utopia"}
+    if cmd in ("citadel",):
+        return {"action": "studio_preset", "preset": "mars_citadel"}
     if cmd in ("voice", "tts"):
         return {"action": "voice_toggle", "value": arg}
     if cmd in ("ch", "channel", "talk"):
@@ -527,7 +539,7 @@ class VtgCommsHub:
                 sender="Comms",
                 callsign="SYS",
                 channel=self.active_channel,
-                text="Commands: /walk /fly /home /mars /station /gemn /build /preset /theme /gravity /photo /wave /sit /voice on|off",
+                text="Commands: /walk /fly /home /mars /station /follow /gather /tour /midnight /aurora /orbital /utopia /build /preset /gravity /photo /wave /sit /voice on|off",
                 accent_rgb=(0.58, 0.84, 1.0),
                 via="system",
             )
