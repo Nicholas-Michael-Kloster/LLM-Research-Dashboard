@@ -4944,8 +4944,42 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument(
         "--mode",
         default="solar_flight",
-        choices=["solar_flight", "cockpit", "orbit", "dive", "autopilot", "mars_launch", "mars_transfer", "mars_orbit", "mars_edl"],
-        help="Initial camera / Solar Travel / Mars mission mode.",
+        choices=[
+            "solar_flight",
+            "space_station",
+            "hangout_walk",
+            "black_hole",
+            "planetary_landing",
+            "universe_explore",
+            "cockpit",
+            "orbit",
+            "dive",
+            "autopilot",
+            "mars_launch",
+            "mars_transfer",
+            "mars_orbit",
+            "mars_edl",
+        ],
+        help="Initial camera / Solar Travel / Space Station / Walk & Hangout / Black Hole / STOVL Landing / 4D Universe / Mars mission mode.",
+    )
+    st_flt.add_argument(
+        "--hangout-site",
+        default="trappist_1e_promenade",
+        choices=["trappist_1e_promenade", "mars_aether_plaza", "aetherion_skydeck"],
+        help="Initial walkable hangout plaza when starting in hangout_walk mode.",
+    )
+    st_flt.add_argument("--no-voice-tts", action="store_true", help="Disable live Kokoro neural voice TTS replies for in-game comms.")
+    st_flt.add_argument(
+        "--station-host",
+        default="earth_leo",
+        choices=["earth_leo", "mars_areo", "trappist_1e"],
+        help="Initial orbital planet beneath Aetherion Ring Space Station when starting in space_station mode.",
+    )
+    st_flt.add_argument(
+        "--copilot",
+        default="antigravity",
+        choices=["antigravity", "zoe", "tetra", "gemma", "sage", "lumen", "off"],
+        help="Initial 3D Wingman & HMDS Co-Pilot (default: antigravity).",
     )
     st_flt.add_argument(
         "--solar-target",
@@ -4953,6 +4987,32 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["sun", "mercury", "venus", "earth", "moon", "mars", "phobos", "deimos", "jupiter", "io", "europa", "ganymede", "saturn", "titan", "enceladus", "uranus", "neptune"],
         help="Initial NASA JPL DE441 destination body when starting in solar_flight mode.",
     )
+    st_flt.add_argument(
+        "--black-hole",
+        default="sgr_a",
+        choices=["sgr_a", "m87_star", "cygnus_x1", "ton_618", "grs_1915"],
+        help="Initial General-Relativistic Black Hole target when starting in black_hole mode.",
+    )
+    st_flt.add_argument(
+        "--landing-body",
+        default="mars",
+        choices=["trappist_1e", "earth", "moon", "mars", "mercury", "io", "europa", "ganymede", "titan", "enceladus"],
+        help="Initial solid world (including TRAPPIST-1 e Antigravity Homeworld) when starting in planetary_landing mode.",
+    )
+    st_flt.add_argument(
+        "--landmark",
+        default="andromeda_m31",
+        help="Initial 8-scale real cosmic landmark when starting in universe_explore mode.",
+    )
+    st_flt.add_argument(
+        "--hud",
+        default="obsidian",
+        choices=["obsidian", "f35", "cern"],
+        help="Initial HUD style: obsidian (Nuclide Optical Studio), f35 (Gen-III HMDS Emerald), or cern (CCC Glass Cockpit).",
+    )
+    st_flt.add_argument("--no-chase", action="store_true", help="Start in Inside-Canopy HMDS Visor view instead of 3D F-35X Chase view.")
+    st_flt.add_argument("--tour", action="store_true", help="Start Walk & Hangout in smooth auto-yielding Cinematic Showcase Tour camera (F6 / /tour).")
+    st_flt.add_argument("--vtg5-report", action="store_true", help="Compute & seal VTG v5.0 4D Spacetime + GR Black Hole + STOVL Landing report and exit.")
     st_flt.add_argument("--quality", default="high", choices=["balanced", "high", "ultra", "overdrive"], help="GPU raymarch resolution & volumetric preset.")
     st_flt.add_argument("--time", default="twilight", choices=["twilight", "golden", "noon", "night"], help="Atmospheric lighting preset.")
     st_flt.add_argument("--width", type=int, default=1600, help="Window width.")
@@ -10200,11 +10260,27 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         )
         return 0 if ok_all else 1
 
+    if getattr(args, "vtg5_report", False):
+        from .gem_universe_f35_engine import build_vtg5_diagnostic_report
+        rep5 = build_vtg5_diagnostic_report()
+        print(json.dumps(rep5, indent=2, ensure_ascii=True))
+        return 0
+
     return launch_gem_flight_simulator(
         mode=str(getattr(args, "mode", "solar_flight") or "solar_flight"),
         quality=str(getattr(args, "quality", "high") or "high"),
         time_preset=str(getattr(args, "time", "twilight") or "twilight"),
         solar_target=str(getattr(args, "solar_target", "earth") or "earth"),
+        black_hole=str(getattr(args, "black_hole", "sgr_a") or "sgr_a"),
+        landing_body=str(getattr(args, "landing_body", "mars") or "mars"),
+        landmark=str(getattr(args, "landmark", "andromeda_m31") or "andromeda_m31"),
+        station_host=str(getattr(args, "station_host", "earth_leo") or "earth_leo"),
+        hangout_site=str(getattr(args, "hangout_site", "trappist_1e_promenade") or "trappist_1e_promenade"),
+        copilot=str(getattr(args, "copilot", "antigravity") or "antigravity"),
+        hud_style=str(getattr(args, "hud", "obsidian") or "obsidian"),
+        f35_chase=not bool(getattr(args, "no_chase", False)),
+        cinematic_tour=bool(getattr(args, "tour", False)),
+        enable_voice_tts=not bool(getattr(args, "no_voice_tts", False)),
         width=int(getattr(args, "width", 1600) or 1600),
         height=int(getattr(args, "height", 940) or 940),
         fullscreen=bool(getattr(args, "fullscreen", False)),

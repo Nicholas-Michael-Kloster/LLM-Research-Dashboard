@@ -1,0 +1,1070 @@
+"""GEM-N VTG v5.0 Authentic F-35 Gen-III HMDS + 4D Spacetime Light-Cone HUD Renderer.
+
+Pure PyCairo vector HUD overlay designed to MIL-STD-1787 / F-35 Gen-III Helmet-Mounted
+Display System (HMDS) optical conventions:
+  - Collimated emerald-phosphor (#24FF8A) primary symbology with crisp dark drop-contrast
+    so every line remains readable over bright accretion disks, nebulae, or sunlit clouds
+  - Waterline boresight, roll-stabilized Flight Path Marker (FPM / velocity vector),
+    MIL-STD-1787 pitch ladder (solid climb bars, dashed dive rungs with horizon bend),
+    AoA E-bracket & energy acceleration carat
+  - Left Airspeed / Orbital Speed / Relativistic beta (v/c) tape + live 3-axis G-meter
+    (+Gz, G-MAX, Gx, Gy) & physiological G-LOC / 9G limiter annunciators
+  - Right Altitude / Radar Altimeter (RADALT) / r/R_s / Cosmic Distance tape + V/S cue
+    + STOVL vector-nozzle & landing gear status
+  - Top Heading Compass Tape + 4D Spacetime Dual-Clock Bar (Ship Proper Clock tau vs
+    Earth Coordinate Clock t, total dilation d_tau/dt, Cosmic Epoch Gyr, Redshift z,
+    Minkowski/Kerr causal class ds^2)
+  - 3D Projected Conic Orbital Flight Path ribbon (Keplerian ellipse/hyperbola spline,
+    AP/PE beacons, PROGRADE/RETROGRADE/NORMAL/TARGET nav cues, Hohmann delta-V card)
+  - 360-deg DAS (Distributed Aperture System) see-through target & cosmic landmark cues
+  - Live Bottom-Left 4D Minkowski Light-Cone & Worldline MFD showing live 45-deg light cone,
+    tilted ship worldline, and causal light-cone inversion across black hole horizons
+
+Constitutional invariants:
+  advisory_only=True, clinical_action_authorized=False, cure_claim=False,
+  wet_lab_validation_required=True, sentience_claimed=False,
+  zoe_clone_claimed=False, l5_agi_qualified=False.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Mapping
+
+
+def draw_f35_hmds_hud(
+    cr: Any,
+    w: int,
+    h: int,
+    *,
+    cam_mode: int,
+    state: Mapping[str, Any],
+    gpu_info: Mapping[str, Any],
+    spacetime_info: Mapping[str, Any] | None = None,
+    turbulence_info: Mapping[str, Any] | None = None,
+    black_hole_info: Mapping[str, Any] | None = None,
+    landing_info: Mapping[str, Any] | None = None,
+    universe_info: Mapping[str, Any] | None = None,
+    universe_beacons: list[Mapping[str, Any]] | None = None,
+    station_info: Mapping[str, Any] | None = None,
+    hangout_info: Mapping[str, Any] | None = None,
+    hangout_tags: list[Mapping[str, Any]] | None = None,
+    comms_info: Mapping[str, Any] | None = None,
+    copilot_info: Mapping[str, Any] | None = None,
+    solar_info: Mapping[str, Any] | None = None,
+    solar_markers: Mapping[str, Any] | None = None,
+    flight_path_info: Mapping[str, Any] | None = None,
+    show_flight_path: bool = True,
+    f35_chase_view: bool = True,
+    audio_on: bool = False,
+    hud_theme: str = "obsidian",
+) -> None:
+    """Render Obsidian Optical Studio or MIL-STD F-35 Gen-III HMDS + 4D Spacetime HUD via PyCairo."""
+    if w < 360 or h < 220:
+        return
+
+    import cairo
+
+    cr.save()
+    cr.set_antialias(cairo.ANTIALIAS_BEST)
+
+    is_obsidian = str(hud_theme or "obsidian").strip().lower() != "f35"
+
+    # Palette: Nuclide Research ||| Obsidian Optical Studio (default) vs Classic MIL-STD F-35 Emerald
+    if is_obsidian:
+        HMDS   = (0.945, 0.957, 0.976)  # #F1F4F9 Crisp Optical Silver-White primary symbology
+        HMDS_D = (0.557, 0.588, 0.643)  # #8E96A4 Muted Studio Slate
+        CYAN   = (0.376, 0.647, 0.980)  # #60A5FA Nuclide Optical Blue
+        AMBER  = (0.992, 0.839, 0.388)  # #FDD663 Measured Gold Caution
+        ROSE   = (0.957, 0.447, 0.714)  # #F472B6 Nuclide Optical Pink
+        SAGE   = (0.506, 0.788, 0.584)  # #81C995 Verified Live Status Green
+        FROST  = (1.000, 1.000, 1.000)  # #FFFFFF Pure Studio White
+        GLASS  = (0.039, 0.051, 0.078)  # #0A0D14 Volcanic Obsidian Smoked Glass
+        GLASS_INSET = (0.059, 0.075, 0.118)  # #0F131E Inset Dark Panel
+        RIM_COL = (1.000, 1.000, 1.000)
+        RIM_ALPHA = 0.15
+        SANS_FONT = "Noto Sans"
+        MONO_FONT = "JetBrainsMono Nerd Font"
+    else:
+        HMDS   = (0.141, 1.000, 0.541)  # #24FF8A Emerald HMDS phosphor
+        HMDS_D = (0.060, 0.620, 0.340)  # Dimmer phosphor for secondary ticks
+        CYAN   = (0.220, 0.800, 0.990)  # #38CCFD Orbital / Spacetime / Prograde
+        AMBER  = (1.000, 0.760, 0.160)  # #FFC229 Caution / Locked Target / Hohmann
+        ROSE   = (1.000, 0.340, 0.440)  # #FF5770 Master Warning / G-LOC / Singularity
+        SAGE   = (0.141, 1.000, 0.541)
+        FROST  = (0.920, 0.985, 0.955)  # Crisp phosphor-tinted white
+        GLASS  = (0.018, 0.045, 0.042)  # Low-glare translucent dark visor backing
+        GLASS_INSET = (0.012, 0.032, 0.032)
+        RIM_COL = HMDS
+        RIM_ALPHA = 0.48
+        SANS_FONT = "monospace"
+        MONO_FONT = "monospace"
+
+    TRIAD_BLUE = (0.231, 0.510, 0.965)  # #3B82F6
+    TRIAD_WHITE = (0.898, 0.906, 0.922) # #E5E7EB
+    TRIAD_PINK = (0.925, 0.282, 0.600)  # #EC4899
+
+    st = dict(spacetime_info or {})
+    tb = dict(turbulence_info or {})
+    bh = dict(black_hole_info or {})
+    ld = dict(landing_info or {})
+    un = dict(universe_info or {})
+    stn = dict(station_info or {})
+    hng = dict(hangout_info or {})
+    cm = dict(comms_info or {})
+    cop = dict(copilot_info or {})
+    so = dict(solar_info or {})
+    fp = dict(flight_path_info or {})
+    sm = dict(solar_markers or {})
+
+    cx = w * 0.5
+    cy = h * 0.5
+
+    # Active mode kinematics
+    if cam_mode == 10 and ld:
+        pitch = float(ld.get("pitch", 0.0))
+        roll = float(ld.get("roll", 0.0))
+        yaw = float(ld.get("yaw", 0.0))
+    elif cam_mode == 11 and un:
+        pitch = float(un.get("cam_pitch", 0.0))
+        roll = float(un.get("cam_roll", 0.0))
+        yaw = float(un.get("cam_yaw", 0.0))
+    elif cam_mode == 9 and bh:
+        pitch = float(bh.get("orbit_el", 0.2))
+        roll = float(tb.get("buffet_roll", 0.0)) * 4.0
+        yaw = float(bh.get("orbit_az", 0.0))
+    elif cam_mode == 12 and stn:
+        pitch = float(stn.get("orbit_el", 0.14))
+        roll = float(tb.get("buffet_roll", 0.0)) * 2.0
+        yaw = float(stn.get("orbit_az", 0.0))
+    else:
+        pitch = float(state.get("pitch", 0.0))
+        roll = float(state.get("roll", 0.0))
+        yaw = float(state.get("yaw", 0.0))
+
+    # Subtle live space-turbulence visor inertia jitter
+    j_x = float(tb.get("buffet_yaw", 0.0)) * 220.0
+    j_y = float(tb.get("buffet_pitch", 0.0)) * 220.0
+    hdg_deg = (math.degrees(yaw) % 360.0 + 360.0) % 360.0
+
+    font_state: list[Any] = [None, -1.0, None]
+
+    def _rounded_rect(x: float, y: float, rw: float, rh: float, r: float = 10.0) -> None:
+        r = min(r, rw * 0.5, rh * 0.5)
+        cr.new_sub_path()
+        cr.arc(x + rw - r, y + r, r, -math.pi / 2, 0)
+        cr.arc(x + rw - r, y + rh - r, r, 0, math.pi / 2)
+        cr.arc(x + r, y + rh - r, r, math.pi / 2, math.pi)
+        cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+
+    def _draw_obsidian_panel(
+        x: float,
+        y: float,
+        rw: float,
+        rh: float,
+        r: float = 11.0,
+        alpha: float = 0.80,
+        triad_top: bool = False,
+        accent_border: tuple[float, float, float] | None = None,
+        border_alpha: float | None = None,
+    ) -> None:
+        _rounded_rect(x, y, rw, rh, r)
+        cr.set_source_rgba(GLASS[0], GLASS[1], GLASS[2], alpha)
+        cr.fill_preserve()
+        if is_obsidian and triad_top:
+            cr.save()
+            cr.clip()
+            grad = cairo.LinearGradient(x, y, x + rw, y)
+            grad.add_color_stop_rgba(0.00, 0.114, 0.306, 0.847, 0.96)
+            grad.add_color_stop_rgba(0.28, 0.376, 0.647, 0.980, 0.96)
+            grad.add_color_stop_rgba(0.50, 0.898, 0.906, 0.922, 0.62)
+            grad.add_color_stop_rgba(0.72, 0.957, 0.447, 0.714, 0.96)
+            grad.add_color_stop_rgba(1.00, 0.925, 0.282, 0.600, 0.96)
+            cr.set_source(grad)
+            cr.rectangle(x, y, rw, 2.2)
+            cr.fill()
+            cr.restore()
+            _rounded_rect(x, y, rw, rh, r)
+        bc = accent_border if accent_border is not None else RIM_COL
+        ba = border_alpha if border_alpha is not None else RIM_ALPHA
+        cr.set_source_rgba(bc[0], bc[1], bc[2], ba)
+        cr.set_line_width(1.0 if is_obsidian else 1.15)
+        cr.stroke()
+
+    def _draw_triad_rule(x: float, y: float, seg_w: float = 14.0, gap: float = 4.0) -> None:
+        if not is_obsidian:
+            return
+        for idx, tc in enumerate((TRIAD_BLUE, TRIAD_WHITE, TRIAD_PINK)):
+            cr.set_source_rgba(tc[0], tc[1], tc[2], 0.92)
+            cr.rectangle(x + idx * (seg_w + gap), y, seg_w, 2.0)
+            cr.fill()
+
+    def _txt(
+        x: float,
+        y: float,
+        text: str,
+        size: float = 11.5,
+        col: tuple[float, float, float] = HMDS,
+        alpha: float = 0.96,
+        bold: bool = False,
+        align: str = "left",
+        sans: bool = False,
+    ) -> None:
+        fam = (SANS_FONT if sans else MONO_FONT) if is_obsidian else "monospace"
+        if font_state[0] is not bold or font_state[2] != fam:
+            cr.select_font_face(
+                fam,
+                cairo.FONT_SLANT_NORMAL,
+                cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL,
+            )
+            font_state[0] = bold
+            font_state[2] = fam
+        if font_state[1] != size:
+            cr.set_font_size(size)
+            font_state[1] = size
+        tx = x
+        if align != "left":
+            ext = cr.text_extents(text)
+            tx = x - (ext.width * 0.5 if align == "center" else ext.width)
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.72 * alpha)
+        cr.move_to(tx + 0.8, y + 0.9)
+        cr.show_text(text)
+        cr.set_source_rgba(col[0], col[1], col[2], alpha)
+        cr.move_to(tx, y)
+        cr.show_text(text)
+        cr.new_path()
+
+    def _stroke_glow(col: tuple[float, float, float], lw: float = 1.6, alpha: float = 0.95) -> None:
+        cr.set_source_rgba(0.008, 0.012, 0.022, 0.56 * alpha)
+        cr.set_line_width(lw + 1.6)
+        cr.stroke_preserve()
+        cr.set_source_rgba(col[0], col[1], col[2], alpha)
+        cr.set_line_width(lw)
+        cr.stroke()
+
+    def _draw_comms_feed(x0: float, y0: float, box_w: float) -> None:
+        if not cm:
+            return
+        msgs = list(cm.get("messages") or [])[-4:]
+        rec = bool(cm.get("mic_recording"))
+        trans = bool(cm.get("mic_transcribing"))
+        think = bool(cm.get("ai_thinking"))
+        spk = str(cm.get("speaking_companion") or "")
+        vlvl = float(cm.get("voice_level", 0.0))
+        tts_on = bool(cm.get("voice_tts_enabled", True))
+        ch_name = str(cm.get("channel_name") or "Antigravity")
+        ch_cs = str(cm.get("channel_callsign") or "AG-2").upper()
+
+        rendered_rows: list[tuple[tuple[float, float, float], list[str]]] = []
+        max_chars = max(30, int((box_w - 28.0) / 5.5))
+        for m in msgs:
+            cs = str(m.get("callsign") or "MSG")[:8]
+            via = str(m.get("via") or "text")
+            tag = f"{cs}{'*' if via == 'voice' else ('@' if via == 'phone' else '')}"
+            rgb_raw = m.get("accent_rgb") or [0.376, 0.647, 0.980]
+            col_m = (float(rgb_raw[0]), float(rgb_raw[1]), float(rgb_raw[2]))
+            if is_obsidian and cs == "LEAD-1":
+                col_m = FROST
+            words = str(m.get("text") or "").split()
+            lines: list[str] = []
+            cur = f"{tag} · "
+            for w_tok in words:
+                if len(cur) + len(w_tok) + 1 <= max_chars:
+                    cur = (cur + " " + w_tok) if cur.strip() else (cur + w_tok)
+                else:
+                    lines.append(cur.strip())
+                    cur = "  " + w_tok
+                    if len(lines) >= 2:
+                        break
+            if len(lines) < 2 and cur.strip():
+                lines.append(cur.strip())
+            if len(lines) == 2 and len(words) > 12 and not lines[1].endswith((".", "!", "?")):
+                lines[1] = lines[1][: max_chars - 3].rstrip() + "..."
+            rendered_rows.append((col_m, lines))
+
+        total_lines = sum(len(r[1]) for r in rendered_rows)
+        box_h = 34.0 + max(1, total_lines) * 13.6 + 10.0
+        border_c = ROSE if rec else (CYAN if spk else RIM_COL)
+        _draw_obsidian_panel(
+            x0,
+            y0,
+            box_w,
+            box_h,
+            r=12.0,
+            alpha=0.82 if is_obsidian else 0.74,
+            triad_top=True,
+            accent_border=border_c,
+            border_alpha=0.62 if (rec or spk) else (0.15 if is_obsidian else 0.44),
+        )
+
+        _txt(x0 + 12.0, y0 + 19.0, f"Comms · {ch_name} ({ch_cs})" if is_obsidian else f"COMMS · {ch_name.upper()} ({ch_cs})", 9.0, FROST if is_obsidian else CYAN, 0.98, bold=True, sans=True)
+        if rec:
+            badge = f"REC {float(cm.get('mic_seconds', 0.0)):.1f}s · Y TO SEND"
+            b_col = ROSE
+        elif trans:
+            badge = "WHISPER ASR..."
+            b_col = AMBER
+        elif spk:
+            badge = f"SPEAKING · {spk.upper()}"
+            b_col = CYAN if is_obsidian else HMDS
+        elif think:
+            badge = "COMPOSING..."
+            b_col = AMBER
+        else:
+            badge = f"VOICE {'ON' if tts_on else 'MUTE'} · Y MIC"
+            b_col = SAGE if tts_on else HMDS_D
+        _txt(x0 + box_w - 12.0, y0 + 18.5, badge, 7.8, b_col, 0.96, bold=True, align="right")
+
+        if rec or spk:
+            bx = x0 + box_w - 148.0
+            for bi in range(5):
+                amp = 3.0 + 7.5 * abs(math.sin(float(state.get("sim_time", 0.0)) * 9.0 + bi * 1.15)) * max(0.35, vlvl)
+                cr.set_source_rgba(b_col[0], b_col[1], b_col[2], 0.92)
+                cr.rectangle(bx + bi * 4.2, y0 + 18.0 - amp, 2.4, amp)
+                cr.fill()
+
+        # Subtle header divider
+        if is_obsidian:
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.08)
+            cr.set_line_width(1.0)
+            cr.move_to(x0 + 10.0, y0 + 25.5)
+            cr.line_to(x0 + box_w - 10.0, y0 + 25.5)
+            cr.stroke()
+
+        yy = y0 + 38.0
+        for col_m, lines in rendered_rows:
+            for li, ln in enumerate(lines):
+                _txt(x0 + 12.0, yy, ln, 8.2, col_m if li == 0 else (0.80, 0.83, 0.88), 0.96 if li == 0 else 0.88, bold=(li == 0))
+                yy += 13.4
+
+    # ==================================================================
+    # MODE 13 SPECIALIZED IMMERSIVE WALKABLE HANGOUT VISOR OVERLAY
+    # ==================================================================
+    if cam_mode == 13 and hng:
+        sname = str(hng.get("site_name") or "TRAPPIST-1 e · Twilight Observatory Promenade")
+        persp = "3P Camera" if hng.get("third_person", True) else "1P Visor"
+        em_s = str(hng.get("emote") or "idle").capitalize()
+        top_txt = f"{sname}   ·   {float(hng.get('g_earth', 0.93)):.2f}g   ·   {persp}   ·   {em_s}"
+        top_w = min(w - 40.0, max(520.0, len(top_txt) * 6.4 + 44.0))
+        top_x = cx - top_w * 0.5
+        _draw_obsidian_panel(top_x, 14.0, top_w, 36.0, r=18.0, alpha=0.80, triad_top=True)
+        _txt(cx, 35.5, top_txt, 9.6, FROST, 0.98, bold=True, align="center", sans=True)
+
+        # Anti-overlap layout for 3D floating companion / ship / lounge tags
+        tag_items: list[dict[str, Any]] = []
+        for tg in list(hangout_tags or []):
+            sx = float(tg.get("sx", -100.0))
+            sy = float(tg.get("sy", -100.0))
+            if sx < 44.0 or sx > w - 44.0 or sy < 62.0 or sy > h - 86.0:
+                continue
+            lbl = str(tg.get("label") or "")
+            sub = str(tg.get("sublabel") or "")
+            pill_w = max(118.0, max(len(lbl), len(sub)) * 6.5 + 28.0)
+            tag_items.append({
+                "tg": tg,
+                "ax": sx,
+                "ay": sy,
+                "px": sx,
+                "py": sy - 40.0,
+                "pw": pill_w,
+                "ph": 32.0,
+            })
+        tag_items.sort(key=lambda it: it["px"])
+        for _pass in range(6):
+            for i in range(len(tag_items) - 1):
+                a = tag_items[i]
+                b = tag_items[i + 1]
+                min_dx = (a["pw"] + b["pw"]) * 0.5 + 14.0
+                if abs(a["py"] - b["py"]) < 38.0 and (b["px"] - a["px"]) < min_dx:
+                    push = (min_dx - (b["px"] - a["px"])) * 0.52
+                    a["px"] = max(a["pw"] * 0.5 + 18.0, a["px"] - push)
+                    b["px"] = min(w - b["pw"] * 0.5 - 18.0, b["px"] + push)
+
+        for it in tag_items:
+            tg = it["tg"]
+            sx, sy = it["px"], it["py"]
+            ax, ay = it["ax"], it["ay"]
+            pill_w, pill_h = it["pw"], it["ph"]
+            acc = tg.get("accent_rgb") or [0.376, 0.647, 0.980]
+            tcol = (float(acc[0]), float(acc[1]), float(acc[2]))
+            lbl = str(tg.get("label") or "")
+            sub = str(tg.get("sublabel") or "")
+            is_spk = bool(tg.get("speaking"))
+            px = sx - pill_w * 0.5
+            py = sy
+
+            # Sleek thin vertical optical anchor stem down to 3D head position
+            cr.set_source_rgba(tcol[0], tcol[1], tcol[2], 0.72 if is_spk else 0.36)
+            cr.set_line_width(1.1)
+            cr.move_to(sx, py + pill_h)
+            cr.line_to(ax, ay + 2.0)
+            cr.stroke()
+            cr.new_sub_path()
+            cr.arc(ax, ay + 2.0, 2.3, 0.0, 2.0 * math.pi)
+            cr.set_source_rgba(tcol[0], tcol[1], tcol[2], 0.92)
+            cr.fill()
+
+            _draw_obsidian_panel(
+                px,
+                py,
+                pill_w,
+                pill_h,
+                r=10.0,
+                alpha=0.84 if is_spk else 0.70,
+                triad_top=is_spk,
+                accent_border=tcol if is_spk else RIM_COL,
+                border_alpha=0.86 if is_spk else (0.18 if is_obsidian else 0.55),
+            )
+            _txt(sx, py + 13.5, lbl, 8.6, tcol if is_spk else FROST, 0.98, bold=True, align="center", sans=True)
+            _txt(sx, py + 26.0, sub, 7.6, CYAN if is_spk else HMDS_D, 0.95, bold=is_spk, align="center")
+
+        _draw_comms_feed(18.0, 62.0, min(392.0, w * 0.33))
+
+        prompt = str(hng.get("interact_prompt") or "WASD Walk  ·  Space Jump  ·  E Interact  ·  Tab GEM-N Studio")
+        max_pr_w = max(240.0, w - 650.0) if w >= 980 else max(220.0, w - 340.0)
+        pr_w = min(max_pr_w, max(280.0, len(prompt) * 5.6 + 38.0))
+        pr_x = (cx - pr_w * 0.5) if w >= 980 else 18.0
+        _draw_obsidian_panel(pr_x, h - 50.0, pr_w, 30.0, r=15.0, alpha=0.82, triad_top=False, accent_border=CYAN if "[E]" in prompt else RIM_COL, border_alpha=0.45 if "[E]" in prompt else 0.16)
+        _txt(pr_x + pr_w * 0.5, h - 31.5, prompt[: int(max(24, (pr_w - 24) / 5.7))], 8.5, FROST, 0.98, bold=True, align="center", sans=True)
+
+        fbo_w = int(gpu_info.get("draw_w") or gpu_info.get("fbo_w", w))
+        fbo_h = int(gpu_info.get("draw_h") or gpu_info.get("fbo_h", h))
+        fps = float(gpu_info.get("fps", 0.0))
+        ms = float(gpu_info.get("frame_ms", 0.0))
+        cw = 292.0
+        ch = 78.0
+        bx_r = w - cw - 18.0
+        by_r = h - ch - 14.0
+        _draw_obsidian_panel(bx_r, by_r, cw, ch, r=12.0, alpha=0.80, triad_top=True)
+        _txt(bx_r + 12.0, by_r + 20.0, "Nuclide Research", 9.0, FROST, 0.98, bold=True, sans=True)
+        _txt(bx_r + 113.0, by_r + 20.0, "|", 9.2, TRIAD_BLUE, 0.98, bold=True)
+        _txt(bx_r + 119.0, by_r + 20.0, "|", 9.2, TRIAD_WHITE, 0.98, bold=True)
+        _txt(bx_r + 125.0, by_r + 20.0, "|", 9.2, TRIAD_PINK, 0.98, bold=True)
+        _txt(bx_r + cw - 12.0, by_r + 20.0, "VTG v5.2", 8.2, HMDS_D, 0.92, bold=True, align="right")
+        _txt(bx_r + 12.0, by_r + 38.0, f"HDR32F {fbo_w}x{fbo_h}  ·  {fps:04.1f} FPS ({ms:04.1f}ms)", 8.3, CYAN, 0.96, bold=True)
+        _txt(bx_r + 12.0, by_r + 54.0, "WASD Walk · Space Jump · Tab GEM-N Studio", 7.6, HMDS_D, 0.92)
+        _txt(bx_r + 12.0, by_r + 68.0, "Enter Chat · Y Voice · F Board F-35X", 7.6, FROST, 0.94, bold=True)
+
+        cr.restore()
+        return
+
+    # ------------------------------------------------------------------
+    # 1. 3D Projected Conic Orbital Flight Path Ribbon (Solar Travel Mode 8)
+    # ------------------------------------------------------------------
+    if cam_mode == 8 and show_flight_path and fp:
+        segs = list(fp.get("segments") or [])
+        for seg in segs:
+            if len(seg) < 2:
+                continue
+            cr.move_to(float(seg[0][0]), float(seg[0][1]))
+            for px_p, py_p in seg[1:]:
+                cr.line_to(float(px_p), float(py_p))
+            _stroke_glow(CYAN, lw=1.65, alpha=0.72)
+
+        # Apoapsis (AP) and Periapsis (PE) diamond beacons
+        for tag, key_xy, alt_k, col_b in (
+            ("PE", "pe_2d", "periapsis_alt_km", HMDS),
+            ("AP", "ap_2d", "apoapsis_alt_km", AMBER),
+        ):
+            pt = fp.get(key_xy)
+            if pt is not None:
+                bx, by = float(pt[0]), float(pt[1])
+                if 50.0 < bx < w - 50.0 and 78.0 < by < h - 185.0:
+                    cr.move_to(bx, by - 7.0)
+                    cr.line_to(bx + 7.0, by)
+                    cr.line_to(bx, by + 7.0)
+                    cr.line_to(bx - 7.0, by)
+                    cr.close_path()
+                    _stroke_glow(col_b, lw=1.4, alpha=0.92)
+                    alt_v = float(fp.get(alt_k, 0.0))
+                    alt_s = f"{alt_v / 1e6:.2f}M" if abs(alt_v) >= 1e5 else f"{alt_v:,.0f}km"
+                    _txt(bx + 10.0, by + 3.5, f"{tag} {alt_s}", 8.5, col_b, 0.94, bold=True)
+
+        # Prograde (circle + 3 wings) & Retrograde (circle + X) orbital flight-director markers
+        pro = fp.get("prograde_2d")
+        if pro is not None and bool(pro[2]):
+            px_d, py_d = float(pro[0]), float(pro[1])
+            if 65.0 < px_d < w - 65.0 and 82.0 < py_d < h - 185.0:
+                cr.new_sub_path()
+                cr.arc(px_d, py_d, 7.0, 0.0, 2.0 * math.pi)
+                cr.move_to(px_d - 13.0, py_d)
+                cr.line_to(px_d - 7.0, py_d)
+                cr.move_to(px_d + 7.0, py_d)
+                cr.line_to(px_d + 13.0, py_d)
+                cr.move_to(px_d, py_d - 12.0)
+                cr.line_to(px_d, py_d - 7.0)
+                _stroke_glow(HMDS, lw=1.5, alpha=0.90)
+                _txt(px_d + 15.0, py_d + 3.5, "PRO", 8.0, HMDS, 0.92, bold=True)
+
+        ret = fp.get("retrograde_2d")
+        if ret is not None and bool(ret[2]):
+            rx_d, ry_d = float(ret[0]), float(ret[1])
+            if 65.0 < rx_d < w - 65.0 and 82.0 < ry_d < h - 185.0:
+                cr.new_sub_path()
+                cr.arc(rx_d, ry_d, 6.5, 0.0, 2.0 * math.pi)
+                cr.move_to(rx_d - 5.0, ry_d - 5.0)
+                cr.line_to(rx_d + 5.0, ry_d + 5.0)
+                cr.move_to(rx_d + 5.0, ry_d - 5.0)
+                cr.line_to(rx_d - 5.0, ry_d + 5.0)
+                _stroke_glow(AMBER, lw=1.3, alpha=0.82)
+                _txt(rx_d + 11.0, ry_d + 3.5, "RET", 8.0, AMBER, 0.88, bold=True)
+
+    # ------------------------------------------------------------------
+    # 2. 360-Deg DAS Target & Cosmic Landmark Diamond Cues
+    # ------------------------------------------------------------------
+    if cam_mode == 8 and sm:
+        placed_s: list[tuple[float, float]] = []
+        for bm in list(sm.get("bodies") or []):
+            bx_s, by_s = float(bm["x"]), float(bm["y"])
+            if not (55.0 < bx_s < (w - 55.0) and 82.0 < by_s < (h - 185.0)):
+                continue
+            is_tgt = bool(bm.get("is_target"))
+            ang_d = float(bm.get("ang_deg", 0.0))
+            bcol = AMBER if is_tgt else HMDS
+            if ang_d < 8.0 or is_tgt:
+                # Authentic F-35 TD-Box (Target Designator Diamond / Box)
+                r_box = 11.0 if is_tgt else 6.0
+                cr.move_to(bx_s, by_s - r_box)
+                cr.line_to(bx_s + r_box, by_s)
+                cr.line_to(bx_s, by_s + r_box)
+                cr.line_to(bx_s - r_box, by_s)
+                cr.close_path()
+                _stroke_glow(bcol, lw=1.6 if is_tgt else 1.1, alpha=0.92 if is_tgt else 0.58)
+            d_km = float(bm.get("dist_km", 0.0))
+            d_au = float(bm.get("dist_au", 0.0))
+            dist_s = f"{d_au:.2f}AU" if d_au >= 0.05 else (f"{d_km / 1e6:.2f}Mkm" if d_km >= 1e5 else f"{d_km:,.0f}km")
+            lbl = f"{str(bm['name']).upper()} {dist_s}"
+            lx = bx_s + (16.0 if ang_d < 8.0 else 0.0)
+            ly = max(88.0, min(h - 196.0, by_s - (min(h * 0.22, ang_d * 4.2) if ang_d >= 8.0 else 0.0)))
+            for ox, oy in placed_s:
+                if abs(lx - ox) < 115.0 and abs(ly - oy) < 16.0:
+                    ly = oy + 16.0
+            placed_s.append((lx, ly))
+            _txt(lx, ly + 3.0, lbl, 8.6 if is_tgt else 7.8, bcol, 0.94 if is_tgt else 0.72, bold=is_tgt)
+
+    if cam_mode == 11 and universe_beacons:
+        placed_u: list[tuple[float, float]] = []
+        for lm in list(universe_beacons):
+            bx_u, by_u = float(lm["x"]), float(lm["y"])
+            if not (55.0 < bx_u < (w - 55.0) and 84.0 < by_u < (h - 188.0)):
+                continue
+            sel = bool(lm.get("selected"))
+            front = bool(lm.get("front", True))
+            col_u = AMBER if sel else (HMDS if front else HMDS_D)
+            sz = 10.0 if sel else 5.5
+            if front:
+                cr.move_to(bx_u, by_u - sz)
+                cr.line_to(bx_u + sz, by_u)
+                cr.line_to(bx_u, by_u + sz)
+                cr.line_to(bx_u - sz, by_u)
+                cr.close_path()
+                _stroke_glow(col_u, lw=1.6 if sel else 1.0, alpha=0.95 if sel else 0.60)
+            else:
+                # DAS see-through dashed triangle at edge
+                cr.set_dash([3.0, 2.0])
+                cr.move_to(bx_u - 5.0, by_u + 5.0)
+                cr.line_to(bx_u, by_u - 6.0)
+                cr.line_to(bx_u + 5.0, by_u + 5.0)
+                cr.close_path()
+                _stroke_glow(col_u, lw=1.1, alpha=0.58)
+                cr.set_dash([])
+            if sel or (front and len(placed_u) < 7):
+                d_ly = float(lm.get("dist_ly", 0.0))
+                ds = f"{d_ly / 1e9:.1f}Gly" if d_ly >= 1e9 else (f"{d_ly / 1e6:.1f}Mly" if d_ly >= 1e6 else (f"{d_ly / 1e3:.1f}kly" if d_ly >= 1e3 else f"{d_ly:.1f}ly"))
+                lbl = f"{str(lm['name']).upper()} · {ds}"
+                lx = max(170.0, min(w - 280.0, bx_u + 13.0))
+                ly = max(92.0, min(h - 196.0, by_u))
+                for ox, oy in placed_u:
+                    if abs(lx - ox) < 165.0 and abs(ly - oy) < 15.0:
+                        ly = oy + 15.0
+                placed_u.append((lx, ly))
+                _txt(lx, ly + 3.0, lbl, 8.6 if sel else 7.8, col_u, 0.96 if sel else 0.72, bold=sel)
+
+    # ------------------------------------------------------------------
+    # 3. Top Heading Tape + 4D Spacetime Dual-Clock Ribbon (Obsidian Optical Studio)
+    # ------------------------------------------------------------------
+    tape_w = min(460.0, w * 0.36)
+    tape_x = cx - tape_w * 0.5
+    tape_y = 10.0
+    _draw_obsidian_panel(tape_x, tape_y, tape_w, 30.0, r=10.0, alpha=0.72 if is_obsidian else 0.56, triad_top=True)
+
+    cr.save()
+    cr.rectangle(tape_x + 6.0, tape_y, tape_w - 12.0, 30.0)
+    cr.clip()
+    px_per_deg = tape_w / 70.0
+    start_deg = int(math.floor(hdg_deg - 38))
+    card = {0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW"}
+    for d in range(start_deg, start_deg + 78):
+        if d % 5 != 0:
+            continue
+        nd = d % 360
+        x = cx + (d - hdg_deg) * px_per_deg
+        major = (nd % 15 == 0)
+        cr.set_source_rgba(*HMDS, 0.85 if major else 0.36)
+        cr.set_line_width(1.2 if major else 0.85)
+        cr.move_to(x, tape_y + 30.0)
+        cr.line_to(x, tape_y + (21.0 if major else 25.0))
+        cr.stroke()
+        if nd in card:
+            _txt(x, tape_y + 15.5, card[nd], 10.0, FROST if is_obsidian else HMDS, 0.98, bold=True, align="center", sans=True)
+        elif nd % 30 == 0:
+            _txt(x, tape_y + 15.5, f"{nd:03d}", 9.2, HMDS_D if is_obsidian else HMDS, 0.86, align="center")
+    cr.restore()
+
+    # Heading caret box
+    _draw_obsidian_panel(cx - 28.0, tape_y + 22.0, 56.0, 17.0, r=6.0, alpha=0.94, accent_border=CYAN if is_obsidian else HMDS, border_alpha=0.72)
+    _txt(cx, tape_y + 34.0, f"{int(round(hdg_deg)) % 360:03d}\u00b0", 10.2, FROST if is_obsidian else HMDS, 1.0, bold=True, align="center")
+
+    # 4D Spacetime Dual-Clock & Causal Invariant Ribbon right beneath heading tape
+    st_w = min(780.0, w * 0.72)
+    st_x = cx - st_w * 0.5
+    st_y = tape_y + 43.0
+    inv_hor = bool(st.get("horizon_inverted", False))
+    st_bdr = ROSE if inv_hor else (AMBER if st.get("time_warp_active") else RIM_COL)
+    _draw_obsidian_panel(st_x, st_y, st_w, 22.0, r=11.0, alpha=0.78, accent_border=st_bdr, border_alpha=0.68 if inv_hor else (0.16 if is_obsidian else 0.60))
+
+    ship_tau = float(st.get("ship_proper_s", 0.0))
+    earth_t = float(st.get("earth_coord_s", 0.0))
+    dil = float(st.get("total_dilation", 1.0))
+    age_gyr = float(st.get("cosmic_age_gyr", 13.8035))
+    z_cos = float(st.get("redshift_z", 0.0))
+    causal = str(st.get("causal_class") or "TIMELIKE")
+    view_tag = "3D CHASE" if f35_chase_view else "VISOR"
+    if earth_t >= 3600.0:
+        t_earth_s = f"{earth_t / 3600.0:.1f}hr"
+    else:
+        t_earth_s = f"{earth_t:06.1f}s"
+    st_line = (
+        f"F-35X [{view_tag}]  ·  \u03c4 {ship_tau:06.1f}s   t {t_earth_s}   "
+        f"d\u03c4/dt {dil:.4f}  ·  EPOCH {age_gyr:.3f} Gyr (z={z_cos:+.2f})  ·  ds\u00b2 {causal}"
+    )
+    _txt(cx, st_y + 14.5, st_line, 8.9, ROSE if inv_hor else (FROST if is_obsidian else HMDS), 0.96, bold=True, align="center")
+
+    # Live Co-Pilot Comms Radio Ribbon (when Wing-2 / 9-Sister Co-Pilot active!)
+    cp_bottom_y = st_y + 22.0
+    if cop.get("enabled") and cop.get("callout"):
+        cp_rgb = cop.get("accent_rgb") or [0.376, 0.647, 0.980]
+        cp_col = (float(cp_rgb[0]), float(cp_rgb[1]), float(cp_rgb[2]))
+        cp_msg = f"WING-2 · {str(cop.get('name', 'Antigravity'))} ({str(cop.get('callsign', 'AG-2'))}): {str(cop.get('callout', ''))}"
+        cp_w = min(w - 60.0, max(440.0, len(cp_msg) * 5.65 + 32.0))
+        cp_x = cx - cp_w * 0.5
+        cp_y = st_y + 26.0
+        _draw_obsidian_panel(cp_x, cp_y, cp_w, 22.0, r=11.0, alpha=0.76, accent_border=cp_col, border_alpha=0.45)
+        _txt(cx, cp_y + 14.5, cp_msg, 8.6, FROST if is_obsidian else cp_col, 0.96, bold=False, align="center", sans=True)
+        cp_bottom_y = cp_y + 22.0
+
+    # ------------------------------------------------------------------
+    # 4. Center Collimated Pitch Ladder, Waterline, FPM & AoA E-Bracket
+    # ------------------------------------------------------------------
+    ladder_r = min(w, h) * 0.21
+    fpm_x = cx + j_x + max(-48.0, min(48.0, math.sin(roll) * 24.0))
+    fpm_y = cy + j_y + max(-42.0, min(42.0, -pitch * 26.0))
+
+    # Crisp Pitch Ladder (clipped to circular optical aperture around center so planets/black-holes shine!)
+    cr.save()
+    cr.new_sub_path()
+    cr.arc(cx, cy, ladder_r, 0.0, 2.0 * math.pi)
+    cr.clip()
+    cr.translate(cx + j_x, cy + j_y)
+    cr.rotate(-roll)
+    px_per_pitch_deg = ladder_r / 24.0
+    pitch_deg = math.degrees(pitch)
+    for deg in range(-40, 45, 5):
+        dy = (pitch_deg - deg) * px_per_pitch_deg
+        if abs(dy) > ladder_r + 12.0:
+            continue
+        if deg == 0:
+            # Artificial Horizon Line (clean gap in center)
+            cr.move_to(-ladder_r * 0.88, dy)
+            cr.line_to(-32.0, dy)
+            cr.move_to(32.0, dy)
+            cr.line_to(ladder_r * 0.88, dy)
+            _stroke_glow(HMDS, lw=1.6, alpha=0.82)
+        else:
+            half = 48.0 if (deg % 10 == 0) else 30.0
+            tick = 7.0 if deg > 0 else -7.0
+            if deg < 0:
+                cr.set_dash([6.0, 4.0])
+            cr.move_to(-half, dy)
+            cr.line_to(-22.0, dy)
+            cr.line_to(-22.0, dy + tick)
+            cr.move_to(22.0, dy + tick)
+            cr.line_to(22.0, dy)
+            cr.line_to(half, dy)
+            _stroke_glow(HMDS, lw=1.25, alpha=0.68)
+            cr.set_dash([])
+            if deg % 10 == 0:
+                lbl_d = f"{abs(deg):02d}"
+                _txt(-half - 6.0, dy + 3.5, lbl_d, 8.6, HMDS, 0.82, align="right")
+                _txt(half + 6.0, dy + 3.5, lbl_d, 8.6, HMDS, 0.82, align="left")
+    cr.restore()
+
+    # Fixed Boresight Waterline (-v-) at center
+    cr.move_to(cx - 16.0, cy)
+    cr.line_to(cx - 6.0, cy)
+    cr.line_to(cx - 3.0, cy + 4.0)
+    cr.line_to(cx, cy)
+    cr.line_to(cx + 3.0, cy + 4.0)
+    cr.line_to(cx + 6.0, cy)
+    cr.line_to(cx + 16.0, cy)
+    _stroke_glow(HMDS, lw=1.5, alpha=0.85)
+
+    # Flight Path Marker (FPM / Velocity Vector: circle + wings + tail fin)
+    cr.new_sub_path()
+    cr.arc(fpm_x, fpm_y, 7.5, 0.0, 2.0 * math.pi)
+    cr.move_to(fpm_x - 18.0, fpm_y)
+    cr.line_to(fpm_x - 7.5, fpm_y)
+    cr.move_to(fpm_x + 7.5, fpm_y)
+    cr.line_to(fpm_x + 18.0, fpm_y)
+    cr.move_to(fpm_x, fpm_y - 14.0)
+    cr.line_to(fpm_x, fpm_y - 7.5)
+    _stroke_glow(HMDS, lw=1.7, alpha=0.96)
+
+    # AoA E-Bracket (left of FPM) & Energy Acceleration Carat '>'
+    eb_x = fpm_x - 28.0
+    cr.move_to(eb_x + 6.0, fpm_y - 10.0)
+    cr.line_to(eb_x, fpm_y - 10.0)
+    cr.line_to(eb_x, fpm_y + 10.0)
+    cr.line_to(eb_x + 6.0, fpm_y + 10.0)
+    cr.move_to(eb_x, fpm_y)
+    cr.line_to(eb_x + 5.0, fpm_y)
+    _stroke_glow(HMDS, lw=1.25, alpha=0.85)
+    # Energy carat shifts vertically with throttle/acceleration
+    gx_a = float(tb.get("gx", 0.0))
+    ec_y = fpm_y - max(-14.0, min(14.0, gx_a * 2.6))
+    cr.move_to(eb_x - 10.0, ec_y - 4.0)
+    cr.line_to(eb_x - 4.0, ec_y)
+    cr.line_to(eb_x - 10.0, ec_y + 4.0)
+    _stroke_glow(CYAN if gx_a > 0.4 else HMDS, lw=1.35, alpha=0.90)
+
+    # ------------------------------------------------------------------
+    # 5. Left Speed / Beta Tape + Live 3-Axis G-Meter & Turbulence
+    # ------------------------------------------------------------------
+    lt_w = 106.0
+    lt_h = 212.0
+    lt_x = max(18.0, cx - ladder_r - 174.0)
+    lt_y = cy - lt_h * 0.5
+    _draw_obsidian_panel(lt_x, lt_y, lt_w, lt_h, r=11.0, alpha=0.72 if is_obsidian else 0.58)
+
+    beta_c = float(st.get("beta_c", 0.0))
+    gamma_l = float(st.get("gamma_lorentz", 1.0))
+    if cam_mode == 10 and ld:
+        spd_hdr = "SPD M/S"
+        spd_val = float(ld.get("speed_ms", 0.0))
+        spd_str = f"{spd_val:05.1f}"
+        sub_spd = f"NOZ {float(ld.get('nozzle_angle_deg', 90.0)):02.0f}\u00b0"
+    elif cam_mode == 9 and bh:
+        spd_hdr = "VEL v/c"
+        spd_val = float(bh.get("beta_orb", 0.3))
+        spd_str = f"{spd_val:.3f}c"
+        sub_spd = f"\u03b3 {gamma_l:.2f}"
+    elif cam_mode == 11 and un:
+        spd_hdr = "WARP v/c"
+        spd_val = float(un.get("warp_speed_c", 0.28))
+        spd_str = f"{spd_val:.3f}c"
+        sub_spd = f"\u03b3 {gamma_l:.2f}"
+    elif cam_mode == 12 and stn:
+        spd_hdr = "ORB KM/S"
+        spd_str = f"{float(stn.get('v_orb_kms', 7.66)):04.2f}"
+        sub_spd = f"RING {float(stn.get('ring_rpm', 1.92)):.2f}RPM"
+    elif cam_mode == 8 and so:
+        spd_hdr = "VEL KM/S"
+        s_vel = float(so.get("speed_kms", 0.0))
+        spd_str = f"{beta_c:.3f}c" if beta_c >= 0.01 else f"{s_vel:,.1f}"
+        sub_spd = f"V_O {float(so.get('v_orb_kms', 0.0)):.1f}"
+    else:
+        spd_hdr = "KCAS"
+        spd_str = f"{float(state.get('speed_km_s', 0.38)) * 1943.84:04.0f}"
+        sub_spd = f"M {float(state.get('mach', 1.1)):04.2f}"
+
+    _txt(lt_x + 8.0, lt_y + 15.0, spd_hdr, 9.2, HMDS, 0.96, bold=True)
+    for i in range(-3, 4):
+        yy = cy + i * 22.0
+        if lt_y + 24.0 < yy < lt_y + 140.0:
+            cr.set_source_rgba(*HMDS, 0.50)
+            cr.set_line_width(1.0)
+            cr.move_to(lt_x + lt_w - 14.0, yy)
+            cr.line_to(lt_x + lt_w - 3.0, yy)
+            cr.stroke()
+    _draw_obsidian_panel(lt_x + 6.0, cy - 13.0, lt_w - 12.0, 26.0, r=6.0, alpha=0.94, accent_border=CYAN if is_obsidian else HMDS, border_alpha=0.75)
+    _txt(lt_x + lt_w * 0.50, cy + 4.5, spd_str, 11.8, FROST, 1.0, bold=True, align="center")
+
+    gz = float(tb.get("gz", 1.0))
+    gmax = float(tb.get("g_peak_pos", 1.0))
+    turb_i = float(tb.get("turb_intensity", 0.0)) * 100.0
+    g_col = ROSE if (gz > 6.5 or gz < -2.0) else (AMBER if gz > 4.8 else HMDS)
+    _txt(lt_x + 8.0, lt_y + 158.0, sub_spd, 9.0, CYAN, 0.95, bold=True)
+    _txt(lt_x + 8.0, lt_y + 174.0, f"G  {gz:+04.1f}  PK {gmax:03.1f}", 9.0, g_col, 0.98, bold=True)
+    _txt(lt_x + 8.0, lt_y + 190.0, f"Gx {gx_a:+04.1f}  Gy {float(tb.get('gy', 0.0)):+04.1f}", 8.4, HMDS, 0.88)
+    _txt(lt_x + 8.0, lt_y + 205.0, f"TURB {turb_i:02.0f}%", 8.6, AMBER if turb_i > 52.0 else HMDS_D, 0.94, bold=True)
+
+    # ------------------------------------------------------------------
+    # 6. Right Altitude / RADALT / r/Rs / Cosmic Distance Tape
+    # ------------------------------------------------------------------
+    rt_w = 116.0
+    rt_h = 212.0
+    rt_x = min(w - rt_w - 18.0, cx + ladder_r + 68.0)
+    rt_y = cy - rt_h * 0.5
+    _draw_obsidian_panel(rt_x, rt_y, rt_w, rt_h, r=11.0, alpha=0.72 if is_obsidian else 0.58)
+
+    if cam_mode == 10 and ld:
+        alt_hdr = "RADALT M"
+        alt_str = f"{float(ld.get('alt_m', 0.0)):05.1f}"
+        r_l1 = f"V/S {float(ld.get('vy_ms', 0.0)):+05.1f}m/s"
+        r_l2 = f"PAD {float(ld.get('pad_dist_m', 0.0)):04.0f}m"
+        r_l3 = f"GEAR {'DN' if ld.get('gear_deployed') else 'UP'} · {float(ld.get('fuel_frac', 1.0))*100:.0f}%"
+    elif cam_mode == 9 and bh:
+        alt_hdr = "DIST r/Rs"
+        alt_str = f"{float(bh.get('r_over_rs', 5.0)):04.2f}Rs"
+        r_l1 = f"a*  {float(bh.get('spin_a_star', 0.9)):.4f}"
+        r_l2 = f"ISCO {float(bh.get('r_isco_rs', 1.5)):.2f}Rs"
+        r_l3 = f"TID {float(bh.get('tidal_g', 0.0)):.1e}g"
+    elif cam_mode == 11 and un:
+        alt_hdr = "DIST"
+        alt_str = str(un.get("dist_str") or "2.54 Mly")
+        r_l1 = f"SCALE {int(un.get('scale_id', 5))}/8"
+        r_l2 = f"z = {float(un.get('redshift', 0.0)):.4f}"
+        r_l3 = f"DISC {int(un.get('discovered_count', 1))}/{int(un.get('total_landmarks', 17))}"
+    elif cam_mode == 12 and stn:
+        alt_hdr = "DOCK M"
+        alt_str = f"{float(stn.get('dist_m', 138.0)):05.1f}m"
+        r_l1 = f"ALIGN {float(stn.get('align_pct', 100.0)):03.0f}%"
+        r_l2 = f"GRAV {float(stn.get('artificial_g', 0.90)):.2f}g"
+        r_l3 = f"POP {int(stn.get('residents', 12480)):,}"
+    elif cam_mode == 8 and so:
+        alt_hdr = "SOI ALT"
+        a_km = float(so.get("dominant_alt_km", 0.0))
+        alt_str = f"{a_km / 1e6:.2f}M" if a_km >= 1e6 else f"{a_km:,.0f}km"
+        r_l1 = f"GRAV {float(so.get('local_grav_g', 0.0)):.3f}g"
+        r_l2 = f"ORB {str(fp.get('orbit_type') or 'KEPLER')[:10]}"
+        r_l3 = f"e={float(fp.get('e', 0.0)):.3f} i={float(fp.get('inc_deg', 0.0)):.0f}\u00b0"
+    else:
+        alt_hdr = "ALT KM"
+        alt_str = f"{float(state.get('pos_y', 1.8)):05.2f}"
+        r_l1 = f"AGL {float(state.get('agl_km', 1.2)):04.2f}km"
+        r_l2 = f"VSI {float(state.get('vsi_fpm', 0.0)):+05.0f}"
+        r_l3 = f"A_t={int(state.get('a_tau', 1))} P4={float(state.get('phi4', 0.91)):.2f}"
+
+    _txt(rt_x + 8.0, rt_y + 15.0, alt_hdr, 9.2, HMDS, 0.96, bold=True)
+    for i in range(-3, 4):
+        yy = cy + i * 22.0
+        if rt_y + 24.0 < yy < rt_y + 140.0:
+            cr.set_source_rgba(*HMDS, 0.50)
+            cr.set_line_width(1.0)
+            cr.move_to(rt_x + 3.0, yy)
+            cr.line_to(rt_x + 14.0, yy)
+            cr.stroke()
+    _draw_obsidian_panel(rt_x + 6.0, cy - 13.0, rt_w - 12.0, 26.0, r=6.0, alpha=0.94, accent_border=ROSE if (is_obsidian and inv_hor) else (CYAN if is_obsidian else HMDS), border_alpha=0.75)
+    _txt(rt_x + rt_w * 0.50, cy + 4.5, alt_str, 11.4, FROST, 1.0, bold=True, align="center")
+
+    _txt(rt_x + 8.0, rt_y + 158.0, r_l1, 8.8, CYAN, 0.95, bold=True)
+    _txt(rt_x + 8.0, rt_y + 175.0, r_l2, 8.8, HMDS, 0.94)
+    _txt(rt_x + 8.0, rt_y + 192.0, r_l3, 8.5, AMBER if ("UP" in r_l3 or inv_hor) else HMDS, 0.94, bold=True)
+
+    # ------------------------------------------------------------------
+    # 7. Master Warning Annunciators (G-LOC / 9G LIMIT / SINGULARITY / TOUCHDOWN)
+    # ------------------------------------------------------------------
+    warn_txt = ""
+    warn_col = ROSE
+    if tb.get("gloc_warning"):
+        warn_txt = "!! PHYSIOLOGICAL G-LOC WARNING · REDUCE G-LOAD !!"
+        warn_col = ROSE
+    elif cam_mode == 9 and bh.get("regime") == "INTERIOR_SINGULARITY":
+        tau_s = float(bh.get("tau_to_singularity_s", 0.0))
+        warn_txt = f"!! EVENT HORIZON CROSSED · SPACE-TIME SWAPPED · \u03c4_SING {tau_s:.4f}s (K: RESET) !!"
+        warn_col = ROSE
+    elif cam_mode == 9 and bh.get("regime") == "PHOTON_SPHERE":
+        warn_txt = "PHOTON SPHERE (r = 1.5 Rs) · EXTREME GRAVITATIONAL TIME DILATION"
+        warn_col = AMBER
+    elif cam_mode == 10 and ld.get("phase") == "TOUCHDOWN":
+        warn_txt = f"TOUCHDOWN: {ld.get('touchdown_grade', 'NOMINAL')} ({ld.get('touchdown_vs_ms', 0.0):.2f} m/s) · SHIFT/R: LIFTOFF"
+        warn_col = HMDS if "PERFECT" in str(ld.get("touchdown_grade")) or "NOMINAL" in str(ld.get("touchdown_grade")) else AMBER
+    elif tb.get("g_limiter_active"):
+        warn_txt = "F-35X 9.0G STRUCTURAL LIMITER ACTIVE"
+        warn_col = AMBER
+
+    if warn_txt:
+        ww = min(640.0, len(warn_txt) * 6.8 + 26.0)
+        wx = cx - ww * 0.5
+        wy = cp_bottom_y + 6.0
+        _rounded_rect(wx, wy, ww, 22.0, 5.0)
+        cr.set_source_rgba(0.14 if warn_col == ROSE else 0.03, 0.03, 0.04, 0.86)
+        cr.fill_preserve()
+        cr.set_source_rgba(*warn_col, 0.95)
+        cr.set_line_width(1.4)
+        cr.stroke()
+        _txt(cx, wy + 15.0, warn_txt, 9.8, warn_col, 1.0, bold=True, align="center")
+
+    # ------------------------------------------------------------------
+    # 8. Bottom-Left MFD: Live 4D Minkowski Light-Cone & Mode Science Panel
+    # ------------------------------------------------------------------
+    mfd_h = 152.0
+    bl_w = 408.0
+    bl_x = 18.0
+    bl_y = h - mfd_h - 14.0
+    _draw_obsidian_panel(bl_x, bl_y, bl_w, mfd_h, r=12.0, alpha=0.82 if is_obsidian else 0.78, triad_top=True)
+
+    # 8A. Left Inset: 4D Minkowski / Eddington-Finkelstein Light-Cone Diagram (ct vs r)
+    lc_x, lc_y, lc_w, lc_h = bl_x + 12.0, bl_y + 28.0, 112.0, 110.0
+    _rounded_rect(lc_x, lc_y, lc_w, lc_h, 8.0)
+    cr.set_source_rgba(GLASS_INSET[0], GLASS_INSET[1], GLASS_INSET[2], 0.92)
+    cr.fill_preserve()
+    cr.set_source_rgba(RIM_COL[0], RIM_COL[1], RIM_COL[2], 0.14 if is_obsidian else 0.50)
+    cr.set_line_width(0.9)
+    cr.stroke()
+
+    ox = lc_x + lc_w * 0.5
+    oy = lc_y + lc_h * 0.82
+    tilt_rad = math.radians(float(st.get("light_cone_tilt_deg", 0.0)))
+    # Spatial r axis & Time ct axis
+    cr.set_source_rgba(*HMDS_D, 0.45)
+    cr.set_line_width(0.8)
+    cr.move_to(lc_x + 8.0, oy)
+    cr.line_to(lc_x + lc_w - 8.0, oy)
+    cr.move_to(ox, lc_y + lc_h - 8.0)
+    cr.line_to(ox, lc_y + 10.0)
+    cr.stroke()
+
+    # Future Light Cone rays (tilting toward radial singularity as gravity rises!)
+    cone_len = 66.0
+    ang_l = -math.pi * 0.5 - (math.pi * 0.25) - tilt_rad * 0.52
+    ang_r = -math.pi * 0.5 + (math.pi * 0.25) - tilt_rad * 0.82
+    cr.set_source_rgba(*(ROSE if inv_hor else AMBER), 0.85)
+    cr.set_line_width(1.3)
+    cr.move_to(ox, oy)
+    cr.line_to(ox + math.cos(ang_l) * cone_len, oy + math.sin(ang_l) * cone_len)
+    cr.move_to(ox, oy)
+    cr.line_to(ox + math.cos(ang_r) * cone_len, oy + math.sin(ang_r) * cone_len)
+    cr.stroke()
+
+    # Live Ship 4D Worldline Ribbon inside the light cone
+    wl = list(st.get("worldline") or [])
+    if len(wl) >= 2:
+        cr.set_source_rgba(*CYAN, 0.96)
+        cr.set_line_width(1.7)
+        for idx, (wr, wct, _wd) in enumerate(wl):
+            wx_p = ox + float(wr) * 44.0
+            wy_p = oy - float(wct) * 74.0
+            if idx == 0:
+                cr.move_to(wx_p, wy_p)
+            else:
+                cr.line_to(wx_p, wy_p)
+        cr.stroke()
+    _txt(ox + 3.0, lc_y + 14.0, "ct", 8.2, CYAN, 0.95, bold=True)
+    _txt(lc_x + lc_w - 14.0, oy - 3.0, "r", 8.2, HMDS, 0.92, bold=True)
+    _txt(lc_x + 5.0, lc_y + lc_h - 4.0, f"CONE {float(st.get('light_cone_tilt_deg', 0.0)):02.0f}\u00b0", 7.6, ROSE if inv_hor else AMBER, 0.92, bold=True)
+
+    # 8B. Right Side of Bottom-Left MFD: Active Science / Astrophysics Readout
+    tx = bl_x + 134.0
+    if cam_mode == 9 and bh:
+        _txt(bl_x + 12.0, bl_y + 17.0, f"GR SINGULARITY · {str(bh.get('name', 'SGR A*')).upper()}", 9.6, AMBER, 0.98, bold=True)
+        _txt(tx, bl_y + 37.0, f"MASS : {float(bh.get('mass_msun', 0.0)):.3e} M_sun", 9.0, FROST, 0.96, bold=True)
+        _txt(tx, bl_y + 53.0, f"R_s  : {float(bh.get('rs_km', 0.0)):.3e} km  (a*={float(bh.get('spin_a_star', 0.0)):.4f})", 8.7, CYAN, 0.94)
+        _txt(tx, bl_y + 69.0, f"r_ph : {float(bh.get('r_photon_rs', 1.5)):.2f}Rs  ISCO:{float(bh.get('r_isco_rs', 1.2)):.2f}Rs", 8.7, HMDS, 0.94)
+        _txt(tx, bl_y + 85.0, f"T_H  : {float(bh.get('hawking_temp_k', 0.0)):.2e} K  (Hawking)", 8.7, FROST, 0.90)
+        _txt(tx, bl_y + 101.0, f"TIDAL: {float(bh.get('tidal_g', 0.0)):.2e} g/18m  K={float(bh.get('kretschmann_norm', 0.0)):.1e}", 8.5, ROSE if inv_hor else AMBER, 0.95)
+        _txt(tx, bl_y + 118.0, f"REGIME: {bh.get('regime', 'ORBIT')}", 8.8, ROSE if inv_hor else HMDS, 0.98, bold=True)
+        _txt(tx, bl_y + 136.0, f"SRC: {str(bh.get('catalog', 'EHT'))[:34]}", 8.0, CYAN, 0.86)
+    elif cam_mode == 10 and ld:
+        _txt(bl_x + 12.0, bl_y + 17.0, f"STOVL LANDING · {str(ld.get('body_name', 'MARS')).upper()}", 9.6, HMDS, 0.98, bold=True)
+        lz_lbl = str(ld.get("site_name", "Jezero"))
+        if "Antigravity" in lz_lbl:
+            lz_lbl = "Antigravity Observatory"
+        _txt(tx, bl_y + 37.0, f"LZ   : {lz_lbl[:28]}", 8.9, FROST, 0.96, bold=True)
+        _txt(tx, bl_y + 53.0, f"GRAV : {float(ld.get('g_surf_m_s2', 3.72)):.3f} m/s\u00b2 ({float(ld.get('g_surf_earth', 0.38)):.2f}g)", 8.7, CYAN, 0.94)
+        _txt(tx, bl_y + 69.0, f"ATMO : {float(ld.get('rho_kg_m3', 0.0)):.4f} kg/m\u00b3  GLIDE:{float(ld.get('glide_deg', 0.0)):.1f}\u00b0", 8.7, HMDS, 0.94)
+        _txt(tx, bl_y + 85.0, f"NOZ  : {float(ld.get('nozzle_angle_deg', 90.0)):.0f}\u00b0 STOVL  THR:{float(ld.get('throttle', 0.0))*100:.0f}%", 8.7, AMBER, 0.95)
+        _txt(tx, bl_y + 101.0, f"PHASE: {ld.get('phase', 'APPROACH')}  AUTO:{'ON' if ld.get('autoland') else 'MAN'}", 8.7, HMDS, 0.96, bold=True)
+        _txt(tx, bl_y + 118.0, f"PAD  : X={float(ld.get('x_m', 0.0)):+05.1f}m  Z={float(ld.get('z_m', 0.0)):+05.1f}m", 8.6, FROST, 0.90)
+        _txt(tx, bl_y + 136.0, "KEYS: N:WORLD · G:GEAR · R:LIFTOFF/RESET", 8.0, CYAN, 0.88)
+    elif cam_mode == 11 and un:
+        _txt(bl_x + 12.0, bl_y + 17.0, f"4D UNIVERSE · SCALE {int(un.get('scale_id', 5))}/8", 9.6, CYAN, 0.98, bold=True)
+        u_nm = str(un.get("name", "M31"))
+        if "Last-Scattering Surface" in u_nm:
+            u_nm = "Planck 2018 CMB Surface"
+        _txt(tx, bl_y + 37.0, f"OBJ  : {u_nm[:32]}", 9.0, FROST, 0.98, bold=True)
+        _txt(tx, bl_y + 53.0, f"TYPE : {str(un.get('category', ''))[:30]}", 8.6, HMDS, 0.94)
+        _txt(tx, bl_y + 69.0, f"DIST : {un.get('dist_str', '')}  z={float(un.get('redshift', 0.0)):.4f}", 8.7, CYAN, 0.95, bold=True)
+        _txt(tx, bl_y + 85.0, f"LOOK : {float(un.get('lookback_gyr', 0.0)):.4f} Gyr  T_CMB={float(st.get('cmb_temp_k', 2.73)):.1f}K", 8.6, AMBER, 0.94)
+        _txt(tx, bl_y + 101.0, f"EPOCH: {str(st.get('epoch_label', 'Present'))[:30]}", 8.6, HMDS, 0.94)
+        _txt(tx, bl_y + 118.0, f"LOG  : {int(un.get('discovered_count', 1))}/{int(un.get('total_landmarks', 17))} VERIFIED LANDMARKS", 8.6, HMDS, 0.96, bold=True)
+        _txt(tx, bl_y + 136.0, f"CAT  : {str(un.get('catalog', 'OpenNGC'))[:32]}", 8.0, CYAN, 0.86)
+    elif cam_mode == 12 and stn:
+        _txt(bl_x + 12.0, bl_y + 17.0, "ORBITAL STATION · COLONIZE THE STARZ", 9.4, CYAN, 0.98, bold=True)
+        _txt(tx, bl_y + 37.0, f"HUB  : {str(stn.get('station_name', 'Aetherion Ring'))[:29]}", 8.9, FROST, 0.98, bold=True)
+        _txt(tx, bl_y + 53.0, f"ORBIT: {str(stn.get('host_name', 'Earth LEO'))[:29]}", 8.7, CYAN, 0.95)
+        _txt(tx, bl_y + 69.0, f"RING : R={float(stn.get('ring_radius_m', 240.0)):.0f}m · {float(stn.get('ring_rpm', 1.92)):.2f}RPM ({float(stn.get('artificial_g', 0.90)):.2f}g)", 8.6, HMDS, 0.95)
+        _txt(tx, bl_y + 85.0, f"BAY  : {str(stn.get('dock_bay', 'BAY-01'))[:29]}", 8.6, AMBER, 0.95, bold=True)
+        _txt(tx, bl_y + 101.0, f"LIVE : {int(stn.get('residents', 12480)):,} CITIZENS · {int(stn.get('shuttles', 14))} SHUTTLES", 8.6, HMDS, 0.95)
+        _txt(tx, bl_y + 118.0, f"STATE: {stn.get('phase', 'APPROACH')} · ALIGN {float(stn.get('align_pct', 100.0)):.0f}%", 8.6, FROST, 0.94, bold=True)
+        _txt(tx, bl_y + 136.0, "KEYS: N:NEXT ORBIT · ':CO-PILOT · WASD:DOCK", 8.0, CYAN, 0.88)
+    else:
+        _txt(bl_x + 12.0, bl_y + 17.0, "4D SPACETIME + CONIC FLIGHT PATH", 9.5, HMDS, 0.98, bold=True)
+        _txt(tx, bl_y + 37.0, f"ORBIT: {fp.get('orbit_type', 'KEPLERIAN')}  e={float(fp.get('e', 0.0)):.4f}", 8.9, FROST, 0.96, bold=True)
+        _txt(tx, bl_y + 53.0, f"a={float(fp.get('a_km', 0.0)):,.0f}km  i={float(fp.get('inc_deg', 0.0)):.1f}\u00b0", 8.7, CYAN, 0.94)
+        hoh = fp.get("hohmann") or {}
+        if hoh:
+            _txt(tx, bl_y + 69.0, f"HOHMANN \u0394v: {float(hoh.get('dv_total_kms', 0.0)):.2f}km/s ({float(hoh.get('tof_days', 0.0)):.0f}d)", 8.7, AMBER, 0.95, bold=True)
+        else:
+            _txt(tx, bl_y + 69.0, f"PERIOD: {float(fp.get('period_min', 0.0)):.1f} min", 8.7, HMDS, 0.94)
+        _txt(tx, bl_y + 85.0, f"TURB : {str(tb.get('turb_source', 'MHD'))[:24]}", 8.6, HMDS, 0.92)
+        _txt(tx, bl_y + 101.0, f"EPOCH: {str(st.get('epoch_label', 'Present'))[:28]}", 8.6, CYAN, 0.92)
+        _txt(tx, bl_y + 118.0, f"DOPPL: {float(st.get('doppler_ahead', 1.0)):.3f}x  L/L0:{float(st.get('length_contraction', 1.0)):.3f}", 8.5, FROST, 0.90)
+        _txt(tx, bl_y + 136.0, "KEYS: ,/. TIME-EPOCH · P:PATH · V:3D CHASE", 8.0, HMDS_D, 0.92)
+
+    # ------------------------------------------------------------------
+    # 9. Bottom-Right MFD: F-35X Systems, GPU Performance & Spacetime Controls
+    # ------------------------------------------------------------------
+    br_w = 372.0
+    br_x = w - br_w - 18.0
+    br_y = h - mfd_h - 14.0
+    _draw_obsidian_panel(br_x, br_y, br_w, mfd_h, r=12.0, alpha=0.82 if is_obsidian else 0.78, triad_top=True)
+
+    fbo_w = int(gpu_info.get("draw_w") or gpu_info.get("fbo_w", w))
+    fbo_h = int(gpu_info.get("draw_h") or gpu_info.get("fbo_h", h))
+    fps = float(gpu_info.get("fps", 0.0))
+    ms = float(gpu_info.get("frame_ms", 0.0))
+    aud_s = "AUDIO ON" if audio_on else "MUTED"
+    _txt(br_x + 12.0, br_y + 19.0, "F-35X VOID LIGHTNING  ·  VTG v5.2", 9.4, FROST if is_obsidian else HMDS, 0.98, bold=True, sans=True)
+    _txt(br_x + 12.0, br_y + 38.0, f"HDR32F  : {fbo_w}x{fbo_h}  ·  {fps:04.1f} FPS ({ms:04.1f} ms)", 9.0, CYAN, 0.98, bold=True)
+    _txt(br_x + 12.0, br_y + 55.0, f"AIRFRAME: {'3D CHASE (V)' if f35_chase_view else 'CANOPY VISOR (V)'} · {aud_s}", 8.6, FROST, 0.92)
+    _txt(br_x + 12.0, br_y + 72.0, f"LOAD/GLC: Gz {gz:+04.1f} · GREY {float(tb.get('greyout_level', 0.0))*100:02.0f}% · RED {float(tb.get('redout_level', 0.0))*100:02.0f}%", 8.5, g_col, 0.96, bold=True)
+    _txt(br_x + 12.0, br_y + 89.0, f"SPACETIME: c\u00b7t={float(st.get('ct_distance_ls', 0.0)):06.1f} ls · dr={float(st.get('spatial_distance_ls', 0.0)):06.2f} ls", 8.4, CYAN, 0.92)
+    _txt(br_x + 12.0, br_y + 106.0, "MODES   : 9:SOLAR · 0:BH · -:LAND · =:UNI · \\:STN", 8.0, HMDS_D, 0.94)
+    _txt(br_x + 12.0, br_y + 122.0, "CONTROLS: WASD/DRAG · ,/. TIME · ':COPILOT · I:DIVE", 8.0, HMDS_D, 0.92)
+    if is_obsidian:
+        _txt(br_x + 12.0, br_y + 140.0, "Nuclide Research", 8.4, FROST, 0.96, bold=True, sans=True)
+        _txt(br_x + 106.0, br_y + 140.0, "|", 8.8, TRIAD_BLUE, 0.98, bold=True)
+        _txt(br_x + 112.0, br_y + 140.0, "|", 8.8, TRIAD_WHITE, 0.98, bold=True)
+        _txt(br_x + 118.0, br_y + 140.0, "|", 8.8, TRIAD_PINK, 0.98, bold=True)
+        _txt(br_x + 130.0, br_y + 140.0, "· ADVISORY NON-CLINICAL", 7.8, HMDS_D, 0.88)
+    else:
+        _txt(br_x + 12.0, br_y + 139.0, "Nuclide Research ||| · ADVISORY NON-CLINICAL", 8.3, HMDS, 0.92, bold=True)
+
+    # Live In-Game Voice & Text Comms Feed (Upper-Left, Non-Overlapping across all flight modes!)
+    if cm and (cm.get("mic_recording") or cm.get("speaking_companion") or int(cm.get("total_messages", 0)) >= 2):
+        _draw_comms_feed(18.0, 102.0, min(355.0, w * 0.28))
+
+    # Bottom Center Quick-Key Strip (Crisp Smoked-Obsidian Pill for 100% Contrast Over Any Sky/Dust!)
+    qk_txt = (
+        "F: Walk & Hangout  ·  Tab: GEM-N Studio  ·  F5: Preset  ·  F12: Photo  ·  Enter: Chat  ·  Y: Voice  ·  H: HUD"
+        if is_obsidian
+        else "F-35X 4D SPACETIME  |  F: WALK & HANGOUT  ·  TAB: GEM-N  ·  ENTER: CHAT  ·  Y: VOICE  ·  ': CO-PILOT  ·  ,/.: TIME"
+    )
+    if is_obsidian:
+        qk_w = min(w - 780.0, max(440.0, len(qk_txt) * 5.2 + 32.0))
+        if qk_w >= 260.0:
+            _draw_obsidian_panel(cx - qk_w * 0.5, h - 34.0, qk_w, 24.0, r=12.0, alpha=0.80, triad_top=False)
+    _txt(
+        cx,
+        h - 19.0,
+        qk_txt,
+        8.2,
+        FROST if is_obsidian else HMDS,
+        0.94,
+        bold=not is_obsidian,
+        align="center",
+        sans=is_obsidian,
+    )
+
+    cr.restore()

@@ -65,6 +65,17 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "mars_stage_flip",
         "mars_cycle_track",
         "mars_warp",
+        "solar_next",
+        "solar_jump",
+        "solar_cruise",
+        "solar_toggle_cern",
+        "solar_toggle_shelter",
+        "chat",
+        "toggle_walk",
+        "hangout_emote",
+        "studio_preset",
+        "studio_build",
+        "studio_ring",
     }
 )
 
@@ -684,95 +695,111 @@ def render_phone_controller_html(token: str) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#09111F">
-<title>Nuclide Research ||| · GEM-N VTG Controller</title>
+<meta name="theme-color" content="#000000">
+<title>Nuclide Research ||| · GEM-N VTG Obsidian Controller</title>
 <style>
 *{{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:none}}
-html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:radial-gradient(circle at 50% 0%,#122843 0%,#09111F 68%);color:#F0F9FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,monospace}}
-.wrap{{display:flex;flex-direction:column;height:100%;padding:env(safe-area-inset-top,8px) 10px env(safe-area-inset-bottom,10px) 10px;gap:8px}}
-.top{{display:flex;align-items:center;justify-content:space-between;background:rgba(9,17,31,.82);border:1px solid rgba(56,189,248,.34);border-radius:12px;padding:7px 11px;gap:8px}}
-.brand{{font-weight:800;font-size:12px;letter-spacing:.6px;color:#E0F2FE;white-space:nowrap}}
-.brand b{{color:#38BDF8}} .brand i{{color:#EC4899;font-style:normal}}
-.pill{{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(45,212,191,.16);border:1px solid rgba(45,212,191,.55);color:#2DD4BF;white-space:nowrap}}
-.pill.warn{{background:rgba(251,191,36,.16);border-color:rgba(251,191,36,.6);color:#FBBF24}}
-.telem{{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}}
-.kpi{{background:rgba(12,24,42,.74);border:1px solid rgba(125,211,252,.22);border-radius:10px;padding:5px 7px;text-align:center}}
-.kpi .k{{font-size:9px;color:#7DD3FC;letter-spacing:.6px;text-transform:uppercase}}
-.kpi .v{{font-size:13px;font-weight:800;color:#F0F9FF;margin-top:1px;font-variant-numeric:tabular-nums}}
-.modes{{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}}
-.btn{{background:rgba(18,34,58,.86);border:1px solid rgba(125,211,252,.28);border-radius:10px;color:#E0F2FE;font-size:11px;font-weight:700;padding:8px 4px;text-align:center;cursor:pointer}}
-.btn:active,.btn.on{{background:linear-gradient(135deg,rgba(56,189,248,.38),rgba(45,212,191,.30));border-color:#38BDF8;color:#FFFFFF}}
-.btn.mint{{border-color:rgba(45,212,191,.55);color:#5EEAD4}}
-.btn.lav{{border-color:rgba(167,139,250,.50);color:#DDD6FE}}
-.btn.mars{{border-color:rgba(250,124,65,.55);color:#FDBA74;background:rgba(46,22,16,.84)}}
-.btn.mars.on,.btn.mars:active{{background:linear-gradient(135deg,rgba(234,88,12,.58),rgba(236,72,153,.42));border-color:#FB923C;color:#FFFFFF}}
-.deck{{flex:1;display:grid;grid-template-columns:1.35fr 1fr;gap:10px;min-height:0;align-items:stretch}}
-.pad-box{{position:relative;background:rgba(8,16,30,.72);border:1px solid rgba(56,189,248,.32);border-radius:18px;display:flex;align-items:center;justify-content:center;overflow:hidden}}
-.pad-lbl{{position:absolute;top:8px;left:11px;font-size:10px;font-weight:700;color:#38BDF8;letter-spacing:.7px;opacity:.88;pointer-events:none}}
-.pad-sub{{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-size:10px;color:#94A3B8;pointer-events:none}}
-.ring{{position:relative;width:min(56vw,220px);height:min(56vw,220px);max-height:84%;aspect-ratio:1/1;border-radius:50%;border:2px solid rgba(56,189,248,.42);background:radial-gradient(circle,rgba(56,189,248,.12) 0%,rgba(9,17,31,.85) 72%);box-shadow:inset 0 0 28px rgba(45,212,191,.16)}}
-.cross-h,.cross-v{{position:absolute;background:rgba(125,211,252,.22);pointer-events:none}}
+html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000000;color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}}
+.triad{{height:2px;width:100%;background:linear-gradient(90deg,#1D4ED8 0%,#60A5FA 28%,rgba(229,231,235,.55) 50%,#F472B6 72%,#EC4899 100%)}}
+.wrap{{display:flex;flex-direction:column;height:calc(100% - 2px);padding:env(safe-area-inset-top,6px) 10px env(safe-area-inset-bottom,8px) 10px;gap:7px;background:radial-gradient(circle at 50% 0%,#0E1422 0%,#000000 70%)}}
+.top{{display:flex;align-items:center;justify-content:space-between;background:#0A0D14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:6px 11px;gap:8px}}
+.brand{{font-weight:700;font-size:12px;letter-spacing:.3px;color:#FFFFFF;white-space:nowrap}}
+.brand b{{color:#60A5FA}} .brand s{{color:#E5E7EB;text-decoration:none}} .brand i{{color:#F472B6;font-style:normal}}
+.pill{{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(29,78,216,.22);border:1px solid rgba(96,165,250,.55);color:#93C5FD;white-space:nowrap}}
+.pill.warn{{background:rgba(236,72,153,.16);border-color:rgba(244,114,182,.6);color:#F9A8D4}}
+.telem{{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}}
+.kpi{{background:#0A0D14;border:1px solid rgba(255,255,255,.10);border-radius:10px;padding:4px 6px;text-align:center}}
+.kpi .k{{font-size:8.5px;color:#8E96A4;letter-spacing:.6px;text-transform:uppercase}}
+.kpi .v{{font-size:12.5px;font-weight:700;color:#FFFFFF;margin-top:1px;font-variant-numeric:tabular-nums}}
+.modes{{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}}
+.btn{{background:#0F131E;border:1px solid rgba(255,255,255,.13);border-radius:999px;color:#C8CDD6;font-size:10.5px;font-weight:600;padding:7px 4px;text-align:center;cursor:pointer}}
+.btn:active,.btn.on{{background:rgba(29,78,216,.32);border-color:#60A5FA;color:#FFFFFF}}
+.btn.mint{{border-color:rgba(96,165,250,.45);color:#93C5FD;background:rgba(29,78,216,.16)}}
+.btn.lav{{border-color:rgba(255,255,255,.22);color:#FFFFFF;background:#151A28}}
+.btn.mars{{border-color:rgba(244,114,182,.42);color:#F9A8D4;background:rgba(236,72,153,.14)}}
+.btn.mars.on,.btn.mars:active{{background:rgba(236,72,153,.36);border-color:#F472B6;color:#FFFFFF}}
+.btn.cta{{background:#FFFFFF;border-color:#FFFFFF;color:#000000;font-weight:700}}
+.chat-row{{display:flex;gap:6px;align-items:center}}
+.chat-in{{flex:1;min-width:0;background:#0F131E;border:1px solid rgba(255,255,255,.16);border-radius:999px;color:#FFFFFF;font-size:12px;padding:7px 12px;outline:none;user-select:text;-webkit-user-select:text;touch-action:auto}}
+.chat-in:focus{{border-color:#60A5FA}}
+.deck{{flex:1;display:grid;grid-template-columns:1.35fr 1fr;gap:8px;min-height:0;align-items:stretch}}
+.pad-box{{position:relative;background:#0A0D14;border:1px solid rgba(255,255,255,.12);border-radius:16px;display:flex;align-items:center;justify-content:center;overflow:hidden}}
+.pad-lbl{{position:absolute;top:7px;left:11px;font-size:9.5px;font-weight:700;color:#60A5FA;letter-spacing:.7px;opacity:.92;pointer-events:none}}
+.pad-sub{{position:absolute;bottom:7px;left:0;right:0;text-align:center;font-size:9.5px;color:#8E96A4;pointer-events:none}}
+.ring{{position:relative;width:min(52vw,205px);height:min(52vw,205px);max-height:82%;aspect-ratio:1/1;border-radius:50%;border:1.5px solid rgba(96,165,250,.45);background:radial-gradient(circle,rgba(59,130,246,.12) 0%,rgba(8,11,17,.92) 72%);box-shadow:inset 0 0 24px rgba(236,72,153,.12)}}
+.cross-h,.cross-v{{position:absolute;background:rgba(255,255,255,.14);pointer-events:none}}
 .cross-h{{left:10%;right:10%;top:50%;height:1px}}
 .cross-v{{top:10%;bottom:10%;left:50%;width:1px}}
-.knob{{position:absolute;left:50%;top:50%;width:66px;height:66px;margin:-33px 0 0 -33px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#38BDF8,#0D9488 78%);border:2px solid #E0F2FE;box-shadow:0 0 22px rgba(56,189,248,.58);pointer-events:none;transition:transform 40ms linear}}
-.right-col{{display:flex;flex-direction:column;gap:8px;min-height:0}}
-.thr-box{{flex:1;position:relative;background:rgba(8,16,30,.72);border:1px solid rgba(45,212,191,.34);border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 10px 16px 10px}}
-.thr-track{{position:relative;width:44px;height:100%;min-height:90px;border-radius:999px;background:rgba(15,32,54,.92);border:1px solid rgba(45,212,191,.42);overflow:hidden}}
-.thr-fill{{position:absolute;left:0;right:0;bottom:0;height:50%;background:linear-gradient(0deg,#0284C7,#2DD4BF);opacity:.78;pointer-events:none}}
-.thr-thumb{{position:absolute;left:4px;right:4px;height:18px;border-radius:999px;background:#F0F9FF;top:50%;margin-top:-9px;box-shadow:0 0 12px rgba(45,212,191,.75);pointer-events:none}}
-.yaw-row{{display:grid;grid-template-columns:1fr 1fr;gap:6px}}
-.yaw-btn{{padding:11px 4px;font-size:12px}}
-.actions{{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}}
-.actions .btn{{min-height:42px;display:flex;align-items:center;justify-content:center}}
+.knob{{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#60A5FA,#1D4ED8 74%);border:2px solid #FFFFFF;box-shadow:0 0 20px rgba(96,165,250,.55);pointer-events:none;transition:transform 40ms linear}}
+.right-col{{display:flex;flex-direction:column;gap:7px;min-height:0}}
+.thr-box{{flex:1;position:relative;background:#0A0D14;border:1px solid rgba(255,255,255,.12);border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px 10px 14px 10px}}
+.thr-track{{position:relative;width:42px;height:100%;min-height:80px;border-radius:999px;background:#0F131E;border:1px solid rgba(255,255,255,.16);overflow:hidden}}
+.thr-fill{{position:absolute;left:0;right:0;bottom:0;height:50%;background:linear-gradient(0deg,#1D4ED8,#60A5FA,#F472B6);opacity:.82;pointer-events:none}}
+.thr-thumb{{position:absolute;left:4px;right:4px;height:16px;border-radius:999px;background:#FFFFFF;top:50%;margin-top:-8px;box-shadow:0 0 12px rgba(96,165,250,.75);pointer-events:none}}
+.yaw-row{{display:grid;grid-template-columns:1fr 1fr;gap:5px}}
+.yaw-btn{{padding:9px 4px;font-size:11px}}
+.actions{{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}}
+.actions .btn{{min-height:36px;display:flex;align-items:center;justify-content:center}}
 @media (orientation:landscape) and (max-height:520px){{
-  .wrap{{gap:5px;padding:6px 10px}}
-  .telem{{grid-template-columns:repeat(4,1fr)}}
-  .kpi{{padding:3px 5px}} .kpi .v{{font-size:12px}}
-  .btn{{padding:6px 3px;font-size:10px}}
-  .actions{{grid-template-columns:repeat(6,1fr)}}
-  .actions .btn{{min-height:34px}}
-  .ring{{width:min(38vh,175px);height:min(38vh,175px)}}
-  .knob{{width:52px;height:52px;margin:-26px 0 0 -26px}}
+  .wrap{{gap:4px;padding:5px 10px}}
+  .kpi{{padding:3px 5px}} .kpi .v{{font-size:11.5px}}
+  .btn{{padding:5px 3px;font-size:10px}}
+  .actions .btn{{min-height:30px}}
+  .ring{{width:min(36vh,165px);height:min(36vh,165px)}}
+  .knob{{width:48px;height:48px;margin:-24px 0 0 -24px}}
 }}
 </style>
 </head>
 <body>
+<div class="triad"></div>
 <div class="wrap">
   <div class="top">
-    <div class="brand">Nuclide Research <b>|</b>|<i>|</i> · VTG PAD</div>
+    <div class="brand">Nuclide Research <b>|</b><s>|</s><i>|</i> · VTG PAD</div>
     <div id="linkPill" class="pill warn">LINKING...</div>
   </div>
 
   <div class="telem">
     <div class="kpi"><div class="k">HDG / MODE</div><div id="kHdg" class="v">---</div></div>
-    <div class="kpi"><div class="k">MACH / ALT</div><div id="kAlt" class="v">---</div></div>
+    <div class="kpi"><div class="k">SPEED / ALT</div><div id="kAlt" class="v">---</div></div>
     <div class="kpi"><div class="k">A_tau / Phi_4</div><div id="kOm" class="v">---</div></div>
     <div class="kpi"><div class="k">LOCK / SRV</div><div id="kSrv" class="v">---</div></div>
   </div>
 
   <div class="modes">
-    <button class="btn mint" data-mode="solar_flight">Solar Space</button>
-    <button class="btn" data-mode="cockpit">Flight Deck</button>
-    <button class="btn" data-mode="orbit">Orbital Earth</button>
-    <button class="btn" data-mode="dive">Cloud Dive</button>
+    <button class="btn mars" data-mode="hangout_walk">Walk Hangout</button>
+    <button class="btn mint" data-mode="space_station">Station Ring</button>
+    <button class="btn lav" data-mode="planetary_landing">Land Colony</button>
+    <button class="btn" data-mode="solar_flight">Solar Space</button>
   </div>
 
   <div class="modes">
-    <button class="btn mars" data-mode="mars_launch">Mars Launch</button>
-    <button class="btn mars" data-mode="mars_transfer">Transfer</button>
-    <button class="btn mars" data-mode="mars_orbit">Orbital Mars</button>
-    <button class="btn mars" data-mode="mars_edl">Mars EDL</button>
+    <button class="btn mars" data-preset="cyber_aurora">Cyber Aurora</button>
+    <button class="btn mars" data-preset="mars_citadel">Mars Citadel</button>
+    <button class="btn lav" data-ring="obsidian_spire">4x Spire Ring</button>
+    <button class="btn lav" data-build="bio_dome">+ Bio-Dome</button>
+  </div>
+
+  <div class="modes">
+    <button class="btn" data-mode="mars_launch">Mars Launch</button>
+    <button class="btn" data-mode="mars_edl">Mars EDL</button>
+    <button class="btn mint" data-act="mars_stage_flip">Stage / Flip</button>
+    <button class="btn mint" data-act="solar_next">Next Planet</button>
+  </div>
+
+  <div class="chat-row">
+    <input id="chatInput" class="chat-in" type="text" placeholder="Chat with Antigravity / Zoe or type /build spire, /gemn violet..." autocomplete="off">
+    <button id="chatSend" class="btn cta" style="padding:7px 14px">Send</button>
   </div>
 
   <div class="deck">
     <div id="stickBox" class="pad-box">
-      <div id="stickLbl" class="pad-lbl">FLIGHT STICK · PITCH / ROLL</div>
+      <div id="stickLbl" class="pad-lbl">FLIGHT / WALK STICK</div>
       <div id="stickRing" class="ring">
         <div class="cross-h"></div>
         <div class="cross-v"></div>
         <div id="stickKnob" class="knob"></div>
       </div>
-      <div id="stickSub" class="pad-sub">Touch &amp; drag to fly · Release to center</div>
+      <div id="stickSub" class="pad-sub">Touch &amp; drag · Release to center</div>
     </div>
 
     <div class="right-col">
@@ -785,20 +812,25 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
         <div id="thrVal" class="pad-sub">NEUTRAL</div>
       </div>
       <div class="yaw-row">
-        <button id="yawL" class="btn yaw-btn">YAW L</button>
-        <button id="yawR" class="btn yaw-btn">YAW R</button>
+        <button id="yawL" class="btn yaw-btn">TURN L</button>
+        <button id="yawR" class="btn yaw-btn">TURN R</button>
       </div>
-      <button id="btnLevel" class="btn mint">LEVEL WINGS</button>
+      <button id="btnLevel" class="btn mint">LEVEL / CENTER</button>
     </div>
   </div>
 
   <div class="actions">
-    <button class="btn mint" data-act="solar_next">Next Planet</button>
-    <button class="btn lav" data-act="solar_cruise">Auto-Cruise</button>
-    <button class="btn" data-act="solar_toggle_cern">CERN Field</button>
-    <button class="btn mars" data-act="mars_stage_flip">Stage / Flip</button>
+    <button class="btn lav" data-emote="wave">Wave</button>
+    <button class="btn lav" data-emote="sit">Sit &amp; Chill</button>
+    <button class="btn mint" data-act="solar_cruise">Super-Cruise</button>
+    <button class="btn" data-act="solar_toggle_cern">CERN RAD</button>
+  </div>
+
+  <div class="actions">
     <button id="btnTilt" class="btn mint">Tilt: Off</button>
+    <button id="btnInv" class="btn">Inv-Y: Off</button>
     <button class="btn" data-act="toggle_audio">Audio</button>
+    <button class="btn lav" data-mode="black_hole">Black Hole</button>
   </div>
 </div>
 
@@ -1090,6 +1122,42 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
       sendPacket(b.getAttribute('data-act'), {{}});
     }});
   }});
+  document.querySelectorAll('[data-preset]').forEach(function(b){{
+    b.addEventListener('click', function(){{
+      vib(12);
+      sendPacket('studio_preset', {{preset: b.getAttribute('data-preset')}});
+    }});
+  }});
+  document.querySelectorAll('[data-build]').forEach(function(b){{
+    b.addEventListener('click', function(){{
+      vib(12);
+      sendPacket('studio_build', {{kind: b.getAttribute('data-build')}});
+    }});
+  }});
+  document.querySelectorAll('[data-ring]').forEach(function(b){{
+    b.addEventListener('click', function(){{
+      vib(14);
+      sendPacket('studio_ring', {{kind: b.getAttribute('data-ring'), count: 4}});
+    }});
+  }});
+  document.querySelectorAll('[data-emote]').forEach(function(b){{
+    b.addEventListener('click', function(){{
+      vib(10);
+      sendPacket('hangout_emote', {{emote: b.getAttribute('data-emote')}});
+    }});
+  }});
+  const chatIn = document.getElementById('chatInput');
+  const chatBtn = document.getElementById('chatSend');
+  function submitPhoneChat(){{
+    if(!chatIn) return;
+    const msg = String(chatIn.value || '').trim();
+    if(!msg) return;
+    chatIn.value = '';
+    vib(10);
+    sendPacket('chat', {{text: msg}});
+  }}
+  if(chatBtn) chatBtn.addEventListener('click', submitPhoneChat);
+  if(chatIn) chatIn.addEventListener('keydown', function(ev){{ if(ev.key === 'Enter'){{ ev.preventDefault(); submitPhoneChat(); }} }});
   btnInv.addEventListener('click', function(){{
     st.invertY = !st.invertY;
     btnInv.textContent = st.invertY ? 'Inv-Y: On' : 'Inv-Y: Off';

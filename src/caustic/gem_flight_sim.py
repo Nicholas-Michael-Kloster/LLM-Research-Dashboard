@@ -60,8 +60,48 @@ from .gem_solar_cern_engine import (
     bake_bsc5_celestial_skybox,
     load_solar_cern_nasa_archive,
 )
+from .gem_universe_f35_engine import (
+    BLACK_HOLE_ORDER,
+    COPILOT_ORDER,
+    COSMIC_EPOCH_PRESETS,
+    HANGOUT_SITE_ORDER,
+    LANDING_BODY_ORDER,
+    STATION_HOST_ORDER,
+    BlackHoleSimulator,
+    CoPilotDirector,
+    PlanetaryLandingSimulator,
+    SpaceStationSimulator,
+    SpaceTurbulenceGForceModel,
+    SpacetimeNavigator,
+    UniverseExplorerEngine,
+    VTG5_ENGINE_CONTRACT,
+    WalkableHangoutSimulator,
+)
+from .gem_f35_hmds_hud import draw_f35_hmds_hud
 from .gem_vtg_audio import VtgAudioEngine
+from .gem_vtg_comms import CHANNEL_META, VtgCommsHub
 from .gem_vtg_phone import VtgPhoneControllerServer, pair_usb_adb_phone
+from .gem_vtg_studio import (
+    CANOPY_TINTS,
+    CANOPY_TINT_ORDER,
+    EXHAUST_ORDER,
+    EXHAUST_THEMES,
+    KIOSK_WORLD_POS,
+    MAX_STUDIO_PROPS,
+    PALETTE_ORDER,
+    PRESET_ORDER,
+    PROP_TYPE_ORDER,
+    SHIP_FINISHES,
+    SHIP_FINISH_ORDER,
+    STUDIO_PALETTES,
+    STUDIO_PRESETS,
+    STUDIO_PROP_TYPES,
+    SUIT_STYLES,
+    SUIT_STYLE_ORDER,
+    VISOR_TINTS,
+    VISOR_TINT_ORDER,
+    VtgInGameGemNStudio,
+)
 from .gem_vtg_telemetry import (
     VTG_BEACON_BY_ID,
     VTG_BEACON_ORDER,
@@ -93,6 +133,11 @@ _CPM_BRAIN_SO = _C99_DIR / "libgem_cpm_mpm_brain.so"
 
 FLIGHT_MODES: tuple[tuple[str, str, int], ...] = (
     ("solar_flight", "Solar Travel", 8),
+    ("space_station", "Space Station", 12),
+    ("hangout_walk", "Walk & Hangout", 13),
+    ("black_hole", "Black Hole", 9),
+    ("planetary_landing", "STOVL Land", 10),
+    ("universe_explore", "4D Universe", 11),
     ("cockpit", "Flight Deck", 0),
     ("orbit", "Orbital Earth", 1),
     ("dive", "Cloud Dive", 2),
@@ -105,6 +150,12 @@ FLIGHT_MODES: tuple[tuple[str, str, int], ...] = (
 
 MARS_MODE_CODES: frozenset[int] = frozenset({4, 5, 6, 7})
 SOLAR_MODE_CODE: int = 8
+BLACK_HOLE_MODE_CODE: int = 9
+LANDING_MODE_CODE: int = 10
+UNIVERSE_MODE_CODE: int = 11
+STATION_MODE_CODE: int = 12
+HANGOUT_MODE_CODE: int = 13
+VTG5_MODE_CODES: frozenset[int] = frozenset({9, 10, 11, 12, 13})
 
 TIME_PRESETS: tuple[tuple[str, str, int], ...] = (
     ("twilight", "Aurora Twilight", 0),
@@ -1307,6 +1358,26 @@ uniform vec4  u_sol_meta[12];   // x=body_kind(0..15), y=obliquity_rad, z=ring_i
 uniform vec4  u_sol_pole[12];   // xyz=real IAU J2000 unit spin pole (GL coords), w=oblateness flattening f
 uniform int   u_sol_count;
 uniform vec4  u_sol_ctrl;       // x=mag_body_idx, y=mag_strength, z=warp_level, w=cern_rad_intensity
+// VTG v5.0: F-35X Void Lightning, GR Black Hole, Powered STOVL Landing, 4D Spacetime Universe
+uniform vec4  u_f35_view;       // x=chase_on(0/1), y=throttle(0..1), z=nozzle_deg(0..90), w=gear_on(0/1)
+uniform vec4  u_f35_att;        // x=pitch, y=roll, z=yaw, w=g_stress(0..1)
+uniform vec4  u_bh_params;      // x=r_over_rs, y=spin_a_star, z=orbit_az, w=orbit_el
+uniform vec4  u_bh_fx;          // x=singularity_depth(0..1), y=jet_power(0..1), z=disk_temp_norm, w=r_isco_rs
+uniform vec3  u_bh_disk_col;    // peak accretion disk RGB tint
+uniform vec4  u_land_pos;       // x=x_m, y=alt_m, z=z_m, w=terrain_kind(0..8)
+uniform vec4  u_land_fx;        // x=has_atmo(0/1), y=throttle(0..1), z=pad_dist_m, w=phase_code
+uniform vec3  u_land_sky;       // body sky RGB
+uniform vec3  u_land_gnd;       // body ground RGB
+uniform vec3  u_land_dust;      // body dust/plume RGB
+uniform vec4  u_uni_params;     // x=visual_kind(1..7), y=warp_beta(0..0.998), z=cosmic_age_gyr, w=fly_z
+uniform vec4  u_uni_cam;        // x=cam_yaw, y=cam_pitch, z=cam_roll, w=redshift_z
+uniform vec3  u_uni_col;        // active landmark tint RGB
+uniform vec4  u_st_rel;         // x=beta_c(0..0.999), y=turb_intensity(0..1), z=time_warp_fx(0..1), w=redshift_norm
+uniform vec4  u_copilot;        // x=enabled(0/1), yzw=accent_rgb (3D Wing-2 F-35X formation wingman!)
+uniform vec4  u_stn_params;     // x=host_kind(0=Earth,1=Mars,2=TRAPPIST-1e), y=dist_m, z=ring_angle, w=align_pct
+uniform vec4  u_stn_view;       // x=orbit_az, y=orbit_el, z=throttle, w=unused
+uniform vec4  u_studio_ship;    // xyz=custom F-35X hull albedo RGB, w=canopy_tint_code(0..3)
+uniform vec4  u_studio_exhaust; // xyz=custom plasma exhaust RGB, w=active(0/1)
 
 const float PI = 3.14159265359;
 const float INV_PI = 0.31830988618;
@@ -3811,6 +3882,1855 @@ vec3 renderSolarSystem(vec2 uv) {
     return col;
 }
 
+// ============================================================================
+// VTG v5.0: True 3D PBR F-35X Void Lightning Space-Fighter SDF & STOVL Plume
+// ============================================================================
+float sdRoundBox(vec3 p, vec3 b, float r) {
+    vec3 q = abs(p) - b;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
+}
+
+float sdTorus(vec3 p, vec2 t) {
+    vec2 q = vec2(length(p.xz) - t.x, p.y);
+    return length(q) - t.y;
+}
+
+float sdCapsule(vec3 p, vec3 a, vec3 b, float r) {
+    vec3 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / max(1e-5, dot(ba, ba)), 0.0, 1.0);
+    return length(pa - ba * h) - r;
+}
+
+float sdOctahedron(vec3 p, float s) {
+    p = abs(p);
+    return (p.x + p.y + p.z - s) * 0.57735027;
+}
+
+float sdCappedConeY(vec3 p, float h, float r1, float r2) {
+    vec2 q = vec2(length(p.xz), p.y);
+    vec2 k1 = vec2(r2, h);
+    vec2 k2 = vec2(r2 - r1, 2.0 * h);
+    vec2 ca = vec2(q.x - min(q.x, (q.y < 0.0) ? r1 : r2), abs(q.y) - h);
+    vec2 cb = q - k1 + k2 * clamp(dot(k1 - q, k2) / max(1e-5, dot(k2, k2)), 0.0, 1.0);
+    float s = (cb.x < 0.0 && ca.y < 0.0) ? -1.0 : 1.0;
+    return s * sqrt(min(dot(ca, ca), dot(cb, cb)));
+}
+
+float sminF35(float a, float b, float k) {
+    float h = clamp(0.5 + 0.5 * (b - a) / max(k, 1e-4), 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+// Returns vec2(signed_dist, mat_id): 0=stealth_RAM, 1=gold_ITO_canopy, 2=titanium_nozzle, 3=RCS_emissive, 4=gear_strut, 5=plasma_throat
+vec2 mapF35X(vec3 q, float nozRad, float gearOn) {
+    // Ship faces -Z (nose at z = -1.78, tail nozzle at z = +1.15, wingspan +-1.52)
+    vec3 qs = vec3(abs(q.x), q.y, q.z);
+
+    // 1. Sculpted faceted stealth chine main fuselage + needle radome nose + dorsal lift-fan spine
+    float zNorm = clamp((q.z + 1.78) / 2.95, 0.0, 1.0);
+    float noseTaper = smoothstep(0.0, 0.34, zNorm);
+    float tailTaper = 1.0 - 0.32 * smoothstep(0.72, 1.0, zNorm);
+    float hullW = (0.030 + 0.31 * noseTaper) * tailTaper;
+    float hullH = (0.022 + 0.135 * noseTaper) * (1.0 - 0.25 * smoothstep(0.76, 1.0, zNorm));
+    vec3 qHull = vec3(qs.x, q.y - 0.02 * sin(zNorm * 3.14159), q.z + 0.28);
+    float dBody = sdRoundBox(qHull, vec3(hullW, hullH, 1.44), 0.022);
+    // Sharp stealth diamond lateral chine cut
+    float chinePlane = abs(q.y + 0.012) + qs.x * 0.28 - (hullH + 0.088 * noseTaper);
+    dBody = max(dBody, chinePlane);
+
+    // Twin Divertless Supersonic Inlets (DSI stealth cheek bulges smoothly blended into hull)
+    vec3 qDsi = vec3(qs.x - 0.26, q.y + 0.018, q.z + 0.32);
+    float dDsi = sdRoundBox(qDsi, vec3(0.11, 0.075, 0.48), 0.020);
+    dBody = sminF35(dBody, dDsi, 0.045);
+
+    // 2. Swept Trapezoidal Stealth Main Delta Wings (ZERO root gap: overlaps qs.x = 0.0..1.52!)
+    float wSpan = clamp(qs.x / 1.52, 0.0, 1.0);
+    float wLeadZ = -0.58 + wSpan * 0.96;      // dramatic 38-deg swept stealth leading edge!
+    float wTrailZ = 0.62 - wSpan * 0.06;      // crisp forward-swept stealth trailing edge!
+    float wMidZ = 0.5 * (wLeadZ + wTrailZ);
+    float wHalfZ = max(0.055, 0.5 * (wTrailZ - wLeadZ));
+    float wThick = mix(0.046, 0.011, wSpan);
+    vec3 qWing = vec3(qs.x - 0.76, q.y + 0.016 + 0.026 * wSpan, q.z - wMidZ);
+    float dWing = sdRoundBox(qWing, vec3(0.76, wThick, wHalfZ), 0.008);
+    dBody = sminF35(dBody, dWing, 0.032);
+
+    // 3. Swept Stealth Horizontal Stabilators (blended cleanly into aft booms)
+    float tSpan = clamp((qs.x - 0.14) / 0.74, 0.0, 1.0);
+    float tLeadZ = 0.74 + tSpan * 0.36;
+    float tTrailZ = 1.18 - tSpan * 0.04;
+    vec3 qStab = vec3(qs.x - 0.51, q.y + 0.012, q.z - 0.5 * (tLeadZ + tTrailZ));
+    float dStab = sdRoundBox(qStab, vec3(0.38, mix(0.022, 0.009, tSpan), max(0.04, 0.5 * (tTrailZ - tLeadZ))), 0.007);
+    dBody = sminF35(dBody, dStab, 0.020);
+
+    // 4. Iconic Outward-Canted Twin F-35 Vertical Stabilizers (28-deg stealth cant)
+    vec3 qFin = vec3(qs.x - 0.27, q.y - 0.21, q.z - 0.86);
+    float cCant = 0.883, sCant = 0.469;
+    qFin.xy = mat2(cCant, -sCant, sCant, cCant) * qFin.xy;
+    float finH = clamp((qFin.y + 0.20) / 0.44, 0.0, 1.0);
+    qFin.z -= finH * 0.26;
+    float dFin = sdRoundBox(qFin, vec3(0.014, 0.22, mix(0.26, 0.10, finH)), 0.006);
+    dBody = sminF35(dBody, dFin, 0.022);
+
+    vec2 best = vec2(dBody, 0.0);
+
+    // 5. Prominent Gold-Tinted ITO Stealth Bubble Canopy (material 1)
+    vec3 qCan = vec3(q.x / 0.185, (q.y - 0.125) / 0.155, (q.z + 0.62) / 0.52);
+    float dCan = (length(qCan) - 1.0) * 0.135;
+    dCan = max(dCan, -(q.y - 0.045));
+    if (dCan < best.x) {
+        best = vec2(dCan, 1.0);
+    }
+
+    // 6. HOLLOW 3D Swiveling F135-X STOVL Vectoring Nozzle (FIXED sign: rotates DOWNWARD -Y in STOVL!)
+    vec3 qNoz = q - vec3(0.0, -0.02, 1.04);
+    float cn = cos(nozRad), sn = sin(nozRad);
+    // Rotate +Z exhaust axis DOWNWARD toward -Y around X: y' = cn*y + sn*z, z' = -sn*y + cn*z
+    qNoz.yz = mat2(cn, -sn, sn, cn) * qNoz.yz;
+    vec3 qCone = vec3(qNoz.x, qNoz.z - 0.16, qNoz.y);
+    float dNozOuter = sdCappedConeY(qCone, 0.17, 0.158, 0.118);
+    float dNozInner = sdCappedConeY(qCone - vec3(0.0, 0.04, 0.0), 0.16, 0.122, 0.092);
+    float dNozShell = max(dNozOuter, -dNozInner);
+    if (dNozShell < best.x) {
+        best = vec2(dNozShell, 2.0);
+    }
+    // Recessed glowing turbine flameholder disk deep inside hollow nozzle throat (material 5)
+    float dThroat = length(vec3(qCone.x, (qCone.y + 0.08) * 3.5, qCone.z)) - 0.105;
+    if (dThroat < best.x) {
+        best = vec2(dThroat, 5.0);
+    }
+
+    // 7. Wingtip Cyan-Blue Space RCS Plasma Vernier Nodes (material 3)
+    vec3 qRcs = vec3(qs.x - 1.50, q.y + 0.042, q.z - 0.42);
+    float dRcs = length(qRcs) - 0.026;
+    if (dRcs < best.x) {
+        best = vec2(dRcs, 3.0);
+    }
+
+    // 8. Deployable Stealth Tricycle Landing Gear (material 4)
+    if (gearOn > 0.5) {
+        vec3 qNoseG = q - vec3(0.0, -0.24, -0.84);
+        float dG1 = sdRoundBox(qNoseG, vec3(0.020, 0.13, 0.020), 0.007);
+        float dPad1 = sdRoundBox(q - vec3(0.0, -0.37, -0.84), vec3(0.060, 0.016, 0.072), 0.005);
+        vec3 qMainG = vec3(qs.x - 0.44, q.y + 0.24, q.z - 0.20);
+        float dG2 = sdRoundBox(qMainG, vec3(0.024, 0.14, 0.024), 0.007);
+        float dPad2 = sdRoundBox(vec3(qs.x - 0.44, q.y + 0.37, q.z - 0.20), vec3(0.082, 0.018, 0.092), 0.005);
+        float dGear = min(min(dG1, dPad1), min(dG2, dPad2));
+        if (dGear < best.x) {
+            best = vec2(dGear, 4.0);
+        }
+    }
+
+    return best;
+}
+
+vec3 calcF35XNormal(vec3 q, float nozRad, float gearOn) {
+    vec2 e = vec2(0.0018, -0.0018);
+    return normalize(
+        e.xyy * mapF35X(q + e.xyy, nozRad, gearOn).x +
+        e.yyx * mapF35X(q + e.yyx, nozRad, gearOn).x +
+        e.yxy * mapF35X(q + e.yxy, nozRad, gearOn).x +
+        e.xxx * mapF35X(q + e.xxx, nozRad, gearOn).x
+    );
+}
+
+vec3 renderF35XAirframe(vec2 p, vec3 bgCol, vec3 sunDir, vec3 envTint, float simTime) {
+    float chaseOn = u_f35_view.x;
+    float thr = clamp(u_f35_view.y, 0.0, 1.0);
+    float nozRad = radians(clamp(u_f35_view.z, 0.0, 90.0));
+    float gearOn = u_f35_view.w;
+    float pitchA = clamp(u_f35_att.x, -0.65, 0.65);
+    float rollA  = clamp(u_f35_att.y, -0.95, 0.95);
+    float gStr   = clamp(u_f35_att.w, 0.0, 1.0);
+
+    // Inside-Canopy First-Person Visor Mode: sleek Obsidian Carbon canopy arch + customizable optical rim
+    if (chaseOn < 0.5) {
+        vec3 outC = bgCol;
+        float canCode1P = (u_studio_exhaust.w > 0.5) ? u_studio_ship.w : 0.0;
+        vec3 visorTint = (canCode1P < 0.5) ? vec3(0.42, 0.64, 0.98)
+                       : ((canCode1P < 1.5) ? vec3(0.24, 0.30, 0.42)
+                       : ((canCode1P < 2.5) ? vec3(0.28, 0.72, 1.00) : vec3(0.96, 0.42, 0.74)));
+        // Subtle top stealth canopy bow arch + bottom instrument glare-shield silhouette
+        float bowCurve = 0.90 - p.x * p.x * 0.18;
+        float topRim = smoothstep(bowCurve - 0.012, bowCurve + 0.032, p.y);
+        float botCoam = smoothstep(-0.82 - p.x * p.x * 0.07, -0.87 - p.x * p.x * 0.07, p.y);
+        float bowMask = clamp(topRim + botCoam, 0.0, 1.0);
+        // Ultra-subtle optical edge glint (Obsidian Studio Blue/Silver/Pink)
+        float edgeGlow = smoothstep(0.72, 1.18, length(p * vec2(0.72, 1.0))) * 0.032;
+        outC += visorTint * edgeGlow;
+        // Thin Blue-to-Pink optical refraction bevel right along the canopy bow lip
+        float rimLine = exp(-abs(p.y - bowCurve) * 140.0) + exp(-abs(p.y + 0.84 + p.x * p.x * 0.07) * 160.0);
+        vec3 triadRim = mix(vec3(0.23, 0.51, 0.96), vec3(0.93, 0.28, 0.60), clamp(p.x * 0.5 + 0.5, 0.0, 1.0));
+        // Deep Obsidian Carbon frame (#0B0B0D) matching nuclide-research.com
+        vec3 frameCol = vec3(0.014, 0.015, 0.020) + triadRim * rimLine * 0.22;
+        outC = mix(outC, frameCol, bowMask * 0.94);
+        outC += triadRim * rimLine * 0.08 * (1.0 - bowMask);
+        return outC;
+    }
+
+    // Elevated 3D Chase View Camera showcasing swept stealth planform, gold ITO canopy & sawtooth nozzle!
+    vec3 rd = normalize(vec3(p, -1.62));
+    float swayX = sin(simTime * 1.35) * 0.032 - rollA * 0.16;
+    float swayY = cos(simTime * 1.75) * 0.020 + pitchA * 0.09 - gStr * 0.035;
+    vec3 shipCenter = vec3(swayX, -0.78 + swayY, -4.35);
+
+    // Transform ray into F-35X local body frame (elevated 14-deg dorsal chase angle!)
+    vec3 roL = -shipCenter;
+    vec3 rdL = rd;
+    float cr = cos(rollA * 0.65), sr = sin(rollA * 0.65);
+    float cp = cos(pitchA * 0.42 - 0.23), sp = sin(pitchA * 0.42 - 0.23);
+    mat2 mRoll = mat2(cr, -sr, sr, cr);
+    mat2 mPitch = mat2(cp, -sp, sp, cp);
+    roL.xy = mRoll * roL.xy; rdL.xy = mRoll * rdL.xy;
+    roL.yz = mPitch * roL.yz; rdL.yz = mPitch * rdL.yz;
+    // Slight 3/4 dynamic angle so swept delta wings, gold canopy & twin canted tails read unmistakably!
+    float cy3 = cos(0.085), sy3 = sin(0.085);
+    mat2 mYaw = mat2(cy3, -sy3, sy3, cy3);
+    roL.xz = mYaw * roL.xz; rdL.xz = mYaw * rdL.xz;
+
+    vec3 col = bgCol;
+
+    // 1. Tight Bounding-Sphere Check (r = 2.55) -> skips 85% of pixels in 2 instructions!
+    float b = dot(roL, rdL);
+    float c = dot(roL, roL) - 2.55 * 2.55;
+    float disc = b * b - c;
+    float hitT = 1e6;
+    float matId = -1.0;
+
+    if (disc > 0.0) {
+        float sd = sqrt(disc);
+        float t = max(0.05, -b - sd);
+        float tMax = -b + sd;
+        float prevT = t;
+        for (int i = 0; i < 52; i++) {
+            vec3 q = roL + rdL * t;
+            vec2 res = mapF35X(q, nozRad, gearOn);
+            if (res.x < 0.0014) {
+                // Single bisection refinement step for razor-clean stealth wing & tail silhouettes
+                float tMid = 0.5 * (prevT + t);
+                vec2 rMid = mapF35X(roL + rdL * tMid, nozRad, gearOn);
+                hitT = (rMid.x < 0.0014) ? tMid : t;
+                matId = (rMid.x < 0.0014) ? rMid.y : res.y;
+                break;
+            }
+            prevT = t;
+            t += max(0.0012, res.x * 0.68);
+            if (t > tMax) break;
+        }
+    }
+
+    if (matId >= 0.0) {
+        vec3 qHit = roL + rdL * hitT;
+        vec3 n = calcF35XNormal(qHit, nozRad, gearOn);
+        vec3 vDir = normalize(-rdL);
+        vec3 lDir = normalize(sunDir);
+        vec3 hDir = normalize(lDir + vDir);
+        float ndl = max(dot(n, lDir), 0.0);
+        float ndv = max(dot(n, vDir), 0.02);
+        float ndh = max(dot(n, hDir), 0.0);
+        float fres = pow(1.0 - ndv, 4.0);
+
+        // Subtle stealth sawtooth panel line etching
+        float panelLine = smoothstep(0.96, 0.99, abs(sin(qHit.z * 14.0)) * abs(sin(qHit.x * 16.0)));
+
+        vec3 surf = vec3(0.0);
+        vec3 customHull = (u_studio_exhaust.w > 0.5) ? u_studio_ship.xyz : vec3(0.068, 0.080, 0.098);
+        vec3 customExh  = (u_studio_exhaust.w > 0.5) ? u_studio_exhaust.xyz : vec3(0.28, 0.82, 2.85);
+        float canCode   = (u_studio_exhaust.w > 0.5) ? u_studio_ship.w : 0.0;
+        if (matId < 0.5) {
+            // Have-Glass V Next-Gen Customizable Stealth PBR + Subtle Iridescent Chine Edge
+            vec3 baseAlb = customHull * (1.0 - 0.22 * panelLine);
+            float chineStripe = smoothstep(0.015, 0.0, abs(qHit.y + 0.015)) * 0.45;
+            baseAlb = mix(baseAlb, customHull * 1.45 + vec3(0.06, 0.08, 0.11), chineStripe);
+            vec3 iridF = F_Conductor(ndv, vec3(2.4, 2.5, 2.7), vec3(3.4, 3.6, 3.8));
+            float spec = pow(ndh, 52.0) * 0.92;
+            vec3 rimCol = mix(normalize(customExh + vec3(0.01)), envTint, 0.50);
+            surf = baseAlb * (0.16 + 1.12 * ndl) + vec3(0.80, 0.88, 0.98) * spec * (0.30 + 0.70 * ndl) + iridF * 0.08;
+            surf += rimCol * fres * 0.68 + envTint * (0.06 + 0.12 * max(0.0, -n.y));
+            // Luminous futuristic stealth dorsal chine strips
+            float chineGlow = smoothstep(0.012, 0.0, abs(abs(qHit.x) - 0.22)) * smoothstep(0.016, 0.0, abs(qHit.y - 0.085)) * step(-0.75, qHit.z) * step(qHit.z, 0.70);
+            surf += customExh * 0.45 * chineGlow * 0.95;
+            // Wingtip nav strobes (port crimson, starboard emerald)
+            float strobeP = exp(-dot(qHit - vec3(-1.42, -0.02, 0.44), qHit - vec3(-1.42, -0.02, 0.44)) * 240.0);
+            float strobeS = exp(-dot(qHit - vec3( 1.42, -0.02, 0.44), qHit - vec3( 1.42, -0.02, 0.44)) * 240.0);
+            surf += vec3(3.0, 0.20, 0.28) * strobeP + vec3(0.16, 3.0, 0.78) * strobeS;
+        } else if (matId < 1.5) {
+            // Customizable Reflective Stealth Bubble Canopy (0=Gold ITO, 1=Smoked Obsidian, 2=Sapphire Prism, 3=Rose Quartz)
+            vec3 cTint = (canCode < 0.5) ? vec3(1.0, 0.82, 0.42)
+                       : ((canCode < 1.5) ? vec3(0.24, 0.28, 0.36)
+                       : ((canCode < 2.5) ? vec3(0.32, 0.72, 1.15) : vec3(1.05, 0.42, 0.78)));
+            vec3 reflDir = reflect(-vDir, n);
+            vec3 skyRefl = mix(envTint * 0.55, cTint, 0.48) * (0.4 + 0.6 * max(0.0, reflDir.y));
+            float specG = pow(ndh, 140.0) * 3.4;
+            surf = cTint * 0.06 + cTint * (0.35 + 0.65 * fres) * (skyRefl * 0.88 + cTint * 0.28) + mix(vec3(1.0), cTint, 0.4) * specG;
+        } else if (matId < 2.5) {
+            // Dark Charred Titanium-Inconel Sawtooth Vectoring Nozzle Shroud
+            vec3 tiF = F_Conductor(ndv, vec3(2.74, 2.54, 2.27), vec3(3.81, 3.43, 3.04));
+            float specT = pow(ndh, 64.0) * 1.1;
+            float petal = 0.78 + 0.22 * sin(atan(qHit.y, qHit.x) * 14.0);
+            surf = vec3(0.055, 0.062, 0.075) * petal * (0.25 + 0.85 * ndl) + tiF * (0.12 + specT * 0.35);
+            surf += customExh * 0.42 * thr * smoothstep(1.12, 1.26, qHit.z) * 0.55;
+        } else if (matId < 3.5) {
+            // Glowing Wingtip RCS Plasma Vernier Nodes
+            surf = customExh * (0.55 + 0.85 * thr + 0.75 * abs(rollA));
+        } else if (matId < 4.5) {
+            // Stealth Titanium Landing Gear Struts & Footpads
+            surf = vec3(0.14, 0.16, 0.18) * (0.22 + 0.95 * ndl) + vec3(0.6, 0.7, 0.8) * pow(ndh, 48.0) * 0.55;
+        } else {
+            // Recessed Glowing Concentric F135-X Plasma Afterburner Flameholder Core
+            float rCore = length(qHit.xy);
+            float rings = 0.6 + 0.4 * cos(rCore * 48.0 - simTime * 18.0);
+            surf = mix(customExh * 0.85, vec3(1.55, 1.75, 2.10), rings * 0.55) * (0.55 + 1.45 * thr);
+        }
+        col = surf;
+    }
+
+    // 2. Volumetric Mach-Diamond Plasma Main Plume (follows 3D swiveling STOVL nozzle & custom exhaust!)
+    vec3 exhPlume = (u_studio_exhaust.w > 0.5) ? u_studio_exhaust.xyz : vec3(0.28, 0.82, 2.85);
+    float cnP = cos(nozRad), snP = sin(nozRad);
+    vec3 nozOrig = vec3(0.0, -0.01, 1.12);
+    vec3 plumeDir = normalize(vec3(0.0, -snP, cnP));
+    // Analytic closest-approach line-to-ray distance for ultra-fast crisp HDR plasma jet!
+    vec3 w0 = roL - nozOrig;
+    float aP = dot(rdL, rdL);
+    float bP = dot(rdL, plumeDir);
+    float cP = dot(plumeDir, plumeDir);
+    float dP = dot(rdL, w0);
+    float eP = dot(plumeDir, w0);
+    float denomP = max(1e-5, aP * cP - bP * bP);
+    float tRayP = (bP * eP - cP * dP) / denomP;
+    float sJetP = (aP * eP - bP * dP) / denomP;
+    float jetLen = 0.45 + 1.45 * thr;
+    if (thr > 0.04 && tRayP > 0.1 && tRayP < hitT && sJetP > 0.02 && sJetP < jetLen) {
+        vec3 pRay = roL + rdL * tRayP;
+        vec3 pAxis = nozOrig + plumeDir * sJetP;
+        float rPerp = length(pRay - pAxis);
+        float sNorm = sJetP / jetLen;
+        float radJet = mix(0.105, 0.24, sNorm);
+        // Supersonic Mach shock diamonds along exhaust axis
+        float machD = 0.65 + 0.55 * pow(max(0.0, cos(sJetP * 14.0 - simTime * 28.0)), 3.0);
+        float core = exp(-(rPerp * rPerp) / max(1e-4, radJet * radJet * 0.24)) * (1.0 - sNorm) * machD;
+        float outer = exp(-(rPerp * rPerp) / max(1e-4, radJet * radJet * 0.95)) * pow(1.0 - sNorm, 1.4);
+        vec3 jetCol = mix(exhPlume * 0.80, vec3(0.92, 0.96, 1.0), clamp(core, 0.0, 1.0));
+        jetCol += exhPlume * 0.35 * core * thr;
+        col += jetCol * (core * 1.95 + outer * 0.65) * thr;
+    }
+
+    // 3. Forward Dorsal Lift-Fan Downward Plume during STOVL Hover (nozRad > 32 deg)
+    float liftFanStr = smoothstep(0.55, 1.25, nozRad) * thr;
+    if (liftFanStr > 0.04) {
+        vec3 lfOrig = vec3(0.0, -0.10, -0.12);
+        vec3 lfDir = vec3(0.0, -1.0, 0.0);
+        vec3 wL = roL - lfOrig;
+        float bL = dot(rdL, lfDir);
+        float dL = dot(rdL, wL);
+        float eL = dot(lfDir, wL);
+        float denL = max(1e-5, 1.0 - bL * bL);
+        float tRayL = (bL * eL - dL) / denL;
+        float sJetL = (eL - bL * dL) / denL;
+        if (tRayL > 0.1 && tRayL < hitT && sJetL > 0.0 && sJetL < 1.15) {
+            float rL = length((roL + rdL * tRayL) - (lfOrig + lfDir * sJetL));
+            float glowL = exp(-(rL * rL) / (0.018 + 0.032 * sJetL)) * (1.0 - sJetL / 1.15);
+            col += vec3(0.32, 0.85, 1.45) * glowL * liftFanStr * 1.35;
+        }
+    }
+
+    // 4. Live 3D Co-Pilot F-35X Wingman flying dynamic starboard-high echelon formation (clean sky gap, zero HUD overlap!)
+    if (u_copilot.x > 0.5 && matId < 0.0) {
+        vec3 wingAccent = u_copilot.yzw;
+        vec3 wingCenter = vec3(
+            shipCenter.x + 1.68 + sin(simTime * 0.88 + 1.2) * 0.12,
+            shipCenter.y + 0.98 + cos(simTime * 1.12) * 0.07,
+            shipCenter.z - 2.65
+        );
+        vec3 roW = -wingCenter;
+        vec3 rdW = rd;
+        float wr = rollA * 0.55 + sin(simTime * 0.72) * 0.12 - 0.10;
+        float wp = pitchA * 0.35 - 0.18;
+        float cwr = cos(wr), swr = sin(wr);
+        float cwp = cos(wp), swp = sin(wp);
+        mat2 mWR = mat2(cwr, -swr, swr, cwr);
+        mat2 mWP = mat2(cwp, -swp, swp, cwp);
+        roW.xy = mWR * roW.xy; rdW.xy = mWR * rdW.xy;
+        roW.yz = mWP * roW.yz; rdW.yz = mWP * rdW.yz;
+        float cwy = cos(-0.14), swy = sin(-0.14);
+        mat2 mWY = mat2(cwy, -swy, swy, cwy);
+        roW.xz = mWY * roW.xz; rdW.xz = mWY * rdW.xz;
+
+        float bW = dot(roW, rdW);
+        float cW = dot(roW, roW) - 2.45 * 2.45;
+        float discW = bW * bW - cW;
+        float wHitT = 1e6;
+        float wMat = -1.0;
+        if (discW > 0.0) {
+            float sdW = sqrt(discW);
+            float tW = max(0.1, -bW - sdW);
+            float tMaxW = -bW + sdW;
+            for (int iw = 0; iw < 30; iw++) {
+                vec3 qW = roW + rdW * tW;
+                vec2 resW = mapF35X(qW, nozRad * 0.85, gearOn);
+                if (resW.x < 0.0045) {
+                    wHitT = tW;
+                    wMat = resW.y;
+                    break;
+                }
+                tW += resW.x * 0.92;
+                if (tW > tMaxW) break;
+            }
+        }
+        if (wMat >= 0.0) {
+            vec3 qWH = roW + rdW * wHitT;
+            vec3 nW = calcF35XNormal(qWH, nozRad * 0.85, gearOn);
+            float ndlW = max(dot(nW, normalize(sunDir)), 0.0);
+            float ndvW = max(dot(nW, normalize(-rdW)), 0.02);
+            float fresW = pow(1.0 - ndvW, 3.6);
+            if (wMat < 0.5) {
+                vec3 wSurf = vec3(0.08, 0.095, 0.12) * (0.16 + 1.05 * ndlW) + mix(wingAccent, envTint, 0.35) * fresW * 0.95;
+                float wStripe = smoothstep(0.015, 0.0, abs(abs(qWH.x) - 0.22)) * step(-0.7, qWH.z) * step(qWH.z, 0.68);
+                wSurf += wingAccent * wStripe * 1.45;
+                col = wSurf;
+            } else if (wMat < 1.5) {
+                col = vec3(0.12, 0.10, 0.04) + vec3(1.0, 0.84, 0.42) * (0.35 + fresW * 1.1);
+            } else if (wMat > 4.5 || abs(wMat - 3.0) < 0.5) {
+                col = wingAccent * 2.4;
+            } else {
+                col = vec3(0.08, 0.09, 0.11) * (0.25 + 0.85 * ndlW) + wingAccent * fresW * 0.55;
+            }
+        }
+        // Co-Pilot Wingman Plasma Exhaust Trail (signature accent-tinted Mach diamonds!)
+        vec3 wNozO = vec3(0.0, -0.01, 1.12);
+        vec3 wPlumeD = normalize(vec3(0.0, -sin(nozRad * 0.85), cos(nozRad * 0.85)));
+        vec3 ww0 = roW - wNozO;
+        float bwP = dot(rdW, wPlumeD);
+        float dwP = dot(rdW, ww0);
+        float ewP = dot(wPlumeD, ww0);
+        float denWP = max(1e-5, 1.0 - bwP * bwP);
+        float tRayW = (bwP * ewP - dwP) / denWP;
+        float sJetW = (ewP - bwP * dwP) / denWP;
+        float wLen = 0.55 + 1.25 * max(0.35, thr);
+        if (tRayW > 0.1 && tRayW < wHitT && sJetW > 0.02 && sJetW < wLen) {
+            float rWP = length((roW + rdW * tRayW) - (wNozO + wPlumeD * sJetW));
+            float sNW = sJetW / wLen;
+            float radW = mix(0.095, 0.22, sNW);
+            float coreW = exp(-(rWP * rWP) / max(1e-4, radW * radW * 0.30)) * (1.0 - sNW);
+            col += mix(wingAccent, vec3(0.92, 0.98, 1.0), clamp(coreW, 0.0, 1.0)) * coreW * 1.85;
+        }
+    }
+
+    return col;
+}
+
+// ============================================================================
+// Mode 9: General-Relativistic Schwarzschild/Kerr Black Hole & Singularity
+// ============================================================================
+float hashBH(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noiseBH(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hashBH(i);
+    float b = hashBH(i + vec2(1.0, 0.0));
+    float c = hashBH(i + vec2(0.0, 1.0));
+    float d = hashBH(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbmBH(vec2 p) {
+    float v = 0.0, a = 0.5;
+    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+    for (int i = 0; i < 4; i++) {
+        v += a * noiseBH(p);
+        p = rot * p * 2.06;
+        a *= 0.5;
+    }
+    return v;
+}
+
+float fbmBH3(vec2 p) {
+    float v = 0.0, a = 0.5;
+    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+    for (int i = 0; i < 3; i++) {
+        v += a * noiseBH(p);
+        p = rot * p * 2.08;
+        a *= 0.5;
+    }
+    return v;
+}
+
+vec3 renderBlackHole(vec2 uv) {
+    vec2 p = (uv - 0.5) * vec2(u_res.x / max(u_res.y, 1.0), 1.0) * 2.0;
+
+    float rObs = max(1.12, u_bh_params.x);
+    float aStar = clamp(u_bh_params.y, 0.0, 0.999);
+    float az = u_bh_params.z;
+    float el = clamp(u_bh_params.w, -1.15, 1.15);
+    float singDepth = clamp(u_bh_fx.x, 0.0, 1.0);
+    float jetPwr = clamp(u_bh_fx.y, 0.0, 1.0);
+    float rIsco = max(0.75, u_bh_fx.w);
+    float rHor = 0.5 * (1.0 + sqrt(max(0.0, 1.0 - aStar * aStar)));
+    float rCap = max(0.62, rHor * 0.98);
+
+    // Camera orbiting black hole in Schwarzschild/Kerr coordinates (R_s = 1.0)
+    vec3 ro = vec3(rObs * cos(el) * sin(az), rObs * sin(el), rObs * cos(el) * cos(az));
+    vec3 fwd = normalize(-ro);
+    vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+    vec3 up = cross(right, fwd);
+    vec3 rd = normalize(fwd * 1.48 + right * p.x + up * p.y);
+
+    // INTERIOR SINGULARITY DIVE VISUALIZER (r < r_+: Interstellar Relativistic Kerr Caustic Throat!)
+    if (singDepth > 0.01) {
+        float ang = atan(p.y, p.x);
+        float rad = length(p);
+        float logR = log(max(0.025, rad));
+        // Collapsing blueshifted external-universe Einstein sky portal
+        float portalR = mix(0.54, 0.20, singDepth);
+        float portalMask = smoothstep(portalR + 0.032, portalR - 0.016, rad);
+        float einsteinRim1 = exp(-abs(rad - portalR) * 44.0) * (1.15 + 1.45 * singDepth);
+        float einsteinRim2 = exp(-abs(rad - portalR * 1.075) * 68.0) * (0.55 + 0.75 * singDepth);
+
+        // 100% SEAM-FREE periodic radial infalling caustic filaments (ZERO cartoon barber-pole rings!)
+        float shearAng = ang + (0.85 + 1.65 * singDepth) * logR - u_time * 0.45;
+        vec2 sc1 = vec2(cos(shearAng), sin(shearAng));
+        vec2 sc2 = vec2(cos(ang * 2.0 - u_time * 0.30), sin(ang * 2.0 - u_time * 0.30));
+        float fA = fbmBH(sc1 * 2.6 + vec2(logR * 0.9 - u_time * 1.35, 0.45));
+        float fB = fbmBH(sc2 * 3.8 + vec2(logR * 1.6 - u_time * 1.90, -logR * 0.6));
+        float radialRays = pow(max(0.0, 0.5 + 0.5 * sin(ang * 6.0 + fA * 4.2 - u_time * 0.8)), 3.2);
+        float causticWeb = smoothstep(0.46, 0.86, fA * 0.58 + fB * 0.42);
+        float streak = smoothstep(0.52, 0.92, fB) * (0.35 + 0.65 * radialRays) * smoothstep(portalR * 0.85, portalR + 0.45, rad);
+
+        // Subtle Penrose curved geodesic hairlines (restrained museum optics, 0.11 opacity)
+        float penPhi = smoothstep(0.985, 0.999, abs(cos(ang * 6.0 + logR * 1.2)));
+        float penR   = smoothstep(0.985, 0.999, abs(sin(logR * 8.0 - u_time * 1.8)));
+
+        // Deep cosmic obsidian Weyl abyss + Optical Triad (Blue / Silver / Pink) Hawking radiation shear
+        vec3 portalSky = renderStars(normalize(rd + vec3(0.0, 0.18, 0.0))) * (1.55 + 1.25 * singDepth) + vec3(0.015, 0.032, 0.082);
+        portalSky *= vec3(0.76, 0.92, 1.32);
+        vec3 vortexCol = vec3(0.006, 0.008, 0.018);
+        vortexCol += vec3(0.14, 0.36, 0.96) * causticWeb * (0.55 + 0.65 * exp(-rad * 1.2));
+        vortexCol += vec3(0.92, 0.28, 0.62) * streak * (0.45 + 0.75 * singDepth) * exp(-rad * 0.75);
+        vortexCol += vec3(0.84, 0.90, 1.00) * (penPhi + penR) * 0.11 * (1.0 - portalMask) * exp(-rad * 0.4);
+        // Incandescent golden-white Kerr ring singularity core deep inside portal
+        float ringSing = exp(-abs(rad - 0.072) * 52.0) * singDepth * 1.65;
+        float coreSing = exp(-rad * rad * 44.0) * singDepth * 1.10;
+
+        vec3 singCol = mix(vortexCol, portalSky, portalMask)
+                     + vec3(0.42, 0.74, 1.48) * einsteinRim1
+                     + vec3(0.96, 0.45, 0.74) * einsteinRim2
+                     + vec3(1.18, 0.92, 0.74) * ringSing
+                     + vec3(0.94, 0.97, 1.12) * coreSing;
+        return renderF35XAirframe(p, singCol, normalize(vec3(0.2, 0.8, 0.4)), vec3(0.38, 0.62, 1.0), u_time);
+    }
+
+    // EXACT 3D CURVED-SPACETIME NULL-GEODESIC INTEGRATOR (d^2u/dphi^2 + u = 1.5*R_s*u^2 + Kerr spin)
+    // Runtime-bounded step count prevents Mesa NIR unrolling while giving ultra-clean photon-ring convergence!
+    vec3 pos = ro;
+    vec3 vel = rd;
+    vec3 hVec = cross(pos, vel);
+    float h2 = dot(hVec, hVec);
+
+    vec3 diskAccum = vec3(0.0);
+    float trans = 1.0;
+    bool captured = false;
+    float rOuter = 6.6;
+    float minR = 100.0;
+    float rPhCrit = max(rCap * 1.44, 0.5 * (2.55 - 0.85 * aStar));
+    int bhSteps = max(72, min(92, u_terrain_steps + 24));
+
+    for (int i = 0; i < bhSteps; i++) {
+        float r2 = dot(pos, pos);
+        float r = sqrt(r2);
+        minR = min(minR, r);
+
+        if (r < rCap) {
+            captured = true;
+            break;
+        }
+        if (r > 24.0 && dot(pos, vel) > 0.0) {
+            break;
+        }
+
+        // Smooth adaptive symplectic step: ultra-fine near photon sphere & ISCO, fast in exterior
+        float dt = clamp(0.048 * r, 0.026, 0.44);
+        vec3 prevPos = pos;
+
+        // Exact Schwarzschild GR geodesic curvature + Kerr frame-dragging spin twist!
+        float invR5 = 1.0 / max(1e-4, r2 * r2 * r);
+        vec3 acc = -1.5 * h2 * pos * invR5;
+        vec3 spinDrag = aStar * 0.44 * cross(vec3(0.0, 1.0, 0.0), vel) / max(0.35, r2 * r);
+        vel = normalize(vel + (acc + spinDrag) * dt);
+        pos += vel * dt;
+
+        // Check equatorial accretion disk plane crossing (y_prev * y_curr <= 0)
+        if (prevPos.y * pos.y <= 0.0 && abs(pos.y - prevPos.y) > 1e-6) {
+            float fHit = clamp(abs(prevPos.y) / abs(pos.y - prevPos.y), 0.0, 1.0);
+            vec3 pHit = mix(prevPos, pos, fHit);
+            float rD = length(pHit.xz);
+            if (rD >= rIsco * 0.86 && rD <= rOuter) {
+                float phi = atan(pHit.z, pHit.x);
+                // Differential Keplerian orbital shear Omega(r) ~ r^(-1.5)
+                float omega = 1.65 / pow(max(0.5, rD), 1.35);
+                float spiralPhi = phi - omega * u_time * 1.15 - 3.6 * log(rD);
+                // 100% SEAM-FREE periodic 2D polar coordinates -> ZERO atan branch cut anywhere on disk!
+                // Azimuthally sheared Keplerian fluid streaks (silky Interstellar flow, zero cross-hatch!)
+                vec2 sDir = vec2(cos(spiralPhi), sin(spiralPhi));
+                vec2 sDir2 = vec2(cos(spiralPhi - 1.2 * rD), sin(spiralPhi - 1.2 * rD));
+                float n1 = fbmBH(sDir * (1.25 + rD * 0.34) + vec2(rD * 1.15, -u_time * 0.14));
+                float n2 = fbmBH(sDir2 * (1.85 + rD * 0.52) - vec2(u_time * 0.22, rD * 1.55));
+                float mriShear = 0.54 + 0.46 * sin(rD * 9.5 + n1 * 3.8 - spiralPhi);
+                float fineFil = smoothstep(0.20, 0.86, n1 * 0.62 + n2 * 0.38);
+                float darkLane = smoothstep(0.56, 0.90, abs(n2 - 0.48) * 2.0);
+
+                // Radial Novikov-Thorne emissivity profile (blazing peak just outside ISCO, silky outer taper)
+                float innerEdge = smoothstep(rIsco * 0.86, rIsco * 1.12, rD);
+                float outerEdge = smoothstep(rOuter, rOuter * 0.38, rD);
+                float radialEm = innerEdge * outerEdge * pow(max(0.75, rIsco / max(0.45, rD)), 1.48);
+
+                // RELATIVISTIC DOPPLER BEAMING (g^4) & GRAVITATIONAL REDSHIFT!
+                vec3 vDiskDir = normalize(vec3(-pHit.z, 0.0, pHit.x));
+                float betaD = clamp(sqrt(0.5 / max(0.32, rD - 0.38 * aStar)), 0.0, 0.76);
+                float gravRed = sqrt(max(0.06, 1.0 - rHor / max(rHor + 0.04, rD)));
+                float doppler = sqrt(max(0.12, 1.0 - betaD * betaD)) / max(0.24, 1.0 - betaD * dot(vDiskDir, vel));
+                float gRel = clamp(gravRed * doppler, 0.24, 2.28);
+                float beam = clamp(pow(gRel, 3.85), 0.06, 7.2);
+
+                // Planck Blackbody Relativistic Shift: blazing blue-white inner approaching -> gold -> molten crimson outer
+                float hotFac = clamp((gRel - 0.58) * 0.88 + 0.42 * exp(-(rD - rIsco) * 0.55), 0.0, 1.0);
+                vec3 coldCol = vec3(0.72, 0.14, 0.04) * mix(u_bh_disk_col, vec3(1.0, 0.45, 0.20), 0.5);
+                vec3 midCol  = mix(u_bh_disk_col, vec3(1.18, 0.74, 0.34), 0.42) * 1.38;
+                vec3 hotCol  = mix(vec3(1.15, 0.96, 0.78), vec3(0.72, 0.88, 1.25), smoothstep(0.68, 1.0, hotFac)) * 1.85;
+                vec3 dCol = mix(coldCol, midCol, smoothstep(0.0, 0.52, hotFac));
+                dCol = mix(dCol, hotCol, smoothstep(0.48, 1.0, hotFac));
+
+                float density = radialEm * (0.28 + 0.92 * fineFil * mriShear) * (1.0 - 0.38 * darkLane);
+                float alphaD = clamp(density * 0.96, 0.0, 0.95);
+                diskAccum += trans * dCol * density * beam * 1.42;
+                trans *= (1.0 - alphaD * 0.72);
+                if (trans < 0.03) break;
+            }
+        }
+
+        // Collimated Parabolic Blandford-Znajek Relativistic Polar Synchrotron Jets (M87*, Cygnus X-1, TON 618)
+        if (jetPwr > 0.05 && abs(pos.y) > rCap * 0.95 && abs(pos.y) < 12.5) {
+            float ay = abs(pos.y);
+            float rJet = length(pos.xz);
+            // Smooth parabolic magnetic collimation (ZERO lumpy beads!)
+            float jetW = 0.046 * pow(1.0 + ay * 1.15, 0.72);
+            if (rJet < jetW * 3.0) {
+                float jPhi = atan(pos.z, pos.x);
+                float sheath = 0.76 + 0.24 * sin(ay * 2.1 - u_time * 6.5 + jPhi * 2.0);
+                float fineRib = 0.82 + 0.18 * cos(ay * 4.8 - u_time * 9.0 - jPhi * 3.0);
+                float coreD = exp(-(rJet * rJet) / max(1e-4, jetW * jetW * 0.18));
+                float haloD = exp(-(rJet * rJet) / max(1e-4, jetW * jetW * 1.15));
+                float axial = smoothstep(rCap * 0.95, rCap * 1.85, ay) * exp(-ay * 0.19);
+                vec3 jCol = mix(vec3(0.24, 0.56, 1.85), vec3(0.92, 0.96, 1.25), clamp(coreD * 1.15, 0.0, 1.0));
+                jCol += vec3(0.68, 0.24, 1.05) * haloD * (1.0 - coreD) * 0.45;
+                diskAccum += trans * jCol * (coreD * 1.35 + haloD * 0.42) * sheath * fineRib * axial * jetPwr * dt * 2.65;
+            }
+        }
+    }
+
+    // Gravitationally Lensed 4K Real Yale BSC5 Starfield (using exact bent null-geodesic ray!)
+    vec3 col = diskAccum;
+    if (!captured) {
+        vec3 bgStars = renderStars(normalize(vel));
+        // Clean Einstein-ring magnification right outside photon sphere without grey halo washout
+        float einMag = 1.0 + 1.65 * exp(-pow(max(0.0, minR - rPhCrit) * 2.8, 2.0));
+        col += trans * bgStars * einMag;
+    }
+
+    // Razor-Sharp Double Photon-Sphere Critical Sub-Rings (n=1 golden-white hairline + n=2 inner razor curve!)
+    float dPh = abs(minR - rPhCrit);
+    float phRing1 = exp(-dPh * 26.0) * (captured ? 0.55 : 1.08);
+    float phRing2 = exp(-abs(minR - rPhCrit * 0.965) * 68.0) * (captured ? 0.35 : 0.95);
+    col += mix(u_bh_disk_col, vec3(1.0, 0.94, 0.80), 0.58) * phRing1 * 0.72;
+    col += vec3(0.92, 0.96, 1.15) * phRing2 * 0.65;
+
+    return renderF35XAirframe(p, col, normalize(vec3(-0.4, 0.5, 0.6)), u_bh_disk_col * 0.95, u_time);
+}
+
+// ============================================================================
+// Mode 10: Powered Planetary STOVL Landing (9 Solar Worlds + Mars Colony + TRAPPIST-1 e!)
+// ============================================================================
+float landingTerrainH(vec2 xz, float kind) {
+    // Wide flat amphitheater plateau for Mars Jezero Aether City (kind==2) & TRAPPIST-1 e Observatory (kind==9)
+    float rPad = length(xz);
+    float innerR = (kind > 8.5) ? 74.0 : ((abs(kind - 2.0) < 0.5) ? 94.0 : 36.0);
+    float outerR = (kind > 8.5) ? 156.0 : ((abs(kind - 2.0) < 0.5) ? 178.0 : 114.0);
+    float padMask = smoothstep(innerR, outerR, rPad);
+    if (padMask <= 0.001) return 0.0;
+    vec2 sc = xz * 0.0022;
+    float n1 = fbmBH3(sc * 1.8);
+    float n2 = fbmBH3(sc * 5.2 + vec2(4.1, 2.3));
+    float h = 0.0;
+    if (kind > 8.5) {
+        // TRAPPIST-1 e Antigravity Homeworld: obsidian coastal peninsula dropping into exact liquid twilight sea!
+        float coast = smoothstep(95.0, 265.0, xz.y + 38.0 * sin(xz.x * 0.008));
+        float ridge = (n1 * 90.0 + n2 * 24.0 - 26.0) * (1.0 - coast * 0.88) - coast * 18.0;
+        return ridge * padMask;
+    } else if (kind < 0.5) {
+        h = (n1 * 135.0 + n2 * 32.0 - 48.0);
+    } else if (abs(kind - 1.0) < 0.5 || abs(kind - 3.0) < 0.5 || abs(kind - 6.0) < 0.5) {
+        float crat = smoothstep(0.18, 0.52, abs(sin(sc.x * 6.0 + n1 * 2.0) * cos(sc.y * 6.0 - n2 * 2.0)));
+        h = (n1 * 95.0 + (1.0 - crat) * 32.0 - 42.0);
+    } else if (abs(kind - 2.0) < 0.5) {
+        // Mars Jezero Delta smooth sculpted mesas & canyon amphitheater cradling Jezero Aether City
+        float strata = floor(n1 * 5.0) * 6.0 + fract(n1 * 5.0) * 6.0;
+        h = (n1 * 105.0 + n2 * 22.0 + strata * 1.8 - 46.0);
+    } else if (abs(kind - 5.0) < 0.5 || abs(kind - 8.0) < 0.5) {
+        float crack = abs(n2 - 0.5);
+        h = (n1 * 38.0 - smoothstep(0.06, 0.0, crack) * 18.0);
+    } else {
+        h = (n1 * 120.0 + n2 * 28.0 - 52.0);
+    }
+    return h * padMask;
+}
+
+// Helper: Articulated 3D Futuristic EVA Explorer / Colony Citizen Figure (height ~2.4m scaled cleanly for promenade!)
+float sdExplorerFigure(vec3 p, float walkPhase) {
+    float swing = sin(walkPhase) * 0.28;
+    float dTorso = sdCapsule(p, vec3(0.0, 1.35, 0.0), vec3(0.0, 2.55, 0.0), 0.42);
+    float dHead  = length(p - vec3(0.0, 3.15, 0.0)) - 0.36;
+    float dLegL  = sdCapsule(p, vec3(-0.22, 0.05,  swing), vec3(-0.20, 1.30, 0.0), 0.20);
+    float dLegR  = sdCapsule(p, vec3( 0.22, 0.05, -swing), vec3( 0.20, 1.30, 0.0), 0.20);
+    float dArmL  = sdCapsule(p, vec3(-0.48, 2.35, 0.0), vec3(-0.68, 1.55, -swing), 0.16);
+    float dArmR  = sdCapsule(p, vec3( 0.48, 2.35, 0.0), vec3( 0.68, 1.55,  swing), 0.16);
+    return min(min(min(dTorso, dHead), min(dLegL, dLegR)), min(dArmL, dArmR));
+}
+
+// 3D Analytic Alien-Tech Architecture for MARS COLONY ("Jezero Aether City" - Colonize The Starz!)
+// Materials: 20=iridescent_pearl_spire, 21=crystal_biodome_forest, 22=blue_conduit, 23=pink_conduit,
+//            24=gold_plasma_halo, 25=colony_citizen_eva, 26=maglev_pod_skimmer
+vec2 mapMarsColony(vec3 q, float simTime) {
+    // Fast single-sphere early-out skips 92% of pixels in 2 ALU ops!
+    if (length(q - vec3(0.0, 28.0, 26.0)) > 175.0) return vec2(1e5, -1.0);
+    vec2 best = vec2(1e5, -1.0);
+
+    // 1. THREE TRANSLUCENT CRYSTALLINE GEODESIC BIO-DOMES (Glowing Emerald Forests Visible Inside!)
+    vec4 domes[3];
+    domes[0] = vec4(-56.0, 0.0, 20.0, 26.0);  // Primary Jezero Emerald Biosphere
+    domes[1] = vec4( 58.0, 0.0, 28.0, 21.0);  // East Botanical Arboretum
+    domes[2] = vec4(-14.0, 0.0, 82.0, 24.0);  // North Hydroponic Conservatory
+    for (int i = 0; i < 3; i++) {
+        vec3 qd = q - domes[i].xyz;
+        float rD = domes[i].w;
+        float dShell = length(qd / vec3(1.0, 0.86, 1.0)) * 0.86 - rD * 0.86;
+        dShell = max(dShell, -qd.y);
+        // Sculpted obsidian collar ring around dome base
+        float dCollar = sdTorus(qd - vec3(0.0, 1.4, 0.0), vec2(rD, 1.8));
+        if (dShell < best.x) best = vec2(dShell, 21.0);
+        if (dCollar < best.x) best = vec2(dCollar, 20.0);
+    }
+
+    // 2. THREE SOARING IRIDESCENT ALIEN-TECH CRYSTAL-PEARL SPIRES + LEVITATING PLASMA HALOS!
+    vec4 spires[3];
+    spires[0] = vec4( 52.0, 0.0, -20.0, 74.0);
+    spires[1] = vec4(-74.0, 0.0, -16.0, 64.0);
+    spires[2] = vec4( 26.0, 0.0,  86.0, 86.0);
+    for (int j = 0; j < 3; j++) {
+        vec3 qs = q - spires[j].xyz;
+        float hS = spires[j].w;
+        if (length(qs.xz) < 28.0 && qs.y > -4.0 && qs.y < hS + 16.0) {
+            // Sleek twisting obsidian-titanium futuristic spire (Lipschitz-safe * 0.68 -> zero artifacts!)
+            float yN = clamp(qs.y / hS, 0.0, 1.0);
+            float tw = yN * 1.15 + float(j) * 0.9;
+            vec3 qTw = qs;
+            qTw.xz = rot2(tw) * qTw.xz;
+            float wBase = mix(9.2, 1.5, pow(yN, 0.74));
+            float dTower = sdRoundBox(qTw - vec3(0.0, hS * 0.5, 0.0), vec3(wBase, hS * 0.5, wBase * 0.80), 1.2) * 0.68;
+            if (dTower < best.x) best = vec2(dTower, 20.0);
+
+            // Levitating rotating alien-tech plasma halo rings floating freely around each spire!
+            float haloY = hS * 0.62 + sin(simTime * 1.6 + float(j) * 2.1) * 1.8;
+            vec3 qH = qs - vec3(0.0, haloY, 0.0);
+            qH.xy = rot2(0.18 * sin(simTime + float(j))) * qH.xy;
+            float dHalo = sdTorus(qH, vec2(wBase + 6.5, 0.85));
+            if (dHalo < best.x) best = vec2(dHalo, (j == 1) ? 23.0 : 22.0);
+
+            // Crown crystal beacon hovering above spire needle
+            float dCrown = sdOctahedron(qs - vec3(0.0, hS + 4.5 + sin(simTime * 2.2 + float(j)) * 1.0, 0.0), 3.2);
+            if (dCrown < best.x) best = vec2(dCrown, (j == 0) ? 24.0 : ((j == 1) ? 23.0 : 22.0));
+        }
+    }
+
+    // 3. ELEVATED HARD-LIGHT MAGLEV TRANSIT ARCHWAY + ANIMATED LUMINOUS PODS!
+    float arcZ = 18.0 + 10.0 * sin(q.x * 0.045);
+    float arcY = 18.5 + 4.2 * cos(q.x * 0.055);
+    if (abs(q.x) < 62.0 && abs(q.y - arcY) < 6.0 && abs(q.z - arcZ) < 6.0) {
+        float dRail = length(vec2(q.y - arcY, q.z - arcZ)) - 0.55;
+        if (dRail < best.x) best = vec2(dRail, 22.0);
+        // 2 Animated sleek glowing maglev pods gliding opposite directions!
+        float podX1 = mod(simTime * 24.0 + 60.0, 120.0) - 60.0;
+        float podX2 = 60.0 - mod(simTime * 20.0 + 25.0, 120.0);
+        vec3 p1 = vec3(podX1, 18.5 + 4.2 * cos(podX1 * 0.055) + 1.1, 18.0 + 10.0 * sin(podX1 * 0.045));
+        vec3 p2 = vec3(podX2, 18.5 + 4.2 * cos(podX2 * 0.055) + 1.1, 18.0 + 10.0 * sin(podX2 * 0.045));
+        float dPod = min(sdRoundBox(q - p1, vec3(3.4, 0.95, 1.1), 0.45), sdRoundBox(q - p2, vec3(3.4, 0.95, 1.1), 0.45));
+        if (dPod < best.x) best = vec2(dPod, 26.0);
+    }
+
+    // 4. ANIMATED 3D COLONY CITIZENS & PAD MARSHAL walking along glowing promenades!
+    if (q.y < 6.0 && length(q.xz) < 48.0) {
+        float w1 = mod(simTime * 2.4, 24.0) - 12.0;
+        float w2 = 12.0 - mod(simTime * 2.1 + 7.0, 24.0);
+        vec3 cPos[4];
+        cPos[0] = vec3(-24.0, 0.0, w1);              // Promenade citizen 1
+        cPos[1] = vec3(-20.5, 0.0, w2);              // Promenade citizen 2
+        cPos[2] = vec3( 22.0, 0.0, 10.0 + sin(simTime * 0.7) * 6.0);  // East promenade explorer
+        cPos[3] = vec3( 15.5, 0.0, -24.0);           // Pad Alpha Marshal welcoming F-35X!
+        for (int k = 0; k < 4; k++) {
+            vec3 qc = q - cPos[k];
+            if (dot(qc, qc) < 28.0) {
+                float dFig = sdExplorerFigure(qc, simTime * 5.2 + float(k) * 1.9);
+                if (dFig < best.x) best = vec2(dFig, 25.0);
+            }
+        }
+    }
+
+    // 5. HOVERING AUTONOMOUS ALIEN-TECH COLONY SKIMMERS drifting gracefully above the domes!
+    for (int d = 0; d < 2; d++) {
+        float angD = simTime * (0.42 + 0.14 * float(d)) + float(d) * 3.14;
+        vec3 dPos = vec3(cos(angD) * 44.0, 38.0 + 5.0 * sin(simTime * 1.3 + float(d)), sin(angD) * 36.0 + 24.0);
+        vec3 qdr = q - dPos;
+        if (dot(qdr, qdr) < 42.0) {
+            float dSk = length(qdr / vec3(2.8, 0.85, 1.8)) * 0.85 - 0.85;
+            if (dSk < best.x) best = vec2(dSk, 26.0);
+        }
+    }
+
+    return best;
+}
+
+// 3D Analytic SDF Architecture for Antigravity Twilight Observatory + Parked F-35X + EVA Host on TRAPPIST-1 e!
+// Materials: 10=obsidian_tower, 11=smoked_glass, 12=blue_prism, 13=pink_prism, 14=white_beacon,
+//            15=parked_f35x, 16=antigravity_eva_host, 17=twilight_skimmer
+vec2 mapHomeObservatory(vec3 q, float simTime) {
+    if (length(q - vec3(6.0, 22.0, 28.0)) > 145.0) return vec2(1e5, -1.0);
+    vec2 best = vec2(1e5, -1.0);
+
+    // 1. Monumental Tapered Fluted Obsidian & Smoked-Glass Antigravity Observatory Spire at (+56, 0, 34)
+    vec3 qt = q - vec3(56.0, 0.0, 34.0);
+    if (length(qt) < 86.0) {
+        // Stepped circular obsidian plinth + recessed perimeter collar
+        float rXZ = length(qt.xz);
+        float dPlinth = min(
+            max(rXZ - 21.5, abs(qt.y - 2.4) - 2.4),
+            max(rXZ - 16.2, abs(qt.y - 6.0) - 1.8)
+        );
+        // Tapered architectural obsidian core + 4 diagonal (45 deg) sweeping cantilevered buttress fins!
+        float yN = clamp((qt.y - 6.0) / 34.0, 0.0, 1.0);
+        float wCore = mix(12.2, 6.8, pow(yN, 0.76));
+        float dCore = sdRoundBox(qt - vec3(0.0, 23.0, 0.0), vec3(wCore, 17.5, wCore), 1.4) * 0.80;
+        vec2 diagXZ = rot2(0.785398) * qt.xz;
+        vec3 qf = vec3(abs(diagXZ.x), qt.y, abs(diagXZ.y));
+        float finT = mix(16.8, 9.8, pow(yN, 0.85));
+        float dFinX = sdRoundBox(qf - vec3(finT * 0.74, 21.5, 0.0), vec3(finT * 0.30, 16.0, 1.5), 0.55) * 0.82;
+        float dFinZ = sdRoundBox(qf - vec3(0.0, 21.5, finT * 0.74), vec3(1.5, 16.0, finT * 0.30), 0.55) * 0.82;
+        // Cantilevered circular Obsidian Sky-Deck ring + sleek needle spire mast
+        float dDeck = max(rXZ - 18.2, abs(qt.y - 40.2) - 1.6);
+        float dMast = max(rXZ - mix(1.25, 0.38, clamp((qt.y - 49.0) / 24.0, 0.0, 1.0)), abs(qt.y - 61.0) - 12.0);
+        float dObs = min(min(dPlinth, dCore), min(min(dFinX, dFinZ), min(dDeck, dMast)));
+        if (dObs < best.x) best = vec2(dObs, 10.0);
+
+        // Smoked-Glass Geodesic Observatory Dome nestled cleanly inside the circular Sky-Deck!
+        float dDome = length((qt - vec3(0.0, 42.2, 0.0)) / vec3(12.2, 10.2, 12.2)) * 10.2 - 10.2;
+        dDome = max(dDome, -(qt.y - 41.2));
+        if (dDome < best.x) best = vec2(dDome, 11.0);
+
+        // Dual counter-tilted Optical Triad Orbital Halo Rings (Sapphire Blue outer + Luminous Pink inner!)
+        vec3 qH1 = qt - vec3(0.0, 46.5 + sin(simTime * 1.4) * 1.1, 0.0);
+        qH1.xy = rot2(0.18 * sin(simTime * 0.8)) * qH1.xy;
+        float dH1 = sdTorus(qH1, vec2(23.0, 0.80));
+        vec3 qH2 = qt - vec3(0.0, 51.0 + cos(simTime * 1.1) * 0.9, 0.0);
+        qH2.yz = rot2(-0.22 * cos(simTime * 0.65)) * qH2.yz;
+        float dH2 = sdTorus(qH2, vec2(16.8, 0.58));
+        if (dH1 < best.x) best = vec2(dH1, 12.0);
+        if (dH2 < best.x) best = vec2(dH2, 13.0);
+
+        // Proud Recessed Nuclide Research ||| Optical Tri-Color Prism Facade facing Pad Alpha (100% unobstructed!)
+        float zFace = -(wCore + 1.48);
+        float dBarB = sdRoundBox(qt - vec3(-3.4, 22.8, zFace), vec3(0.75, 11.6, 0.36), 0.18);
+        float dBarW = sdRoundBox(qt - vec3( 0.0, 22.8, zFace), vec3(0.75, 12.2, 0.36), 0.18);
+        float dBarP = sdRoundBox(qt - vec3( 3.4, 22.8, zFace), vec3(0.75, 11.6, 0.36), 0.18);
+        float dTip  = sdOctahedron(qt - vec3(0.0, 76.2 + sin(simTime * 1.8) * 0.7, 0.0), 3.1);
+        if (dBarB < best.x) best = vec2(dBarB, 12.0);
+        if (dBarW < best.x) best = vec2(dBarW, 14.0);
+        if (dBarP < best.x) best = vec2(dBarP, 13.0);
+        if (dTip  < best.x) best = vec2(dTip,  14.0);
+    }
+
+    // 2. Parked Companion F-35X Void Lightning waiting on PAD BRAVO at (-46, 3.2, 22)!
+    vec3 qp = q - vec3(-46.0, 3.2, 22.0);
+    if (length(qp) < 24.0) {
+        vec3 qs = qp / 8.0;
+        float ca = cos(0.62), sa = sin(0.62);
+        qs.xz = mat2(ca, -sa, sa, ca) * qs.xz;
+        float dShip = mapF35X(qs, 0.0, 1.0).x * 8.0;
+        if (dShip < best.x) best = vec2(dShip, 15.0);
+    }
+
+    // 3. Antigravity EVA Host standing beside Pad Bravo welcoming you home!
+    vec3 qEva = q - vec3(-31.0, 0.0, 12.0);
+    if (dot(qEva, qEva) < 26.0) {
+        float dEva = sdExplorerFigure(qEva, simTime * 2.2);
+        if (dEva < best.x) best = vec2(dEva, 16.0);
+    }
+
+    // 4. Luminous Twilight Ocean Skimmer gliding over the mirror twilight bay!
+    vec3 skP = vec3(sin(simTime * 0.35) * 65.0, 16.0 + 2.5 * sin(simTime * 1.4), 105.0 + cos(simTime * 0.35) * 18.0);
+    vec3 qSk = q - skP;
+    if (dot(qSk, qSk) < 40.0) {
+        float dSk = length(qSk / vec3(3.2, 0.8, 1.6)) * 0.8 - 0.8;
+        if (dSk < best.x) best = vec2(dSk, 17.0);
+    }
+    return best;
+}
+
+vec3 renderPlanetaryLanding(vec2 uv) {
+    vec2 p = (uv - 0.5) * vec2(u_res.x / max(u_res.y, 1.0), 1.0) * 2.0;
+
+    float kind = u_land_pos.w;
+    float isHome = step(8.5, kind);
+    float isMars = (abs(kind - 2.0) < 0.5) ? 1.0 : 0.0;
+    float altM = max(2.0, u_land_pos.y);
+    float hasAtmo = u_land_fx.x;
+    float thr = clamp(u_land_fx.y, 0.0, 1.0);
+    vec3 shipWorld = vec3(u_land_pos.x, altM, u_land_pos.z);
+
+    // Balanced cinematic horizon camera framing the glowing LZ pad, Future Colony / Observatory AND majestic sky!
+    vec3 padLook = (isHome > 0.5)
+        ? vec3(8.0, 16.0, 48.0)
+        : ((isMars > 0.5) ? vec3(0.0, 18.0, 34.0) : vec3(0.0, 8.0, 55.0));
+    vec3 lookTarget = mix(padLook, shipWorld + vec3(0.0, -10.0, 165.0), smoothstep(140.0, 420.0, length(shipWorld.xz)));
+    vec3 camOff = vec3(0.0, 13.0 + altM * 0.04, -38.0);
+    vec3 ro = shipWorld + camOff;
+    vec3 fwd = normalize(lookTarget - ro);
+    vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+    vec3 up = cross(right, fwd);
+    vec3 rd = normalize(fwd * 1.48 + right * p.x + up * p.y);
+
+    vec3 sunDir = (isHome > 0.5)
+        ? normalize(vec3(0.18, 0.14, 0.97))   // Crimson ultra-cool dwarf TRAPPIST-1 low on permanent twilight horizon!
+        : normalize(vec3(0.52, 0.32, 0.79));
+
+    vec3 skyCol = vec3(0.0);
+    if (isHome > 0.5) {
+        // TRAPPIST-1 e Permanent Golden-Crimson-Indigo Twilight Terminator Sky + Dancing Aurora + Stars!
+        float horiz = pow(1.0 - max(rd.y, 0.0), 3.2);
+        vec3 zenithH = vec3(0.022, 0.036, 0.118);
+        vec3 midH    = vec3(0.28, 0.11, 0.25);
+        vec3 horH    = vec3(0.96, 0.38, 0.22);
+        skyCol = mix(zenithH, midH, smoothstep(0.55, 0.14, rd.y));
+        skyCol = mix(skyCol, horH, horiz * (0.55 + 0.45 * max(dot(rd, sunDir), 0.0)));
+        skyCol += renderStars(rd) * smoothstep(0.06, 0.45, rd.y) * 0.95;
+        skyCol += renderAurora(rd, 1.05) * smoothstep(0.05, 0.38, rd.y);
+        float sdDot = dot(rd, sunDir);
+        float dwarfDisk = smoothstep(0.9968, 0.9985, sdDot);
+        skyCol += vec3(4.2, 1.45, 0.65) * dwarfDisk + vec3(1.15, 0.34, 0.18) * pow(max(sdDot, 0.0), 14.0) * 0.95;
+        // 3 Crisp Round Resonant Sibling Exoplanets (TRAPPIST-1 d, f, g) centered cleanly to prevent edge distortion!
+        vec3 sibDirs[3];
+        sibDirs[0] = normalize(vec3(-0.26, 0.24, 0.935));
+        sibDirs[1] = normalize(vec3( 0.34, 0.27, 0.900));
+        sibDirs[2] = normalize(vec3(-0.04, 0.34, 0.940));
+        float sibRads[3]; sibRads[0] = 0.048; sibRads[1] = 0.036; sibRads[2] = 0.024;
+        vec3 sibCols[3];
+        sibCols[0] = vec3(0.45, 0.78, 1.0);
+        sibCols[1] = vec3(0.95, 0.66, 0.48);
+        sibCols[2] = vec3(0.76, 0.68, 0.98);
+        for (int s = 0; s < 3; s++) {
+            float angS = acos(clamp(dot(rd, sibDirs[s]), -1.0, 1.0));
+            if (angS < sibRads[s]) {
+                vec3 sR = normalize(cross(sibDirs[s], vec3(0.0, 1.0, 0.0)));
+                vec3 sU = cross(sR, sibDirs[s]);
+                vec2 sUv = vec2(dot(rd, sR), dot(rd, sU)) / sibRads[s];
+                float sz = sqrt(max(0.0, 1.0 - dot(sUv, sUv)));
+                vec3 sN = normalize(sR * sUv.x + sU * sUv.y - sibDirs[s] * sz);
+                float litS = smoothstep(-0.06, 0.48, dot(sN, sunDir));
+                float rimS = pow(1.0 - max(dot(sN, -rd), 0.0), 3.0);
+                skyCol = mix(skyCol, sibCols[s] * (0.08 + 1.25 * litS) + vec3(0.65, 0.88, 1.0) * rimS * 0.55, 0.94);
+            }
+        }
+    } else if (hasAtmo > 0.5) {
+        float horiz = pow(1.0 - max(rd.y, 0.0), 3.4);
+        vec3 zenC = (isMars > 0.5) ? vec3(0.14, 0.12, 0.22) : (u_land_sky * 0.32);
+        vec3 horC = (isMars > 0.5) ? vec3(0.96, 0.52, 0.32) : (u_land_sky * 1.25);
+        skyCol = mix(zenC, horC, horiz);
+        float sunGlow = pow(max(dot(rd, sunDir), 0.0), 18.0) * 0.85 + pow(max(dot(rd, sunDir), 0.0), 420.0) * 6.0;
+        skyCol += ((isMars > 0.5) ? vec3(0.82, 0.92, 1.15) : vec3(1.0, 0.90, 0.72)) * sunGlow;
+        if (isMars > 0.5) {
+            // Subtle high-altitude Martian zenith stars + tiny Phobos silhouette in golden-violet sky!
+            skyCol += renderStars(rd) * smoothstep(0.14, 0.56, rd.y) * 0.65;
+        }
+    } else {
+        skyCol = renderStars(rd);
+        float sunDisk = smoothstep(0.9992, 0.99985, dot(rd, sunDir));
+        skyCol += vec3(12.0, 11.2, 9.8) * sunDisk + vec3(1.0, 0.92, 0.78) * pow(max(dot(rd, sunDir), 0.0), 64.0) * 0.45;
+    }
+
+    // Majestic Parent Gas Giant hanging in the sky on Jovian (Io/Europa/Ganymede) & Saturnian (Titan/Enceladus) moons!
+    if (isHome < 0.5 && (abs(kind - 4.0) < 0.5 || abs(kind - 5.0) < 0.5 || abs(kind - 6.0) < 0.5 || abs(kind - 7.0) < 0.5 || abs(kind - 8.0) < 0.5)) {
+        vec3 giantDir = normalize(vec3(-0.28, 0.24, 0.93));
+        float gAng = acos(clamp(dot(rd, giantDir), -1.0, 1.0));
+        float gRad = (kind >= 6.5) ? 0.14 : 0.17;
+        if (gAng < gRad) {
+            vec3 gRight = normalize(cross(giantDir, vec3(0.0, 1.0, 0.0)));
+            vec3 gUp = cross(gRight, giantDir);
+            vec2 gUv = vec2(dot(rd, gRight), dot(rd, gUp)) / gRad;
+            float gz = sqrt(max(0.0, 1.0 - dot(gUv, gUv)));
+            vec3 gN = normalize(gRight * gUv.x + gUp * gUv.y - giantDir * gz);
+            float gLit = smoothstep(-0.08, 0.45, dot(gN, sunDir));
+            float bands = 0.5 + 0.5 * sin(gUv.y * 18.0 + sin(gUv.x * 4.0) * 0.4);
+            vec3 gCol = (kind >= 6.5)
+                ? mix(vec3(0.84, 0.76, 0.58), vec3(0.68, 0.60, 0.44), bands)
+                : mix(vec3(0.82, 0.62, 0.44), vec3(0.55, 0.38, 0.28), bands);
+            skyCol = mix(skyCol, gCol * (0.04 + 1.15 * gLit), (hasAtmo > 0.5) ? 0.42 : 0.96);
+        }
+        if (kind >= 6.5) {
+            vec3 rTilt = normalize(vec3(0.28, 0.88, -0.38));
+            float rPlane = abs(dot(rd - giantDir * dot(rd, giantDir), rTilt));
+            if (gAng > gRad * 1.12 && gAng < gRad * 2.45 && rPlane < 0.022) {
+                float rFade = smoothstep(0.022, 0.004, rPlane) * (0.65 + 0.35 * sin(gAng * 140.0));
+                skyCol += vec3(0.86, 0.78, 0.62) * rFade * ((hasAtmo > 0.5) ? 0.22 : 0.68);
+            }
+        }
+    }
+
+    vec3 col = skyCol;
+    float hitT = 4200.0;
+    float archMat = -1.0;
+    bool hitOcean = false;
+
+    // Exact Analytic Liquid Ocean Intersection on TRAPPIST-1 e -> ZERO concentric raymarch bands!
+    float tOcean = 1e6;
+    if (isHome > 0.5 && rd.y < -0.002) {
+        float tO = (-3.5 - ro.y) / rd.y;
+        if (tO > 4.0 && tO < 4150.0) tOcean = tO;
+    }
+
+    // High-Precision Adaptive Raymarch (outer colony bounds cull + 2-step terrain bisection -> 2x FPS & 0 dune aliasing!)
+    if (rd.y < 0.34) {
+        float t = 4.0;
+        float prevT = 4.0;
+        int landSteps = max(56, min(72, u_terrain_steps + 12));
+        for (int i = 0; i < landSteps; i++) {
+            vec3 q = ro + rd * t;
+            float h = landingTerrainH(q.xz, kind);
+            float dTerrain = q.y - h;
+            float d = dTerrain;
+            float candMat = -1.0;
+            bool nearArch = false;
+            float rColXZ = length(q.xz);
+            if (isHome > 0.5 && t < 950.0 && rColXZ < 175.0) {
+                vec2 arch = mapHomeObservatory(q, u_time);
+                if (arch.x < 12.0) nearArch = true;
+                if (arch.x < d) {
+                    d = arch.x;
+                    candMat = arch.y;
+                }
+            } else if (isMars > 0.5 && t < 980.0 && rColXZ < 165.0) {
+                vec2 colArch = mapMarsColony(q, u_time);
+                if (colArch.x < 12.0) nearArch = true;
+                if (colArch.x < d) {
+                    d = colArch.x;
+                    candMat = colArch.y;
+                }
+            }
+            if (isHome > 0.5 && t > tOcean) {
+                hitT = tOcean;
+                hitOcean = true;
+                break;
+            }
+            if (candMat >= 0.0 && d < 0.09) {
+                hitT = max(4.0, t + d * 0.5);
+                archMat = candMat;
+                break;
+            }
+            if (candMat < 0.0 && dTerrain < 0.38) {
+                // Two-step binary bisection between prevT and t -> razor-clean Mars & Moon crater horizons!
+                float tLo = prevT, tHi = t;
+                for (int bi = 0; bi < 2; bi++) {
+                    float tMid = 0.5 * (tLo + tHi);
+                    vec3 qM = ro + rd * tMid;
+                    if (qM.y - landingTerrainH(qM.xz, kind) < 0.0) {
+                        tHi = tMid;
+                    } else {
+                        tLo = tMid;
+                    }
+                }
+                hitT = max(4.0, 0.5 * (tLo + tHi));
+                archMat = -1.0;
+                break;
+            }
+            prevT = t;
+            float stepAmt = nearArch ? max(0.06, d * 0.62) : max(0.85, d * 0.66);
+            t += stepAmt;
+            if (t > 4200.0) break;
+        }
+        if (isHome > 0.5 && hitT >= 4150.0 && tOcean < 4150.0) {
+            hitT = tOcean;
+            hitOcean = true;
+        }
+    }
+
+    if (hitT < 4150.0) {
+        vec3 pHit = ro + rd * hitT;
+        if (archMat >= 19.5) {
+            // SHADE PHOTOREALISTIC PBR MARS COLONY ("JEZERO AETHER CITY" - GGX + Architectural Glass + Contact AO!)
+            vec2 eM = vec2(0.26, -0.26);
+            vec3 nM = normalize(
+                eM.xyy * mapMarsColony(pHit + eM.xyy, u_time).x +
+                eM.yyx * mapMarsColony(pHit + eM.yyx, u_time).x +
+                eM.yxy * mapMarsColony(pHit + eM.yxy, u_time).x +
+                eM.xxx * mapMarsColony(pHit + eM.xxx, u_time).x
+            );
+            float ndlM = max(dot(nM, sunDir), 0.0);
+            float ndvM = max(dot(nM, -rd), 0.02);
+            vec3 hM = normalize(sunDir - rd);
+            float ndhM = max(dot(nM, hM), 0.0);
+            float fresM = 0.04 + 0.96 * pow(1.0 - ndvM, 4.2);
+            float aoM = clamp(0.45 + 0.55 * clamp(mapMarsColony(pHit + nM * 2.2, u_time).x / 2.2, 0.0, 1.0), 0.30, 1.0);
+            vec3 marsSkyAmb = mix(vec3(0.42, 0.24, 0.16), vec3(0.26, 0.30, 0.44), 0.5 + 0.5 * nM.y);
+            if (archMat < 20.5) {
+                // Brushed Satin Obsidian-Titanium & Ceramic Alabaster Architectural Spire (ZERO zebra stripes!)
+                float grainM = fbmBH3(pHit.xz * 0.14 + vec2(0.0, pHit.y * 0.06));
+                float roughM = mix(0.22, 0.46, grainM);
+                float specM = D_GGX(ndhM, roughM) * V_SmithGGX_Hammon(ndvM, ndlM, roughM) * ndlM;
+                float floorSlab = smoothstep(0.92, 0.985, abs(sin(pHit.y * 0.42))) * smoothstep(3.0, 10.0, pHit.y);
+                float curtainWin = smoothstep(0.84, 0.97, sin(pHit.y * 0.42 + 0.5)) * smoothstep(0.25, 0.75, cos(atan(nM.z, nM.x) * 8.0)) * smoothstep(5.0, 12.0, pHit.y);
+                vec3 matCol = mix(vec3(0.09, 0.10, 0.14), vec3(0.56, 0.59, 0.65), 0.28 + 0.26 * grainM);
+                matCol = mix(matCol, vec3(0.18, 0.22, 0.28), floorSlab * 0.55);
+                vec3 envRefl = mix(vec3(0.68, 0.42, 0.30), vec3(0.32, 0.48, 0.78), smoothstep(-0.1, 0.6, reflect(rd, nM).y));
+                col = matCol * (marsSkyAmb * 0.65 + vec3(1.22, 0.96, 0.78) * ndlM) * aoM
+                    + vec3(1.05, 0.92, 0.80) * specM * 0.85
+                    + envRefl * fresM * 0.65
+                    + vec3(1.38, 0.96, 0.52) * curtainWin * 0.58;
+            } else if (archMat < 21.5) {
+                // CRYSTAL GEODESIC BIO-DOME: Thin Brushed-Titanium Hex Lattice + Refractive Glass + 3D Emerald Canopy!
+                vec3 dDir = normalize(nM);
+                float uHex = atan(dDir.z, dDir.x) * 4.5;
+                float vHex = asin(clamp(dDir.y, -1.0, 1.0)) * 5.2;
+                float g1 = abs(fract(uHex) - 0.5);
+                float g2 = abs(fract(vHex + uHex * 0.5) - 0.5);
+                float g3 = abs(fract(vHex - uHex * 0.5) - 0.5);
+                float rib = smoothstep(0.042, 0.012, min(min(g1, g2), g3));
+                float treeA = fbmBH3(pHit.xz * 0.14 + vec2(1.3, 2.1));
+                float treeB = fbmBH3(pHit.xz * 0.34 - vec2(pHit.y * 0.04, 0.8));
+                vec3 canopy = mix(vec3(0.03, 0.20, 0.09), vec3(0.16, 0.62, 0.28), smoothstep(0.26, 0.78, treeA * 0.65 + treeB * 0.35));
+                vec3 warmShaft = vec3(0.55, 0.82, 0.42) * smoothstep(0.58, 0.88, treeA) * (0.45 + 0.55 * ndlM);
+                vec3 pond = vec3(0.08, 0.48, 0.66) * smoothstep(0.76, 0.90, fbmBH3(pHit.xz * 0.09));
+                vec3 interior = (canopy + warmShaft * 0.42 + pond) * (0.55 + 0.65 * smoothstep(0.0, 16.0, pHit.y));
+                vec3 reflDome = mix(vec3(0.84, 0.50, 0.34), vec3(0.38, 0.66, 1.05), smoothstep(0.0, 0.7, reflect(rd, nM).y));
+                float specD = D_GGX(ndhM, 0.08) * V_SmithGGX_Hammon(ndvM, ndlM, 0.08) * ndlM;
+                vec3 glassCol = mix(interior, reflDome, clamp(0.12 + 0.78 * fresM, 0.0, 0.88)) + vec3(1.4, 1.15, 0.92) * specD * 0.55;
+                vec3 strutCol = vec3(0.56, 0.62, 0.70) * (0.35 + 0.95 * ndlM) + vec3(1.0, 0.92, 0.82) * specD * 0.4;
+                col = mix(glassCol, strutCol, rib * 0.82) * aoM;
+            } else if (archMat < 22.5) {
+                col = vec3(0.18, 0.96, 2.35) + vec3(0.6, 0.9, 1.0) * fresM;
+            } else if (archMat < 23.5) {
+                col = vec3(2.25, 0.32, 1.28) + vec3(1.0, 0.6, 0.85) * fresM;
+            } else if (archMat < 24.5) {
+                col = vec3(2.15, 1.85, 1.05) + vec3(1.0, 0.95, 0.8) * fresM;
+            } else if (archMat < 25.5) {
+                float visor = smoothstep(2.85, 3.15, pHit.y);
+                vec3 suitM = vec3(0.76, 0.80, 0.86) * (0.32 + 1.05 * ndlM) * aoM + vec3(1.0, 0.95, 0.9) * pow(ndhM, 64.0) * 0.45;
+                col = mix(suitM, vec3(0.28, 1.55, 2.15) + vec3(0.8, 0.95, 1.0) * fresM, visor);
+            } else {
+                col = vec3(0.45, 1.35, 2.25) + vec3(1.35, 0.52, 1.22) * fresM;
+            }
+            float fogM = 1.0 - exp(-hitT * 0.00028);
+            col = mix(col, vec3(0.78, 0.45, 0.31), clamp(fogM, 0.0, 0.62));
+        } else if (archMat >= 9.5) {
+            // SHADE PHOTOREALISTIC ANTIGRAVITY TWILIGHT OBSERVATORY + PARKED F-35X + ANTIGRAVITY EVA HOST!
+            vec2 eA = vec2(0.26, -0.26);
+            vec3 nA = normalize(
+                eA.xyy * mapHomeObservatory(pHit + eA.xyy, u_time).x +
+                eA.yyx * mapHomeObservatory(pHit + eA.yyx, u_time).x +
+                eA.yxy * mapHomeObservatory(pHit + eA.yxy, u_time).x +
+                eA.xxx * mapHomeObservatory(pHit + eA.xxx, u_time).x
+            );
+            float ndlA = max(dot(nA, sunDir), 0.0);
+            float ndvA = max(dot(nA, -rd), 0.02);
+            vec3 hA = normalize(sunDir - rd);
+            float ndhA = max(dot(nA, hA), 0.0);
+            float fresA = 0.04 + 0.96 * pow(1.0 - ndvA, 4.2);
+            float aoA = clamp(0.42 + 0.58 * clamp(mapHomeObservatory(pHit + nA * 2.0, u_time).x / 2.0, 0.0, 1.0), 0.28, 1.0);
+            vec3 reflObs = mix(vec3(0.12, 0.14, 0.28), vec3(0.95, 0.44, 0.28), pow(max(dot(reflect(rd, nA), sunDir), 0.0), 3.0));
+            if (archMat < 10.5) {
+                // Brushed Dark Volcanic-Obsidian Architectural Monolith with Delicate Warm Glass Slits (ZERO zebra stripes!)
+                float stoneG = fbmBH3(pHit.xz * 0.16 + vec2(0.0, pHit.y * 0.08));
+                float roughO = mix(0.18, 0.42, stoneG);
+                float specO = D_GGX(ndhA, roughO) * V_SmithGGX_Hammon(ndvA, ndlA, roughO) * ndlA;
+                float slitWin = smoothstep(0.94, 0.992, sin(pHit.y * 0.48)) * step(8.0, pHit.y) * step(pHit.y, 36.0);
+                float seam = smoothstep(0.96, 0.995, abs(sin(pHit.y * 0.24)));
+                vec3 obsBase = mix(vec3(0.045, 0.056, 0.082), vec3(0.11, 0.13, 0.17), stoneG) * (1.0 - 0.35 * seam);
+                col = obsBase * (vec3(0.24, 0.20, 0.34) + vec3(1.25, 0.72, 0.48) * ndlA) * aoA
+                    + vec3(1.15, 0.78, 0.55) * specO * 0.85
+                    + reflObs * fresA * 0.72
+                    + vec3(1.35, 0.86, 0.45) * slitWin * 0.78;
+            } else if (archMat < 11.5) {
+                // Deep Smoked-Glass Observatory Dome with Crisp Sunset & Aurora Reflections!
+                float specD = D_GGX(ndhA, 0.07) * V_SmithGGX_Hammon(ndvA, ndlA, 0.07) * ndlA;
+                col = mix(vec3(0.03, 0.08, 0.15), reflObs + vec3(0.16, 0.65, 0.85) * 0.45, clamp(0.18 + 0.82 * fresA, 0.0, 0.94))
+                    + vec3(1.6, 0.92, 0.54) * specD * 0.75;
+            } else if (archMat < 12.5) {
+                col = vec3(0.18, 0.72, 2.55) + vec3(0.55, 0.88, 1.0) * fresA;
+            } else if (archMat < 13.5) {
+                col = vec3(2.45, 0.30, 1.25) + vec3(1.0, 0.65, 0.85) * fresA;
+            } else if (archMat < 14.5) {
+                col = vec3(1.95, 2.15, 2.45);
+            } else if (archMat < 15.5) {
+                // Parked Companion F-35X Void Lightning on Pad Bravo (Matte Stealth RAM Sheen!)
+                float specS = D_GGX(ndhA, 0.24) * V_SmithGGX_Hammon(ndvA, ndlA, 0.24) * ndlA;
+                col = vec3(0.085, 0.098, 0.125) * (0.28 + 1.08 * ndlA) * aoA + vec3(0.95, 0.88, 0.82) * specS * 0.75 + reflObs * fresA * 0.55;
+                col += vec3(0.18, 2.0, 1.15) * exp(-length(pHit - vec3(-46.0, 5.5, 22.0)) * 0.35) * (0.65 + 0.35 * sin(u_time * 5.0));
+            } else if (archMat < 16.5) {
+                float visorE = smoothstep(2.80, 3.15, pHit.y);
+                vec3 evaC = vec3(0.76, 0.82, 0.90) * (0.35 + 1.05 * ndlA) * aoA + reflObs * fresA * 0.45;
+                col = mix(evaC, vec3(0.32, 1.65, 2.35), visorE);
+            } else {
+                col = vec3(0.38, 1.35, 2.25) + vec3(1.35, 0.42, 1.05) * fresA;
+            }
+        } else if (hitOcean) {
+            // EXACT ANALYTIC MIRROR-CALM TRAPPIST-1 e TWILIGHT OCEAN (distance-filtered anti-aliased ripples, ZERO moire!)
+            float waveFade = exp(-hitT * 0.0024);
+            vec2 wp = pHit.xz * 0.09;
+            float w1 = sin(wp.x * 1.3 + u_time * 1.2) * cos(wp.y * 1.1 - u_time * 0.85);
+            float w2 = sin(wp.x * 2.4 - wp.y * 1.9 + u_time * 1.7);
+            vec3 wN = normalize(vec3((w1 * 0.020 + w2 * 0.009) * waveFade, 1.0, (w2 * 0.016 - w1 * 0.011) * waveFade));
+            vec3 rW = reflect(rd, wN);
+            float ndvW = max(dot(wN, -rd), 0.01);
+            float fresW = 0.05 + 0.95 * pow(1.0 - ndvW, 4.0);
+            vec3 reflSky = mix(vec3(0.04, 0.14, 0.36), vec3(1.12, 0.44, 0.28), pow(max(dot(rW, sunDir), 0.0), 3.8));
+            reflSky += vec3(0.16, 0.78, 0.64) * (0.24 + 0.16 * waveFade * sin(pHit.x * 0.012 + u_time * 0.7));
+            float sunGlint = pow(max(dot(rW, sunDir), 0.0), 96.0) * 3.4 + pow(max(dot(rW, sunDir), 0.0), 16.0) * 0.38;
+            vec3 surf = mix(vec3(0.014, 0.058, 0.155), reflSky, fresW) + vec3(1.48, 0.60, 0.34) * sunGlint;
+            float fogO = 1.0 - exp(-hitT * 0.00042);
+            col = mix(surf, vec3(0.56, 0.28, 0.28), clamp(fogO, 0.0, 0.86));
+        } else {
+            float eps = max(1.0, hitT * 0.0026);
+            vec3 n = normalize(vec3(
+                landingTerrainH(pHit.xz - vec2(eps, 0.0), kind) - landingTerrainH(pHit.xz + vec2(eps, 0.0), kind),
+                2.0 * eps,
+                landingTerrainH(pHit.xz - vec2(0.0, eps), kind) - landingTerrainH(pHit.xz + vec2(0.0, eps), kind)
+            ));
+            // Crisp multi-octave geological micro-relief normal perturbation (basalt crags / Martian wind strata!)
+            float micro = fbmBH3(pHit.xz * 0.085);
+            float microFine = fbmBH3(pHit.xz * 0.34 + vec2(pHit.y * 0.14, 2.7));
+            float mFade = exp(-hitT * 0.0016);
+            float gDx = fbmBH3((pHit.xz + vec2(0.45, 0.0)) * 0.24) - fbmBH3((pHit.xz - vec2(0.45, 0.0)) * 0.24);
+            float gDz = fbmBH3((pHit.xz + vec2(0.0, 0.45)) * 0.24) - fbmBH3((pHit.xz - vec2(0.0, 0.45)) * 0.24);
+            n = normalize(n + vec3(gDx, 0.0, gDz) * (0.48 * mFade));
+            float ndl = max(dot(n, sunDir), 0.0);
+            float ndvT = max(dot(n, -rd), 0.02);
+            vec3 hVT = normalize(sunDir - rd);
+            float ndhT = max(dot(n, hVT), 0.0);
+            float strata = 0.88 + 0.12 * sin(pHit.y * 0.55 + micro * 3.2);
+            vec3 alb = u_land_gnd * (0.64 + 0.42 * micro + 0.18 * microFine) * strata;
+            vec3 surf = vec3(0.0);
+
+            if (isHome > 0.5) {
+                // Dark volcanic obsidian coastal basalt + silver-frost mountain ridges
+                float frost = smoothstep(9.0, 34.0, pHit.y) * smoothstep(0.40, 0.78, n.y);
+                float wetShore = smoothstep(4.0, -3.2, pHit.y);
+                vec3 basalt = mix(vec3(0.042, 0.048, 0.068), vec3(0.11, 0.13, 0.18), micro * 0.65 + microFine * 0.35);
+                alb = mix(basalt, vec3(0.74, 0.82, 0.94), frost * 0.72);
+                alb *= mix(1.0, 0.58, wetShore);
+            } else if (abs(kind - 4.0) < 0.5) {
+                float lava = smoothstep(0.68, 0.84, fbmBH3(pHit.xz * 0.025));
+                alb = mix(alb, vec3(2.8, 0.65, 0.10), lava);
+            } else if (abs(kind - 5.0) < 0.5 || abs(kind - 8.0) < 0.5) {
+                float lineae = smoothstep(0.04, 0.0, abs(fbmBH3(pHit.xz * 0.022) - 0.5));
+                alb = mix(alb, vec3(0.32, 0.48, 0.72), lineae * 0.75);
+            } else if (abs(kind - 7.0) < 0.5 && pHit.y < -6.0) {
+                alb = vec3(0.05, 0.06, 0.08);
+            }
+            float roughT = (isHome > 0.5) ? mix(0.62, 0.16, smoothstep(4.0, -3.0, pHit.y)) : 0.80;
+            float specFade = exp(-hitT * 0.0018);
+            float specT = D_GGX(ndhT, roughT) * V_SmithGGX_Hammon(ndvT, ndl, roughT) * ndl * specFade;
+            surf = alb * ((isHome > 0.5 ? 0.16 : 0.12) + 1.20 * ndl) + vec3(0.95, 0.82, 0.72) * specT * (isHome > 0.5 ? 0.75 : 0.22);
+            if (isHome > 0.5) {
+                surf += vec3(0.08, 0.18, 0.28) * max(0.0, n.y) * 0.20;
+            }
+            if (abs(kind - 5.0) < 0.5 || abs(kind - 8.0) < 0.5 || abs(kind - 7.0) < 0.5) {
+                surf += vec3(0.75, 0.88, 1.0) * pow(ndhT, 48.0) * 0.42;
+            }
+
+            // Mars Jezero Aether City Glowing Illuminated Promenade Walkways & Plaza Ring!
+            if (isMars > 0.5 && length(pHit.xz) < 96.0) {
+                float rPl = length(pHit.xz);
+                float prom = smoothstep(3.6, 0.8, abs(pHit.x + 22.0)) * step(-28.0, pHit.z) * step(pHit.z, 26.0);
+                float prom2 = smoothstep(3.2, 0.8, abs(pHit.z - 22.0)) * step(-48.0, pHit.x) * step(pHit.x, 48.0);
+                float ringPl = smoothstep(2.2, 0.0, abs(rPl - 56.0));
+                float plaza = max(max(prom, prom2), ringPl);
+                if (plaza > 0.02) {
+                    vec3 tileCol = vec3(0.14, 0.16, 0.22) * (0.35 + 0.90 * ndl) + vec3(0.18, 0.95, 1.45) * smoothstep(0.4, 0.9, plaza) * 0.52;
+                    surf = mix(surf, tileCol, clamp(plaza, 0.0, 0.92));
+                }
+            }
+
+            // Glowing 3D Nuclide Optical Triad Landing Zone (PAD ALPHA at 0,0,0)
+            float rPad = length(pHit.xz);
+            if (rPad < 44.0) {
+                vec3 padBase = vec3(0.04, 0.05, 0.08) * (0.30 + 0.85 * ndl);
+                float outerRing = smoothstep(1.6, 0.0, abs(rPad - 34.0));
+                float innerRing = smoothstep(1.1, 0.0, abs(rPad - 15.0));
+                float crossX = smoothstep(0.9, 0.0, abs(pHit.x)) * step(rPad, 30.0);
+                float crossZ = smoothstep(0.9, 0.0, abs(pHit.z)) * step(rPad, 30.0);
+                float pulse = 0.76 + 0.24 * sin(u_time * 4.0);
+                vec3 triadPad = mix(vec3(0.24, 0.62, 2.20), vec3(2.15, 0.36, 1.25), smoothstep(-32.0, 32.0, pHit.x));
+                vec3 padGlow = triadPad * (outerRing + innerRing * 0.75) * pulse + vec3(0.85, 0.90, 1.0) * max(crossX, crossZ) * 0.48;
+                float aPad = atan(pHit.z, pHit.x);
+                float strobe = smoothstep(0.94, 0.995, cos(aPad * 12.0)) * smoothstep(2.2, 0.0, abs(rPad - 36.5));
+                padGlow += vec3(2.1, 0.45, 1.25) * strobe * (0.6 + 0.4 * sin(u_time * 6.0));
+                surf = mix(surf, padBase, smoothstep(42.0, 35.0, rPad)) + padGlow;
+            }
+            // Second Rendezvous Pad (PAD BRAVO at -46, +22 on TRAPPIST-1 e!)
+            if (isHome > 0.5) {
+                float rPadB = length(pHit.xz - vec2(-46.0, 22.0));
+                if (rPadB < 26.0) {
+                    vec3 pbBase = vec3(0.09, 0.11, 0.15) * (0.30 + 0.85 * ndl);
+                    float bRing = smoothstep(1.6, 0.0, abs(rPadB - 20.0));
+                    surf = mix(surf, pbBase, smoothstep(25.0, 20.5, rPadB)) + vec3(0.28, 0.88, 2.35) * bRing;
+                }
+            }
+
+            // Expanding Ground-Effect Radial Dust / Cryo-Ice Vapor Ring directly beneath F-35X STOVL plume!
+            float downWash = smoothstep(180.0, 2.0, altM) * thr;
+            if (downWash > 0.02) {
+                float rWash = length(pHit.xz - shipWorld.xz);
+                float ringR = 8.0 + (1.0 - smoothstep(0.0, 80.0, altM)) * 18.0 + mod(u_time * 18.0, 14.0);
+                float dustRing = exp(-abs(rWash - ringR) * 0.16) * (0.55 + 0.45 * fbmBH3(pHit.xz * 0.12 - u_time * 1.4));
+                float hotCore = exp(-(rWash * rWash) / 72.0);
+                surf += u_land_dust * dustRing * downWash * 0.95 + vec3(0.35, 0.88, 1.65) * hotCore * downWash * 1.45;
+            }
+
+            if (hasAtmo > 0.5) {
+                float fog = 1.0 - exp(-hitT * ((abs(kind - 7.0) < 0.5) ? 0.00085 : (isHome > 0.5 ? 0.00038 : 0.00034)));
+                vec3 fogC = (isHome > 0.5) ? vec3(0.40, 0.18, 0.26) : (u_land_sky * 0.88);
+                surf = mix(surf, fogC, clamp(fog, 0.0, 0.84));
+            }
+            col = surf;
+        }
+    }
+
+    // 3D Floating Nuclide Optical Triad Highway-In-The-Sky (HITS) Glide-Slope Approach Hoops!
+    for (int g = 1; g <= 4; g++) {
+        float gz = -float(g) * 165.0;
+        float gy = float(g) * 62.0;
+        if (abs(rd.z) > 0.04) {
+            float tG = (gz - ro.z) / rd.z;
+            if (tG > 4.0 && tG < hitT) {
+                vec3 pG = ro + rd * tG;
+                vec2 qG = abs(vec2(pG.x, pG.y - gy)) - vec2(28.0, 14.0);
+                float dBox = abs(length(max(qG, 0.0)) + min(max(qG.x, qG.y), 0.0) - 4.0);
+                float hoop = exp(-dBox * 1.15) * exp(-tG * 0.0014);
+                vec3 hoopCol = mix(vec3(0.24, 0.62, 2.05), vec3(2.05, 0.34, 1.20), clamp(pG.x / 56.0 + 0.5, 0.0, 1.0));
+                col += hoopCol * hoop * 0.68;
+            }
+        }
+    }
+
+    return renderF35XAirframe(p, col, sunDir, mix(u_land_sky, u_land_dust, 0.45), u_time);
+}
+
+// ============================================================================
+// Mode 12: Futuristic Alien-Tech Orbital Space Station ("Aetherion Ring")
+// Strictly Lipschitz <= 1.0 Architectural SDF -> 0% pixel speckle + crisp GGX!
+// ============================================================================
+// Materials: 30=obsidian_titanium_hull, 31=crystal_biopark_ring_window,
+//            32=sapphire_hardlight_bridge, 33=nuclide_pink_halo, 34=quantum_diamond_core, 35=traffic_shuttle
+vec2 mapSpaceStation(vec3 q, float ringAng, float simTime) {
+    float rWorld = length(q);
+    if (rWorld > 98.0) return vec2(rWorld - 95.5, -1.0);
+    vec2 best = vec2(1e5, -1.0);
+
+    // 1. OUTER COUNTER-ROTATING HABITAT TORUS (R=52, r=5.0) - Strictly Lipschitz-Safe!
+    vec3 qOut = q;
+    qOut.xz = rot2(ringAng) * qOut.xz;
+    float dOuter = sdTorus(qOut, vec2(52.0, 5.0));
+    // Smooth Obsidian dorsal & ventral structural collar rings (exact analytic torus, Lipschitz = 1.0!)
+    float dColTop = sdTorus(qOut - vec3(0.0,  4.4, 0.0), vec2(52.0, 1.35));
+    float dColBot = sdTorus(qOut - vec3(0.0, -4.4, 0.0), vec2(52.0, 1.35));
+    float dHab = min(dOuter, min(dColTop, dColBot));
+    if (dHab < best.x) {
+        float rOutXZ = length(qOut.xz);
+        float winBand = step(abs(qOut.y), 2.35) * step(rOutXZ, 51.8);
+        best = vec2(dHab, (winBand > 0.5) ? 31.0 : 30.0);
+    }
+
+    // Glowing Floating Nuclide Optical Containment Halo Rings above & below habitat ring (clean 1.05m width!)
+    float dHaloTop = sdTorus(q - vec3(0.0,  8.0, 0.0), vec2(52.0, 1.02));
+    float dHaloBot = sdTorus(q - vec3(0.0, -8.0, 0.0), vec2(52.0, 1.02));
+    if (dHaloTop < best.x) best = vec2(dHaloTop, 32.0);
+    if (dHaloBot < best.x) best = vec2(dHaloBot, 33.0);
+
+    // 2. COUNTER-ROTATING TILTED CRYSTAL CONSERVATORY RING (R=29.5, tilted 15 deg!)
+    vec3 qMid = q;
+    qMid.xy = rot2(0.26) * qMid.xy;
+    qMid.xz = rot2(-ringAng * 1.45) * qMid.xz;
+    float dMid = sdTorus(qMid, vec2(29.5, 3.05));
+    if (dMid < best.x) {
+        float midWin = step(abs(qMid.y), 1.45);
+        best = vec2(dMid, (midWin > 0.5) ? 31.0 : 30.0);
+    }
+
+    // 3. SIX RADIAL STRUCTURAL & HARD-LIGHT BRIDGES (Exact Lipschitz-Safe Bounding Distance!)
+    float rSpoke = length(qOut.xz);
+    float bSpoke = max(abs(qOut.y) - 2.2, max(7.5 - rSpoke, rSpoke - 50.0));
+    if (bSpoke < best.x) {
+        if (bSpoke < 1.2) {
+            float aSpoke = mod(atan(qOut.z, qOut.x) + PI / 6.0, PI / 3.0) - PI / 6.0;
+            vec3 qSp = vec3(rSpoke, qOut.y, rSpoke * sin(aSpoke));
+            float dBridge = length(vec2(qSp.y, qSp.z)) - 1.08;
+            if (dBridge < best.x) best = vec2(dBridge, (abs(qSp.y) < 0.52) ? 32.0 : 30.0);
+        } else {
+            best.x = min(best.x, bSpoke + 0.15);
+        }
+    }
+
+    // 4. CENTRAL SCULPTED OBSIDIAN-TITANIUM QUANTUM SPIRE + LEVITATING DIAMOND CORE!
+    float bSpire = length(q - vec3(0.0, 0.0, 0.0)) - 46.0;
+    if (bSpire < best.x) {
+        if (bSpire < 2.0) {
+            // Smooth tapered obsidian monolith tower (0.72 Lipschitz scaling guarantees zero noise!)
+            float yN = clamp(abs(q.y) / 36.0, 0.0, 1.0);
+            float radSp = mix(10.2, 2.2, pow(yN, 0.72));
+            float dSpire = sdRoundBox(q, vec3(radSp, 34.0, radSp), 1.8) * 0.72;
+            // Carve recessed Hangar Bay-01 facing +Z toward incoming F-35X
+            float dBayCut = sdRoundBox(q - vec3(0.0, 0.0, 9.2), vec3(5.8, 3.8, 5.2), 0.7);
+            dSpire = max(dSpire, -dBayCut);
+            if (dSpire < best.x) best = vec2(dSpire, 30.0);
+
+            // Glowing Nuclide Pink Hangar Bay Docking Portal Frame
+            float dBayRim = sdTorus(vec3(q.x, q.z - 10.6, q.y), vec2(5.4, 0.85));
+            if (dBayRim < best.x) best = vec2(dBayRim, 33.0);
+
+            // Levitating Rotating Quantum Diamond Core crowning top & bottom spires!
+            vec3 qCryT = q - vec3(0.0,  39.5 + sin(simTime * 2.0) * 1.1, 0.0);
+            vec3 qCryB = q - vec3(0.0, -39.5 - sin(simTime * 2.0) * 1.1, 0.0);
+            qCryT.xz = rot2(simTime * 0.9) * qCryT.xz;
+            qCryB.xz = rot2(-simTime * 0.9) * qCryB.xz;
+            float dCry = min(sdOctahedron(qCryT, 5.8), sdOctahedron(qCryB, 4.4));
+            if (dCry < best.x) best = vec2(dCry, 34.0);
+        } else {
+            best.x = min(best.x, bSpire + 0.25);
+        }
+    }
+
+    // 5. FOUR SLEEK ORBITAL TRAFFIC SHUTTLES cruising luminous lanes around Aetherion Ring!
+    for (int s = 0; s < 4; s++) {
+        float angS = simTime * (0.28 + 0.06 * float(s)) * ((s % 2 == 0) ? 1.0 : -1.0) + float(s) * 1.57;
+        float radS = 62.0 + float(s % 2) * 8.5;
+        vec3 sPos = vec3(cos(angS) * radS, (float(s) - 1.5) * 6.5, sin(angS) * radS);
+        vec3 qSh = q - sPos;
+        float bSh = length(qSh) - 4.2;
+        if (bSh < best.x) {
+            if (bSh < 0.8) {
+                float dSh = length(qSh / vec3(3.0, 1.0, 1.7)) * 1.0 - 1.0;
+                if (dSh < best.x) best = vec2(dSh, 35.0);
+            } else {
+                best.x = min(best.x, bSh + 0.15);
+            }
+        }
+    }
+
+    return best;
+}
+
+vec3 renderSpaceStation(vec2 uv) {
+    vec2 p = (uv - 0.5) * vec2(u_res.x / max(u_res.y, 1.0), 1.0) * 2.0;
+
+    float hostKind = u_stn_params.x;
+    float distM = clamp(u_stn_params.y, 50.0, 260.0);
+    float ringAng = u_stn_params.z;
+    float az = u_stn_view.x;
+    float el = clamp(u_stn_view.y, -0.65, 0.85);
+
+    // Majestic approaching camera framing the entire triple-ring alien-tech megastructure + crisp planetary limb below!
+    vec3 ro = vec3(distM * cos(el) * sin(az), distM * sin(el) + 14.0, distM * cos(el) * cos(az));
+    vec3 lookAt = vec3(0.0, -2.0, 0.0);
+    vec3 fwd = normalize(lookAt - ro);
+    vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+    vec3 up = cross(right, fwd);
+    vec3 rd = normalize(fwd * 1.48 + right * p.x + up * p.y);
+    vec3 sunDir = normalize(vec3(0.64, 0.44, 0.62));
+
+    // 1. Deep 4K Real Yale BSC5 Starfield + Subtle Solar Corona
+    vec3 col = renderStars(rd);
+    float sunDot = max(dot(rd, sunDir), 0.0);
+    col += vec3(1.15, 0.92, 0.68) * (pow(sunDot, 24.0) * 0.14 + pow(sunDot, 260.0) * 1.15 + smoothstep(0.9992, 0.99985, sunDot) * 5.0);
+
+    // 2. Crisp IMAX-Grade Curved Sunlit Host Planet Below (Earth LEO / Mars Gateway / TRAPPIST-1 e!)
+    vec3 planetC = vec3(0.0, -760.0, -160.0);
+    float planetR = 705.0;
+    vec3 ocP = ro - planetC;
+    float bP = dot(ocP, rd);
+    float cP = dot(ocP, ocP) - planetR * planetR;
+    float discP = bP * bP - cP;
+    float planetHitT = 1e6;
+    if (discP > 0.0) {
+        float tP = -bP - sqrt(discP);
+        if (tP > 0.0) {
+            planetHitT = tP;
+            vec3 pHit = ro + rd * tP;
+            vec3 nP = normalize(pHit - planetC);
+            // Tilt planet axis 42 deg so lush equatorial continents & deep sapphire oceans appear instead of polar cap!
+            vec3 nRot = vec3(nP.x, nP.y * 0.72 - nP.z * 0.69, nP.y * 0.69 + nP.z * 0.72);
+            float ndlP = dot(nP, sunDir);
+            float ndvP = max(dot(nP, -rd), 0.01);
+            float fresP = pow(1.0 - ndvP, 3.8);
+            vec2 pUv = vec2(atan(nRot.x, nRot.z) / (2.0 * PI) + 0.52 + u_time * 0.0015, 0.5 - asin(clamp(nRot.y, -1.0, 1.0)) / PI);
+            if (hostKind < 0.5) {
+                vec4 ear = textureLod(u_earth_tex, pUv, 0.0);
+                float isLand = smoothstep(0.492, 0.512, ear.r);
+                vec3 ocean = mix(vec3(0.006, 0.036, 0.145), vec3(0.018, 0.21, 0.39), smoothstep(0.47, 0.50, ear.r));
+                vec3 land = mix(vec3(0.05, 0.21, 0.10), vec3(0.56, 0.44, 0.28), ear.b);
+                vec3 alb = mix(ocean, land, isLand);
+                float clA = textureLod(u_cloud_tex, pUv * vec2(3.2, 2.0) + vec2(u_time * 0.0018, 0.0), 0.0).g;
+                float clB = fbmBH3(pUv * vec2(26.0, 14.0) + vec2(u_time * 0.004, 1.3));
+                float cMask = smoothstep(0.50, 0.78, clA * 0.68 + clB * 0.32);
+                vec3 hP = normalize(sunDir - rd);
+                float oceanSpec = pow(max(dot(nP, hP), 0.0), 72.0) * (1.0 - isLand) * (1.0 - cMask) * 0.85;
+                vec3 surf = alb * (max(ndlP, 0.0) * 1.42 + 0.022) + vec3(1.0, 0.92, 0.80) * oceanSpec;
+                surf = mix(surf, vec3(1.14, 1.18, 1.24) * (max(ndlP, 0.0) + 0.03), cMask * 0.76);
+                surf += vec3(1.9, 1.2, 0.45) * ear.a * smoothstep(0.08, -0.18, ndlP) * 1.65;
+                surf += vec3(0.16, 0.64, 1.38) * fresP * (0.35 + 1.45 * max(ndlP + 0.25, 0.0));
+                col = surf;
+            } else if (hostKind < 1.5) {
+                vec4 mr = textureLod(u_mars_tex, pUv, 0.0);
+                vec3 alb = mix(vec3(0.24, 0.10, 0.07), vec3(0.84, 0.44, 0.22), mr.b);
+                alb = mix(alb, vec3(0.95, 0.96, 1.0), smoothstep(0.18, 0.65, mr.a));
+                col = alb * (max(ndlP, 0.0) * 1.45 + 0.02) + vec3(0.88, 0.48, 0.26) * fresP * 1.15;
+            } else {
+                float cont = fbmBH3(pUv * vec2(12.0, 6.0));
+                vec3 alb = mix(vec3(0.03, 0.16, 0.34), vec3(0.14, 0.16, 0.22), smoothstep(0.48, 0.62, cont));
+                col = alb * (max(ndlP, 0.0) * 1.25 + 0.05) + vec3(1.05, 0.42, 0.24) * fresP * 1.25 + vec3(0.16, 0.92, 0.72) * pow(fresP, 2.0) * 0.65;
+            }
+        }
+    } else {
+        float dClose = length(ocP - rd * bP);
+        if (bP < 0.0 && dClose < planetR * 1.065) {
+            float hAtmo = clamp((dClose - planetR) / (planetR * 0.065), 0.0, 1.0);
+            vec3 limbC = (hostKind < 0.5) ? vec3(0.18, 0.66, 1.42) : ((hostKind < 1.5) ? vec3(0.92, 0.50, 0.28) : vec3(0.96, 0.42, 0.34));
+            col += limbC * exp(-hAtmo * 5.2) * 1.28;
+        }
+    }
+
+    // 3. ZERO-SPECKLE HIGH-PRECISION RAYMARCH OF ALIEN-TECH ORBITAL STATION ("AETHERION RING")!
+    float bS = dot(ro, rd);
+    float cS = dot(ro, ro) - 98.0 * 98.0;
+    float discS = bS * bS - cS;
+    float stnHitT = planetHitT;
+    float stnMat = -1.0;
+
+    if (discS > 0.0) {
+        float sdS = sqrt(discS);
+        float tS = max(1.0, -bS - sdS);
+        float tMaxS = min(planetHitT, -bS + sdS);
+        int stnSteps = max(72, min(96, u_terrain_steps + 28));
+        for (int i = 0; i < stnSteps; i++) {
+            vec3 q = ro + rd * tS;
+            vec2 res = mapSpaceStation(q, ringAng, u_time);
+            if (res.x < 0.055) {
+                stnHitT = max(1.0, tS + res.x * 0.5);
+                stnMat = res.y;
+                break;
+            }
+            tS += max(0.06, res.x * 0.64);
+            if (tS > tMaxS) break;
+        }
+    }
+
+    if (stnMat >= 0.0) {
+        vec3 pH = ro + rd * stnHitT;
+        // IQ Zero-Unroll Tetrahedron Normal (1 NIR copy + rock-solid zero speckle!)
+        vec3 nS = vec3(0.0);
+        int nIterS = (u_terrain_steps > 0) ? 4 : 0;
+        for (int ni = 0; ni < nIterS; ni++) {
+            vec3 e = 0.5773 * (2.0 * vec3(float(((ni + 3) >> 1) & 1), float((ni >> 1) & 1), float(ni & 1)) - 1.0);
+            nS += e * mapSpaceStation(pH + 0.14 * e, ringAng, u_time).x;
+        }
+        nS = normalize(nS + vec3(1e-5));
+        float ndlS = max(dot(nS, sunDir), 0.0);
+        float ndvS = max(dot(nS, -rd), 0.02);
+        vec3 hS = normalize(sunDir - rd);
+        float ndhS = max(dot(nS, hS), 0.0);
+        float fresS = 0.04 + 0.96 * pow(1.0 - ndvS, 3.8);
+        float aoS = clamp(0.45 + 0.55 * clamp(mapSpaceStation(pH + nS * 1.8, ringAng, u_time).x / 1.8, 0.0, 1.0), 0.30, 1.0);
+        vec3 planetBounce = (hostKind < 0.5) ? vec3(0.14, 0.44, 0.90) : vec3(0.75, 0.36, 0.22);
+
+        if (stnMat < 30.5) {
+            // OBSIDIAN OPTICAL STUDIO BRUSHED TITANIUM & CERAMIC-PEARL ARCHITECTURAL HULL (ZERO pixel speckle!)
+            float distFade = smoothstep(260.0, 90.0, stnHitT);
+            float angH = atan(pH.z, pH.x);
+            float ribMask = smoothstep(0.66, 0.92, cos(angH * 12.0)) * distFade;
+            float deckSeam = smoothstep(0.86, 0.98, abs(sin(pH.y * 0.55))) * distFade;
+            float winSlit = smoothstep(0.90, 0.99, sin(pH.y * 0.55 + 0.6)) * smoothstep(0.25, 0.72, cos(angH * 12.0)) * distFade;
+            vec3 hull = mix(vec3(0.042, 0.052, 0.076), vec3(0.48, 0.54, 0.64), 0.24 + 0.36 * ribMask);
+            hull *= (1.0 - 0.32 * deckSeam);
+            float specS = D_GGX(ndhS, 0.22) * V_SmithGGX_Hammon(ndvS, ndlS, 0.22) * ndlS;
+            vec3 sCol = hull * (0.20 + 1.18 * ndlS) * aoS
+                      + vec3(1.0, 0.96, 0.92) * specS * 0.92
+                      + mix(vec3(0.22, 0.52, 0.98), vec3(0.92, 0.34, 0.64), 0.5 + 0.5 * nS.y) * fresS * 0.52
+                      + planetBounce * max(0.0, -nS.y) * 0.46;
+            sCol += vec3(1.42, 1.06, 0.62) * winSlit * 0.62;
+            col = sCol;
+        } else if (stnMat < 31.5) {
+            // PANORAMIC SMOKED-GLASS CRYSTAL BIOSPHERE RING (Clean Sunlit Emerald Canopy + Brushed Mullions!)
+            float angP = atan(pH.z, pH.x);
+            float park = fbmBH3(vec2(cos(angP) * 3.0, sin(angP) * 3.0 + pH.y * 0.18));
+            vec3 emerald = mix(vec3(0.04, 0.34, 0.20), vec3(0.22, 0.98, 0.52), smoothstep(0.30, 0.76, park));
+            float mullion = smoothstep(0.90, 0.985, abs(cos(angP * 12.0)));
+            float specG = D_GGX(ndhS, 0.08) * V_SmithGGX_Hammon(ndvS, ndlS, 0.08) * ndlS;
+            vec3 glassC = emerald * (0.65 + 0.55 * ndlS) + vec3(0.24, 0.78, 1.38) * fresS * 0.95 + vec3(1.1, 1.05, 1.0) * specG * 0.72;
+            col = mix(glassC, vec3(0.76, 0.82, 0.90) * (0.35 + 0.85 * ndlS), mullion * 0.68) * aoS;
+        } else if (stnMat < 32.5) {
+            // Nuclide Optical Blue Hard-Light Bridges & Upper Containment Halo!
+            float pulse = 0.82 + 0.18 * sin(length(pH.xz) * 0.35 - u_time * 3.8);
+            col = vec3(0.22, 0.78, 2.35) * pulse + vec3(0.78, 0.92, 1.0) * fresS * 0.75;
+        } else if (stnMat < 33.5) {
+            // Nuclide Optical Pink Hangar Docking Surround & Lower Containment Halo!
+            col = vec3(2.35, 0.34, 1.28) * (0.84 + 0.16 * sin(u_time * 4.2)) + vec3(1.0, 0.75, 0.90) * fresS * 0.65;
+        } else if (stnMat < 34.5) {
+            // Levitating Pulsing Quantum Diamond Core (Blue / Silver-White / Pink Prism!)
+            vec3 prism = mix(vec3(0.32, 0.96, 2.55), vec3(2.45, 0.42, 1.45), 0.5 + 0.5 * sin(u_time * 1.4 + pH.y * 0.18));
+            col = prism * 1.22 + vec3(1.85, 1.95, 2.25) * fresS;
+        } else {
+            // Autonomous Orbital Traffic Shuttle
+            col = vec3(0.55, 1.45, 2.45) + vec3(1.45, 0.58, 1.25) * fresS;
+        }
+    }
+
+    // 4. SLEEK TRANSLUCENT HEXAGONAL OPTICAL APPROACH CORRIDOR leading cleanly into Bay-01!
+    for (int g = 1; g <= 4; g++) {
+        float gz = 18.0 + float(g) * 18.0;
+        if (abs(rd.z) > 0.04) {
+            float tG = (gz - ro.z) / rd.z;
+            if (tG > 2.0 && tG < stnHitT) {
+                vec3 pG = ro + rd * tG;
+                float rHex = length(pG.xy);
+                float aHex = atan(pG.y, pG.x);
+                float hexR = (8.8 + float(g) * 1.8) / max(0.75, cos(mod(aHex + PI / 6.0, PI / 3.0) - PI / 6.0));
+                float dHex = abs(rHex - hexR);
+                float pulseG = 0.72 + 0.28 * sin(u_time * 3.8 - float(g) * 1.1);
+                vec3 gateCol = mix(vec3(0.24, 0.62, 1.85), vec3(1.85, 0.36, 1.08), float(g - 1) / 3.0);
+                col += gateCol * exp(-dHex * 1.95) * pulseG * 0.46;
+            }
+        }
+    }
+
+    // 5. Render F-35X Void Lightning + Live Co-Pilot Wingman flying smooth approach into Aetherion Ring!
+    vec3 envC = (hostKind < 0.5) ? vec3(0.32, 0.78, 1.15) : vec3(0.92, 0.56, 0.42);
+    return renderF35XAirframe(p, col, sunDir, envC, u_time);
+}
+
+// ============================================================================
+// Mode 11: Real 8-Scale Multi-Scale 4D Universe Explorer (Space + Time!)
+// ============================================================================
+vec3 applyRelativisticAberration(vec3 rd, vec3 fwd, float beta, out float dopplerFac) {
+    float b = clamp(beta, 0.0, 0.96);
+    float cosTh = dot(rd, fwd);
+    // Exact Special-Relativistic Aberration: cos(th') = (cos(th) + beta) / (1 + beta*cos(th))
+    float cosP = (cosTh + b) / max(0.05, 1.0 + b * cosTh);
+    vec3 perp = rd - fwd * cosTh;
+    float perpLen = length(perp);
+    float sinP = sqrt(max(0.0, 1.0 - cosP * cosP));
+    vec3 rdAb = normalize(fwd * cosP + (perp / max(1e-5, perpLen)) * sinP);
+    float gam = 1.0 / sqrt(max(0.02, 1.0 - b * b));
+    dopplerFac = clamp(1.0 / max(0.12, gam * (1.0 - b * cosTh)), 0.25, 3.2);
+    return rdAb;
+}
+
+vec3 renderUniverseExplore(vec2 uv) {
+    vec2 p = (uv - 0.5) * vec2(u_res.x / max(u_res.y, 1.0), 1.0) * 2.0;
+
+    float vKind = u_uni_params.x;
+    float beta = clamp(u_uni_params.y, 0.0, 0.96);
+    float ageGyr = u_uni_params.z;
+    float flyZ = u_uni_params.w;
+    float cy = cos(u_uni_cam.x), sy = sin(u_uni_cam.x);
+    float cp = cos(u_uni_cam.y), sp = sin(u_uni_cam.y);
+
+    vec3 fwd = normalize(vec3(sy * cp, sp, -cy * cp));
+    vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+    vec3 up = cross(right, fwd);
+    vec3 rdRaw = normalize(fwd * 1.48 + right * p.x + up * p.y);
+
+    // Special-Relativistic Starfield Aberration & Doppler Chromatic Shift!
+    float dopFac = 1.0;
+    vec3 rd = applyRelativisticAberration(rdRaw, fwd, beta * 0.72, dopFac);
+    vec3 col = renderStars(rd);
+    // Apply physical relativistic Doppler tint (blue-violet shift ahead, warm amber-red astern)
+    vec3 dopTint = mix(vec3(1.25, 0.62, 0.36), vec3(0.68, 0.88, 1.45), smoothstep(0.65, 1.55, dopFac));
+    col *= mix(vec3(1.0), dopTint * clamp(dopFac, 0.45, 2.2), smoothstep(0.08, 0.65, beta));
+
+    // A. ESA PLANCK 2018 CMB PRIMORDIAL SHELL (visual_kind==7 OR time-traveling to Big Bang + 379 kyr!)
+    float cmbMode = max(step(6.5, vKind), smoothstep(0.35, 0.02, ageGyr));
+    if (cmbMode > 0.02) {
+        vec2 sph = vec2(atan(rd.z, rd.x) * 2.2, asin(clamp(rd.y, -1.0, 1.0)) * 2.6);
+        float c1 = fbmBH(sph * 1.8 + vec2(0.0, 1.2));
+        float c2 = fbmBH(sph * 5.2 - vec2(2.4, 0.7));
+        float tAniso = clamp((c1 * 0.62 + c2 * 0.38 - 0.5) * 2.6 + 0.5, 0.0, 1.0);
+        // Classic ESA Planck SMICA micro-Kelvin acoustic color ramp (deep blue -> cyan -> gold -> red-orange)
+        vec3 cmbCol = mix(vec3(0.04, 0.14, 0.48), vec3(0.18, 0.72, 0.88), smoothstep(0.0, 0.42, tAniso));
+        cmbCol = mix(cmbCol, vec3(0.98, 0.84, 0.32), smoothstep(0.42, 0.72, tAniso));
+        cmbCol = mix(cmbCol, vec3(0.92, 0.28, 0.08), smoothstep(0.72, 1.0, tAniso));
+        col = mix(col, cmbCol * 0.88 + vec3(0.04, 0.12, 0.22), cmbMode * 0.88);
+    }
+
+    // B. JWST + HUBBLE DEEP-FIELD 3D SPIRAL GALAXY & +4.5 GYR MERGER (visual_kind 3, 4, 5)
+    if (vKind >= 2.5 && vKind <= 5.5 && cmbMode < 0.75) {
+        vec3 gCenter = fwd * 6.5;
+        vec3 gNorm = normalize(up * 0.72 + fwd * 0.65 + right * 0.22);
+        vec3 gU = normalize(cross(gNorm, right));
+        vec3 gV = cross(gNorm, gU);
+        float denomG = dot(rdRaw, gNorm);
+        if (abs(denomG) > 0.04) {
+            float tG = dot(gCenter, gNorm) / denomG;
+            if (tG > 0.5 && tG < 28.0) {
+                vec3 pG = rdRaw * tG - gCenter;
+                vec2 qG = vec2(dot(pG, gU), dot(pG, gV));
+                float rG = length(qG);
+                float aG = atan(qG.y, qG.x) - u_time * 0.045;
+                // 100% SEAM-FREE logarithmic spiral domain warp + dark sculpted molecular dust lanes!
+                float twist = 2.65 * log(max(0.16, rG)) + u_time * 0.04;
+                float ct = cos(twist), st = sin(twist);
+                vec2 qTw = mat2(ct, -st, st, ct) * qG;
+                float armMain = 0.5 + 0.5 * cos(2.0 * aG - 4.8 * log(max(0.14, rG)));
+                float armSub  = 0.5 + 0.5 * cos(4.0 * aG - 9.2 * log(max(0.14, rG)) + 1.1);
+                float fArm = fbmBH(qTw * 1.65 + vec2(1.4, 2.7));
+                float fFine = fbmBH(qTw * 3.85 - vec2(2.3, 0.9));
+                // Dark dust lane riding just inside each bright spiral arm edge
+                float dustArc = 0.5 + 0.5 * cos(2.0 * aG - 4.8 * log(max(0.14, rG)) - 0.68);
+                float dustLane = smoothstep(0.36, 0.78, dustArc * fbmBH(qTw * 2.8 + vec2(3.1, 1.7))) * smoothstep(0.22, 0.75, rG) * exp(-rG * 0.52);
+                // Warm golden-white bulge + sparkling sapphire OB star ribbons + ruby-pink H-II nebular knots!
+                float bulge = exp(-rG * rG * 2.4) + 0.35 * exp(-rG * 1.15);
+                float armEnv = exp(-rG * 0.56) * smoothstep(0.10, 0.55, rG);
+                float obStars = pow(armMain, 2.8) * smoothstep(0.45, 0.86, fFine) * armEnv;
+                float h2Knots = pow(armMain * fArm, 3.4) * smoothstep(0.58, 0.86, fFine) * exp(-rG * 0.60);
+                float disk = exp(-rG * 0.60) * (0.18 + 0.92 * pow(armMain, 2.2) * (0.48 + 0.82 * fArm) + 0.28 * pow(armSub, 2.4) * fFine);
+
+                vec3 gCol = vec3(1.58, 1.24, 0.82) * bulge * 1.65
+                          + mix(u_uni_col, vec3(0.42, 0.72, 1.38), 0.62) * disk * 1.25
+                          + vec3(0.52, 0.84, 1.65) * obStars * 1.85
+                          + vec3(1.65, 0.34, 0.78) * h2Knots * 2.45;
+                // Carve rich dark sepia-indigo dust absorption lanes right through the luminous disk!
+                gCol *= (1.0 - 0.72 * dustLane);
+                col += gCol * (1.0 - cmbMode);
+            }
+        }
+        // If 4D Cosmic Epoch >= 16.5 Gyr (+4.5 Gyr future): SECOND GALAXY MERGING WITH MILKY WAY!
+        float mergeFac = smoothstep(15.2, 18.0, ageGyr);
+        if (mergeFac > 0.05) {
+            vec3 g2Center = fwd * 7.2 + right * (2.2 - 1.3 * mergeFac) + up * 0.9;
+            vec3 g2Norm = normalize(up * 0.45 - right * 0.72 + fwd * 0.52);
+            vec3 g2U = normalize(cross(g2Norm, up));
+            vec3 g2V = cross(g2Norm, g2U);
+            float d2 = dot(rdRaw, g2Norm);
+            if (abs(d2) > 0.04) {
+                float t2 = dot(g2Center, g2Norm) / d2;
+                if (t2 > 0.5 && t2 < 28.0) {
+                    vec3 p2 = rdRaw * t2 - g2Center;
+                    vec2 q2 = vec2(dot(p2, g2U), dot(p2, g2V));
+                    float r2 = length(q2);
+                    float a2 = atan(q2.y, q2.x) + u_time * 0.09;
+                    float arm2 = 0.5 + 0.5 * cos(2.0 * a2 - 3.8 * log(max(0.15, r2)));
+                    vec3 mCol = vec3(1.42, 0.96, 0.56) * exp(-r2 * r2 * 2.1) * 1.55
+                              + vec3(0.42, 0.85, 1.48) * exp(-r2 * 0.72) * pow(arm2, 2.2) * 1.35;
+                    col += mCol * mergeFac;
+                }
+            }
+        }
+    }
+
+    // C. JWST NIRCam HIGH-CONTRAST VOLUMETRIC H-ALPHA / O-III NEBULAE & PULSAR (visual_kind == 2)
+    if (abs(vKind - 2.0) < 0.5 && cmbMode < 0.75) {
+        vec3 neb = vec3(0.0);
+        float dustOcc = 1.0;
+        float rScr = length(p * vec2(0.82, 1.05));
+        // Sculpted dramatic cosmic cloud silhouette preserving deep velvet space around outer borders!
+        float macroEnv = exp(-rScr * rScr * 1.45);
+        for (int i = 0; i < 6; i++) {
+            float fi = float(i);
+            float depth = 1.8 + fi * 1.05;
+            vec3 qN = rdRaw * depth + vec3(0.0, 0.0, flyZ * 0.12);
+            float d1 = fbmBH(qN.xy * 1.05 + vec2(qN.z * 0.28, fi * 1.45));
+            float d2 = fbmBH(qN.xz * 1.45 - vec2(fi * 0.82, qN.y * 0.65));
+            float rawC = d1 * 0.56 + d2 * 0.44;
+            float env = macroEnv * exp(-rScr * (0.28 + 0.12 * fi));
+            // Ionized sapphire-cyan O-III heart -> Nuclide pink-crimson H-alpha outer shock -> golden ionization rim!
+            float ridge = exp(-abs(rawC - 0.60) * 22.0) * env;
+            float cloud = smoothstep(0.48, 0.86, rawC) * env;
+            float darkPillar = smoothstep(0.60, 0.84, d1 * d2 * 1.95) * env * step(1.5, fi);
+            float coreMix = smoothstep(0.85, 0.15, rScr);
+            vec3 innerO3 = vec3(0.14, 0.56, 1.45);
+            vec3 outerHa = mix(vec3(1.18, 0.22, 0.58), vec3(0.42, 0.12, 0.62), smoothstep(0.35, 0.82, d1));
+            vec3 nCol = mix(outerHa, innerO3, clamp(coreMix * 0.85 + d2 * 0.35, 0.0, 1.0));
+            vec3 rimCol = vec3(1.48, 0.76, 0.36) * ridge * 0.55;
+            neb += dustOcc * (nCol * cloud * 0.42 + rimCol);
+            dustOcc *= (1.0 - darkPillar * 0.58);
+        }
+        // Central Trapezium OB Star Cluster with delicate crisp 6-point JWST diffraction spikes!
+        float rC = length(p);
+        float aC = atan(p.y, p.x);
+        float spikes = pow(abs(cos(aC * 3.0)), 64.0) * exp(-rC * 7.5) * 1.45;
+        float coreG = exp(-dot(p, p) * 42.0) * 2.25 + exp(-dot(p, p) * 6.5) * 0.28;
+        float beam = exp(-abs(p.y - p.x * tan(u_time * 3.5)) * 32.0) * exp(-rC * 3.4) * 0.35;
+        col = col * (0.28 + 0.72 * dustOcc) + (neb + vec3(0.82, 0.92, 1.32) * (coreG + spikes + beam)) * (1.0 - cmbMode);
+    }
+
+    // D. ALIEN HABITABLE-ZONE EXOPLANET & RED-DWARF HOST STAR (visual_kind == 1)
+    if (abs(vKind - 1.0) < 0.5 && cmbMode < 0.75) {
+        vec3 exoC = fwd * 4.8 + right * 0.35 - up * 0.15;
+        float exoR = 1.45;
+        float bE = dot(-exoC, rdRaw);
+        float cE = dot(exoC, exoC) - exoR * exoR;
+        float discE = bE * bE - cE;
+        vec3 starD = normalize(-right * 0.72 + up * 0.38 - fwd * 0.58);
+        if (discE > 0.0) {
+            float tE = -bE - sqrt(discE);
+            vec3 pE = rdRaw * tE - exoC;
+            vec3 nE = normalize(pE);
+            float ndl = max(dot(nE, starD), 0.0);
+            float fres = pow(1.0 - max(dot(nE, -rdRaw), 0.0), 3.6);
+            float cont = fbmBH(vec2(atan(nE.z, nE.x) * 2.2 + u_time * 0.04, asin(clamp(nE.y, -1.0, 1.0)) * 2.2));
+            vec3 surfE = mix(vec3(0.04, 0.14, 0.32), u_uni_col * 0.85, smoothstep(0.46, 0.56, cont));
+            vec3 atmoE = mix(u_uni_col, vec3(0.42, 0.78, 1.0), 0.5) * fres * (0.25 + 0.95 * ndl);
+            col = surfE * (0.04 + 1.25 * ndl) + atmoE;
+        } else {
+            // Host red-dwarf / K-dwarf star glow
+            float sdG = pow(max(dot(rdRaw, starD), 0.0), 48.0) * 1.4 + smoothstep(0.996, 0.9994, dot(rdRaw, starD)) * 6.0;
+            col += vec3(1.0, 0.45, 0.22) * sdG;
+        }
+    }
+
+    // E. 3D DARK-MATTER COSMIC WEB FILAMENTS & SUPERCLUSTERS (visual_kind == 6)
+    if (abs(vKind - 6.0) < 0.5 && cmbMode < 0.75) {
+        vec3 web = vec3(0.0);
+        for (int i = 0; i < 6; i++) {
+            float zL = 1.8 + float(i) * 1.35;
+            vec3 qW = rdRaw * zL + vec3(0.0, 0.0, flyZ * 0.18);
+            float f1 = fbmBH(qW.xy * 1.4 + vec2(qW.z * 0.4, 1.7));
+            float f2 = fbmBH(qW.yz * 1.6 - vec2(qW.x * 0.3, 0.8));
+            // Sharp filamentary ridges where noise crosses 0.5 (Voronoi-like cosmic web!)
+            float fil = exp(-abs(f1 - 0.5) * 26.0) + exp(-abs(f2 - 0.5) * 26.0) * 0.65;
+            float node = exp(-(abs(f1 - 0.5) + abs(f2 - 0.5)) * 28.0) * 2.2;
+            web += mix(vec3(0.32, 0.52, 1.15), u_uni_col * 1.4, clamp(node, 0.0, 1.0)) * (fil * 0.18 + node * 0.32);
+        }
+        col += web * (1.0 - cmbMode);
+    }
+
+    // Subtle 4D Spacetime Metric Curvature Warp Grid when time-traveling across cosmic epochs!
+    float twFx = clamp(u_st_rel.z, 0.0, 1.0);
+    if (twFx > 0.04) {
+        float gTheta = smoothstep(0.95, 0.995, abs(sin(atan(p.y, p.x) * 12.0)));
+        float gRad = smoothstep(0.94, 0.995, abs(sin(length(p) * 16.0 - u_time * 8.0)));
+        col += vec3(0.18, 0.95, 0.72) * (gTheta + gRad) * twFx * 0.38;
+    }
+
+    return renderF35XAirframe(p, col, normalize(vec3(0.4, 0.6, 0.5)), mix(u_uni_col, vec3(0.38, 0.78, 1.0), 0.5), u_time);
+}
+
 void main() {
     vec3 col;
     if (u_cam_mode == 1) {
@@ -3825,10 +5745,1327 @@ void main() {
         col = renderMarsEdl(v_uv);
     } else if (u_cam_mode == 8) {
         col = renderSolarSystem(v_uv);
+        vec2 pScr = (v_uv - 0.5) * vec2(u_res.x / max(u_res.y, 1.0), 1.0) * 2.0;
+        col = renderF35XAirframe(pScr, col, normalize(u_sol_sun), vec3(0.42, 0.74, 1.0), u_time);
+    } else if (u_cam_mode == 9) {
+        col = renderBlackHole(v_uv);
+    } else if (u_cam_mode == 10) {
+        col = renderPlanetaryLanding(v_uv);
+    } else if (u_cam_mode == 11) {
+        col = renderUniverseExplore(v_uv);
+    } else if (u_cam_mode == 12) {
+        col = renderSpaceStation(v_uv);
     } else {
         col = renderFlightDeck(v_uv);
+        if (u_f35_view.x > 0.5) {
+            vec2 pScr = (v_uv - 0.5) * vec2(u_res.x / max(u_res.y, 1.0), 1.0) * 2.0;
+            col = renderF35XAirframe(pScr, col, normalize(vec3(0.4, 0.5, 0.7)), vec3(0.45, 0.78, 0.96), u_time);
+        }
     }
     fragColor = vec4(max(col, vec3(0.0)), 1.0);
+}
+"""
+
+# Dedicated Ultra-Fast Photorealistic PBR Shader Program for Mode 13: Walkable 3D Hangout!
+# Compiled separately from PLANETARY_FRAG_GLSL -> <0.4s startup compile + zero register spill + 2x-3x FPS!
+HANGOUT_FRAG_GLSL: str = """#version 330 core
+in vec2 v_uv;
+out vec4 fragColor;
+
+uniform sampler2D u_earth_tex;
+uniform sampler2D u_cloud_tex;
+uniform sampler2D u_star_tex;
+uniform int   u_star_ready;
+uniform vec2  u_res;
+uniform float u_time;
+uniform int   u_max_steps;
+uniform vec4  u_hng_player;     // x,y,z=player pos [m], w=player yaw [rad]
+uniform vec4  u_hng_state;      // x=cam_pitch, y=walk_phase, z=third_person(0/1), w=emote(0..3)
+uniform vec4  u_hng_meta;       // x=site_kind(0..2), y=speaking_idx, z=voice_lvl, w=speed_norm
+uniform vec4  u_hng_comp[3];       // xyz=companion pos, w=companion yaw
+uniform vec4  u_hng_comp_col[3];   // rgb=companion accent, w=is_speaking(0/1)
+// In-Game GEM-N World Studio Live Uniforms (VTG v5.2)
+uniform vec4  u_studio_acc1;       // xyz=primary triad RGB, w=star_brilliance
+uniform vec4  u_studio_acc2;       // xyz=secondary triad RGB, w=time_flow_mult
+uniform vec4  u_studio_atmo;       // x=sun_elev_off, y=aurora_mult, z=haze_mult, w=floor_wetness
+uniform vec4  u_studio_ship;       // xyz=F-35X hull RGB, w=canopy_tint_code(0..3)
+uniform vec4  u_studio_exhaust;    // xyz=F-35X plasma exhaust RGB, w=active
+uniform vec4  u_studio_suit;       // xyz=player EVA suit RGB, w=visor_tint_code(0..3)
+uniform int   u_studio_prop_count;
+uniform vec4  u_studio_props[8];     // xyz=world pos, w=yaw
+uniform vec4  u_studio_prop_meta[8]; // x=kind(0..7), y=scale, z=color_idx(0..2), w=active
+
+const float PI = 3.14159265359;
+const float INV_PI = 0.31830988618;
+
+mat2 rot2(float a) {
+    float c = cos(a), s = sin(a);
+    return mat2(c, -s, s, c);
+}
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float vNoise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm3(vec2 p) {
+    float v = 0.0, a = 0.52;
+    mat2 m = mat2(0.80, 0.60, -0.60, 0.80);
+    for (int i = 0; i < 3; i++) {
+        v += a * vNoise2(p);
+        p = m * p * 2.03 + vec2(1.7, 3.1);
+        a *= 0.48;
+    }
+    return v;
+}
+
+float D_GGX(float NoH, float a) {
+    float a2 = a * a;
+    float d = (NoH * a2 - NoH) * NoH + 1.0;
+    return a2 * INV_PI / max(d * d, 1e-6);
+}
+
+float V_SmithGGX_Hammon(float NoV, float NoL, float a) {
+    return 0.5 / max(mix(2.0 * NoL * NoV, NoL + NoV, a), 1e-5);
+}
+
+float sdCapsule(vec3 p, vec3 a, vec3 b, float r) {
+    vec3 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+    return length(pa - ba * h) - r;
+}
+
+float sdRoundBox(vec3 p, vec3 b, float r) {
+    vec3 q = abs(p) - b;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
+}
+
+float sdTorus(vec3 p, vec2 t) {
+    vec2 q = vec2(length(p.xz) - t.x, p.y);
+    return length(q) - t.y;
+}
+
+float sdOctahedron(vec3 p, float s) {
+    p = abs(p);
+    return (p.x + p.y + p.z - s) * 0.57735027;
+}
+
+vec3 sampleStarSky(vec3 rd) {
+    vec3 col = vec3(0.003, 0.005, 0.011);
+    if (u_star_ready > 0) {
+        vec2 su = vec2(atan(rd.x, rd.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(rd.y, -1.0, 1.0)) / PI);
+        col += textureLod(u_star_tex, su, 0.0).rgb * 1.45;
+    }
+    // Delicate Milky Way galactic band tilted across deep sky
+    float gal = exp(-abs(dot(rd, normalize(vec3(0.42, 0.78, -0.46)))) * 6.5);
+    float dust = fbm3(vec2(atan(rd.x, rd.z) * 3.2, rd.y * 4.5));
+    col += vec3(0.022, 0.032, 0.062) * gal * (0.45 + 0.55 * dust);
+
+    // Two-octave crisp sub-pixel circular pinpoint stars with Planck blackbody temperatures (ZERO square pixels!)
+    vec2 sp = vec2(atan(rd.x, rd.z), asin(clamp(rd.y, -1.0, 1.0)));
+    float cosLat = max(0.25, cos(sp.y));
+    vec2 g1 = vec2(sp.x * cosLat, sp.y) * 84.0;
+    vec2 c1 = floor(g1);
+    vec2 f1 = fract(g1) - 0.5;
+    float h1 = hash12(c1);
+    if (h1 > 0.86) {
+        vec2 jit = (vec2(hash12(c1 + 17.3), hash12(c1 + 41.7)) - 0.5) * 0.58;
+        float d1 = length(f1 - jit);
+        float br = pow((h1 - 0.86) / 0.14, 3.2) * 2.2;
+        float core = exp(-d1 * d1 * 180.0);
+        vec3 sCol = mix(vec3(0.68, 0.82, 1.0), vec3(1.0, 0.82, 0.64), hash12(c1 + 91.1));
+        col += sCol * core * br;
+    }
+    vec2 g2 = vec2(sp.x * cosLat, sp.y) * 168.0 + vec2(13.7, 7.1);
+    vec2 c2 = floor(g2);
+    vec2 f2 = fract(g2) - 0.5;
+    float h2 = hash12(c2);
+    if (h2 > 0.90) {
+        vec2 jit2 = (vec2(hash12(c2 + 11.1), hash12(c2 + 29.9)) - 0.5) * 0.56;
+        float d2 = length(f2 - jit2);
+        float br2 = pow((h2 - 0.90) / 0.10, 2.8) * 1.15;
+        col += vec3(0.84, 0.90, 1.0) * exp(-d2 * d2 * 210.0) * br2;
+    }
+    return col;
+}
+
+vec3 renderTwilightAurora(vec3 rd) {
+    if (rd.y <= 0.02) return vec3(0.0);
+    float aMult = clamp(u_studio_atmo.y, 0.0, 2.8);
+    if (aMult < 0.01) return vec3(0.0);
+    vec3 c1 = (u_studio_exhaust.w > 0.5) ? u_studio_acc1.xyz : vec3(0.231, 0.510, 0.965);
+    vec3 c2 = (u_studio_exhaust.w > 0.5) ? u_studio_acc2.xyz : vec3(0.925, 0.282, 0.600);
+    vec3 acc = vec3(0.0);
+    // 3-layer pleated volumetric geomagnetic Aurora ribbon curtains with vertical ionospheric striation!
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float alt = 0.24 + fi * 0.14;
+        vec2 ap = rd.xz / (rd.y + alt);
+        float wave = sin(ap.x * (1.45 + fi * 0.42) + sin(ap.y * (1.15 + fi * 0.30) + u_time * (0.24 - fi * 0.04)) * 1.65 + u_time * (0.14 + fi * 0.05) + fi * 2.1);
+        float fold = exp(-abs(wave) * (4.8 + fi * 1.4));
+        float rays = 0.55 + 0.45 * pow(0.5 + 0.5 * sin(ap.x * (13.0 + fi * 5.0) + ap.y * 4.0 + u_time * (0.85 - fi * 0.15)), 2.0);
+        float envY = smoothstep(0.05, 0.22 + fi * 0.06, rd.y) * exp(-max(0.0, rd.y - 0.12) * (2.2 + fi * 0.45));
+        // Altitude ionospheric spectrum: Sapphire/Emerald base -> Silver-Pearl core -> Nuclide Pink 630nm upper fringe
+        vec3 layerCol = mix(c1 * 1.20, vec3(0.86, 0.92, 1.00), smoothstep(0.10, 0.26, rd.y) * 0.45);
+        layerCol = mix(layerCol, c2 * 1.25, smoothstep(0.16, 0.46, rd.y));
+        acc += layerCol * fold * rays * envY * (0.42 - fi * 0.08);
+    }
+    // Delicate periodic twilight shooting-star meteor streak gliding across upper cosmos
+    float mCycle = fract(u_time * 0.115);
+    if (mCycle < 0.16 && rd.y > 0.20) {
+        float mProg = mCycle / 0.16;
+        vec2 mOrig = vec2(-0.42, 0.54) + vec2(0.58, -0.22) * mProg;
+        vec2 mDir = normalize(vec2(0.58, -0.22));
+        vec2 rProj = vec2(atan(rd.x, max(0.05, rd.z)), rd.y);
+        vec2 rel = rProj - mOrig;
+        float along = dot(rel, mDir);
+        float perp = length(rel - mDir * along);
+        float tail = smoothstep(-0.18, 0.0, along) * smoothstep(0.012, 0.0, along);
+        float mFade = sin(mProg * PI);
+        acc += vec3(0.95, 0.97, 1.00) * exp(-perp * perp * 68000.0) * tail * mFade * 2.2;
+    }
+    return acc * aMult;
+}
+
+// Sculpted Physical 3D GEM-N Studio Terminal Kiosk SDF (2.1m tall Obsidian Monolith + Proud Glowing Screen + Triad Bar!)
+vec2 sdGemNKiosk(vec3 p) {
+    float bK = length(p - vec3(0.0, 1.05, 0.0)) - 1.55;
+    if (bK > 0.18) return vec2(bK, 40.0);
+    float dBase = sdRoundBox(p - vec3(0.0, 0.09, 0.0), vec3(0.64, 0.09, 0.44), 0.04);
+    float dTrimB = sdRoundBox(p - vec3(0.0, 0.18, 0.0), vec3(0.56, 0.014, 0.36), 0.01);
+    float dStem = sdRoundBox(p - vec3(0.0, 0.78, 0.10), vec3(0.24, 0.68, 0.15), 0.045);
+    vec3 qScr = p - vec3(0.0, 1.48, -0.02);
+    qScr.yz = rot2(0.24) * qScr.yz;
+    // Frame front sits at z = -0.072; proud animated glass sits at z = -0.095 so screen is 100% visible!
+    float dFrame = sdRoundBox(qScr, vec3(0.69, 0.45, 0.042), 0.030);
+    float dGlass = sdRoundBox(qScr - vec3(0.0, -0.01, -0.068), vec3(0.61, 0.36, 0.015), 0.012);
+    // 3-segment Nuclide Optical Triad LED header bar (Blue | Silver | Pink) cleanly proud across top bezel!
+    float dBarB  = sdRoundBox(qScr - vec3(-0.40, 0.415, -0.074), vec3(0.19, 0.018, 0.014), 0.008);
+    float dBarW  = sdRoundBox(qScr - vec3( 0.00, 0.415, -0.074), vec3(0.19, 0.018, 0.014), 0.008);
+    float dBarP  = sdRoundBox(qScr - vec3( 0.40, 0.415, -0.074), vec3(0.19, 0.018, 0.014), 0.008);
+    float dBody = min(min(dBase, dStem), dFrame);
+    vec2 res = vec2(dBody, 40.0);
+    if (dTrimB < res.x) res = vec2(dTrimB, 42.0);
+    if (dGlass < res.x) res = vec2(dGlass, 47.2);
+    if (dBarB  < res.x) res = vec2(dBarB,  42.0);
+    if (dBarW  < res.x) res = vec2(dBarW,  44.0);
+    if (dBarP  < res.x) res = vec2(dBarP,  43.0);
+    return res;
+}
+
+// 8 Live User-Spawnable GPU-Raymarched 3D Structures (In-Game GEM-N World Studio Builder!)
+vec2 sdStudioProp(vec3 p, float kindId, float colIdx, float simTime) {
+    float accMat = (colIdx < 0.5) ? 42.0 : ((colIdx < 1.5) ? 43.0 : 44.0);
+    if (kindId < 0.5) {
+        // 0: Crystal Geodesic Bio-Dome (R=3.6m)
+        float dDome = max(length(p / vec3(1.0, 0.88, 1.0)) * 0.88 - 3.4 * 0.88, -p.y);
+        float dRim = sdTorus(p - vec3(0.0, 0.25, 0.0), vec2(3.45, 0.28));
+        float dRing = sdTorus(p - vec3(0.0, 0.52, 0.0), vec2(3.42, 0.07));
+        vec2 r = vec2(dDome, 49.0);
+        if (dRim < r.x) r = vec2(dRim, 40.0);
+        if (dRing < r.x) r = vec2(dRing, accMat);
+        return r;
+    } else if (kindId < 1.5) {
+        // 1: Obsidian Monolith Spire + Floating Neon Halo Ring (8.5m tall)
+        float yN = clamp(p.y / 8.2, 0.0, 1.0);
+        float wB = mix(1.05, 0.22, yN);
+        vec3 qT = p; qT.xz = rot2(yN * 0.85) * qT.xz;
+        float dSp = sdRoundBox(qT - vec3(0.0, 4.1, 0.0), vec3(wB, 4.1, wB * 0.85), 0.14) * 0.72;
+        vec3 qH = p - vec3(0.0, 5.4 + 0.22 * sin(simTime * 1.8), 0.0);
+        qH.xy = rot2(0.24 * sin(simTime * 0.9)) * qH.xy;
+        float dH = sdTorus(qH, vec2(1.45, 0.085));
+        float dCap = sdOctahedron(p - vec3(0.0, 8.65 + 0.12 * cos(simTime * 2.1), 0.0), 0.36);
+        vec2 r = vec2(dSp, 40.0);
+        if (dH < r.x) r = vec2(dH, accMat);
+        if (dCap < r.x) r = vec2(dCap, 44.0);
+        return r;
+    } else if (kindId < 2.5) {
+        // 2: Plasma Hearth Fire-Bowl
+        float dPed = max(length(p.xz) - 1.15, abs(p.y - 0.34) - 0.34);
+        float dFire = length((p - vec3(0.0, 0.76, 0.0)) / vec3(0.75, 0.34, 0.75)) * 0.34 - 0.34;
+        float dRing = sdTorus(p - vec3(0.0, 0.66, 0.0), vec2(1.12, 0.05));
+        vec2 r = vec2(dPed, 40.0);
+        if (dFire < r.x) r = vec2(dFire, 45.0);
+        if (dRing < r.x) r = vec2(dRing, accMat);
+        return r;
+    } else if (kindId < 3.5) {
+        // 3: Mini Holo-Orrery Table
+        float dPed = max(length(p.xz) - 0.95, abs(p.y - 0.42) - 0.42);
+        vec3 qo = p - vec3(0.0, 1.55 + 0.07 * sin(simTime * 2.0), 0.0);
+        qo.xz = rot2(simTime * 0.75) * qo.xz;
+        float dSun = length(qo) - 0.18;
+        float dR1 = sdTorus(qo, vec2(0.72, 0.025));
+        vec3 qp1 = vec3(cos(simTime * 1.9) * 0.72, 0.0, sin(simTime * 1.9) * 0.72);
+        float dP1 = length(qo - qp1) - 0.09;
+        vec2 r = vec2(dPed, 40.0);
+        if (dSun < r.x) r = vec2(dSun, 45.0);
+        if (dR1 < r.x) r = vec2(dR1, 47.0);
+        if (dP1 < r.x) r = vec2(dP1, accMat);
+        return r;
+    } else if (kindId < 4.5) {
+        // 4: Levitating Quantum Crystal inside Orbital Ring
+        float dBase = max(length(p.xz) - 0.85, abs(p.y - 0.16) - 0.16);
+        vec3 qc = p - vec3(0.0, 2.25 + 0.24 * sin(simTime * 1.9), 0.0);
+        qc.xz = rot2(simTime * 0.85) * qc.xz;
+        float dCry = sdOctahedron(qc, 0.78);
+        vec3 qr = p - vec3(0.0, 2.25, 0.0);
+        qr.xy = rot2(0.42 + simTime * 0.4) * qr.xy;
+        float dRg = sdTorus(qr, vec2(1.32, 0.055));
+        vec2 r = vec2(dBase, 40.0);
+        if (dCry < r.x) r = vec2(dCry, 44.0);
+        if (dRg < r.x) r = vec2(dRg, accMat);
+        return r;
+    } else if (kindId < 5.5) {
+        // 5: Sleek Monolithic Obsidian Lounge Bench
+        float dSeat = sdRoundBox(p - vec3(0.0, 0.44, 0.0), vec3(1.45, 0.11, 0.46), 0.05);
+        float dLegs = sdRoundBox(vec3(abs(p.x) - 1.05, p.y - 0.20, p.z), vec3(0.14, 0.20, 0.36), 0.04);
+        float dTrim = sdRoundBox(p - vec3(0.0, 0.33, -0.44), vec3(1.35, 0.025, 0.025), 0.01);
+        vec2 r = vec2(min(dSeat, dLegs), 46.0);
+        if (dTrim < r.x) r = vec2(dTrim, accMat);
+        return r;
+    } else if (kindId < 6.5) {
+        // 6: Nuclide Optical Triad Beacon Monument (Dark Obsidian Frame + 3 Distinct Blue|Silver|Pink Bars!)
+        float dBase = sdRoundBox(p - vec3(0.0, 0.22, 0.0), vec3(0.76, 0.22, 0.46), 0.05);
+        float dArchL = sdRoundBox(p - vec3(-0.62, 1.95, 0.0), vec3(0.075, 1.78, 0.14), 0.03);
+        float dArchR = sdRoundBox(p - vec3( 0.62, 1.95, 0.0), vec3(0.075, 1.78, 0.14), 0.03);
+        float dArchT = sdRoundBox(p - vec3( 0.00, 3.75, 0.0), vec3(0.70, 0.085, 0.15), 0.03);
+        float dFrame = min(min(dBase, dArchL), min(dArchR, dArchT));
+        float dB = sdRoundBox(p - vec3(-0.32, 1.98, 0.0), vec3(0.048, 1.52, 0.048), 0.02);
+        float dW = sdRoundBox(p - vec3( 0.00, 2.02, 0.0), vec3(0.048, 1.58, 0.048), 0.02);
+        float dP = sdRoundBox(p - vec3( 0.32, 1.98, 0.0), vec3(0.048, 1.52, 0.048), 0.02);
+        vec2 r = vec2(dFrame, 40.0);
+        if (dB < r.x) r = vec2(dB, 42.0);
+        if (dW < r.x) r = vec2(dW, 44.0);
+        if (dP < r.x) r = vec2(dP, 43.0);
+        return r;
+    } else {
+        // 7: Extra GEM-N Obsidian Glass Terminal Kiosk
+        return sdGemNKiosk(p);
+    }
+}
+
+// Sculpted Parked F-35X Void Lightning Stealth Space-Fighter SDF (local ~11m span, chined stealth taper!)
+// Returns vec2(dist, subMat: 0=obsidian_ram_hull, 1=gold_ito_canopy, 2=sapphire_plasma_core)
+vec2 sdParkedF35X(vec3 p) {
+    float bShip = length(p) - 6.8;
+    if (bShip > 0.25) return vec2(bShip, 0.0);
+    vec3 ps = vec3(abs(p.x), p.y, p.z);
+    // Tapered stealth diamond fuselage (nose at +Z=+5.1, tail at -Z=-4.0)
+    float zN = clamp((5.1 - p.z) / 9.1, 0.0, 1.0);
+    float nTap = smoothstep(0.0, 0.36, zN);
+    float tTap = 1.0 - 0.30 * smoothstep(0.74, 1.0, zN);
+    float hW = (0.10 + 0.92 * nTap) * tTap;
+    float hH = (0.07 + 0.34 * nTap) * (1.0 - 0.22 * smoothstep(0.78, 1.0, zN));
+    float dBody = sdRoundBox(vec3(ps.x, p.y - 0.44, p.z - 0.55), vec3(hW, hH, 4.45), 0.09);
+    float chine = abs(p.y - 0.42) + ps.x * 0.28 - (hH + 0.24 * nTap);
+    dBody = max(dBody, chine);
+
+    // Swept Trapezoidal Stealth Main Delta Wings (tapered thickness, zero boxy slabs!)
+    float wSp = clamp(ps.x / 4.45, 0.0, 1.0);
+    float wLeadZ = 1.45 - wSp * 2.55;
+    float wTrailZ = -1.85 + wSp * 0.22;
+    float wMidZ = 0.5 * (wLeadZ + wTrailZ);
+    float wHalfZ = max(0.18, 0.5 * (wLeadZ - wTrailZ));
+    float wTh = mix(0.105, 0.026, wSp);
+    float dWing = sdRoundBox(vec3(ps.x - 2.22, p.y - 0.38 + 0.06 * wSp, p.z - wMidZ), vec3(2.22, wTh, wHalfZ), 0.025);
+
+    // Swept Aft Stabilators
+    float sSp = clamp((ps.x - 0.45) / 2.1, 0.0, 1.0);
+    float dStab = sdRoundBox(vec3(ps.x - 1.50, p.y - 0.40, p.z + 2.85 + sSp * 0.55), vec3(1.05, 0.042, mix(0.55, 0.16, sSp)), 0.020);
+
+    // Sleek Outward-Canted Swept Twin F-35 Vertical Tails
+    vec3 pt = vec3(ps.x - 0.88, p.y - 0.96, p.z + 2.65);
+    pt.xy = rot2(-0.42) * pt.xy;
+    float fH = clamp((pt.y + 0.55) / 1.15, 0.0, 1.0);
+    pt.z += fH * 0.72;
+    float dTail = sdRoundBox(pt, vec3(0.045, 0.62, mix(0.72, 0.24, fH)), 0.022);
+
+    // Sculpted Bubble Stealth Canopy
+    float dCan = length((p - vec3(0.0, 0.82, 1.68)) / vec3(0.52, 0.34, 1.58)) * 0.34 - 0.34;
+    dCan = max(dCan, -(p.y - 0.54));
+
+    // Sawtooth Aft Engine Nozzle + Glowing Plasma Core
+    float dNoz  = sdCapsule(p, vec3(0.0, 0.42, -3.55), vec3(0.0, 0.42, -4.32), 0.42);
+    float dCore = length(p - vec3(0.0, 0.42, -4.30)) - 0.28;
+
+    // Clean Angled Tricycle Landing Gear Struts + Grounded Wheel Pads
+    float dGear = min(
+        min(sdCapsule(p, vec3(0.0, -1.28, 2.35), vec3(0.0, 0.22, 2.15), 0.085),
+            sdRoundBox(p - vec3(0.0, -1.30, 2.38), vec3(0.16, 0.06, 0.24), 0.03)),
+        min(sdCapsule(vec3(ps.x, p.y, p.z), vec3(1.52, -1.28, -0.82), vec3(1.18, 0.24, -0.75), 0.095),
+            sdRoundBox(vec3(ps.x - 1.52, p.y + 1.30, p.z + 0.82), vec3(0.20, 0.07, 0.28), 0.03))
+    );
+    float dHull = min(min(min(dBody, dWing), min(dStab, dTail)), min(dNoz, dGear)) * 0.78;
+    vec2 res = vec2(dHull, 0.0);
+    if (dCan < res.x) res = vec2(dCan, 1.0);
+    if (dCore < res.x) res = vec2(dCore, 2.0);
+    return res;
+}
+
+// Next-Gen Articulated Aerospace EVA Flight Suit Avatar (1.84m tall, sculpted armor + illuminated spine rig!)
+// Returns vec2(dist, subMat: 0=armor, 1=visor_glass, 2=glow_trim)
+vec2 sdAvatarHuman(vec3 p, float walkPhase, float speedNorm, float emoteCode, float talkLvl, float simTime) {
+    float bAv = length(p - vec3(0.0, 0.96, 0.0)) - 1.36;
+    if (bAv > 0.22) return vec2(bAv, 0.0);
+    float sitF = (abs(emoteCode - 2.0) < 0.5) ? 1.0 : 0.0;
+    float waveF = (abs(emoteCode - 1.0) < 0.5) ? 1.0 : 0.0;
+    float breath = 0.012 * sin(simTime * 2.4);
+    float stride = sin(walkPhase) * 0.28 * clamp(speedNorm, 0.0, 1.0) * (1.0 - sitF);
+    float hipY = mix(0.92, 0.56, sitF);
+    float shY  = hipY + 0.56 + breath;
+    vec3 pm = vec3(abs(p.x), p.y, p.z);
+
+    // Tapered athletic V-torso + sculpted chest armor cuirass + waist belt + collar gorget
+    float tTap = mix(0.155, 0.205, clamp((p.y - hipY) / 0.56, 0.0, 1.0));
+    float dTorso = sdCapsule(p, vec3(0.0, hipY + 0.04, 0.0), vec3(0.0, shY, 0.0), tTap);
+    float dChest = sdRoundBox(p - vec3(0.0, hipY + 0.38, 0.045), vec3(0.195, 0.175, 0.115), 0.055);
+    float dBelt  = sdRoundBox(p - vec3(0.0, hipY + 0.04, 0.01), vec3(0.185, 0.048, 0.135), 0.032);
+    float dCollar = sdTorus(p - vec3(0.0, shY + 0.06, 0.01), vec2(0.135, 0.038));
+    // Sculpted angled aerospace shoulder pauldrons (mirrored X)
+    vec3 qP = pm - vec3(0.245, shY - 0.02, 0.01);
+    qP.xy = rot2(0.28) * qP.xy;
+    float dPauld = sdRoundBox(qP, vec3(0.088, 0.072, 0.095), 0.038);
+    // Chamfered twin-pod EVA life-support / micro-thruster backpack (-Z)
+    float dPackCore = sdRoundBox(p - vec3(0.0, hipY + 0.37, -0.175), vec3(0.135, 0.205, 0.068), 0.038);
+    float dPackPod  = sdCapsule(pm, vec3(0.115, hipY + 0.22, -0.195), vec3(0.115, hipY + 0.51, -0.195), 0.048);
+    float dBody = min(min(min(dTorso, dChest), min(dBelt, dCollar)), min(dPauld, min(dPackCore, dPackPod)));
+
+    // Contoured Aerospace Helmet + Crown Ridge + Panoramic Wraparound Visor
+    vec3 headC = vec3(0.0, shY + 0.265, 0.015);
+    float dHead = length((p - headC) / vec3(0.145, 0.165, 0.162)) * 0.145 - 0.145;
+    float dCrest = sdRoundBox(p - (headC + vec3(0.0, 0.135, -0.02)), vec3(0.030, 0.036, 0.125), 0.016);
+    float dVisor = length((p - (headC + vec3(0.0, 0.012, 0.068))) / vec3(0.132, 0.094, 0.118)) * 0.094 - 0.094;
+
+    // Articulated Legs + Armored Knee Cuffs + Grounded Magnetic EVA Boots
+    vec3 footL = mix(vec3(-0.115, 0.08,  stride), vec3(-0.12, 0.08, 0.42), sitF);
+    vec3 kneeL = mix(vec3(-0.115, 0.49,  stride * 0.45), vec3(-0.12, 0.52, 0.34), sitF);
+    vec3 footR = mix(vec3( 0.115, 0.08, -stride), vec3( 0.12, 0.08, 0.42), sitF);
+    vec3 kneeR = mix(vec3( 0.115, 0.49, -stride * 0.45), vec3( 0.12, 0.52, 0.34), sitF);
+    float dLegL = min(
+        min(sdCapsule(p, vec3(-0.105, hipY, 0.0), kneeL, 0.090), sdCapsule(p, kneeL, footL, 0.074)),
+        min(sdRoundBox(p - (kneeL + vec3(0.0, 0.0, 0.03)), vec3(0.062, 0.055, 0.052), 0.026),
+            sdRoundBox(p - (footL + vec3(0.0, -0.035, 0.045)), vec3(0.068, 0.045, 0.115), 0.024))
+    );
+    float dLegR = min(
+        min(sdCapsule(p, vec3( 0.105, hipY, 0.0), kneeR, 0.090), sdCapsule(p, kneeR, footR, 0.074)),
+        min(sdRoundBox(p - (kneeR + vec3(0.0, 0.0, 0.03)), vec3(0.062, 0.055, 0.052), 0.026),
+            sdRoundBox(p - (footR + vec3(0.0, -0.035, 0.045)), vec3(0.068, 0.045, 0.115), 0.024))
+    );
+
+    // Articulated Arms + Sculpted Forearm Gauntlets
+    float talkGest = talkLvl * 0.12 * sin(simTime * 7.5);
+    vec3 handL = vec3(-0.285, hipY + 0.05 + talkGest * 0.5, -stride * 0.75 + 0.06 * sitF);
+    vec3 handR = mix(
+        vec3( 0.285, hipY + 0.05 + talkGest,  stride * 0.75 + 0.06 * sitF),
+        vec3( 0.35 + 0.09 * sin(simTime * 7.2), shY + 0.34, 0.14),
+        waveF
+    );
+    float dArmL = sdCapsule(p, vec3(-0.245, shY - 0.05, 0.0), handL, 0.064);
+    float dArmR = sdCapsule(p, vec3( 0.245, shY - 0.05, 0.0), handR, 0.064);
+
+    float dArmor = min(min(dBody, min(dHead, dCrest)), min(min(dLegL, dLegR), min(dArmL, dArmR)));
+    // Illuminated Chest Core (+Z), Proud Spine Telemetry Strip (-Z backpack), & Twin Thruster LEDs!
+    float dGlowChest = sdRoundBox(p - vec3(0.0, hipY + 0.40, 0.218), vec3(0.052, 0.022, 0.012), 0.008);
+    float dGlowSpine = sdRoundBox(p - vec3(0.0, hipY + 0.38, -0.285), vec3(0.024, 0.145, 0.014), 0.008);
+    float dGlowCol   = sdRoundBox(pm - vec3(0.115, hipY + 0.52, -0.246), vec3(0.022, 0.020, 0.016), 0.008);
+    float dGlow = min(dGlowChest, min(dGlowSpine, dGlowCol));
+    vec2 res = vec2(dArmor, 0.0);
+    if (dVisor < res.x + 0.004 && p.z > 0.03) res = vec2(dVisor, 1.0);
+    if (dGlow < res.x) res = vec2(dGlow, 2.0);
+    return res;
+}
+
+// Fast macro-only SDF for silky 6-step soft penumbra shadows (zero avatar unroll cost!)
+float mapHangoutShadow(vec3 q, float siteKind) {
+    float d = 1e4;
+    vec3 ql = q - vec3(0.0, 0.0, 2.0);
+    d = min(d, max(length(ql.xz) - 1.6, abs(ql.y - 0.45) - 0.45));
+    vec3 shipA = (siteKind < 0.5) ? vec3(-13.5, 1.4, -3.0) : ((siteKind < 1.5) ? vec3(-14.5, 1.4, -2.0) : vec3(-13.0, 1.4, -1.5));
+    d = min(d, length((q - shipA) / vec3(4.2, 1.4, 4.2)) * 1.4 - 1.4);
+    for (int i = 0; i < 3; i++) {
+        d = min(d, sdCapsule(q - u_hng_comp[i].xyz, vec3(0.0, 0.2, 0.0), vec3(0.0, 1.7, 0.0), 0.28));
+    }
+    if (u_hng_state.z > 0.5) {
+        d = min(d, sdCapsule(q - u_hng_player.xyz, vec3(0.0, 0.2, 0.0), vec3(0.0, 1.7, 0.0), 0.28));
+    }
+    if (siteKind < 0.5) {
+        d = min(d, sdRoundBox(q - vec3(18.0, 12.0, 26.0), vec3(9.0, 12.0, 9.0), 0.8));
+    } else if (siteKind < 1.5) {
+        d = min(d, length(q - vec3(-22.0, 0.0, 24.0)) - 14.0);
+        d = min(d, length(q - vec3( 24.0, 0.0, 20.0)) - 12.5);
+    }
+    return d;
+}
+
+float hangoutSoftShadow(vec3 ro, vec3 rd, float siteKind) {
+    float res = 1.0;
+    float t = 0.22;
+    int maxS = min(8, u_max_steps);
+    for (int i = 0; i < maxS; i++) {
+        float h = mapHangoutShadow(ro + rd * t, siteKind);
+        res = min(res, 5.5 * h / t);
+        if (res < 0.12) return 0.12;
+        t += clamp(h, 0.28, 3.8);
+    }
+    return clamp(res, 0.14, 1.0);
+}
+
+vec2 mapHangoutWorld(vec3 q, float siteKind, float simTime) {
+    vec2 best = vec2(1e5, -1.0);
+
+    // 1. CENTRAL HOLO-ORRERY LOUNGE & WARM PLASMA FIRE-BOWL at (0, 0, +2.0)
+    vec3 ql = q - vec3(0.0, 0.0, 2.0);
+    float bLounge = length(ql - vec3(0.0, 1.5, 0.0)) - 5.2;
+    if (bLounge < best.x) {
+        if (bLounge < 0.25) {
+            float dPed = max(length(ql.xz) - 1.55, abs(ql.y - 0.38) - 0.38);
+            float dFire = length((ql - vec3(0.0, 0.88, 0.0)) / vec3(0.95, 0.36, 0.95)) * 0.36 - 0.36;
+            if (dPed < best.x) best = vec2(dPed, 40.0);
+            if (dFire < best.x) best = vec2(dFire, 45.0);
+
+            vec3 qOrb = ql - vec3(0.0, 1.85 + 0.08 * sin(simTime * 1.9), 0.0);
+            qOrb.xz = rot2(simTime * 0.24) * qOrb.xz;
+            float dOrrCore = length(qOrb) - 0.20;
+            vec3 qR1 = qOrb; qR1.xy = rot2(0.14) * qR1.xy;
+            vec3 qR2 = qOrb; qR2.yz = rot2(-0.18 + simTime * 0.16) * qR2.yz;
+            float dOrrRings = min(min(sdTorus(qR1, vec2(0.68, 0.018)), sdTorus(qOrb, vec2(1.06, 0.022))), sdTorus(qR2, vec2(1.48, 0.018)));
+            // All 7 Real TRAPPIST-1 Exoplanets (b,c,d,e,f,g,h) in Exact NASA Laplace-Resonance Orbital Ratios!
+            // Periods: 1.51, 2.42, 4.05, 6.10 (e = HOME!), 9.21, 12.35, 18.77 days -> angular speeds ~ 3.6/P
+            float wB = simTime * 2.38, wC = simTime * 1.49 + 1.1, wD = simTime * 0.89 + 2.4;
+            float wE = simTime * 0.59 + 0.5;
+            float wF = simTime * 0.39 + 3.8, wG = simTime * 0.29 + 5.1, wH = simTime * 0.19 + 1.9;
+            float dP_b = length(qOrb - vec3(cos(wB) * 0.44,  0.04 * sin(wB), sin(wB) * 0.44)) - 0.052;
+            float dP_c = length(qOrb - vec3(cos(wC) * 0.62, -0.05 * cos(wC), sin(wC) * 0.62)) - 0.056;
+            float dP_d = length(qOrb - vec3(cos(wD) * 0.82,  0.06 * sin(wD), sin(wD) * 0.82)) - 0.048;
+            float dP_e = length(qOrb - vec3(cos(wE) * 1.06,  0.02 * sin(wE), sin(wE) * 1.06)) - 0.088; // TRAPPIST-1 e Home!
+            float dP_f = length(qOrb - vec3(cos(wF) * 1.28, -0.07 * sin(wF), sin(wF) * 1.28)) - 0.064;
+            float dP_g = length(qOrb - vec3(cos(wG) * 1.48,  0.08 * cos(wG), sin(wG) * 1.48)) - 0.072;
+            float dP_h = length(qOrb - vec3(cos(wH) * 1.66, -0.05 * sin(wH), sin(wH) * 1.66)) - 0.046;
+            float dBlueP = min(min(dP_b, dP_d), min(dP_f, dP_h));
+            float dSilvP = min(dP_c, dP_g);
+            if (dOrrCore < best.x) best = vec2(dOrrCore, 45.0);
+            if (dOrrRings < best.x) best = vec2(dOrrRings, 47.0);
+            if (dBlueP < best.x) best = vec2(dBlueP, 42.0);
+            if (dSilvP < best.x) best = vec2(dSilvP, 44.0);
+            if (dP_e < best.x) best = vec2(dP_e, 43.0);
+
+            // Continuous 3-Segment Curved Obsidian Lounge Benches (ZERO SDF discontinuity moire!)
+            float rBench = length(ql.xz);
+            float aBench = atan(ql.z, ql.x);
+            float aSeg = mod(aBench + PI / 3.0, 2.0 * PI / 3.0) - PI / 3.0;
+            float dAng = max(0.0, abs(aSeg) - 0.62) * max(1.0, rBench);
+            float dRadSeat = max(0.0, abs(rBench - 3.85) - 0.44);
+            float dYSeat = max(0.0, abs(ql.y - 0.46) - 0.11);
+            float dSeat = length(vec3(dRadSeat, dYSeat, dAng)) - 0.04;
+            float dRadLeg = max(0.0, abs(rBench - 3.85) - 0.24);
+            float dYLeg = max(0.0, abs(ql.y - 0.19) - 0.18);
+            float dLeg = length(vec3(dRadLeg, dYLeg, max(0.0, abs(aSeg) - 0.54) * max(1.0, rBench))) - 0.03;
+            float dB = min(dSeat, dLeg);
+            if (dB < best.x) best = vec2(dB, 46.0);
+        } else {
+            best.x = min(best.x, bLounge + 0.08);
+        }
+    }
+
+    // 1B. PERMANENT PHYSICAL 3D GEM-N STUDIO OBSIDIAN TERMINAL KIOSK at (4.6, 0.0, -6.8)
+    vec3 qk = q - vec3(4.6, 0.0, -6.8);
+    float bKiosk = length(qk - vec3(0.0, 1.05, 0.0)) - 1.65;
+    if (bKiosk < best.x) {
+        if (bKiosk < 0.22) {
+            qk.xz = rot2(0.45) * qk.xz;
+            vec2 kRes = sdGemNKiosk(qk);
+            if (kRes.x < best.x) best = kRes;
+        } else {
+            best.x = min(best.x, bKiosk + 0.06);
+        }
+    }
+
+    // 1C. LIVE USER-BUILT 3D CUSTOM STRUCTURES FROM IN-GAME GEM-N STUDIO (Zero-Unroll Runtime Trip Count!)
+    for (int pi = 0; pi < u_studio_prop_count; pi++) {
+        if (pi >= 8) break;
+        vec4 pm = u_studio_prop_meta[pi];
+        if (pm.w < 0.5) continue;
+        float sc = max(0.45, pm.y);
+        vec3 qpU = q - u_studio_props[pi].xyz;
+        float bRad = ((pm.x < 0.5) ? 4.2 : ((pm.x < 1.5) ? 5.2 : 2.8)) * sc;
+        vec3 bOff = (pm.x < 1.5 && pm.x >= 0.5) ? vec3(0.0, 4.4 * sc, 0.0) : vec3(0.0, 1.6 * sc, 0.0);
+        float bP = length(qpU - bOff) - bRad;
+        if (bP < best.x) {
+            if (bP < 0.30) {
+                qpU.xz = rot2(u_studio_props[pi].w) * qpU.xz;
+                vec2 pRes = sdStudioProp(qpU / sc, pm.x, pm.z, simTime);
+                pRes.x *= sc;
+                if (pRes.x < best.x) best = pRes;
+            } else {
+                best.x = min(best.x, bP + 0.08);
+            }
+        }
+    }
+
+    // 1D. TWELVE SLEEK PERIMETER OBSIDIAN ARCHITECTURAL LIGHT BOLLARDS at r = 22.8m (O(1) Polar Symmetry!)
+    if (siteKind < 1.5) {
+        float rBol = length(q.xz);
+        float bBol = max(abs(rBol - 22.8) - 0.55, max(-q.y, q.y - 1.55));
+        if (bBol < best.x) {
+            if (bBol < 0.16) {
+                float angB = atan(q.z, q.x);
+                float segB = mod(angB + PI / 12.0, PI / 6.0) - PI / 12.0;
+                float secIdx = floor((angB + PI + PI / 12.0) / (PI / 6.0));
+                vec3 qb = vec3(rBol - 22.8, q.y, rBol * sin(segB));
+                float dPost = sdRoundBox(qb - vec3(0.0, 0.58, 0.0), vec3(0.11, 0.58, 0.11), 0.03);
+                float dLens = sdRoundBox(qb - vec3(0.0, 0.96, 0.0), vec3(0.118, 0.13, 0.118), 0.025);
+                if (dPost < best.x) best = vec2(dPost, 40.0);
+                if (dLens < best.x) best = vec2(dLens, (mod(secIdx, 2.0) < 0.5) ? 42.0 : 43.0);
+            } else {
+                best.x = min(best.x, bBol + 0.06);
+            }
+        }
+    }
+
+    // 2. PARKED F-35X VOID LIGHTNING SPACE-FIGHTER ON PAD ALPHA (Obsidian Stealth + Gold Canopy + Plasma Core!)
+    vec3 shipAnchor = (siteKind < 0.5) ? vec3(-13.5, 1.35, -3.0) : ((siteKind < 1.5) ? vec3(-14.5, 1.35, -2.0) : vec3(-13.0, 1.35, -1.5));
+    vec3 qp = q - shipAnchor;
+    float bShip = length(qp) - 7.0;
+    if (bShip < best.x) {
+        if (bShip < 0.25) {
+            qp.xz = rot2(-0.55) * qp.xz;
+            vec2 shipRes = sdParkedF35X(qp);
+            if (shipRes.x < best.x) {
+                float sMat = (shipRes.y < 0.5) ? 48.0 : ((shipRes.y < 1.5) ? 48.4 : 48.8);
+                best = vec2(shipRes.x, sMat);
+            }
+        } else {
+            best.x = min(best.x, bShip + 0.08);
+        }
+    }
+
+    // 3. THREE LIVE ANIMATED 3D COMPANIONS
+    for (int i = 0; i < 3; i++) {
+        vec3 qc = q - u_hng_comp[i].xyz;
+        float bC = length(qc - vec3(0.0, 0.95, 0.0)) - 1.45;
+        if (bC < best.x) {
+            if (bC < 0.22) {
+                qc.xz = rot2(u_hng_comp[i].w) * qc.xz;
+                float isSpk = u_hng_comp_col[i].w;
+                vec2 av = sdAvatarHuman(qc, simTime * 1.4 + float(i), 0.0, (isSpk > 0.5) ? 1.0 : 0.0, isSpk * max(0.35, u_hng_meta.z), simTime + float(i));
+                if (av.x < best.x) {
+                    float matId = (av.y < 0.5) ? (60.0 + float(i)) : ((av.y < 1.5) ? (63.0 + float(i)) : (66.0 + float(i)));
+                    best = vec2(av.x, matId);
+                }
+            } else {
+                best.x = min(best.x, bC + 0.06);
+            }
+        }
+    }
+
+    // 4. PLAYER 3D EVA AVATAR (3rd-person over-the-shoulder)
+    if (u_hng_state.z > 0.5) {
+        vec3 qme = q - u_hng_player.xyz;
+        float bMe = length(qme - vec3(0.0, 0.95, 0.0)) - 1.45;
+        if (bMe < best.x) {
+            if (bMe < 0.22) {
+                qme.xz = rot2(u_hng_player.w) * qme.xz;
+                vec2 myAv = sdAvatarHuman(qme, u_hng_state.y, u_hng_meta.w, u_hng_state.w, 0.0, simTime);
+                if (myAv.x < best.x) {
+                    best = vec2(myAv.x, (myAv.y < 0.5) ? 50.0 : ((myAv.y < 1.5) ? 51.0 : 52.0));
+                }
+            } else {
+                best.x = min(best.x, bMe + 0.06);
+            }
+        }
+    }
+
+    // 5. WORLD-SPECIFIC MONUMENTAL ARCHITECTURE (Next-Gen Sculpted Obsidian Spire, Bio-Domes & Orbital Arches!)
+    if (siteKind < 0.5) {
+        vec3 qt = q - vec3(18.0, 0.0, 26.0);
+        float bObs = length(qt - vec3(0.0, 21.5, 0.0)) - 27.5;
+        if (bObs < best.x) {
+            if (bObs < 0.45) {
+                float rXZ = length(qt.xz);
+                // Stepped circular obsidian plinth + recessed perimeter collar ring
+                float dPlinth = min(
+                    max(rXZ - 12.2, abs(qt.y - 1.5) - 1.5),
+                    max(rXZ - 9.2,  abs(qt.y - 3.6) - 1.0)
+                );
+                // Gracefully tapered fluted Obsidian Spire Core + 4 diagonal (45 deg) cantilevered buttress fins!
+                float yN = clamp((qt.y - 3.8) / 17.5, 0.0, 1.0);
+                float wC = mix(7.0, 4.1, pow(yN, 0.76));
+                float dCore = sdRoundBox(qt - vec3(0.0, 12.6, 0.0), vec3(wC, 9.2, wC), 0.85) * 0.80;
+                vec2 diagXZ = rot2(0.785398) * qt.xz;
+                vec3 qf = vec3(abs(diagXZ.x), qt.y, abs(diagXZ.y));
+                float finS = mix(9.6, 5.6, pow(yN, 0.84));
+                float dFinX = sdRoundBox(qf - vec3(finS * 0.74, 11.8, 0.0), vec3(finS * 0.30, 8.6, 0.85), 0.34) * 0.82;
+                float dFinZ = sdRoundBox(qf - vec3(0.0, 11.8, finS * 0.74), vec3(0.85, 8.6, finS * 0.30), 0.34) * 0.82;
+                // Cantilevered circular Obsidian Sky-Deck ring + tapered needle mast
+                float dDeck = max(rXZ - 10.6, abs(qt.y - 21.8) - 1.05);
+                float dMast = max(rXZ - mix(0.68, 0.22, clamp((qt.y - 27.0) / 13.0, 0.0, 1.0)), abs(qt.y - 33.5) - 6.8);
+                float dObs = min(min(dPlinth, dCore), min(min(dFinX, dFinZ), min(dDeck, dMast)));
+                if (dObs < best.x) best = vec2(dObs, 40.0);
+
+                // Glowing recessed base accent ring around circular plinth
+                float dBaseGlow = sdTorus(qt - vec3(0.0, 3.05, 0.0), vec2(11.8, 0.14));
+                if (dBaseGlow < best.x) best = vec2(dBaseGlow, 42.0);
+
+                // Deep Smoked-Glass Geodesic Observatory Dome nestled cleanly inside circular Sky-Deck
+                float dDome = max(length((qt - vec3(0.0, 23.0, 0.0)) / vec3(7.1, 5.8, 7.1)) * 5.8 - 5.8, -(qt.y - 22.3));
+                if (dDome < best.x) best = vec2(dDome, 41.0);
+
+                // Dual counter-tilted Optical Triad Orbital Halos (Sapphire Blue outer + Luminous Pink inner!)
+                vec3 qH1 = qt - vec3(0.0, 25.4 + 0.55 * sin(simTime * 1.3), 0.0);
+                qH1.xy = rot2(0.18 * sin(simTime * 0.7)) * qH1.xy;
+                float dH1 = sdTorus(qH1, vec2(12.8, 0.42));
+                vec3 qH2 = qt - vec3(0.0, 28.0 + 0.45 * cos(simTime * 1.05), 0.0);
+                qH2.yz = rot2(-0.22 * cos(simTime * 0.58)) * qH2.yz;
+                float dH2 = sdTorus(qH2, vec2(9.4, 0.30));
+                if (dH1 < best.x) best = vec2(dH1, 42.0);
+                if (dH2 < best.x) best = vec2(dH2, 43.0);
+
+                // Proud Recessed Nuclide Research ||| Optical Triad Prism Slits facing the Promenade (100% clear!)
+                float zF = -(wC + 0.92);
+                float dB = sdRoundBox(qt - vec3(-1.85, 12.6, zF), vec3(0.36, 6.4, 0.18), 0.09);
+                float dW = sdRoundBox(qt - vec3( 0.00, 12.6, zF), vec3(0.36, 6.8, 0.18), 0.09);
+                float dP = sdRoundBox(qt - vec3( 1.85, 12.6, zF), vec3(0.36, 6.4, 0.18), 0.09);
+                float dT = sdOctahedron(qt - vec3(0.0, 41.8 + 0.35 * sin(simTime * 1.8), 0.0), 1.65);
+                if (dB < best.x) best = vec2(dB, 42.0);
+                if (dW < best.x) best = vec2(dW, 44.0);
+                if (dP < best.x) best = vec2(dP, 43.0);
+                if (dT < best.x) best = vec2(dT, 44.0);
+            } else {
+                best.x = min(best.x, bObs + 0.12);
+            }
+        }
+    } else if (siteKind < 1.5) {
+        vec4 mDomes[2];
+        mDomes[0] = vec4(-22.0, 0.0, 24.0, 15.0);
+        mDomes[1] = vec4( 24.0, 0.0, 20.0, 13.5);
+        for (int i = 0; i < 2; i++) {
+            vec3 qd = q - mDomes[i].xyz;
+            float rD = mDomes[i].w;
+            float bD = length(qd) - (rD + 4.0);
+            if (bD < best.x) {
+                if (bD < 0.42) {
+                    float dSh = max(length(qd / vec3(1.0, 0.86, 1.0)) * 0.86 - rD * 0.86, -qd.y);
+                    // Machined stepped obsidian foundation collar + glowing pressure-seal ring + airlock bay facing plaza!
+                    float rQ = length(qd.xz);
+                    float dCol = min(
+                        max(abs(rQ - rD) - 0.85, abs(qd.y - 0.75) - 0.75),
+                        sdTorus(qd - vec3(0.0, 1.52, 0.0), vec2(rD - 0.05, 0.24))
+                    );
+                    float dSeal = sdTorus(qd - vec3(0.0, 1.72, 0.0), vec2(rD - 0.12, 0.09));
+                    float ax = (i == 0) ? 4.2 : -4.2;
+                    float dAir = sdRoundBox(qd - vec3(ax, 1.70, -(rD - 0.35)), vec3(1.95, 1.70, 1.55), 0.26);
+                    float dAirGlow = sdRoundBox(qd - vec3(ax, 1.62, -(rD + 1.48)), vec3(1.18, 1.05, 0.14), 0.08);
+                    if (dSh < best.x) best = vec2(dSh, 49.0);
+                    if (min(dCol, dAir) < best.x) best = vec2(min(dCol, dAir), 40.0);
+                    if (dSeal < best.x) best = vec2(dSeal, (i == 0) ? 42.0 : 43.0);
+                    if (dAirGlow < best.x) best = vec2(dAirGlow, 47.2);
+                } else {
+                    best.x = min(best.x, bD + 0.10);
+                }
+            }
+        }
+        vec3 qs = q - vec3(4.0, 0.0, 36.0);
+        float bSp = length(qs - vec3(0.0, 22.0, 0.0)) - 25.0;
+        if (bSp < best.x) {
+            if (bSp < 0.4) {
+                float yN = clamp(qs.y / 44.0, 0.0, 1.0);
+                vec3 qTw = qs; qTw.xz = rot2(yN * 1.15) * qTw.xz;
+                float wB = mix(5.2, 1.0, pow(yN, 0.72));
+                float dTw = sdRoundBox(qTw - vec3(0.0, 22.0, 0.0), vec3(wB, 22.0, wB * 0.82), 0.70) * 0.68;
+                if (dTw < best.x) best = vec2(dTw, 40.0);
+                vec3 qH = qs - vec3(0.0, 29.0 + sin(simTime * 1.5), 0.0);
+                qH.xy = rot2(0.16 * sin(simTime)) * qH.xy;
+                float dH = sdTorus(qH, vec2(wB + 4.2, 0.42));
+                if (dH < best.x) best = vec2(dH, 43.0);
+            } else {
+                best.x = min(best.x, bSp + 0.12);
+            }
+        }
+        float bMag = sdRoundBox(q - vec3(0.0, 12.8, 14.0), vec3(43.0, 3.6, 5.4), 0.2);
+        if (bMag < best.x) {
+            if (bMag < 0.3) {
+                float mZ = 14.0 + 4.0 * sin(q.x * 0.07);
+                float mY = 12.5 + 1.8 * cos(q.x * 0.08);
+                // Structural dark obsidian monorail spine + thin glowing induction light strip + aerodynamic pod!
+                float dRailCore = sdRoundBox(vec3(0.0, q.y - (mY - 0.16), q.z - mZ), vec3(1.0, 0.24, 0.34), 0.08);
+                float dRailGlow = length(vec2(q.y - (mY + 0.12), q.z - mZ)) - 0.10;
+                float px = mod(simTime * 16.0 + 40.0, 80.0) - 40.0;
+                vec3 podP = vec3(px, 12.5 + 1.8 * cos(px * 0.08) + 0.72, 14.0 + 4.0 * sin(px * 0.07));
+                vec3 qPod = q - podP;
+                float dPodBody = sdRoundBox(qPod, vec3(2.8, 0.52, 0.68), 0.34);
+                float dPodTrim = sdRoundBox(qPod - vec3(0.0, -0.05, -0.66), vec3(2.1, 0.10, 0.08), 0.04);
+                if (dRailCore < best.x) best = vec2(dRailCore, 40.0);
+                if (dRailGlow < best.x) best = vec2(dRailGlow, 42.0);
+                if (dPodBody < best.x) best = vec2(dPodBody, 48.0);
+                if (dPodTrim < best.x) best = vec2(dPodTrim, 42.0);
+            } else {
+                best.x = min(best.x, bMag + 0.10);
+            }
+        }
+    } else {
+        float rDeck = length(q.xz);
+        float bRim = max(abs(rDeck - 20.6) - 3.6, max(-q.y, q.y - 15.2));
+        if (bRim < best.x) {
+            if (bRim < 0.35) {
+                float aRib = mod(atan(q.z, q.x) + PI / 6.0, PI / 3.0) - PI / 6.0;
+                float archBend = pow(clamp(q.y / 14.0, 0.0, 1.0), 1.6) * 2.4;
+                vec3 qR = vec3(rDeck - (22.0 - archBend), q.y, rDeck * sin(aRib));
+                float dRib = sdRoundBox(qR - vec3(0.0, 6.8, 0.0), vec3(0.42, 7.0, 0.38), 0.16) * 0.85;
+                float dRingRim = sdTorus(q - vec3(0.0, 1.05, 0.0), vec2(22.0, 0.20));
+                float dRingTop = sdTorus(q - vec3(0.0, 13.6, 0.0), vec2(19.6, 0.22));
+                if (dRib < best.x) best = vec2(dRib, 40.0);
+                if (dRingRim < best.x) best = vec2(dRingRim, 42.0);
+                if (dRingTop < best.x) best = vec2(dRingTop, 43.0);
+            } else {
+                best.x = min(best.x, bRim + 0.10);
+            }
+        }
+        vec3 qcCore = q - vec3(0.0, 16.0 + 0.7 * sin(simTime * 1.7), 34.0);
+        float bCry = length(qcCore) - 14.2;
+        if (bCry < best.x) {
+            if (bCry < 0.35) {
+                qcCore.xz = rot2(simTime * 0.7) * qcCore.xz;
+                float dCry = sdOctahedron(qcCore, 4.6);
+                float dRing = sdTorus(q - vec3(0.0, 16.0, 34.0), vec2(12.5, 0.45));
+                if (dCry < best.x) best = vec2(dCry, 44.0);
+                if (dRing < best.x) best = vec2(dRing, 43.0);
+            } else {
+                best.x = min(best.x, bCry + 0.10);
+            }
+        }
+    }
+    return best;
+}
+
+vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
+    if (siteKind < 0.5) {
+        float horiz = pow(1.0 - max(rd.y, 0.0), 3.0);
+        vec3 sky = mix(vec3(0.018, 0.032, 0.108), vec3(0.28, 0.11, 0.24), smoothstep(0.58, 0.12, rd.y));
+        sky = mix(sky, vec3(0.96, 0.38, 0.22), horiz * (0.55 + 0.45 * max(dot(rd, sunDir), 0.0)));
+        sky += sampleStarSky(rd) * smoothstep(0.04, 0.42, rd.y) * 0.95;
+        // Drifting Translucent Sunset Twilight Cirrus Clouds lit rose-gold from beneath by TRAPPIST-1!
+        if (rd.y > 0.03) {
+            vec2 cUv = rd.xz / (rd.y + 0.24);
+            float cl1 = fbm3(cUv * 0.62 + vec2(u_time * 0.012, -u_time * 0.008));
+            float cl2 = fbm3(cUv * 1.45 - vec2(u_time * 0.018, u_time * 0.006));
+            float cMask = smoothstep(0.46, 0.80, cl1 * 0.68 + cl2 * 0.32) * smoothstep(0.03, 0.18, rd.y) * smoothstep(0.62, 0.18, rd.y);
+            float sunLitC = pow(max(dot(rd, sunDir), 0.0), 3.0);
+            vec3 cTint = mix(vec3(0.42, 0.22, 0.34), vec3(1.18, 0.54, 0.36), 0.35 + 0.65 * sunLitC);
+            sky = mix(sky, cTint, cMask * 0.42);
+        }
+        sky += renderTwilightAurora(rd);
+        float sd = dot(rd, sunDir);
+        sky += vec3(4.5, 1.50, 0.68) * smoothstep(0.9965, 0.9985, sd) + vec3(1.15, 0.36, 0.18) * pow(max(sd, 0.0), 14.0) * 0.95;
+        vec3 sibD[3];
+        sibD[0] = normalize(vec3(-0.24, 0.26, 0.935));
+        sibD[1] = normalize(vec3( 0.30, 0.31, 0.902));
+        sibD[2] = normalize(vec3(-0.02, 0.38, 0.925));
+        float sibR[3]; sibR[0] = 0.052; sibR[1] = 0.038; sibR[2] = 0.026;
+        vec3 sibC[3];
+        sibC[0] = vec3(0.45, 0.78, 1.0);
+        sibC[1] = vec3(0.96, 0.64, 0.45);
+        sibC[2] = vec3(0.76, 0.66, 0.98);
+        for (int s = 0; s < 3; s++) {
+            float aS = acos(clamp(dot(rd, sibD[s]), -1.0, 1.0));
+            if (aS < sibR[s]) {
+                vec3 sR = normalize(cross(sibD[s], vec3(0.0, 1.0, 0.0)));
+                vec3 sU = cross(sR, sibD[s]);
+                vec2 sUv = vec2(dot(rd, sR), dot(rd, sU)) / sibR[s];
+                float sz = sqrt(max(0.0, 1.0 - dot(sUv, sUv)));
+                vec3 sN = normalize(sR * sUv.x + sU * sUv.y - sibD[s] * sz);
+                float litS = smoothstep(-0.08, 0.52, dot(sN, sunDir));
+                float rimS = pow(1.0 - max(dot(sN, -rd), 0.0), 3.2);
+                // Realistic banded cloud decks + warm atmospheric Rayleigh terminator scatter!
+                float bandS = fbm3(vec2(sUv.x * 2.6 + float(s) * 1.7 + u_time * 0.008, sUv.y * 7.5));
+                vec3 pSurf = mix(sibC[s] * 0.72, mix(sibC[s], vec3(0.95, 0.96, 1.0), 0.45), smoothstep(0.32, 0.76, bandS));
+                float termS = exp(-abs(dot(sN, sunDir)) * 7.0);
+                vec3 litCol = pSurf * (0.06 + 1.32 * litS) + vec3(1.15, 0.42, 0.24) * termS * 0.26 + mix(sibC[s], vec3(0.75, 0.90, 1.0), 0.5) * rimS * (0.28 + 0.55 * litS);
+                sky = mix(sky, litCol, 0.96);
+            }
+        }
+        return sky;
+    } else if (siteKind < 1.5) {
+        float horiz = pow(1.0 - max(rd.y, 0.0), 3.2);
+        vec3 sky = mix(vec3(0.08, 0.09, 0.18), vec3(0.90, 0.46, 0.28), horiz);
+        // Backlit Martian CO2 High-Altitude Twilight Ice Cirrus Wisps
+        if (rd.y > 0.04) {
+            vec2 mUv = rd.xz / (rd.y + 0.28);
+            float mCl = fbm3(mUv * 0.75 + vec2(u_time * 0.015, -u_time * 0.006));
+            float mMask = smoothstep(0.50, 0.84, mCl) * smoothstep(0.04, 0.20, rd.y) * smoothstep(0.58, 0.18, rd.y);
+            sky = mix(sky, vec3(0.98, 0.66, 0.50), mMask * 0.30);
+        }
+        float sd = max(dot(rd, sunDir), 0.0);
+        // Classic NASA Perseverance Martian Blue Sunset Halo around the Sun!
+        sky += vec3(0.72, 0.88, 1.22) * (pow(sd, 16.0) * 0.78 + pow(sd, 380.0) * 5.2);
+        sky += sampleStarSky(rd) * smoothstep(0.10, 0.48, rd.y) * 0.80;
+        // Real Martian Moons Phobos & Deimos above Jezero Crater!
+        vec3 phDir = normalize(vec3(-0.32, 0.29, 0.902));
+        float aPh = acos(clamp(dot(rd, phDir), -1.0, 1.0));
+        if (aPh < 0.022) {
+            vec3 pR = normalize(cross(phDir, vec3(0.0, 1.0, 0.0)));
+            vec3 pU = cross(pR, phDir);
+            vec2 pUv = vec2(dot(rd, pR), dot(rd, pU)) / vec2(0.022, 0.018);
+            float pRad = length(pUv);
+            if (pRad < 1.0) {
+                float pz = sqrt(max(0.0, 1.0 - pRad * pRad));
+                vec3 pN = normalize(pR * pUv.x + pU * pUv.y - phDir * pz);
+                float crat = 0.78 + 0.22 * fbm3(pUv * 5.5);
+                float pLit = smoothstep(-0.08, 0.52, dot(pN, sunDir));
+                sky = mix(sky, vec3(0.42, 0.36, 0.34) * crat * (0.14 + 1.15 * pLit), smoothstep(1.0, 0.86, pRad));
+            }
+        }
+        vec3 deDir = normalize(vec3(0.26, 0.40, 0.878));
+        float aDe = acos(clamp(dot(rd, deDir), -1.0, 1.0));
+        if (aDe < 0.0085) {
+            sky = mix(sky, vec3(0.86, 0.78, 0.70), smoothstep(0.0085, 0.0045, aDe));
+        }
+        return sky;
+    } else {
+        vec3 sky = sampleStarSky(rd);
+        float sd = max(dot(rd, sunDir), 0.0);
+        // Razor-clean orbital sun with restrained corona (zero soft circular bokeh blobs!)
+        sky += vec3(1.08, 0.96, 0.84) * (pow(sd, 48.0) * 0.14 + smoothstep(0.9993, 0.99985, sd) * 2.85);
+        vec3 eC = vec3(0.0, -420.0, 80.0);
+        float eR = 390.0;
+        vec3 oc = -eC;
+        float b = dot(oc, rd);
+        float c = dot(oc, oc) - eR * eR;
+        float disc = b * b - c;
+        if (disc > 0.0) {
+            float tE = -b - sqrt(disc);
+            if (tE > 0.0) {
+                vec3 pE = rd * tE;
+                vec3 nE = normalize(pE - eC);
+                float ndlE = dot(nE, sunDir);
+                float fresE = pow(1.0 - max(dot(nE, -rd), 0.01), 3.4);
+                vec2 pUv = vec2(atan(nE.x, nE.z) / (2.0 * PI) + 0.5 + u_time * 0.002, 0.5 - asin(clamp(nE.y, -1.0, 1.0)) / PI);
+                vec4 ear = textureLod(u_earth_tex, pUv, 0.0);
+                float isL = smoothstep(0.492, 0.512, ear.r);
+                vec3 alb = mix(mix(vec3(0.008, 0.045, 0.165), vec3(0.025, 0.24, 0.42), smoothstep(0.47, 0.50, ear.r)),
+                               mix(vec3(0.06, 0.24, 0.12), vec3(0.62, 0.48, 0.30), ear.b), isL);
+                float cl = textureLod(u_cloud_tex, pUv * vec2(2.6, 1.5) + vec2(u_time * 0.002, 0.0), 0.0).g;
+                vec3 surfE = mix(alb * (max(ndlE, 0.0) * 1.45 + 0.03), vec3(1.18, 1.22, 1.28) * (max(ndlE, 0.0) + 0.03), smoothstep(0.54, 0.80, cl) * 0.82);
+                surfE += vec3(1.85, 1.18, 0.44) * ear.a * smoothstep(0.08, -0.18, ndlE) * 1.55;
+                surfE += vec3(0.18, 0.68, 1.32) * fresE * (0.35 + 1.4 * max(ndlE + 0.25, 0.0));
+                sky = surfE;
+            }
+        }
+        return sky;
+    }
+}
+
+vec3 renderWalkableHangout(vec2 uv) {
+    vec2 p = (uv - 0.5) * vec2(u_res.x / max(u_res.y, 1.0), 1.0) * 2.0;
+
+    float siteKind = u_hng_meta.x;
+    vec3 plPos = u_hng_player.xyz;
+    float yaw = u_hng_player.w;
+    float pitch = u_hng_state.x;
+    float walkPh = u_hng_state.y;
+    float is3P = u_hng_state.z;
+    float emote = u_hng_state.w;
+    float spdNorm = u_hng_meta.w;
+
+    vec3 fwd = normalize(vec3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)));
+    vec3 right = normalize(vec3(cos(yaw), 0.0, -sin(yaw)));
+    vec3 up = cross(fwd, right);
+
+    float bob = 0.045 * sin(walkPh * 2.0) * clamp(spdNorm, 0.0, 1.0) * step(plPos.y, 0.05);
+    float eyeH = (abs(emote - 2.0) < 0.5) ? 1.25 : 1.72;
+    vec3 ro = (is3P > 0.5)
+        ? (plPos - fwd * 4.6 + right * 0.65 + vec3(0.0, eyeH + 0.55 + bob * 0.5, 0.0))
+        : (plPos + vec3(0.0, eyeH + bob, 0.0));
+    ro.y = max(0.55, ro.y);
+    vec3 rd = normalize(fwd * 1.38 + right * p.x + up * p.y);
+
+    vec3 sunDir = (siteKind < 0.5)
+        ? normalize(vec3(0.14, clamp(0.16 + u_studio_atmo.x, 0.02, 0.78), 0.975))
+        : ((siteKind < 1.5)
+            ? normalize(vec3(0.52, clamp(0.36 + u_studio_atmo.x, 0.04, 0.85), 0.77))
+            : normalize(vec3(0.58, clamp(0.44 + u_studio_atmo.x, 0.06, 0.88), 0.68)));
+    vec3 acc1 = (u_studio_exhaust.w > 0.5) ? u_studio_acc1.xyz : vec3(0.231, 0.510, 0.965);
+    vec3 acc2 = (u_studio_exhaust.w > 0.5) ? u_studio_acc2.xyz : vec3(0.925, 0.282, 0.600);
+    float starMult = (u_studio_exhaust.w > 0.5) ? clamp(u_studio_acc1.w, 0.2, 2.5) : 1.0;
+    float wetCtrl = (u_studio_exhaust.w > 0.5) ? clamp(u_studio_atmo.w, 0.0, 1.0) : 0.65;
+    float hazeCtrl = (u_studio_exhaust.w > 0.5) ? clamp(u_studio_atmo.z, 0.0, 2.0) : 1.0;
+    vec3 firePos = vec3(0.0, 1.35, 2.0);
+    float fireFlicker = 0.92 + 0.08 * sin(u_time * 9.5) * cos(u_time * 5.7);
+    vec3 fireCol = vec3(2.45, 1.32, 0.48) * fireFlicker;
+
+    vec3 col = evalHangoutSky(rd, siteKind, sunDir);
+    if (starMult != 1.0 && rd.y > 0.08) {
+        col += sampleStarSky(rd) * max(0.0, starMult - 1.0) * smoothstep(0.08, 0.45, rd.y) * 0.65;
+    }
+
+    float tFloor = 1e5;
+    if (rd.y < -0.001) {
+        float tf = (0.0 - ro.y) / rd.y;
+        if (tf > 0.1 && tf < 450.0) tFloor = tf;
+    }
+
+    float hitT = tFloor;
+    float hitMat = (tFloor < 1e4) ? 0.0 : -1.0;
+    float t = 0.12;
+    float tMax = min(tFloor, 180.0);
+    int steps = max(48, min(72, u_max_steps + 12));
+    for (int i = 0; i < steps; i++) {
+        vec3 q = ro + rd * t;
+        vec2 res = mapHangoutWorld(q, siteKind, u_time);
+        if (res.x < 0.015) {
+            hitT = t;
+            hitMat = res.y;
+            break;
+        }
+        t += max(0.028, res.x * 0.88);
+        if (t > tMax) break;
+    }
+
+    if (hitMat >= 0.0) {
+        vec3 pH = ro + rd * hitT;
+        float sh = hangoutSoftShadow(pH + vec3(0.0, 0.06, 0.0), sunDir, siteKind);
+        vec3 toFire = firePos - pH;
+        float dFire = length(toFire);
+        float fireAtt = 1.0 / (1.0 + 0.22 * dFire * dFire);
+
+        if (hitMat < 0.5) {
+            float rPl = length(pH.xz);
+            if (siteKind < 0.5 && rPl > 24.0) {
+                float wf = exp(-hitT * 0.012);
+                vec2 wp = pH.xz * 0.42;
+                float w1 = sin(wp.x * 1.4 + u_time * 1.4) * cos(wp.y * 1.2 - u_time * 1.0);
+                float w2 = sin(wp.x * 2.5 - wp.y * 2.1 + u_time * 1.9);
+                vec3 wN = normalize(vec3((w1 * 0.025 + w2 * 0.012) * wf, 1.0, (w2 * 0.020 - w1 * 0.014) * wf));
+                vec3 rW = reflect(rd, wN);
+                float fresW = 0.04 + 0.96 * pow(1.0 - max(dot(wN, -rd), 0.01), 4.5);
+                vec3 reflSky = evalHangoutSky(rW, siteKind, sunDir);
+                float sunGl = pow(max(dot(rW, sunDir), 0.0), 110.0) * 3.8;
+                col = mix(vec3(0.012, 0.048, 0.135), reflSky, fresW) + vec3(1.45, 0.62, 0.34) * sunGl;
+            } else if (siteKind >= 1.5 && rPl > 13.5 && rPl < 22.0) {
+                vec3 earthBelow = evalHangoutSky(rd, siteKind, sunDir);
+                vec2 gx = abs(fract(pH.xz * 0.38) - 0.5);
+                float grid = smoothstep(0.028, 0.008, min(gx.x, gx.y));
+                vec3 reflG = evalHangoutSky(reflect(rd, vec3(0.0, 1.0, 0.0)), siteKind, sunDir);
+                float fresG = 0.08 + 0.85 * pow(1.0 - max(-rd.y, 0.01), 3.6);
+                col = mix(earthBelow * 0.92, reflG, fresG * 0.45)
+                    + vec3(0.18, 0.88, 1.45) * grid * 0.42
+                    + fireCol * fireAtt * 0.25;
+            } else if (siteKind >= 1.5 && rPl >= 22.0) {
+                col = evalHangoutSky(rd, siteKind, sunDir);
+            } else {
+                // Sleek Obsidian Optical Studio Architectural Basalt Tile Promenade + Grounded AO + Optical Triad Inlays
+                vec2 tileF = abs(fract(pH.xz * 0.42) - 0.5);
+                float grout = smoothstep(0.018, 0.004, min(tileF.x, tileF.y));
+                float wetMask = clamp(smoothstep(0.22, 0.74, fbm3(pH.xz * 0.17)) * (0.45 + 0.95 * wetCtrl) + max(0.0, wetCtrl - 0.72) * 1.4, 0.0, 1.0);
+                float roughF = mix(0.16, 0.44, 1.0 - wetMask);
+                vec3 nF = normalize(vec3((fbm3(pH.xz * 0.9) - 0.5) * 0.025 * (1.0 - wetMask), 1.0, (fbm3(pH.xz * 0.9 + 5.2) - 0.5) * 0.025 * (1.0 - wetMask)));
+                vec3 rF = reflect(rd, nF);
+                float ndvF = max(dot(nF, -rd), 0.01);
+                float fresF = 0.04 + 0.96 * pow(1.0 - ndvF, 4.2);
+
+                // Grounded contact ambient occlusion directly beneath companions, player, kiosk, lounge & parked F-35X!
+                float floorAO = 1.0;
+                for (int ci = 0; ci < 3; ci++) {
+                    float dFoot = length(pH.xz - u_hng_comp[ci].xz);
+                    floorAO *= mix(0.26, 1.0, smoothstep(0.18, 0.92, dFoot));
+                }
+                if (u_hng_state.z > 0.5) {
+                    float dMe = length(pH.xz - u_hng_player.xz);
+                    floorAO *= mix(0.28, 1.0, smoothstep(0.18, 0.88, dMe));
+                }
+                floorAO *= mix(0.32, 1.0, smoothstep(1.4, 2.8, length(pH.xz - vec2(0.0, 2.0))));
+                floorAO *= mix(0.32, 1.0, smoothstep(0.45, 1.25, length(pH.xz - vec2(4.6, -6.8))));
+                vec2 shXZ = (siteKind < 0.5) ? vec2(-13.5, -3.0) : ((siteKind < 1.5) ? vec2(-14.5, -2.0) : vec2(-13.0, -1.5));
+                floorAO *= mix(0.24, 1.0, smoothstep(2.2, 5.2, length(pH.xz - shXZ)));
+
+                // True volcanic obsidian slate base (#080A10) matching nuclide-research.com
+                vec3 baseStone = (siteKind < 0.5)
+                    ? vec3(0.026, 0.032, 0.046)
+                    : ((siteKind < 1.5) ? vec3(0.068, 0.048, 0.046) : vec3(0.020, 0.024, 0.036));
+                baseStone *= (0.80 + 0.30 * fbm3(pH.xz * 0.52)) * (1.0 - 0.52 * grout);
+                vec3 hF = normalize(sunDir - rd);
+                float specF = min(1.55, D_GGX(max(dot(nF, hF), 0.0), roughF) * V_SmithGGX_Hammon(ndvF, max(sunDir.y, 0.02), roughF) * max(sunDir.y, 0.0));
+                vec3 reflF = evalHangoutSky(rF, siteKind, sunDir);
+                // Restrained cool obsidian space reflection on Aetherion Sky-Deck (prevents tan/white floor wash!)
+                if (siteKind >= 1.5) {
+                    reflF = min(reflF, vec3(0.55, 0.65, 0.85)) * vec3(0.62, 0.74, 0.98);
+                }
+                // Planar reflection of glowing Observatory Prism & Holo-Orrery onto wet obsidian tiles!
+                if (siteKind < 0.5) {
+                    vec3 obsDir = normalize(vec3(18.0, 14.0, 26.0) - pH);
+                    float obsRefl = pow(max(dot(rF, obsDir), 0.0), 26.0) * wetMask;
+                    reflF += mix(acc1, acc2, 0.5 + 0.5 * sin(pH.x * 0.25)) * obsRefl * 0.92;
+                }
+                float reflGain = (siteKind >= 1.5) ? mix(0.14, 0.36, wetMask) : mix(0.18, 0.56, wetMask);
+                vec3 surf = baseStone * (0.24 + 0.88 * max(sunDir.y, 0.0) * sh) * floorAO
+                          + vec3(0.98, 0.92, 0.86) * specF * sh * 0.42 * floorAO
+                          + reflF * fresF * reflGain * (0.45 + 0.55 * floorAO)
+                          + fireCol * fireAtt * (0.55 + 1.15 * fresF * wetMask);
+
+                // Warm architectural indirect cove glow beneath curved lounge benches + Kiosk ring
+                float dBenchRing = abs(length(pH.xz - vec2(0.0, 2.0)) - 3.85);
+                surf += vec3(1.35, 0.78, 0.36) * exp(-dBenchRing * 3.2) * 0.26;
+                float dKioskRing = smoothstep(0.11, 0.015, abs(length(pH.xz - vec2(4.6, -6.8)) - 1.15));
+                surf += mix(acc1, acc2, 0.5 + 0.5 * sin(u_time * 2.2)) * dKioskRing * 0.88;
+
+                // Refined Nuclide Research ||| Optical Triad Floor Hairlines + Radial Compass Grooves!
+                float rInner = smoothstep(0.09, 0.015, abs(rPl - 8.5));
+                float rOuter = smoothstep(0.12, 0.02, abs(rPl - 23.2));
+                float aFloor = atan(pH.z, pH.x);
+                float compassTick = smoothstep(0.992, 0.999, abs(cos(aFloor * 12.0))) * smoothstep(19.5, 20.2, rPl) * smoothstep(23.1, 22.6, rPl);
+                surf += acc1 * 1.38 * rOuter * 0.65 + vec3(0.84, 0.88, 0.96) * (rInner * 0.34 + compassTick * 0.28);
+                float padRing = smoothstep(0.14, 0.02, abs(length(pH.xz - shXZ) - 6.8));
+                surf += mix(acc1 * 1.32, acc2 * 1.32, smoothstep(-6.0, 6.0, pH.x - shXZ.x)) * padRing * 0.76;
+
+                // Subtle Interactive Player Optical Footstep Resonance Ripple Ring beneath EVA Boots!
+                if (u_hng_state.z > 0.5) {
+                    float dMeF = length(pH.xz - u_hng_player.xz);
+                    float spdMe = clamp(u_hng_meta.w, 0.0, 1.5);
+                    float ripCyc = fract(u_time * (0.55 + spdMe * 1.15));
+                    float ripRad = 0.56 + ripCyc * (0.45 + 0.85 * spdMe);
+                    float ripRing = smoothstep(0.08, 0.01, abs(dMeF - ripRad)) * (1.0 - ripCyc) * (0.16 + 0.52 * spdMe);
+                    float idleRing = smoothstep(0.06, 0.01, abs(dMeF - 0.62)) * 0.24;
+                    surf += mix(acc1, acc2, ripCyc) * (ripRing + idleRing);
+                }
+
+                for (int ci = 0; ci < 3; ci++) {
+                    float dC = length(pH.xz - u_hng_comp[ci].xz);
+                    float spk = u_hng_comp_col[ci].w;
+                    float ringRad = 0.76 + spk * 0.22 * sin(u_time * 8.0);
+                    float halo = smoothstep(0.12, 0.015, abs(dC - ringRad));
+                    surf += u_hng_comp_col[ci].rgb * halo * (0.35 + 1.55 * spk * max(0.4, u_hng_meta.z));
+                }
+                col = surf;
+            }
+        } else {
+            // IQ Zero-Unroll Tetrahedron Normal (1 NIR copy instead of 4 -> 5x faster Mesa link!)
+            vec3 nH = vec3(0.0);
+            int nIter = (u_max_steps > 0) ? 4 : 0;
+            for (int ni = 0; ni < nIter; ni++) {
+                vec3 e = 0.5773 * (2.0 * vec3(float(((ni + 3) >> 1) & 1), float((ni >> 1) & 1), float(ni & 1)) - 1.0);
+                nH += e * mapHangoutWorld(pH + 0.025 * e, siteKind, u_time).x;
+            }
+            nH = normalize(nH + vec3(1e-5));
+            float ndl = max(dot(nH, sunDir), 0.0);
+            float ndv = max(dot(nH, -rd), 0.02);
+            vec3 hV = normalize(sunDir - rd);
+            float ndh = max(dot(nH, hV), 0.0);
+            float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.2);
+            float ao = clamp(0.42 + 0.58 * clamp(mapHangoutShadow(pH + nH * 0.5, siteKind) / 0.5, 0.0, 1.0), 0.30, 1.0);
+            vec3 lFire = toFire / max(0.1, dFire);
+            float fireLit = max(dot(nH, lFire), 0.0) / (1.0 + 0.065 * dFire * dFire);
+            vec3 skyAmb = mix(vec3(0.16, 0.14, 0.22), vec3(0.38, 0.44, 0.62), 0.5 + 0.5 * nH.y);
+            vec3 reflEnv = evalHangoutSky(reflect(rd, nH), siteKind, sunDir);
+
+            if (hitMat < 40.5) {
+                float gSt = fbm3(pH.xz * 0.35 + vec2(0.0, pH.y * 0.20));
+                float rgh = mix(0.18, 0.40, gSt);
+                float spc = D_GGX(ndh, rgh) * V_SmithGGX_Hammon(ndv, ndl, rgh) * ndl;
+                float slit = smoothstep(0.93, 0.99, sin(pH.y * 0.85)) * step(3.5, pH.y);
+                vec3 alb = mix(vec3(0.055, 0.068, 0.095), vec3(0.14, 0.16, 0.21), gSt);
+                col = alb * (skyAmb * 0.65 + vec3(1.18, 0.92, 0.76) * ndl * sh + fireCol * fireLit * 0.8) * ao
+                    + vec3(1.1, 0.94, 0.82) * spc * sh * 0.8 + reflEnv * fres * 0.55
+                    + vec3(1.35, 0.88, 0.48) * slit * 0.75;
+            } else if (hitMat < 41.5) {
+                float spD = D_GGX(ndh, 0.06) * V_SmithGGX_Hammon(ndv, ndl, 0.06) * ndl;
+                col = mix(vec3(0.03, 0.08, 0.16), reflEnv, clamp(0.22 + 0.78 * fres, 0.0, 0.92)) + vec3(1.5, 1.0, 0.7) * spD;
+            } else if (hitMat < 42.5) {
+                col = acc1 * 1.62 + mix(acc1, vec3(1.0), 0.35) * fres * 0.45;
+            } else if (hitMat < 43.5) {
+                col = acc2 * 1.62 + mix(acc2, vec3(1.0), 0.35) * fres * 0.45;
+            } else if (hitMat < 44.5) {
+                col = vec3(1.42, 1.54, 1.78);
+            } else if (hitMat < 45.5) {
+                float swirl = 0.72 + 0.28 * sin(pH.x * 6.0 + u_time * 5.0) * cos(pH.z * 6.0 - u_time * 4.2);
+                col = vec3(2.85, 1.48, 0.46) * swirl * fireFlicker;
+            } else if (hitMat < 46.5) {
+                float spL = D_GGX(ndh, 0.26) * V_SmithGGX_Hammon(ndv, ndl, 0.26) * ndl;
+                col = vec3(0.068, 0.072, 0.092) * (skyAmb * 0.72 + ndl * sh + fireCol * fireLit * 1.15) * ao + vec3(0.95, 0.86, 0.78) * spL * 0.62 + reflEnv * fres * 0.38;
+            } else if (hitMat < 47.1) {
+                col = mix(acc1 * 1.95, acc2 * 1.95, 0.5 + 0.5 * sin(u_time * 1.4 + pH.x * 1.8));
+            } else if (hitMat < 47.5) {
+                // Live Animated In-Game GEM-N Terminal Kiosk Display Screen!
+                float wave = smoothstep(0.06, 0.01, abs(fract(pH.y * 5.5) - 0.5 + 0.26 * sin(pH.x * 11.0 + u_time * 3.4)));
+                float gridS = smoothstep(0.05, 0.01, min(abs(fract(pH.x * 8.0) - 0.5), abs(fract(pH.y * 8.0) - 0.5)));
+                col = vec3(0.025, 0.038, 0.068) + acc1 * gridS * 0.45 + mix(acc1, acc2, 0.5 + 0.5 * sin(pH.x * 4.0 + u_time)) * wave * 2.1 + reflEnv * fres * 0.35;
+            } else if (hitMat < 48.2) {
+                // Parked F-35X Customizable Stealth Hull + Pulsing Wingtip Nav Strobes!
+                vec3 hullRgb = (u_studio_exhaust.w > 0.5) ? u_studio_ship.xyz : vec3(0.048, 0.056, 0.074);
+                float spS = D_GGX(ndh, 0.18) * V_SmithGGX_Hammon(ndv, ndl, 0.18) * ndl;
+                col = hullRgb * (skyAmb * 0.72 + vec3(1.18, 0.98, 0.88) * ndl * sh + fireCol * fireLit * 0.72) * ao
+                    + vec3(1.0, 0.96, 0.92) * spS * sh * 1.05 + reflEnv * fres * 0.65;
+                vec3 sLoc = pH - ((siteKind < 0.5) ? vec3(-13.5, 1.35, -3.0) : ((siteKind < 1.5) ? vec3(-14.5, 1.35, -2.0) : vec3(-13.0, 1.35, -1.5)));
+                sLoc.xz = rot2(-0.55) * sLoc.xz;
+                float strobePulse = 0.55 + 0.45 * pow(max(0.0, sin(u_time * 3.8)), 4.0);
+                float portNav = exp(-dot(sLoc - vec3(-4.35, 0.34, -1.10), sLoc - vec3(-4.35, 0.34, -1.10)) * 22.0);
+                float stbdNav = exp(-dot(sLoc - vec3( 4.35, 0.34, -1.10), sLoc - vec3( 4.35, 0.34, -1.10)) * 22.0);
+                col += (vec3(2.8, 0.25, 0.48) * portNav + vec3(0.25, 0.85, 2.8) * stbdNav) * strobePulse;
+            } else if (hitMat < 48.6) {
+                // Parked F-35X Customizable Reflective Stealth Canopy (0=Gold ITO, 1=Smoked, 2=Sapphire, 3=Rose Quartz)
+                float cCode = (u_studio_exhaust.w > 0.5) ? u_studio_ship.w : 0.0;
+                vec3 cT = (cCode < 0.5) ? vec3(1.25, 0.98, 0.54)
+                        : ((cCode < 1.5) ? vec3(0.28, 0.32, 0.42)
+                        : ((cCode < 2.5) ? vec3(0.36, 0.82, 1.35) : vec3(1.32, 0.48, 0.92)));
+                float spC = D_GGX(ndh, 0.06) * V_SmithGGX_Hammon(ndv, ndl, 0.06) * ndl;
+                col = mix(cT * 0.14, reflEnv * cT, clamp(0.28 + 0.72 * fres, 0.0, 0.96)) + cT * 1.55 * spC;
+            } else if (hitMat < 49.0) {
+                // Parked F-35X Customizable Idling Plasma Vector Nozzle Core!
+                vec3 eRgb = (u_studio_exhaust.w > 0.5) ? u_studio_exhaust.xyz : vec3(0.28, 0.82, 2.85);
+                col = eRgb * (0.85 + 0.15 * sin(u_time * 10.0));
+            } else if (hitMat < 49.5) {
+                // Next-Gen Smoked Refractive Crystal Bio-Dome + Layered Botanical Forest + Warm Hydroponic Base Glow!
+                vec3 dDir = normalize(nH);
+                float uH = atan(dDir.z, dDir.x) * 5.0, vH = asin(clamp(dDir.y, -1.0, 1.0)) * 5.8;
+                float rib = smoothstep(0.036, 0.010, min(min(abs(fract(uH) - 0.5), abs(fract(vH + uH * 0.5) - 0.5)), abs(fract(vH - uH * 0.5) - 0.5)));
+                float foliA = fbm3(pH.xz * 0.22);
+                float foliB = fbm3(pH.xz * 0.52 + vec2(pH.y * 0.08, 1.4));
+                float baseWarm = exp(-max(0.0, pH.y - 1.5) * 0.28);
+                vec3 interior = mix(vec3(0.015, 0.11, 0.055), vec3(0.11, 0.48, 0.22), smoothstep(0.24, 0.78, foliA * 0.65 + foliB * 0.35)) * (0.55 + 0.65 * ndl)
+                              + vec3(0.68, 0.52, 0.24) * baseWarm * 0.55;
+                float spDome = D_GGX(ndh, 0.07) * V_SmithGGX_Hammon(ndv, ndl, 0.07) * ndl;
+                vec3 glassD = mix(interior, reflEnv * 0.92, clamp(0.24 + 0.74 * fres, 0.0, 0.92)) + vec3(1.2, 1.0, 0.85) * spDome * 0.65;
+                vec3 strutD = vec3(0.16, 0.19, 0.24) * (0.38 + 0.95 * ndl) + vec3(0.95, 0.92, 0.88) * spDome * 0.45;
+                col = mix(glassD, strutD, rib * 0.88);
+            } else if (hitMat >= 50.0 && hitMat < 53.0) {
+                // Player 3P Customizable Next-Gen Aerospace EVA Suit & Helmet Visor (In-Game GEM-N Studio!)
+                float spA = D_GGX(ndh, 0.18) * V_SmithGGX_Hammon(ndv, ndl, 0.18) * ndl;
+                if (hitMat < 50.5) {
+                    vec3 sRgb = (u_studio_exhaust.w > 0.5) ? u_studio_suit.xyz : vec3(0.14, 0.17, 0.23);
+                    float panelSeam = smoothstep(0.90, 0.99, abs(sin(pH.y * 24.0)));
+                    float upperAcc = smoothstep(1.28, 1.48, pH.y) * 0.18;
+                    vec3 armorRgb = mix(sRgb * (1.0 - 0.32 * panelSeam), vec3(0.72, 0.76, 0.84), upperAcc);
+                    col = armorRgb * (skyAmb * 0.74 + vec3(1.18, 0.96, 0.84) * ndl * sh + fireCol * fireLit * 1.15) * ao
+                        + vec3(1.0, 0.96, 0.92) * spA * 0.95 + reflEnv * fres * 0.55 + acc1 * fres * 0.30;
+                } else if (hitMat < 51.5) {
+                    float vCode = (u_studio_exhaust.w > 0.5) ? u_studio_suit.w : 0.0;
+                    vec3 vT = (vCode < 0.5) ? vec3(0.45, 0.82, 1.35)
+                            : ((vCode < 1.5) ? vec3(1.35, 1.05, 0.55)
+                            : ((vCode < 2.5) ? vec3(0.22, 0.26, 0.34) : vec3(1.35, 0.52, 0.92)));
+                    col = mix(vT * 0.22, reflEnv * vT, clamp(0.35 + 0.65 * fres, 0.0, 0.96))
+                        + vT * 1.55 * pow(ndh, 96.0);
+                } else {
+                    col = mix(acc1, acc2, smoothstep(1.22, 1.50, pH.y)) * 2.15;
+                }
+            } else if (hitMat >= 60.0) {
+                int cIdx = int(mod(hitMat - 60.0, 3.0));
+                vec3 acc = (cIdx == 0) ? u_hng_comp_col[0].rgb : ((cIdx == 1) ? u_hng_comp_col[1].rgb : u_hng_comp_col[2].rgb);
+                float spk = (cIdx == 0) ? u_hng_comp_col[0].w : ((cIdx == 1) ? u_hng_comp_col[1].w : u_hng_comp_col[2].w);
+                float spC = D_GGX(ndh, 0.18) * V_SmithGGX_Hammon(ndv, ndl, 0.18) * ndl;
+                if (hitMat < 62.5) {
+                    // Tailored Obsidian-Titanium & Satin-Pearl Nuclide Studio EVA Flight Suit + Milled Armor Seams
+                    float panelC = smoothstep(0.90, 0.99, abs(sin(pH.y * 24.0)));
+                    float upperTone = smoothstep(0.95, 1.35, pH.y);
+                    vec3 suitBase = mix(vec3(0.068, 0.082, 0.112), vec3(0.76, 0.80, 0.88), upperTone * 0.72) * (1.0 - 0.28 * panelC);
+                    suitBase = mix(suitBase, acc * 0.55, 0.16);
+                    col = suitBase * (skyAmb * 0.72 + vec3(1.18, 0.96, 0.84) * ndl * sh + fireCol * fireLit * 1.15) * ao
+                        + vec3(1.0, 0.96, 0.92) * spC * 0.90 + reflEnv * fres * 0.35 + acc * fres * (0.40 + 0.95 * spk);
+                } else if (hitMat < 65.5) {
+                    col = mix(acc * 0.22, reflEnv * 0.85 + acc * 0.55, clamp(0.32 + 0.68 * fres, 0.0, 0.95))
+                        + vec3(1.5, 1.5, 1.6) * pow(ndh, 96.0);
+                } else {
+                    col = acc * (1.85 + 2.4 * spk * max(0.35, u_hng_meta.z));
+                }
+            }
+        }
+
+        if (siteKind < 1.5) {
+            float fogH = 1.0 - exp(-hitT * 0.0042 * hazeCtrl);
+            vec3 fogC = (siteKind < 0.5) ? mix(vec3(0.36, 0.17, 0.24), mix(acc1, acc2, 0.5) * 0.42, 0.22) : vec3(0.74, 0.44, 0.30);
+            col = mix(col, fogC, clamp(fogH, 0.0, 0.72));
+        }
+    }
+
+    // Cinema Volumetric Hearth Glow + 6 Convective Floating Plasma Embers + 3D Speaking Waveform Halo + Sun Shafts!
+    vec3 toF = firePos - ro;
+    float tF = dot(toF, rd);
+    if (tF > 0.2 && tF < hitT) {
+        float dLine = length(toF - rd * tF);
+        col += vec3(1.45, 0.72, 0.24) * exp(-dLine * 1.15) * 0.24 * fireFlicker;
+    }
+    // Translucent Holographic Upward Projection Cone above Central Holo-Orrery + Floating Twilight Stardust Motes!
+    {
+        vec3 holoBase = vec3(0.0, 1.55, 2.0);
+        vec3 toH = holoBase - ro;
+        float tH = dot(toH, rd);
+        if (tH > 0.2 && tH < hitT) {
+            vec3 pC = ro + rd * tH;
+            float dyH = pC.y - 0.88;
+            if (dyH > 0.0 && dyH < 2.25) {
+                float rCone = length(pC.xz - vec2(0.0, 2.0));
+                float targetR = 0.22 + dyH * 0.52;
+                float shellH = exp(-abs(rCone - targetR) * 14.0) * smoothstep(0.0, 0.25, dyH) * smoothstep(2.25, 0.75, dyH);
+                float scanL = 0.65 + 0.35 * sin(dyH * 28.0 - u_time * 4.5);
+                col += mix(acc1, acc2, clamp(dyH / 2.2, 0.0, 1.0)) * shellH * scanL * 0.24;
+            }
+        }
+    }
+    // 6 Animated Warm Convective Plasma Embers + Subtle Drifting Atmospheric Twilight Motes!
+    for (int em = 0; em < 6; em++) {
+        float fem = float(em);
+        float cyc = fract(u_time * (0.20 + 0.04 * fem) + fem * 0.173);
+        float eAng = fem * 1.047 + u_time * (0.75 + 0.15 * fem) + cyc * 2.4;
+        float eRad = 0.24 + 0.42 * sin(cyc * PI) * (0.65 + 0.35 * sin(fem * 2.7));
+        vec3 ePos = vec3(cos(eAng) * eRad, 1.05 + cyc * 2.65, 2.0 + sin(eAng) * eRad);
+        vec3 toE = ePos - ro;
+        float tE = dot(toE, rd);
+        if (tE > 0.2 && tE < hitT) {
+            float dE = length(toE - rd * tE);
+            float eFade = smoothstep(0.0, 0.14, cyc) * smoothstep(1.0, 0.55, cyc);
+            vec3 eCol = mix(vec3(2.8, 1.35, 0.42), mix(acc1, acc2, fract(fem * 0.5)) * 1.6, 0.22);
+            col += eCol * exp(-(dE * dE) / 0.0014) * eFade * 0.95;
+        }
+        // Ambient drifting twilight light mote across promenade (subtle spatial parallax!)
+        float mAng = fem * 1.047 + u_time * 0.16;
+        vec3 mPos = vec3(cos(mAng) * (5.5 + 1.8 * fem), 1.4 + 1.6 * sin(u_time * 0.55 + fem * 1.7), -2.5 + sin(mAng) * (4.8 + 1.2 * fem));
+        vec3 toM = mPos - ro;
+        float tM = dot(toM, rd);
+        if (tM > 0.5 && tM < hitT) {
+            float dM = length(toM - rd * tM);
+            vec3 mCol = (mod(fem, 2.0) < 0.5) ? acc1 : acc2;
+            col += mix(mCol, vec3(1.4, 1.15, 0.85), 0.45) * exp(-(dM * dM) / 0.0022) * 0.42;
+        }
+    }
+    // Floating 3D Holographic Voice Waveform Halo hovering gracefully above actively speaking companion!
+    for (int ci = 0; ci < 3; ci++) {
+        float spk = u_hng_comp_col[ci].w;
+        if (spk > 0.35) {
+            float haloY = u_hng_comp[ci].y + 2.08 + 0.04 * sin(u_time * 4.2);
+            if (abs(rd.y) > 0.02) {
+                float tHalo = (haloY - ro.y) / rd.y;
+                if (tHalo > 0.2 && tHalo < hitT) {
+                    vec3 pHalo = ro + rd * tHalo;
+                    vec2 dXZ = pHalo.xz - u_hng_comp[ci].xz;
+                    float rH = length(dXZ);
+                    float aH = atan(dXZ.y, dXZ.x);
+                    float waveMod = 0.045 * max(0.35, u_hng_meta.z) * sin(aH * 8.0 + u_time * 12.0);
+                    float ring = exp(-abs(rH - (0.34 + waveMod)) * 58.0);
+                    float bars = 0.55 + 0.45 * abs(sin(aH * 12.0 - u_time * 9.0));
+                    col += u_hng_comp_col[ci].rgb * ring * bars * spk * 1.65;
+                }
+            }
+        }
+    }
+    if (siteKind < 1.5) {
+        float sunBeam = pow(max(dot(rd, sunDir), 0.0), 10.0) * smoothstep(2.0, 32.0, hitT) * hazeCtrl;
+        vec3 beamCol = (siteKind < 0.5) ? mix(vec3(0.95, 0.46, 0.32), acc2, 0.18) : vec3(0.98, 0.68, 0.44);
+        col += beamCol * sunBeam * 0.14;
+    }
+
+    return col;
+}
+
+void main() {
+    fragColor = vec4(max(renderWalkableHangout(v_uv), vec3(0.0)), 1.0);
 }
 """
 
@@ -3920,6 +7157,7 @@ uniform vec2 u_uv_scale;
 uniform vec2 u_uv_max;
 uniform float u_bloom_str;
 uniform float u_frame_seq;
+uniform vec4  u_physio_fx;  // x=greyout(0..1), y=redout(0..1), z=turb_shake(0..1), w=time_warp(0..1)
 
 // Stephen Hill Fitted ACES RRT+ODT Tone Mapping (RTR4 Ch 8.2.2 - true highlight roll-off, zero hue skew!)
 const mat3 ACES_IN = mat3(
@@ -3954,10 +7192,11 @@ void main() {
     vec2 uv = min(v_uv * u_uv_scale, u_uv_max);
     vec2 step1 = u_texel;
 
-    // Subtle edge-only (< 0.55 px) radial optical lens dispersion (0 dispersion at center!)
+    // Subtle edge-only (< 0.55 px) radial optical lens dispersion + turbulence / 4D time-warp chromatic shear
     vec2 q = v_uv - 0.5;
     float r2 = dot(q, q);
-    vec2 disp = q * (r2 * 0.55) * u_texel * 3.0;
+    float dispScale = 0.55 + u_physio_fx.z * 0.95 + u_physio_fx.w * 2.40;
+    vec2 disp = q * (r2 * dispScale) * u_texel * 3.0;
     vec3 c0 = vec3(
         texture(u_tex, clamp(uv + disp, vec2(0.0), u_uv_max)).r,
         texture(u_tex, uv).g,
@@ -3973,13 +7212,35 @@ void main() {
     vec3 detail = clamp(c0 - avgN, vec3(-0.20), vec3(0.20));
     vec3 sharp = max(c0 + detail * 0.15, vec3(0.0));
 
-    // Wide-radius 4-level Dual-Kawase optical lens bloom
+    // Wide-radius 4-level Dual-Kawase optical lens bloom + continuous 8-tap zero-ghost anamorphic streak!
     vec3 bloom = texture(u_bloom_tex, v_uv).rgb;
-    vec3 hdr = sharp + bloom * u_bloom_str;
+    vec3 anam = (
+        (texture(u_bloom_tex, clamp(v_uv + vec2(0.007, 0.0), vec2(0.0), vec2(1.0))).rgb +
+         texture(u_bloom_tex, clamp(v_uv - vec2(0.007, 0.0), vec2(0.0), vec2(1.0))).rgb) * 0.30 +
+        (texture(u_bloom_tex, clamp(v_uv + vec2(0.015, 0.0), vec2(0.0), vec2(1.0))).rgb +
+         texture(u_bloom_tex, clamp(v_uv - vec2(0.015, 0.0), vec2(0.0), vec2(1.0))).rgb) * 0.22 +
+        (texture(u_bloom_tex, clamp(v_uv + vec2(0.025, 0.0), vec2(0.0), vec2(1.0))).rgb +
+         texture(u_bloom_tex, clamp(v_uv - vec2(0.025, 0.0), vec2(0.0), vec2(1.0))).rgb) * 0.14 +
+        (texture(u_bloom_tex, clamp(v_uv + vec2(0.037, 0.0), vec2(0.0), vec2(1.0))).rgb +
+         texture(u_bloom_tex, clamp(v_uv - vec2(0.037, 0.0), vec2(0.0), vec2(1.0))).rgb) * 0.08
+    ) * vec3(0.68, 0.86, 1.18);
+    vec3 hdr = sharp + bloom * u_bloom_str + max(anam - vec3(0.46), vec3(0.0)) * (u_bloom_str * 0.22);
 
-    // Stephen Hill ACES Filmic Tone Mapping + subtle lens vignette
+    // Stephen Hill ACES Filmic Tone Mapping + subtle lens vignette + physiological G-LOC greyout/redout!
     vec3 mapped = acesHill(hdr * 1.12);
     mapped *= clamp(1.0 - r2 * 0.18, 0.78, 1.0);
+    float greyout = clamp(u_physio_fx.x, 0.0, 0.95);
+    float redout  = clamp(u_physio_fx.y, 0.0, 0.90);
+    if (greyout > 0.01) {
+        float lumaG = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+        mapped = mix(mapped, vec3(lumaG), greyout * 0.85);
+        float tunnel = smoothstep(max(0.05, 0.52 - greyout * 0.44), max(0.18, 0.82 - greyout * 0.46), sqrt(r2));
+        mapped *= (1.0 - tunnel * greyout * 0.94);
+    }
+    if (redout > 0.01) {
+        float rEdge = smoothstep(0.12, 0.72, sqrt(r2));
+        mapped = mix(mapped, vec3(0.68, 0.04, 0.06), redout * (0.28 + 0.62 * rEdge));
+    }
 
     // Exact sRGB OETF + Post-OETF Triangular-PDF Interleaved Gradient Noise Dithering (ZERO 8-bit banding!)
     vec3 srgb = linearToSRGB(mapped);
@@ -4272,14 +7533,16 @@ def draw_glass_cockpit_hud(
     cr.save()
     cr.set_antialias(cairo.ANTIALIAS_FAST)
 
-    CYAN = (0.220, 0.741, 0.973)   # #38BDF8
-    MINT = (0.176, 0.831, 0.749)   # #2DD4BF
-    LAV  = (0.655, 0.545, 0.980)   # #A78BFA
-    FROST = (0.941, 0.976, 1.000)  # #F0F9FF
-    AMBER = (0.984, 0.749, 0.141)  # #FBBF24
-    ROSE  = (0.984, 0.443, 0.522)  # #FB7185
-    MARS_ORANGE = (0.980, 0.486, 0.255)  # #FA7C41
-    GLASS = (0.035, 0.067, 0.122)  # #09111F
+    # Obsidian Optical Studio palette (matching nuclide-research.com Blue / Silver / Pink Triad!)
+    CYAN = (0.376, 0.647, 0.980)   # #60A5FA Optical Blue
+    MINT = (0.576, 0.773, 0.992)   # #93C5FD Ice Cobalt Accent
+    LAV  = (0.784, 0.804, 0.839)   # #C8CDD6 Silver Mist
+    FROST = (0.973, 0.980, 0.988)  # #F8FAFC Pure White
+    AMBER = (0.984, 0.749, 0.141)  # #FBBF24 Caution Gold
+    ROSE  = (0.957, 0.447, 0.714)  # #F472B6 Nuclide Pink
+    MARS_ORANGE = (0.957, 0.447, 0.714)  # Unified Optical Pink-Coral for Mars telemetry
+    GLASS = (0.039, 0.051, 0.078)  # #0A0D14 Obsidian Smoked Glass
+    HAIRLINE = (1.0, 1.0, 1.0)
 
     is_mars_mode = cam_mode in MARS_MODE_CODES
     is_solar_mode = cam_mode == SOLAR_MODE_CODE
@@ -4382,16 +7645,33 @@ def draw_glass_cockpit_hud(
         cr.show_text(text)
         cr.new_path()
 
-    # 1. Top Heading Compass Tape + Live VTG Status Strip
+    def _triad_card(x: float, y: float, rw: float, rh: float, r: float = 10.0, alpha: float = 0.80, triad_top: bool = True) -> None:
+        _rounded_rect(x, y, rw, rh, r)
+        cr.set_source_rgba(*GLASS, alpha)
+        cr.fill_preserve()
+        cr.set_source_rgba(*HAIRLINE, 0.13)
+        cr.set_line_width(1.0)
+        cr.stroke()
+        if triad_top:
+            cr.save()
+            _rounded_rect(x, y, rw, rh, r)
+            cr.clip()
+            pat = cairo.LinearGradient(x, y, x + rw, y)
+            pat.add_color_stop_rgba(0.00, 0.114, 0.306, 0.847, 0.92)
+            pat.add_color_stop_rgba(0.32, 0.376, 0.647, 0.980, 0.95)
+            pat.add_color_stop_rgba(0.50, 0.898, 0.906, 0.922, 0.60)
+            pat.add_color_stop_rgba(0.72, 0.957, 0.447, 0.714, 0.95)
+            pat.add_color_stop_rgba(1.00, 0.925, 0.282, 0.600, 0.92)
+            cr.set_source(pat)
+            cr.rectangle(x, y, rw, 2.0)
+            cr.fill()
+            cr.restore()
+
+    # 1. Top Heading Compass Tape + Live VTG Status Strip (Obsidian Optical Studio)
     tape_w = min(440.0, w * 0.34)
     tape_x = cx - tape_w * 0.5
     tape_y = 10.0
-    _rounded_rect(tape_x, tape_y, tape_w, 32.0, 8.0)
-    cr.set_source_rgba(*GLASS, 0.60)
-    cr.fill_preserve()
-    cr.set_source_rgba(*CYAN, 0.46)
-    cr.set_line_width(1.1)
-    cr.stroke()
+    _triad_card(tape_x, tape_y, tape_w, 32.0, 9.0, alpha=0.80, triad_top=True)
 
     cr.save()
     cr.rectangle(tape_x + 6, tape_y, tape_w - 12, 32.0)
@@ -4676,8 +7956,8 @@ def draw_glass_cockpit_hud(
         # Compact Raptor 3 Engine Ring Pod (bottom-center above edge)
         pod_r = 34.0
         px_e = cx
-        py_e = h - 52.0
-        cr.set_source_rgba(*GLASS, 0.76)
+        py_e = h - 72.0
+        cr.set_source_rgba(*GLASS, 0.80)
         cr.arc(px_e, py_e, pod_r + 6.0, 0.0, 2.0 * math.pi)
         cr.fill()
         cr.set_source_rgba(*(MINT if m_eng_on > 0 else CYAN), 0.55)
@@ -4700,7 +7980,15 @@ def draw_glass_cockpit_hud(
                 cr.arc(ex, ey, 3.0 if m_eng_tot < 20 else 2.2, 0.0, 2.0 * math.pi)
                 cr.fill()
                 drawn += 1
-        _txt(px_e, py_e + pod_r + 17.0, f"GAM {m_gam:+05.1f}\u00b0 · {m_eng_on}/{m_eng_tot} RAPTOR · R:STAGE/FLIP", 8.8, FROST, 0.90, bold=True, align="center")
+        _rpill_w = 276.0
+        _rpill_y = py_e + pod_r + 9.0
+        _rounded_rect(px_e - _rpill_w * 0.5, _rpill_y, _rpill_w, 20.0, 10.0)
+        cr.set_source_rgba(*GLASS, 0.84)
+        cr.fill_preserve()
+        cr.set_source_rgba(*CYAN, 0.34)
+        cr.set_line_width(0.9)
+        cr.stroke()
+        _txt(px_e, _rpill_y + 13.5, f"GAM {m_gam:+05.1f}\u00b0 · {m_eng_on}/{m_eng_tot} RAPTOR · R:STAGE/FLIP", 8.6, FROST, 0.94, bold=True, align="center")
     elif cam_mode not in (1, 5, 6):
         hud_r = min(w, h) * 0.25
         cr.save()
@@ -4910,13 +8198,7 @@ def draw_glass_cockpit_hud(
     mfd_h = 156.0
     bl_x = 18.0
     bl_y = h - mfd_h - 14.0
-    _rounded_rect(bl_x, bl_y, mfd_w, mfd_h, 12.0)
-    cr.set_source_rgba(*GLASS, 0.80)
-    cr.fill_preserve()
-    bl_bdr = sol_bdr if is_solar_mode else (MARS_ORANGE if is_mars_mode else CYAN)
-    cr.set_source_rgba(*bl_bdr, 0.56)
-    cr.set_line_width(1.2)
-    cr.stroke()
+    _triad_card(bl_x, bl_y, mfd_w, mfd_h, 12.0, alpha=0.82, triad_top=True)
 
     if is_solar_mode and srad:
         c_gate = str(srad.get("cern_gate") or "C0_NOMINAL")
@@ -5184,12 +8466,7 @@ def draw_glass_cockpit_hud(
     br_w = 388.0
     br_x = w - br_w - 18.0
     br_y = h - mfd_h - 14.0
-    _rounded_rect(br_x, br_y, br_w, mfd_h, 12.0)
-    cr.set_source_rgba(*GLASS, 0.76)
-    cr.fill_preserve()
-    cr.set_source_rgba(*MINT, 0.48)
-    cr.set_line_width(1.2)
-    cr.stroke()
+    _triad_card(br_x, br_y, br_w, mfd_h, 12.0, alpha=0.82, triad_top=True)
 
     renderer = str(gpu_info.get("renderer") or "Intel Iris Xe GT2 (OpenGL 4.6)")
     renderer = renderer.replace("Mesa ", "").replace("(R)", "").replace("Graphics ", "")
@@ -5260,7 +8537,11 @@ def draw_glass_cockpit_hud(
     _txt(br_x + 14.0, br_y + 104.0, sil_line, 9.5, MINT if silicon_info.get("ok") else FROST, 0.94, bold=bool(silicon_info.get("ok")))
     _txt(br_x + 14.0, br_y + 121.0, vtx_line, 9.5, vtx_col, 0.94, bold=bool(vtx_info.get("ok")))
     sha_short = str(vtg.get("sha384") or "")[:10] or "SEALING"
-    _txt(br_x + 14.0, br_y + 139.0, f"VTG LINK : HUMAN+AI+AGY · SHA384:{sha_short} · ADV", 9.2, CYAN, 0.90, bold=True)
+    _txt(br_x + 14.0, br_y + 139.0, "Nuclide Research", 9.0, FROST, 0.96, bold=True)
+    _txt(br_x + 110.0, br_y + 139.0, "|", 9.2, (0.376, 0.647, 0.980), 0.98, bold=True)
+    _txt(br_x + 115.0, br_y + 139.0, "|", 9.2, (0.910, 0.925, 0.949), 0.92, bold=True)
+    _txt(br_x + 120.0, br_y + 139.0, "|", 9.2, (0.957, 0.447, 0.714), 0.98, bold=True)
+    _txt(br_x + 131.0, br_y + 139.0, f"· SHA384:{sha_short} · ADV", 8.6, LAV, 0.80)
 
     # 5. Top-Right Vector QR Code Card for Smartphone Controller Pairing (or Compact Linked Pill)
     pinfo = phone_info or {}
@@ -5321,90 +8602,246 @@ def draw_glass_cockpit_hud(
 # ---------------------------------------------------------------------------
 
 FLIGHT_SIM_CSS: str = """
+/* Nuclide Research ||| - Obsidian Optical Studio GTK3 Chrome (Matched to nuclide-research.com) */
+.gem-obs-triad-line {
+    min-height: 2px;
+    background-image: linear-gradient(90deg, #1D4ED8 0%, #60A5FA 28%, rgba(229, 231, 235, 0.52) 50%, #F472B6 72%, #EC4899 100%);
+}
 .gem-flt-bar {
-    padding: 5px 10px;
-    background: linear-gradient(90deg, rgba(9, 17, 31, 0.96), rgba(15, 32, 50, 0.94));
-    border-bottom: 1px solid alpha(#38BDF8, 0.28);
+    padding: 4px 14px;
+    background-color: #04060A;
+    background-image: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+    font-family: "Google Sans Flex", "Noto Sans", "DejaVu Sans", sans-serif;
+}
+.gem-flt-subbar {
+    padding: 4px 14px;
+    background-color: #0A0D14;
+    background-image: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-family: "Google Sans Flex", "Noto Sans", "DejaVu Sans", sans-serif;
 }
 .gem-flt-brand {
-    color: #E0F2FE;
-    font-weight: 700;
+    color: #FFFFFF;
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: -0.2px;
+}
+.gem-obs-tab {
+    border-radius: 0px;
+    padding: 6px 11px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background-color: transparent;
+    background-image: none;
+    color: #9AA0A6;
     font-size: 12px;
-    letter-spacing: 0.7px;
+    font-weight: 500;
+    box-shadow: none;
+}
+.gem-obs-tab:hover {
+    color: #FFFFFF;
+    background-color: rgba(255, 255, 255, 0.04);
+}
+.gem-obs-tab-active {
+    color: #FFFFFF;
+    font-weight: 600;
+    border-bottom: 2px solid #FFFFFF;
+    background-color: transparent;
+}
+.gem-obs-tab-blue.gem-obs-tab-active {
+    border-bottom: 2px solid #60A5FA;
+}
+.gem-obs-tab-pink.gem-obs-tab-active {
+    border-bottom: 2px solid #F472B6;
 }
 .gem-flt-chip {
     border-radius: 999px;
-    padding: 3px 10px;
-    border: 1px solid alpha(#7DD3FC, 0.26);
-    background: alpha(#122036, 0.78);
-    color: #CBD5E1;
-    font-size: 11px;
-    font-weight: 600;
-    box-shadow: none;
+    padding: 3px 11px;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    background-color: #0F131E;
     background-image: none;
+    color: #C8CDD6;
+    font-size: 11px;
+    font-weight: 500;
+    box-shadow: none;
 }
 .gem-flt-chip:hover {
-    border-color: alpha(#38BDF8, 0.65);
-    color: #F0F9FF;
+    border-color: rgba(255, 255, 255, 0.34);
+    background-color: #171D2C;
+    color: #FFFFFF;
 }
 .gem-flt-chip-active {
-    background: linear-gradient(135deg, alpha(#38BDF8, 0.32), alpha(#2DD4BF, 0.24));
-    border-color: alpha(#38BDF8, 0.80);
-    color: #F0F9FF;
+    background-color: rgba(29, 78, 216, 0.24);
+    border-color: rgba(96, 165, 250, 0.58);
+    color: #FFFFFF;
+    font-weight: 600;
 }
 .gem-flt-silicon {
     border-radius: 999px;
-    padding: 3px 11px;
-    border: 1px solid alpha(#2DD4BF, 0.65);
-    background: linear-gradient(135deg, alpha(#0D9488, 0.55), alpha(#0284C7, 0.45));
-    color: #F0F9FF;
+    padding: 3px 12px;
+    border: 1px solid rgba(96, 165, 250, 0.42);
+    background-color: rgba(29, 78, 216, 0.22);
+    background-image: none;
+    color: #FFFFFF;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
     box-shadow: none;
 }
 .gem-flt-silicon:hover {
-    border-color: #2DD4BF;
-    background: linear-gradient(135deg, alpha(#14B8A6, 0.72), alpha(#0EA5E9, 0.62));
+    border-color: #60A5FA;
+    background-color: rgba(59, 130, 246, 0.34);
 }
 .gem-flt-nav {
     border-radius: 999px;
-    padding: 3px 10px;
-    border: 1px solid alpha(#A78BFA, 0.45);
-    background: alpha(#312E81, 0.42);
-    color: #E0E7FF;
-    font-size: 11px;
-    font-weight: 600;
-    box-shadow: none;
+    padding: 3px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background-color: #151A28;
     background-image: none;
+    color: #E5E7EB;
+    font-size: 11px;
+    font-weight: 500;
+    box-shadow: none;
 }
 .gem-flt-nav:hover {
-    border-color: #A78BFA;
-    background: alpha(#4338CA, 0.58);
+    border-color: rgba(255, 255, 255, 0.42);
+    background-color: #1E2538;
+    color: #FFFFFF;
+}
+.gem-obs-btn-primary {
+    border-radius: 999px;
+    padding: 4px 16px;
+    border: 1px solid #FFFFFF;
+    background-color: #FFFFFF;
+    background-image: none;
+    color: #000000;
+    font-size: 11.5px;
+    font-weight: 700;
+    box-shadow: none;
+}
+.gem-obs-btn-primary:hover {
+    background-color: #E6EEFA;
+    border-color: #E6EEFA;
+    color: #000000;
 }
 .gem-flt-mars-bar {
-    padding: 4px 10px;
-    background: linear-gradient(90deg, rgba(16, 12, 22, 0.96), rgba(34, 18, 16, 0.94));
-    border-bottom: 1px solid alpha(#FA7C41, 0.34);
+    padding: 4px 14px;
+    background-color: #0A0D14;
+    background-image: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 .gem-flt-mars-chip {
     border-radius: 999px;
-    padding: 2px 10px;
-    border: 1px solid alpha(#FA7C41, 0.35);
-    background: alpha(#2A1612, 0.78);
-    color: #FDBA74;
+    padding: 3px 11px;
+    border: 1px solid rgba(244, 114, 182, 0.34);
+    background-color: rgba(236, 72, 153, 0.14);
+    background-image: none;
+    color: #F9A8D4;
     font-size: 11px;
     font-weight: 600;
     box-shadow: none;
-    background-image: none;
 }
 .gem-flt-mars-chip:hover {
-    border-color: #FA7C41;
-    color: #FFF7ED;
+    border-color: #F472B6;
+    background-color: rgba(236, 72, 153, 0.26);
+    color: #FFFFFF;
 }
 .gem-flt-mars-active {
-    background: linear-gradient(135deg, alpha(#EA580C, 0.62), alpha(#EC4899, 0.38));
-    border-color: #FB923C;
+    background-color: rgba(236, 72, 153, 0.32);
+    border-color: #F472B6;
     color: #FFFFFF;
+}
+.gem-flt-comms-bar {
+    padding: 6px 14px;
+    background-color: #05070C;
+    background-image: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.11);
+    font-family: "Google Sans Flex", "Noto Sans", "DejaVu Sans", sans-serif;
+}
+.gem-flt-comms-entry {
+    border-radius: 999px;
+    padding: 4px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background-color: #0F131E;
+    background-image: none;
+    color: #FFFFFF;
+    font-size: 12px;
+    caret-color: #60A5FA;
+    box-shadow: none;
+}
+.gem-flt-comms-entry:focus {
+    border-color: rgba(96, 165, 250, 0.72);
+    background-color: #151A28;
+}
+.gem-flt-mic-rec {
+    border-radius: 999px;
+    padding: 3px 13px;
+    border: 1px solid #F472B6;
+    background-color: #EC4899;
+    background-image: none;
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 700;
+}
+.gem-obs-sep {
+    color: rgba(255, 255, 255, 0.22);
+    font-size: 11px;
+    padding: 0 3px;
+}
+.gem-studio-drawer {
+    background-color: #080B11;
+    background-image: none;
+    border-left: 1px solid rgba(255, 255, 255, 0.13);
+    font-family: "Google Sans Flex", "Noto Sans", "DejaVu Sans", sans-serif;
+}
+.gem-studio-header {
+    padding: 8px 12px;
+    background-color: #0A0D14;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+.gem-studio-tabbar {
+    padding: 4px 10px 0px 10px;
+    background-color: #0A0D14;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.gem-studio-sec-title {
+    color: #8E96A4;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    margin-top: 8px;
+    margin-bottom: 3px;
+}
+.gem-studio-slider-lbl {
+    color: #C8CDD6;
+    font-size: 11px;
+    font-weight: 500;
+}
+.gem-studio-slider-val {
+    color: #60A5FA;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-family: "JetBrainsMono Nerd Font", "FiraCode Nerd Font", monospace;
+}
+.gem-studio-console {
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    background-color: #0D111A;
+    color: #C8CDD6;
+    font-size: 10.8px;
+    font-family: "JetBrainsMono Nerd Font", "FiraCode Nerd Font", monospace;
+}
+.gem-studio-btn-open {
+    border-radius: 999px;
+    padding: 3px 12px;
+    border: 1px solid rgba(244, 114, 182, 0.65);
+    background-color: rgba(236, 72, 153, 0.24);
+    background-image: none;
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 600;
+    box-shadow: none;
 }
 """
 
@@ -5419,6 +8856,17 @@ class GemFlightSimulatorView:
         initial_quality: str = "high",
         initial_time: str = "twilight",
         initial_solar_target: str = "earth",
+        initial_black_hole: str = "sgr_a",
+        initial_landing_body: str = "mars",
+        initial_landmark: str = "andromeda_m31",
+        initial_station_host: str = "earth_leo",
+        initial_hangout_site: str = "trappist_1e_promenade",
+        initial_copilot: str = "antigravity",
+        initial_hud_style: str = "obsidian",
+        initial_f35_chase: bool = True,
+        enable_comms_services: bool = True,
+        enable_voice_tts: bool = True,
+        autoload_studio: bool = False,
         on_status: Callable[[str], None] | None = None,
         on_open_panels: Callable[[], None] | None = None,
         on_open_brain: Callable[[], None] | None = None,
@@ -5464,6 +8912,44 @@ class GemFlightSimulatorView:
         self._mars_snap: dict[str, Any] = self._mars_sim.snapshot()
         self._solar_sim = SolarSpaceTravelEngine(start_target=initial_solar_target)
         self._solar_snap: dict[str, Any] = self._solar_sim.snapshot()
+        self._spacetime = SpacetimeNavigator()
+        self._spacetime_snap: dict[str, Any] = self._spacetime.snapshot()
+        self._turbulence = SpaceTurbulenceGForceModel()
+        self._turb_snap: dict[str, Any] = self._turbulence.snapshot()
+        self._bh_sim = BlackHoleSimulator(start_bh=initial_black_hole)
+        self._bh_snap: dict[str, Any] = self._bh_sim.snapshot()
+        self._land_sim = PlanetaryLandingSimulator(start_body=initial_landing_body)
+        self._land_snap: dict[str, Any] = self._land_sim.snapshot()
+        self._uni_sim = UniverseExplorerEngine(start_landmark=initial_landmark)
+        self._uni_snap: dict[str, Any] = self._uni_sim.snapshot()
+        self._stn_sim = SpaceStationSimulator(start_host=initial_station_host)
+        self._stn_snap: dict[str, Any] = self._stn_sim.snapshot()
+        self._hangout_sim = WalkableHangoutSimulator(start_site=initial_hangout_site)
+        self._studio = VtgInGameGemNStudio(autoload=bool(autoload_studio))
+        self._studio_open: bool = False
+        self._studio_tab: str = "world"
+        self._studio_syncing_ui: bool = False
+        self._hangout_sim.apply_studio_physics(
+            gravity_scale=self._studio.gravity_scale,
+            walk_speed_mult=self._studio.walk_speed_mult,
+            jump_mult=self._studio.jump_mult,
+        )
+        self._hangout_snap: dict[str, Any] = self._hangout_sim.snapshot()
+        self._comms_hub = VtgCommsHub(
+            enable_local_services=bool(enable_comms_services),
+            enable_voice_tts=bool(enable_voice_tts),
+            on_action=self._on_comms_slash_action,
+            on_message=self._on_comms_message_event,
+        )
+        self._comms_snap: dict[str, Any] = self._comms_hub.snapshot()
+        self._copilot_dir = CoPilotDirector(start_id=initial_copilot)
+        self._copilot_snap: dict[str, Any] = self._copilot_dir.evaluate(cam_mode=self._cam_mode)
+        self._hud_style: str = str(initial_hud_style or "obsidian").strip().lower()
+        if self._hud_style not in ("obsidian", "f35", "cern"):
+            self._hud_style = "obsidian"
+        self._f35_chase_view: bool = bool(initial_f35_chase)
+        self._show_flight_path: bool = True
+        self._prev_land_phase: str = self._land_sim.phase
         self._star_pending_tex: Any = None
         self._star_tex_uploaded: bool = False
 
@@ -5521,6 +9007,7 @@ class GemFlightSimulatorView:
         }
 
         self._gl_prog_main: int = 0
+        self._gl_prog_hangout: int = 0
         self._gl_prog_post: int = 0
         self._gl_prog_bloom_pre: int = 0
         self._gl_prog_bloom_down: int = 0
@@ -5540,6 +9027,7 @@ class GemFlightSimulatorView:
         self._gl_tex_mars: int = 0
         self._gl_tex_star: int = 0
         self._gl_u_main: dict[str, int] = {}
+        self._gl_u_hangout: dict[str, int] = {}
         self._gl_u_post: dict[str, int] = {}
         self._gl_u_bloom_pre: dict[str, int] = {}
         self._gl_u_bloom_down: dict[str, int] = {}
@@ -5569,104 +9057,50 @@ class GemFlightSimulatorView:
             except Exception:
                 pass
 
-        # 1. Top Glass-Cockpit Control Bezel (Row 1: Earth VTG + Silicon + Phone + Brain/Panels)
-        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        # 0. Signature 2px Nuclide Research ||| Optical Triad Accent Hairline (Blue -> Silver -> Pink)
+        triad_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        triad_strip.get_style_context().add_class("gem-obs-triad-line")
+        root.pack_start(triad_strip, False, False, 0)
+
+        # 1. Row 1: Sleek Obsidian Optical Studio Primary Masthead (Calm Editorial Navigation)
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         bar.get_style_context().add_class("gem-flt-bar")
 
-        brand = Gtk.Label(label="Nuclide Research |||  ·  VTG v4.0")
+        brand = Gtk.Label()
+        brand.set_markup(
+            '<span foreground="#FFFFFF" weight="600">Nuclide Research</span> '
+            '<span foreground="#60A5FA" weight="700">|</span>'
+            '<span foreground="#E5E7EB" weight="700">|</span>'
+            '<span foreground="#F472B6" weight="700">|</span>'
+        )
         brand.get_style_context().add_class("gem-flt-brand")
-        bar.pack_start(brand, False, False, 4)
+        bar.pack_start(brand, False, False, 6)
 
         self._mode_btns: dict[str, Any] = {}
-        for mk, mlbl, mcode in FLIGHT_MODES:
-            if mcode in MARS_MODE_CODES:
-                continue
+        primary_tabs: tuple[tuple[str, str, str], ...] = (
+            ("hangout_walk", "Walk & Hangout", "pink"),
+            ("space_station", "Space Station", "blue"),
+            ("planetary_landing", "Landing & Colonies", "white"),
+            ("black_hole", "Black Holes", "pink"),
+            ("solar_flight", "Solar & Mars", "blue"),
+            ("universe_explore", "4D Universe", "blue"),
+            ("cockpit", "Earth Flight", "white"),
+        )
+        for mk, mlbl, accent in primary_tabs:
             b = Gtk.Button(label=mlbl)
             b.set_relief(Gtk.ReliefStyle.NONE)
             b.set_can_focus(False)
-            b.get_style_context().add_class("gem-flt-chip")
+            ctx_b = b.get_style_context()
+            ctx_b.add_class("gem-obs-tab")
+            if accent == "blue":
+                ctx_b.add_class("gem-obs-tab-blue")
+            elif accent == "pink":
+                ctx_b.add_class("gem-obs-tab-pink")
             b.connect("clicked", lambda _w, k=mk: self.set_mode(k))
-            bar.pack_start(b, False, False, 0)
+            bar.pack_start(b, False, False, 2)
             self._mode_btns[mk] = b
 
-        self._qual_btn = Gtk.Button(label=f"GPU: {QUALITY_PRESETS[self._quality_key]['label']}")
-        self._qual_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._qual_btn.set_can_focus(False)
-        self._qual_btn.get_style_context().add_class("gem-flt-chip")
-        self._qual_btn.set_tooltip_text("Cycle GPU raymarch quality & resolution (Key: G)")
-        self._qual_btn.connect("clicked", lambda *_: self.cycle_quality())
-        bar.pack_start(self._qual_btn, False, False, 2)
-
-        self._drs_btn = Gtk.Button(label="Smooth 60: ON" if self._auto_drs else "Smooth 60: OFF")
-        self._drs_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._drs_btn.set_can_focus(False)
-        self._drs_btn.get_style_context().add_class("gem-flt-chip")
-        if self._auto_drs:
-            self._drs_btn.get_style_context().add_class("gem-flt-chip-active")
-        self._drs_btn.set_tooltip_text("Toggle zero-stall Dynamic Resolution Scaling for locked high FPS (Key: V)")
-        self._drs_btn.connect("clicked", lambda *_: self.toggle_auto_drs())
-        bar.pack_start(self._drs_btn, False, False, 0)
-
-        self._time_btn = Gtk.Button(label=dict((k, l) for k, l, _ in TIME_PRESETS)[self._time_key])
-        self._time_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._time_btn.set_can_focus(False)
-        self._time_btn.get_style_context().add_class("gem-flt-chip")
-        self._time_btn.set_tooltip_text("Cycle atmospheric lighting & Aurora intensity (Key: T)")
-        self._time_btn.connect("clicked", lambda *_: self.cycle_time())
-        bar.pack_start(self._time_btn, False, False, 0)
-
-        self._beacon_btn = Gtk.Button(label="Beacon: 9-Sister")
-        self._beacon_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._beacon_btn.set_can_focus(False)
-        self._beacon_btn.get_style_context().add_class("gem-flt-chip")
-        self._beacon_btn.set_tooltip_text("Cycle & lock onto any of the 9 Zoe Sister Honeycomb VTG beacons (Key: B)")
-        self._beacon_btn.connect("clicked", lambda *_: self.cycle_beacon_focus())
-        bar.pack_start(self._beacon_btn, False, False, 0)
-
-        self._probe_btn = Gtk.Button(label="AI Probe")
-        self._probe_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._probe_btn.set_can_focus(False)
-        self._probe_btn.get_style_context().add_class("gem-flt-chip")
-        self._probe_btn.set_tooltip_text("Run live 0-cloud-token local AI / Zoe 17-Eq metacognition probe (Key: P)")
-        self._probe_btn.connect("clicked", lambda *_: self.trigger_vtg_ai_probe())
-        bar.pack_start(self._probe_btn, False, False, 0)
-
-        self._audio_btn = Gtk.Button(label="Audio: ON" if self._audio_enabled else "Audio: OFF")
-        self._audio_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._audio_btn.set_can_focus(False)
-        self._audio_btn.get_style_context().add_class("gem-flt-chip")
-        if self._audio_enabled:
-            self._audio_btn.get_style_context().add_class("gem-flt-chip-active")
-        self._audio_btn.set_tooltip_text("Toggle real-time reactive PipeWire stereo VTG audio (Key: M)")
-        self._audio_btn.connect("clicked", lambda *_: self.toggle_audio())
-        bar.pack_start(self._audio_btn, False, False, 0)
-
-        self._phone_btn = Gtk.Button(label="Phone QR")
-        self._phone_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._phone_btn.set_can_focus(False)
-        self._phone_btn.get_style_context().add_class("gem-flt-chip")
-        self._phone_btn.set_tooltip_text("Show QR code to fly VTG from any smartphone on your Wi-Fi (Key: K)")
-        self._phone_btn.connect("clicked", lambda *_: self.toggle_phone_qr())
-        bar.pack_start(self._phone_btn, False, False, 0)
-
-        self._usb_phone_btn = Gtk.Button(label="USB Phone")
-        self._usb_phone_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._usb_phone_btn.set_can_focus(False)
-        self._usb_phone_btn.get_style_context().add_class("gem-flt-chip")
-        self._usb_phone_btn.set_tooltip_text("Bridge plugged-in Android / GrapheneOS phone over USB-C ADB (<1ms + Gyro Tilt, Key: U)")
-        self._usb_phone_btn.connect("clicked", lambda *_: self.pair_usb_phone())
-        bar.pack_start(self._usb_phone_btn, False, False, 0)
-
-        self._silicon_btn = Gtk.Button(label="\u26a1 Core-3 + CP/M")
-        self._silicon_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._silicon_btn.set_can_focus(False)
-        self._silicon_btn.get_style_context().add_class("gem-flt-silicon")
-        self._silicon_btn.set_tooltip_text(
-            "Verify CP/M 2.2 CSPC cartridge + Physical Core 3 AVX-512F + reboot-volatile Intel VT-x Ring-0 KVM"
-        )
-        self._silicon_btn.connect("clicked", lambda *_: self.engage_core3_silicon(run_vtx_ring0=True))
-        bar.pack_start(self._silicon_btn, False, False, 4)
-
+        # Quiet Obsidian Right-Side Studio Utility Pills
         if self._on_popout is not None:
             bp = Gtk.Button(label="Pop Out")
             bp.set_relief(Gtk.ReliefStyle.NONE)
@@ -5693,15 +9127,106 @@ class GemFlightSimulatorView:
             blp.connect("clicked", lambda *_: self._on_open_panels())
             bar.pack_end(blp, False, False, 0)
 
+        self._silicon_btn = Gtk.Button(label="Core-3 · CP/M")
+        self._silicon_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._silicon_btn.set_can_focus(False)
+        self._silicon_btn.get_style_context().add_class("gem-flt-silicon")
+        self._silicon_btn.set_tooltip_text(
+            "Verify CP/M 2.2 CSPC cartridge + Physical Core 3 AVX-512F + reboot-volatile Intel VT-x Ring-0 KVM"
+        )
+        self._silicon_btn.connect("clicked", lambda *_: self.engage_core3_silicon(run_vtx_ring0=True))
+        bar.pack_end(self._silicon_btn, False, False, 2)
+
+        self._phone_btn = Gtk.Button(label="Phone")
+        self._phone_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._phone_btn.set_can_focus(False)
+        self._phone_btn.get_style_context().add_class("gem-flt-chip")
+        self._phone_btn.set_tooltip_text("Show QR code to fly or chat in VTG from any smartphone (Key: K)")
+        self._phone_btn.connect("clicked", lambda *_: self.toggle_phone_qr())
+        bar.pack_end(self._phone_btn, False, False, 0)
+
+        self._audio_btn = Gtk.Button(label="Audio: ON" if self._audio_enabled else "Audio: OFF")
+        self._audio_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._audio_btn.set_can_focus(False)
+        self._audio_btn.get_style_context().add_class("gem-flt-chip")
+        if self._audio_enabled:
+            self._audio_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._audio_btn.set_tooltip_text("Toggle real-time reactive PipeWire stereo VTG audio (Key: M)")
+        self._audio_btn.connect("clicked", lambda *_: self.toggle_audio())
+        bar.pack_end(self._audio_btn, False, False, 0)
+
+        self._qual_btn = Gtk.Button(label=f"GPU: {QUALITY_PRESETS[self._quality_key]['label']}")
+        self._qual_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._qual_btn.set_can_focus(False)
+        self._qual_btn.get_style_context().add_class("gem-flt-chip")
+        self._qual_btn.set_tooltip_text("Cycle GPU raymarch quality & resolution (Key: G)")
+        self._qual_btn.connect("clicked", lambda *_: self.cycle_quality())
+        bar.pack_end(self._qual_btn, False, False, 0)
+
+        hud_init_lbl = "HUD: Obsidian" if self._hud_style == "obsidian" else ("HUD: F-35" if self._hud_style == "f35" else "HUD: CERN")
+        self._hmds_btn = Gtk.Button(label=hud_init_lbl)
+        self._hmds_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._hmds_btn.set_can_focus(False)
+        self._hmds_btn.get_style_context().add_class("gem-flt-chip")
+        if self._hud_style in ("obsidian", "f35"):
+            self._hmds_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._hmds_btn.set_tooltip_text("Cycle HUD theme: Obsidian Studio -> F-35 Emerald -> CERN CCC -> Off (Key: H)")
+        self._hmds_btn.connect("clicked", lambda *_: self.cycle_hud_style())
+        bar.pack_end(self._hmds_btn, False, False, 0)
+
+        self._studio_toggle_btn = Gtk.Button(label="GEM-N Studio")
+        self._studio_toggle_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._studio_toggle_btn.set_can_focus(False)
+        self._studio_toggle_btn.get_style_context().add_class("gem-flt-mars-chip")
+        self._studio_toggle_btn.set_tooltip_text("Open In-Game GEM-N World Studio: Live 3D Builder, Gravity, Atmosphere, F-35X & EVA Customizer (Key: Tab)")
+        self._studio_toggle_btn.connect("clicked", lambda *_: self.toggle_gemn_studio())
+        bar.pack_end(self._studio_toggle_btn, False, False, 2)
+
         root.pack_start(bar, False, False, 0)
 
-        # 1B. Sleek Solar System + Mars Mission Deck Ribbon (Real NASA JPL DE441 + CERN + SpaceX)
-        mbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        mbar.get_style_context().add_class("gem-flt-mars-bar")
-        mlbl_hdr = Gtk.Label(label="SOLAR & MARS · JPL/CERN")
-        mlbl_hdr.get_style_context().add_class("gem-flt-brand")
-        mbar.pack_start(mlbl_hdr, False, False, 4)
+        # 2. Row 2: Contextual Obsidian Studio Sub-Deck (Clean, Mode-Specific Controls Only -> Zero Clutter!)
+        subbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        subbar.get_style_context().add_class("gem-flt-subbar")
 
+        def _make_ctx_group() -> Any:
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+            subbar.pack_start(box, False, False, 0)
+            return box
+
+        # 2A. Walk & Hangout Context Group (Mode 13)
+        self._ctx_hangout = _make_ctx_group()
+        self._hangout_site_btns: dict[str, Any] = {}
+        for sid, slbl in (
+            ("trappist_1e_promenade", "TRAPPIST-1 e Observatory"),
+            ("mars_aether_plaza", "Mars Jezero Aether City"),
+            ("aetherion_skydeck", "Aetherion Ring Sky-Deck"),
+        ):
+            hb = Gtk.Button(label=slbl)
+            hb.set_relief(Gtk.ReliefStyle.NONE)
+            hb.set_can_focus(False)
+            hb.get_style_context().add_class("gem-flt-chip")
+            hb.connect("clicked", lambda _w, s=sid: self.toggle_walk_hangout(site_id=s))
+            self._ctx_hangout.pack_start(hb, False, False, 0)
+            self._hangout_site_btns[sid] = hb
+
+        for em_key, em_lbl in (("wave", "Wave"), ("sit", "Sit & Chill")):
+            eb_top = Gtk.Button(label=em_lbl)
+            eb_top.set_relief(Gtk.ReliefStyle.NONE)
+            eb_top.set_can_focus(False)
+            eb_top.get_style_context().add_class("gem-flt-chip")
+            eb_top.connect("clicked", lambda _w, ek=em_key: self.trigger_hangout_emote(ek))
+            self._ctx_hangout.pack_start(eb_top, False, False, 0)
+
+        self._tour_btn = Gtk.Button(label="Tour (F6)")
+        self._tour_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._tour_btn.set_can_focus(False)
+        self._tour_btn.get_style_context().add_class("gem-flt-chip")
+        self._tour_btn.set_tooltip_text("Toggle slow Cinematic Showcase Camera orbit (auto-yields on WASD or mouse drag · Key: F6 / /tour)")
+        self._tour_btn.connect("clicked", lambda *_: self.toggle_hangout_tour())
+        self._ctx_hangout.pack_start(self._tour_btn, False, False, 0)
+
+        # 2B. Solar & Mars Context Group (Modes 4..8)
+        self._ctx_solar = _make_ctx_group()
         self._solar_dest_btns: dict[str, Any] = {}
         for bid_s, blbl_s in (
             ("earth", "Earth"),
@@ -5719,33 +9244,8 @@ class GemFlightSimulatorView:
             sb_btn.get_style_context().add_class("gem-flt-chip")
             sb_btn.set_tooltip_text(f"Jump to real NASA JPL DE441 {blbl_s} in 64-bit Solar Travel mode")
             sb_btn.connect("clicked", lambda _w, b=bid_s: self.jump_solar_destination(b))
-            mbar.pack_start(sb_btn, False, False, 0)
+            self._ctx_solar.pack_start(sb_btn, False, False, 0)
             self._solar_dest_btns[bid_s] = sb_btn
-
-        self._solar_cruise_btn = Gtk.Button(label="Cruise (F)")
-        self._solar_cruise_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._solar_cruise_btn.set_can_focus(False)
-        self._solar_cruise_btn.get_style_context().add_class("gem-flt-chip")
-        self._solar_cruise_btn.set_tooltip_text("Engage 64-bit Super-Cruise Autopilot to next Solar System destination (Key: F)")
-        self._solar_cruise_btn.connect("clicked", lambda *_: self.toggle_solar_cruise())
-        mbar.pack_start(self._solar_cruise_btn, False, False, 2)
-
-        self._solar_cern_btn = Gtk.Button(label="CERN: ON")
-        self._solar_cern_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._solar_cern_btn.set_can_focus(False)
-        self._solar_cern_btn.get_style_context().add_class("gem-flt-chip")
-        self._solar_cern_btn.get_style_context().add_class("gem-flt-chip-active")
-        self._solar_cern_btn.set_tooltip_text("Toggle 3D CERN Magnetosphere & AMS-02 Cosmic-Ray Flux Overlay (Key: C)")
-        self._solar_cern_btn.connect("clicked", lambda *_: self.toggle_solar_cern())
-        mbar.pack_start(self._solar_cern_btn, False, False, 0)
-
-        self._solar_shelter_btn = Gtk.Button(label="Shelter: OFF")
-        self._solar_shelter_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._solar_shelter_btn.set_can_focus(False)
-        self._solar_shelter_btn.get_style_context().add_class("gem-flt-chip")
-        self._solar_shelter_btn.set_tooltip_text("Toggle 20 g/cm2 Water/CH4 Storm Shelter for Bethe-Bloch Radiation Shielding (Key: Z)")
-        self._solar_shelter_btn.connect("clicked", lambda *_: self.toggle_solar_shelter())
-        mbar.pack_start(self._solar_shelter_btn, False, False, 0)
 
         for mk, mlbl, mcode in FLIGHT_MODES:
             if mcode not in MARS_MODE_CODES:
@@ -5755,34 +9255,187 @@ class GemFlightSimulatorView:
             b.set_can_focus(False)
             b.get_style_context().add_class("gem-flt-mars-chip")
             b.connect("clicked", lambda _w, k=mk: self.set_mode(k))
-            mbar.pack_start(b, False, False, 0)
+            self._ctx_solar.pack_start(b, False, False, 0)
             self._mode_btns[mk] = b
+
+        self._solar_cruise_btn = Gtk.Button(label="Cruise (F)")
+        self._solar_cruise_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._solar_cruise_btn.set_can_focus(False)
+        self._solar_cruise_btn.get_style_context().add_class("gem-flt-chip")
+        self._solar_cruise_btn.connect("clicked", lambda *_: self.toggle_solar_cruise())
+        self._ctx_solar.pack_start(self._solar_cruise_btn, False, False, 0)
+
+        self._solar_cern_btn = Gtk.Button(label="CERN: ON")
+        self._solar_cern_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._solar_cern_btn.set_can_focus(False)
+        self._solar_cern_btn.get_style_context().add_class("gem-flt-chip")
+        self._solar_cern_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._solar_cern_btn.connect("clicked", lambda *_: self.toggle_solar_cern())
+        self._ctx_solar.pack_start(self._solar_cern_btn, False, False, 0)
+
+        self._solar_shelter_btn = Gtk.Button(label="Shelter: OFF")
+        self._solar_shelter_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._solar_shelter_btn.set_can_focus(False)
+        self._solar_shelter_btn.get_style_context().add_class("gem-flt-chip")
+        self._solar_shelter_btn.connect("clicked", lambda *_: self.toggle_solar_shelter())
+        self._ctx_solar.pack_start(self._solar_shelter_btn, False, False, 0)
+
+        self._path_btn = Gtk.Button(label="Orbit Path: ON")
+        self._path_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._path_btn.set_can_focus(False)
+        self._path_btn.get_style_context().add_class("gem-flt-chip")
+        self._path_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._path_btn.connect("clicked", lambda *_: self.toggle_flight_path())
+        self._ctx_solar.pack_start(self._path_btn, False, False, 0)
 
         self._mars_stage_btn = Gtk.Button(label="Stage/Flip (R)")
         self._mars_stage_btn.set_relief(Gtk.ReliefStyle.NONE)
         self._mars_stage_btn.set_can_focus(False)
         self._mars_stage_btn.get_style_context().add_class("gem-flt-mars-chip")
-        self._mars_stage_btn.set_tooltip_text("Trigger Hot-Staging, Toggle JPL Lambert/Hohmann, or 3-Raptor Flip & Burn (Key: R)")
         self._mars_stage_btn.connect("clicked", lambda *_: self.trigger_mars_stage_flip())
-        mbar.pack_start(self._mars_stage_btn, False, False, 2)
+        self._ctx_solar.pack_start(self._mars_stage_btn, False, False, 0)
 
         self._mars_track_btn = Gtk.Button(label="SpaceX: IFT-5")
         self._mars_track_btn.set_relief(Gtk.ReliefStyle.NONE)
         self._mars_track_btn.set_can_focus(False)
         self._mars_track_btn.get_style_context().add_class("gem-flt-chip")
-        self._mars_track_btn.set_tooltip_text("Cycle real SpaceX flight telemetry reference overlay (Key: X)")
         self._mars_track_btn.connect("clicked", lambda *_: self.cycle_spacex_track())
-        mbar.pack_start(self._mars_track_btn, False, False, 0)
+        self._ctx_solar.pack_start(self._mars_track_btn, False, False, 0)
 
         self._mars_warp_btn = Gtk.Button(label=f"Warp: {self._mars_sim.time_warp:g}x")
         self._mars_warp_btn.set_relief(Gtk.ReliefStyle.NONE)
         self._mars_warp_btn.set_can_focus(False)
         self._mars_warp_btn.get_style_context().add_class("gem-flt-chip")
-        self._mars_warp_btn.set_tooltip_text("Cycle mission time warp (Keys: [ / ])")
         self._mars_warp_btn.connect("clicked", lambda *_: self.cycle_mars_warp())
-        mbar.pack_start(self._mars_warp_btn, False, False, 0)
+        self._ctx_solar.pack_start(self._mars_warp_btn, False, False, 0)
 
-        root.pack_start(mbar, False, False, 0)
+        # 2C. Landing, Black Hole, Universe & Station Context Group (Modes 9..12)
+        self._ctx_vtg5 = _make_ctx_group()
+        self._home_btn = Gtk.Button(label="TRAPPIST-1 e Home")
+        self._home_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._home_btn.set_can_focus(False)
+        self._home_btn.get_style_context().add_class("gem-flt-nav")
+        self._home_btn.set_tooltip_text("Meet at Antigravity Twilight Observatory on TRAPPIST-1 e (40.54 ly)")
+        self._home_btn.connect("clicked", lambda *_: self.jump_antigravity_homeworld())
+        self._ctx_vtg5.pack_start(self._home_btn, False, False, 0)
+
+        self._mars_col_btn = Gtk.Button(label="Mars Aether City")
+        self._mars_col_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._mars_col_btn.set_can_focus(False)
+        self._mars_col_btn.get_style_context().add_class("gem-flt-mars-chip")
+        self._mars_col_btn.connect("clicked", lambda *_: self.jump_mars_colony())
+        self._ctx_vtg5.pack_start(self._mars_col_btn, False, False, 0)
+
+        self._vtg5_next_btn = Gtk.Button(label="Next Target (N)")
+        self._vtg5_next_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._vtg5_next_btn.set_can_focus(False)
+        self._vtg5_next_btn.get_style_context().add_class("gem-flt-chip")
+        self._vtg5_next_btn.connect("clicked", lambda *_: self.cycle_active_target())
+        self._ctx_vtg5.pack_start(self._vtg5_next_btn, False, False, 0)
+
+        self._gear_btn = Gtk.Button(label="STOVL Gear: DN")
+        self._gear_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._gear_btn.set_can_focus(False)
+        self._gear_btn.get_style_context().add_class("gem-flt-chip")
+        self._gear_btn.connect("clicked", lambda *_: self.toggle_landing_gear())
+        self._ctx_vtg5.pack_start(self._gear_btn, False, False, 0)
+
+        self._dive_btn = Gtk.Button(label="Singularity Dive (I)")
+        self._dive_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._dive_btn.set_can_focus(False)
+        self._dive_btn.get_style_context().add_class("gem-flt-mars-chip")
+        self._dive_btn.connect("clicked", lambda *_: self.trigger_singularity_dive())
+        self._ctx_vtg5.pack_start(self._dive_btn, False, False, 0)
+
+        self._epoch_prev_btn = Gtk.Button(label="Time -")
+        self._epoch_prev_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._epoch_prev_btn.set_can_focus(False)
+        self._epoch_prev_btn.get_style_context().add_class("gem-flt-chip")
+        self._epoch_prev_btn.connect("clicked", lambda *_: self.shift_cosmic_epoch(-1))
+        self._ctx_vtg5.pack_start(self._epoch_prev_btn, False, False, 0)
+
+        self._epoch_lbl_btn = Gtk.Button(label="Epoch: Present (13.80 Gyr)")
+        self._epoch_lbl_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._epoch_lbl_btn.set_can_focus(False)
+        self._epoch_lbl_btn.get_style_context().add_class("gem-flt-silicon")
+        self._epoch_lbl_btn.connect("clicked", lambda *_: self.shift_cosmic_epoch(1))
+        self._ctx_vtg5.pack_start(self._epoch_lbl_btn, False, False, 0)
+
+        # 2D. Earth Flight & Local VTG Context Group (Modes 0..3)
+        self._ctx_earth = _make_ctx_group()
+        for mk, mlbl in (("orbit", "Orbital Earth"), ("dive", "Cloud Dive"), ("autopilot", "Autopilot")):
+            eb_m = Gtk.Button(label=mlbl)
+            eb_m.set_relief(Gtk.ReliefStyle.NONE)
+            eb_m.set_can_focus(False)
+            eb_m.get_style_context().add_class("gem-flt-chip")
+            eb_m.connect("clicked", lambda _w, k=mk: self.set_mode(k))
+            self._ctx_earth.pack_start(eb_m, False, False, 0)
+            self._mode_btns[mk] = eb_m
+
+        self._time_btn = Gtk.Button(label=dict((k, l) for k, l, _ in TIME_PRESETS)[self._time_key])
+        self._time_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._time_btn.set_can_focus(False)
+        self._time_btn.get_style_context().add_class("gem-flt-chip")
+        self._time_btn.connect("clicked", lambda *_: self.cycle_time())
+        self._ctx_earth.pack_start(self._time_btn, False, False, 0)
+
+        self._drs_btn = Gtk.Button(label="Smooth 60: ON" if self._auto_drs else "Smooth 60: OFF")
+        self._drs_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._drs_btn.set_can_focus(False)
+        self._drs_btn.get_style_context().add_class("gem-flt-chip")
+        if self._auto_drs:
+            self._drs_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._drs_btn.connect("clicked", lambda *_: self.toggle_auto_drs())
+        self._ctx_earth.pack_start(self._drs_btn, False, False, 0)
+
+        self._beacon_btn = Gtk.Button(label="Beacon: 9-Sister")
+        self._beacon_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._beacon_btn.set_can_focus(False)
+        self._beacon_btn.get_style_context().add_class("gem-flt-chip")
+        self._beacon_btn.connect("clicked", lambda *_: self.cycle_beacon_focus())
+        self._ctx_earth.pack_start(self._beacon_btn, False, False, 0)
+
+        self._probe_btn = Gtk.Button(label="AI Probe")
+        self._probe_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._probe_btn.set_can_focus(False)
+        self._probe_btn.get_style_context().add_class("gem-flt-chip")
+        self._probe_btn.connect("clicked", lambda *_: self.trigger_vtg_ai_probe())
+        self._ctx_earth.pack_start(self._probe_btn, False, False, 0)
+
+        self._usb_phone_btn = Gtk.Button(label="USB Phone")
+        self._usb_phone_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._usb_phone_btn.set_can_focus(False)
+        self._usb_phone_btn.get_style_context().add_class("gem-flt-chip")
+        self._usb_phone_btn.connect("clicked", lambda *_: self.pair_usb_phone())
+        self._ctx_earth.pack_start(self._usb_phone_btn, False, False, 0)
+
+        # Shared Right-Aligned Perspective & Co-Pilot Controls on Row 2
+        cp_lbl = f"Co-Pilot: {self._copilot_snap.get('name', 'Antigravity')}" if self._copilot_dir.enabled else "Co-Pilot: OFF"
+        self._copilot_btn = Gtk.Button(label=cp_lbl)
+        self._copilot_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._copilot_btn.set_can_focus(False)
+        self._copilot_btn.get_style_context().add_class("gem-flt-chip")
+        if self._copilot_dir.enabled:
+            self._copilot_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._copilot_btn.set_tooltip_text("Cycle live 3D Wing-2 F-35X Co-Pilot (Key: ')")
+        self._copilot_btn.connect("clicked", lambda *_: self.cycle_copilot())
+        subbar.pack_end(self._copilot_btn, False, False, 0)
+
+        self._chase_btn = Gtk.Button(label="View: 3D F-35X" if self._f35_chase_view else "View: Visor")
+        self._chase_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._chase_btn.set_can_focus(False)
+        self._chase_btn.get_style_context().add_class("gem-flt-chip")
+        if self._f35_chase_view:
+            self._chase_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._chase_btn.set_tooltip_text("Toggle 3D F-35X / 3P Walk View vs 1P Visor (Key: V)")
+        self._chase_btn.connect("clicked", lambda *_: self.toggle_f35_chase())
+        subbar.pack_end(self._chase_btn, False, False, 0)
+
+        for grp in (self._ctx_hangout, self._ctx_solar, self._ctx_vtg5, self._ctx_earth):
+            grp.show_all()
+            grp.set_no_show_all(True)
+
+        root.pack_start(subbar, False, False, 0)
 
         # 2. Main OpenGL 4.6 Viewport + Dirty-Rect PyCairo Glass-Cockpit Overlay
         overlay = Gtk.Overlay()
@@ -5824,7 +9477,74 @@ class GemFlightSimulatorView:
         overlay.add_overlay(self._hud_area)
         overlay.set_overlay_pass_through(self._hud_area, True)
 
-        root.pack_start(overlay, True, True, 0)
+        # 2B. Horizontal Viewport + Collapsible Right-Side Obsidian In-Game GEM-N World Studio Drawer!
+        main_hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        main_hbox.set_hexpand(True)
+        main_hbox.set_vexpand(True)
+        main_hbox.pack_start(overlay, True, True, 0)
+
+        self._studio_drawer = self._build_gemn_studio_drawer()
+        self._studio_drawer.show_all()
+        self._studio_drawer.set_no_show_all(True)
+        self._studio_drawer.set_visible(False)
+        main_hbox.pack_end(self._studio_drawer, False, True, 0)
+
+        root.pack_start(main_hbox, True, True, 0)
+
+        # 3. Live In-Game Voice & Text Comms + Hangout Emote Dock Bar (Always 1 Key Away: ENTER to Chat, Y for Mic!)
+        cbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        cbar.get_style_context().add_class("gem-flt-comms-bar")
+
+        self._comms_ch_btn = Gtk.Button(label="Ch: Antigravity")
+        self._comms_ch_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._comms_ch_btn.set_can_focus(False)
+        self._comms_ch_btn.get_style_context().add_class("gem-flt-chip")
+        self._comms_ch_btn.set_tooltip_text("Cycle live comms channel: Antigravity / Zoe / Lumen / Tetra / Gemma / Sage / All Squad / LAN")
+        self._comms_ch_btn.connect("clicked", lambda *_: self.cycle_comms_channel())
+        cbar.pack_start(self._comms_ch_btn, False, False, 0)
+
+        self._comms_mic_btn = Gtk.Button(label="\U0001f399 Talk (Y)")
+        self._comms_mic_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._comms_mic_btn.set_can_focus(False)
+        self._comms_mic_btn.get_style_context().add_class("gem-flt-silicon")
+        self._comms_mic_btn.set_tooltip_text("Toggle live PipeWire microphone -> local faster-whisper ASR -> companion reply + Kokoro voice (Key: Y)")
+        self._comms_mic_btn.connect("clicked", lambda *_: self.toggle_voice_ptt())
+        cbar.pack_start(self._comms_mic_btn, False, False, 0)
+
+        self._comms_tts_btn = Gtk.Button(label="Voice: ON" if enable_voice_tts else "Voice: MUTE")
+        self._comms_tts_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._comms_tts_btn.set_can_focus(False)
+        self._comms_tts_btn.get_style_context().add_class("gem-flt-chip")
+        if enable_voice_tts:
+            self._comms_tts_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._comms_tts_btn.set_tooltip_text("Toggle live Kokoro neural voice output for companions")
+        self._comms_tts_btn.connect("clicked", lambda *_: self.toggle_voice_tts())
+        cbar.pack_start(self._comms_tts_btn, False, False, 0)
+
+        self._comms_entry = Gtk.Entry()
+        self._comms_entry.set_placeholder_text("Press ENTER to chat with Antigravity & 9 Sisters, or type /walk /mars /home /station /wave /sit /board...")
+        self._comms_entry.get_style_context().add_class("gem-flt-comms-entry")
+        self._comms_entry.set_hexpand(True)
+        self._comms_entry.connect("activate", self._on_comms_entry_activate)
+        self._comms_entry.connect("key-press-event", self._on_comms_entry_key)
+        cbar.pack_start(self._comms_entry, True, True, 0)
+
+        self._comms_send_btn = Gtk.Button(label="Send")
+        self._comms_send_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._comms_send_btn.set_can_focus(False)
+        self._comms_send_btn.get_style_context().add_class("gem-obs-btn-primary")
+        self._comms_send_btn.connect("clicked", self._on_comms_entry_activate)
+        cbar.pack_start(self._comms_send_btn, False, False, 0)
+
+        self._walk_toggle_btn = Gtk.Button(label="Walk / Fly (F)")
+        self._walk_toggle_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._walk_toggle_btn.set_can_focus(False)
+        self._walk_toggle_btn.get_style_context().add_class("gem-flt-mars-chip")
+        self._walk_toggle_btn.set_tooltip_text("Step out on foot to walk & hang out across TRAPPIST-1 e / Mars / Aetherion Ring, or board F-35X (Key: F)")
+        self._walk_toggle_btn.connect("clicked", lambda *_: self.toggle_walk_hangout())
+        cbar.pack_start(self._walk_toggle_btn, False, False, 0)
+
+        root.pack_start(cbar, False, False, 0)
         root.connect("map", self._on_map)
         root.connect("unmap", self._on_unmap)
         root.connect("destroy", self._on_destroy)
@@ -5907,13 +9627,56 @@ class GemFlightSimulatorView:
 
     def _sync_mode_chips(self) -> None:
         mars_keys = {k for k, _, c in FLIGHT_MODES if c in MARS_MODE_CODES}
+        earth_keys = {"cockpit", "orbit", "dive", "autopilot"}
+        primary_keys = {"hangout_walk", "space_station", "planetary_landing", "black_hole", "solar_flight", "universe_explore", "cockpit"}
         for k, btn in self._mode_btns.items():
             ctx = btn.get_style_context()
-            active_cls = "gem-flt-mars-active" if k in mars_keys else "gem-flt-chip-active"
-            if k == self._mode_key:
-                ctx.add_class(active_cls)
+            if k in primary_keys:
+                is_act = (
+                    k == self._mode_key
+                    or (k == "solar_flight" and self._mode_key in mars_keys)
+                    or (k == "cockpit" and self._mode_key in earth_keys)
+                )
+                if is_act:
+                    ctx.add_class("gem-obs-tab-active")
+                else:
+                    ctx.remove_class("gem-obs-tab-active")
             else:
-                ctx.remove_class(active_cls)
+                active_cls = "gem-flt-mars-active" if k in mars_keys else "gem-flt-chip-active"
+                if k == self._mode_key:
+                    ctx.add_class(active_cls)
+                else:
+                    ctx.remove_class(active_cls)
+
+        # Contextual Row-2 Studio Sub-Deck: show ONLY relevant controls for the active realm
+        is_hng = self._cam_mode == HANGOUT_MODE_CODE
+        is_sol = self._cam_mode == SOLAR_MODE_CODE or self._cam_mode in MARS_MODE_CODES
+        is_vtg5 = self._cam_mode in (BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE)
+        is_earth = self._cam_mode in (0, 1, 2, 3)
+        self._ctx_hangout.set_visible(is_hng)
+        self._ctx_solar.set_visible(is_sol)
+        self._ctx_vtg5.set_visible(is_vtg5)
+        self._ctx_earth.set_visible(is_earth)
+
+        if is_hng:
+            cur_sid = self._hangout_sim.site_id
+            for sid, hb in self._hangout_site_btns.items():
+                hctx = hb.get_style_context()
+                if sid == cur_sid:
+                    hctx.add_class("gem-flt-chip-active")
+                else:
+                    hctx.remove_class("gem-flt-chip-active")
+            self._walk_toggle_btn.set_label("Board F-35X (F)")
+            self._chase_btn.set_label("View: 3P Walk" if self._hangout_sim.third_person else "View: 1P Visor")
+        else:
+            self._walk_toggle_btn.set_label("Step Out & Walk (F)")
+            self._chase_btn.set_label("View: 3D F-35X" if self._f35_chase_view else "View: Visor")
+
+        if is_vtg5:
+            self._gear_btn.set_visible(self._cam_mode == LANDING_MODE_CODE)
+            self._dive_btn.set_visible(self._cam_mode == BLACK_HOLE_MODE_CODE)
+            self._home_btn.set_visible(self._cam_mode in (LANDING_MODE_CODE, STATION_MODE_CODE))
+            self._mars_col_btn.set_visible(self._cam_mode in (LANDING_MODE_CODE, STATION_MODE_CODE))
 
     def _sync_mars_buttons(self) -> None:
         tr_short = {
@@ -6058,10 +9821,1053 @@ class GemFlightSimulatorView:
         self._invalidate_hud(full=True)
         return self._solar_sim.constellation_overlay
 
+    # --- VTG v5.1 Obsidian Optical Studio + F-35X + 4D Spacetime Actions ---
+    def cycle_hud_style(self) -> str:
+        if not self._show_hud:
+            self._show_hud = True
+            self._hud_style = "obsidian"
+        elif self._hud_style == "obsidian":
+            self._hud_style = "f35"
+        elif self._hud_style == "f35":
+            self._hud_style = "cern"
+        else:
+            self._show_hud = False
+        lbl = (
+            "HUD: OFF"
+            if not self._show_hud
+            else ("HUD: Obsidian" if self._hud_style == "obsidian" else ("HUD: F-35" if self._hud_style == "f35" else "HUD: CERN"))
+        )
+        self._hmds_btn.set_label(lbl)
+        ctx = self._hmds_btn.get_style_context()
+        if self._show_hud and self._hud_style in ("obsidian", "f35"):
+            ctx.add_class("gem-flt-chip-active")
+        else:
+            ctx.remove_class("gem-flt-chip-active")
+        self._hud_dirty_force = True
+        self._invalidate_hud(full=True)
+        return self._hud_style if self._show_hud else "off"
+
+    def toggle_f35_chase(self) -> bool:
+        if self._cam_mode == HANGOUT_MODE_CODE:
+            tp = self._hangout_sim.toggle_perspective()
+            self._hangout_snap = self._hangout_sim.snapshot()
+            self._chase_btn.set_label("View: 3P Walk" if tp else "View: 1P Visor")
+            ctx = self._chase_btn.get_style_context()
+            if tp:
+                ctx.add_class("gem-flt-chip-active")
+            else:
+                ctx.remove_class("gem-flt-chip-active")
+            self._gl_area.queue_render()
+            self._invalidate_hud(full=True)
+            return tp
+        self._f35_chase_view = not self._f35_chase_view
+        self._chase_btn.set_label("View: 3D F-35X" if self._f35_chase_view else "View: Visor")
+        ctx = self._chase_btn.get_style_context()
+        if self._f35_chase_view:
+            ctx.add_class("gem-flt-chip-active")
+        else:
+            ctx.remove_class("gem-flt-chip-active")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._f35_chase_view
+
+    def toggle_flight_path(self) -> bool:
+        self._show_flight_path = not self._show_flight_path
+        self._path_btn.set_label("Orbit Path: ON" if self._show_flight_path else "Orbit Path: OFF")
+        ctx = self._path_btn.get_style_context()
+        if self._show_flight_path:
+            ctx.add_class("gem-flt-chip-active")
+        else:
+            ctx.remove_class("gem-flt-chip-active")
+        self._invalidate_hud(full=True)
+        return self._show_flight_path
+
+    def shift_cosmic_epoch(self, direction: int) -> dict[str, Any]:
+        self._spacetime_snap = self._spacetime.shift_cosmic_epoch(direction)
+        age = float(self._spacetime_snap.get("cosmic_age_gyr", 13.8035))
+        lbl = str(self._spacetime_snap.get("epoch_label", "Present")).split("(")[0].strip()
+        self._epoch_lbl_btn.set_label(f"Epoch: {lbl} ({age:.2f} Gyr)")
+        self._audio.synth.trigger_event("time_jump")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._spacetime_snap
+
+    def cycle_active_target(self) -> str:
+        if self._cam_mode == BLACK_HOLE_MODE_CODE:
+            self._bh_snap = self._bh_sim.cycle_black_hole()
+            self._audio.synth.trigger_event("mode_switch")
+            self._gl_area.queue_render()
+            self._invalidate_hud(full=True)
+            return str(self._bh_snap.get("id", "sgr_a"))
+        if self._cam_mode == LANDING_MODE_CODE:
+            self._land_snap = self._land_sim.cycle_body()
+            self._audio.synth.trigger_event("mode_switch")
+            self._gl_area.queue_render()
+            self._invalidate_hud(full=True)
+            return str(self._land_snap.get("body_id", "mars"))
+        if self._cam_mode == UNIVERSE_MODE_CODE:
+            self._uni_snap = self._uni_sim.cycle_landmark(1)
+            self._audio.synth.trigger_event("time_jump")
+            self._gl_area.queue_render()
+            self._invalidate_hud(full=True)
+            return str(self._uni_snap.get("id", "andromeda_m31"))
+        if self._cam_mode == STATION_MODE_CODE:
+            self._stn_snap = self._stn_sim.cycle_host()
+            self._audio.synth.trigger_event("mode_switch")
+            self._gl_area.queue_render()
+            self._invalidate_hud(full=True)
+            return str(self._stn_snap.get("host_id", "earth_leo"))
+        if self._cam_mode == HANGOUT_MODE_CODE:
+            self._hangout_snap = self._hangout_sim.cycle_site()
+            self._audio.synth.trigger_event("time_jump")
+            self._gl_area.queue_render()
+            self._invalidate_hud(full=True)
+            return str(self._hangout_snap.get("site_id", "trappist_1e_promenade"))
+        return self.cycle_solar_destination()
+
+    def trigger_singularity_dive(self) -> dict[str, Any]:
+        if self._cam_mode != BLACK_HOLE_MODE_CODE:
+            self.set_mode("black_hole")
+        self._bh_snap = self._bh_sim.toggle_singularity_dive()
+        self._dive_btn.set_label("Re-Emerge (I)" if self._bh_sim.diving else "Singularity Dive (I)")
+        self._audio.synth.trigger_event("singularity_dive")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._bh_snap
+
+    def toggle_landing_gear(self) -> bool:
+        if self._cam_mode != LANDING_MODE_CODE:
+            self.set_mode("planetary_landing")
+        dn = self._land_sim.toggle_gear()
+        self._land_snap = self._land_sim.snapshot()
+        self._gear_btn.set_label("STOVL Gear: DN" if dn else "STOVL Gear: UP")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return dn
+
+    def jump_antigravity_homeworld(self) -> dict[str, Any]:
+        """Jump straight to Antigravity Twilight Observatory on real NASA exoplanet TRAPPIST-1 e."""
+        self.set_mode("planetary_landing")
+        self._land_snap = self._land_sim.reset_approach("trappist_1e")
+        self._refresh_copilot()
+        self._audio.synth.trigger_event("time_jump")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._land_snap
+
+    def jump_mars_colony(self) -> dict[str, Any]:
+        """Jump straight to Jezero Aether City Alien-Tech Mars Bio-Dome Colony."""
+        self.set_mode("planetary_landing")
+        self._land_snap = self._land_sim.reset_approach("mars")
+        self._refresh_copilot()
+        self._audio.synth.trigger_event("copilot_comms")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._land_snap
+
+    def _refresh_copilot(self) -> dict[str, Any]:
+        self._copilot_snap = self._copilot_dir.evaluate(
+            cam_mode=self._cam_mode,
+            bh_info=self._bh_snap if self._cam_mode == BLACK_HOLE_MODE_CODE else None,
+            land_info=self._land_snap if self._cam_mode == LANDING_MODE_CODE else None,
+            station_info=self._stn_snap if self._cam_mode == STATION_MODE_CODE else None,
+            hangout_info=self._hangout_snap if self._cam_mode == HANGOUT_MODE_CODE else None,
+            uni_info=self._uni_snap if self._cam_mode == UNIVERSE_MODE_CODE else None,
+            solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
+            spacetime_info=self._spacetime_snap,
+        )
+        return self._copilot_snap
+
+    def _current_world_context(self) -> dict[str, Any]:
+        loc = "Solar System"
+        if self._cam_mode == HANGOUT_MODE_CODE:
+            loc = str(self._hangout_snap.get("site_name") or "TRAPPIST-1 e Promenade")
+        elif self._cam_mode == STATION_MODE_CODE:
+            loc = str(self._stn_snap.get("station_name") or "Aetherion Ring")
+        elif self._cam_mode == LANDING_MODE_CODE:
+            loc = f"{self._land_snap.get('body_name', 'Mars')} ({self._land_snap.get('site_name', 'Pad Alpha')})"
+        elif self._cam_mode == BLACK_HOLE_MODE_CODE:
+            loc = str(self._bh_snap.get("name") or "Sagittarius A*")
+        elif self._cam_mode == UNIVERSE_MODE_CODE:
+            loc = str(self._uni_snap.get("name") or "Andromeda M31")
+        elif self._cam_mode == SOLAR_MODE_CODE:
+            loc = str(self._solar_snap.get("target_name") or "Saturn")
+        return {
+            "mode_key": self._mode_key,
+            "mode_label": dict((k, l) for k, l, _ in FLIGHT_MODES).get(self._mode_key, self._mode_key),
+            "location_name": loc,
+            "hangout_site_name": str(self._hangout_snap.get("site_name") or loc),
+            "nearest_companion_id": str(self._hangout_snap.get("nearest_companion_id") or "antigravity"),
+            "nearest_companion_dist_m": float(self._hangout_snap.get("nearest_companion_dist_m", 5.0)),
+            "copilot_id": str(self._copilot_dir.active_id),
+        }
+
+    def toggle_walk_hangout(self, site_id: str | None = None) -> str:
+        """Step out on foot into Walkable Hangout Mode (Mode 13), or board F-35X back to flight."""
+        if site_id:
+            self._hangout_snap = self._hangout_sim.select_site(site_id)
+            self.set_mode("hangout_walk")
+            return self._mode_key
+        if self._cam_mode == HANGOUT_MODE_CODE:
+            # Return smoothly to matching planetary/orbital flight!
+            sid = self._hangout_sim.site_id
+            if sid == "trappist_1e_promenade":
+                self.jump_antigravity_homeworld()
+            elif sid == "mars_aether_plaza":
+                self.jump_mars_colony()
+            else:
+                self.set_mode("space_station")
+            return self._mode_key
+        # Match current world seamlessly when stepping out on foot!
+        if self._cam_mode == LANDING_MODE_CODE:
+            bid = str(self._land_snap.get("body_id") or "")
+            if bid == "trappist_1e":
+                self._hangout_snap = self._hangout_sim.select_site("trappist_1e_promenade")
+            elif bid == "mars":
+                self._hangout_snap = self._hangout_sim.select_site("mars_aether_plaza")
+        elif self._cam_mode == STATION_MODE_CODE:
+            self._hangout_snap = self._hangout_sim.select_site("aetherion_skydeck")
+        self.set_mode("hangout_walk")
+        return self._mode_key
+
+    def trigger_hangout_emote(self, emote: str) -> str:
+        if self._cam_mode != HANGOUT_MODE_CODE:
+            self.set_mode("hangout_walk")
+        em = self._hangout_sim.set_emote(emote)
+        self._hangout_snap = self._hangout_sim.snapshot()
+        self._audio.synth.trigger_event("copilot_comms")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return em
+
+    def toggle_hangout_tour(self, active: bool | None = None) -> bool:
+        """Toggle smooth slow museum-grade showcase orbit camera (auto-yields on WASD/mouse)."""
+        if self._cam_mode != HANGOUT_MODE_CODE:
+            self.set_mode("hangout_walk")
+        on = self._hangout_sim.toggle_cinematic_tour(active)
+        self._hangout_snap = self._hangout_sim.snapshot()
+        btn = getattr(self, "_tour_btn", None)
+        if btn is not None:
+            ctx = btn.get_style_context()
+            if on:
+                ctx.add_class("gem-flt-chip-active")
+                btn.set_label("Tour: ON")
+            else:
+                ctx.remove_class("gem-flt-chip-active")
+                btn.set_label("Tour (F6)")
+        self._comms_hub.post_system_notice(
+            "Cinematic Showcase Tour active (press WASD or drag mouse anytime to walk)."
+            if on
+            else "Manual walk control active."
+        )
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return on
+
+    # ------------------------------------------------------------------
+    # In-Game GEM-N World Studio (Obsidian Optical Studio Drawer & Live API)
+    # ------------------------------------------------------------------
+
+    def _build_gemn_studio_drawer(self) -> Any:
+        Gtk = self._Gtk
+        drawer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        drawer.set_size_request(368, -1)
+        drawer.set_hexpand(False)
+        drawer.set_halign(Gtk.Align.END)
+        drawer.get_style_context().add_class("gem-studio-drawer")
+
+        # 2px Top Optical Triad Hairline inside the drawer
+        tline = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        tline.get_style_context().add_class("gem-obs-triad-line")
+        drawer.pack_start(tline, False, False, 0)
+
+        # Header Row
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        hdr.get_style_context().add_class("gem-studio-header")
+        hlbl = Gtk.Label()
+        hlbl.set_markup(
+            '<span foreground="#FFFFFF" weight="700" size="medium">GEM-N Studio</span> '
+            '<span foreground="#60A5FA" weight="700">|</span>'
+            '<span foreground="#E5E7EB" weight="700">|</span>'
+            '<span foreground="#F472B6" weight="700">|</span>'
+        )
+        hlbl.set_xalign(0.0)
+        hdr.pack_start(hlbl, True, True, 0)
+
+        self._studio_badge_lbl = Gtk.Label(label="0/8 Built")
+        self._studio_badge_lbl.get_style_context().add_class("gem-studio-slider-val")
+        hdr.pack_start(self._studio_badge_lbl, False, False, 4)
+
+        close_btn = Gtk.Button(label="\u00d7")
+        close_btn.set_relief(Gtk.ReliefStyle.NONE)
+        close_btn.set_can_focus(False)
+        close_btn.get_style_context().add_class("gem-flt-chip")
+        close_btn.set_tooltip_text("Close GEM-N Studio (Tab)")
+        close_btn.connect("clicked", lambda *_: self.toggle_gemn_studio(False))
+        hdr.pack_end(close_btn, False, False, 0)
+
+        photo_btn = Gtk.Button(label="Photo")
+        photo_btn.set_relief(Gtk.ReliefStyle.NONE)
+        photo_btn.set_can_focus(False)
+        photo_btn.get_style_context().add_class("gem-flt-nav")
+        photo_btn.set_tooltip_text("HDR Photo Mode Screenshot -> ~/Pictures/GEM-VTG/ (F12 | Shift+F12 clean wallpaper)")
+        photo_btn.connect("clicked", lambda *_: self.capture_photo_mode(hide_hud=False))
+        hdr.pack_end(photo_btn, False, False, 2)
+        drawer.pack_start(hdr, False, False, 0)
+
+        # Rule-of-3 Studio Tabs: World & Build | Ship & Suit | GEM-N OS
+        tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        tbar.get_style_context().add_class("gem-studio-tabbar")
+        self._studio_tab_btns: dict[str, Any] = {}
+        for tk, tl, acc in (("world", "World & Build", "pink"), ("ship", "Ship & Suit", "blue"), ("os", "GEM-N OS", "white")):
+            tb = Gtk.Button(label=tl)
+            tb.set_relief(Gtk.ReliefStyle.NONE)
+            tb.set_can_focus(False)
+            ctx = tb.get_style_context()
+            ctx.add_class("gem-obs-tab")
+            if acc == "blue":
+                ctx.add_class("gem-obs-tab-blue")
+            elif acc == "pink":
+                ctx.add_class("gem-obs-tab-pink")
+            tb.connect("clicked", lambda _w, k=tk: self.set_studio_tab(k))
+            tbar.pack_start(tb, True, True, 0)
+            self._studio_tab_btns[tk] = tb
+        drawer.pack_start(tbar, False, False, 0)
+
+        # Scrollable Tab Body
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_min_content_width(368)
+        scroll.set_hexpand(False)
+        scroll.set_vexpand(True)
+        body_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        scroll.add(body_holder)
+        drawer.pack_start(scroll, True, True, 0)
+
+        def _sec_lbl(txt: str) -> Any:
+            lb = Gtk.Label(label=txt)
+            lb.set_xalign(0.0)
+            lb.get_style_context().add_class("gem-studio-sec-title")
+            return lb
+
+        def _grid_buttons(items: list[tuple[str, str]], cols: int, cb: Callable[[str], None], cls: str = "gem-flt-chip") -> tuple[Any, dict[str, Any]]:
+            grid = Gtk.Grid()
+            grid.set_row_spacing(5)
+            grid.set_column_spacing(5)
+            grid.set_column_homogeneous(True)
+            btns: dict[str, Any] = {}
+            for idx, (key, label) in enumerate(items):
+                b = Gtk.Button(label=label)
+                b.set_relief(Gtk.ReliefStyle.NONE)
+                b.set_can_focus(False)
+                b.get_style_context().add_class(cls)
+                b.connect("clicked", lambda _w, k=key: cb(k))
+                grid.attach(b, idx % cols, idx // cols, 1, 1)
+                btns[key] = b
+            return grid, btns
+
+        def _slider_row(title: str, lo: float, hi: float, step: float, val: float, fmt: str, cb: Callable[[float], None]) -> tuple[Any, Any, Any]:
+            vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            lt = Gtk.Label(label=title)
+            lt.set_xalign(0.0)
+            lt.get_style_context().add_class("gem-studio-slider-lbl")
+            lv = Gtk.Label(label=fmt.format(val))
+            lv.set_xalign(1.0)
+            lv.get_style_context().add_class("gem-studio-slider-val")
+            hb.pack_start(lt, True, True, 0)
+            hb.pack_end(lv, False, False, 0)
+            sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, lo, hi, step)
+            sc.set_draw_value(False)
+            sc.set_can_focus(False)
+            sc.set_value(val)
+
+            def _on_chg(widget: Any) -> None:
+                v = float(widget.get_value())
+                lv.set_text(fmt.format(v))
+                if not self._studio_syncing_ui:
+                    cb(v)
+
+            sc.connect("value-changed", _on_chg)
+            vb.pack_start(hb, False, False, 0)
+            vb.pack_start(sc, False, False, 0)
+            return vb, sc, lv
+
+        # -------- TAB 1: WORLD & 3D BUILDER --------
+        p_world = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        p_world.set_border_width(12)
+
+        p_world.pack_start(_sec_lbl("CURATED WORLD PRESETS"), False, False, 0)
+        pr_grid, self._studio_preset_btns = _grid_buttons(
+            [(pid, STUDIO_PRESETS[pid]["name"]) for pid in PRESET_ORDER],
+            2,
+            self.apply_studio_preset,
+        )
+        p_world.pack_start(pr_grid, False, False, 0)
+
+        p_world.pack_start(_sec_lbl("OPTICAL TRIAD PALETTE"), False, False, 0)
+        pal_grid, self._studio_palette_btns = _grid_buttons(
+            [(pid, STUDIO_PALETTES[pid]["name"].split()[0]) for pid in PALETTE_ORDER],
+            3,
+            self.set_studio_palette,
+        )
+        p_world.pack_start(pal_grid, False, False, 0)
+
+        p_world.pack_start(_sec_lbl("LIVE 3D ARCHITECTURE BUILDER (8 GPU SLOTS)"), False, False, 0)
+        bld_grid, _ = _grid_buttons(
+            [(pk, f"+ {STUDIO_PROP_TYPES[pk]['short']}") for pk in PROP_TYPE_ORDER],
+            2,
+            self.spawn_studio_prop,
+            cls="gem-flt-nav",
+        )
+        p_world.pack_start(bld_grid, False, False, 0)
+
+        act_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        b_ring = Gtk.Button(label="4x Ring")
+        b_ring.set_relief(Gtk.ReliefStyle.NONE)
+        b_ring.set_can_focus(False)
+        b_ring.set_tooltip_text("Build a symmetrical 4-spire Obsidian architectural ring around the lounge")
+        b_ring.get_style_context().add_class("gem-flt-silicon")
+        b_ring.connect("clicked", lambda *_: self.spawn_studio_ring("obsidian_spire"))
+        b_undo = Gtk.Button(label="Undo")
+        b_undo.set_relief(Gtk.ReliefStyle.NONE)
+        b_undo.set_can_focus(False)
+        b_undo.get_style_context().add_class("gem-flt-chip")
+        b_undo.connect("clicked", lambda *_: self.undo_studio_prop())
+        b_clr = Gtk.Button(label="Clear")
+        b_clr.set_relief(Gtk.ReliefStyle.NONE)
+        b_clr.set_can_focus(False)
+        b_clr.get_style_context().add_class("gem-flt-mars-chip")
+        b_clr.connect("clicked", lambda *_: self.clear_studio_props())
+        act_row.pack_start(b_ring, True, True, 0)
+        act_row.pack_start(b_undo, True, True, 0)
+        act_row.pack_start(b_clr, True, True, 0)
+        p_world.pack_start(act_row, False, False, 2)
+
+        p_world.pack_start(_sec_lbl("PHYSICS & ATMOSPHERE OPTICS"), False, False, 0)
+        self._studio_scales: dict[str, tuple[Any, Any, str]] = {}
+        slider_specs = [
+            ("gravity", "Gravity Scale", 0.05, 2.0, 0.05, self._studio.gravity_scale, "{:.2f}x", lambda v: self._studio_set_phys(gravity_scale=v)),
+            ("walk_spd", "Walk / Sprint Speed", 0.50, 2.5, 0.05, self._studio.walk_speed_mult, "{:.2f}x", lambda v: self._studio_set_phys(walk_speed_mult=v)),
+            ("time_flow", "4D Time-Flow Rate", 0.00, 4.0, 0.05, self._studio.time_flow_mult, "{:.2f}x", lambda v: self._studio_set_phys(time_flow_mult=v)),
+            ("sun_elev", "Sun Elevation Shift", -0.25, 0.55, 0.02, self._studio.sun_elev_offset, "{:+.2f}", lambda v: self._studio_set_atmo(sun_elev_offset=v)),
+            ("aurora", "Aurora Curtain Power", 0.00, 2.5, 0.05, self._studio.aurora_intensity, "{:.2f}x", lambda v: self._studio_set_atmo(aurora_intensity=v)),
+            ("wetness", "Obsidian Wet Reflection", 0.00, 1.0, 0.02, self._studio.floor_wetness, "{:.0%}", lambda v: self._studio_set_atmo(floor_wetness=v)),
+            ("haze", "Atmospheric Mist Haze", 0.00, 2.0, 0.05, self._studio.haze_density, "{:.2f}x", lambda v: self._studio_set_atmo(haze_density=v)),
+        ]
+        for sk, stitle, slo, shi, sstep, sval, sfmt, scb in slider_specs:
+            row_w, sc_w, lv_w = _slider_row(stitle, slo, shi, sstep, sval, sfmt, scb)
+            p_world.pack_start(row_w, False, False, 0)
+            self._studio_scales[sk] = (sc_w, lv_w, sfmt)
+
+        # -------- TAB 2: F-35X SHIP & EVA SUIT CUSTOMIZER --------
+        p_ship = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        p_ship.set_border_width(12)
+
+        p_ship.pack_start(_sec_lbl("F-35X VOID LIGHTNING HULL FINISH"), False, False, 0)
+        sh_grid, self._studio_ship_btns = _grid_buttons(
+            [(k, SHIP_FINISHES[k]["name"]) for k in SHIP_FINISH_ORDER],
+            2,
+            lambda k: self._studio_set_ship(ship_finish=k),
+        )
+        p_ship.pack_start(sh_grid, False, False, 0)
+
+        p_ship.pack_start(_sec_lbl("STEALTH BUBBLE CANOPY TINT"), False, False, 0)
+        cn_grid, self._studio_canopy_btns = _grid_buttons(
+            [(k, CANOPY_TINTS[k]["name"]) for k in CANOPY_TINT_ORDER],
+            2,
+            lambda k: self._studio_set_ship(canopy_tint=k),
+        )
+        p_ship.pack_start(cn_grid, False, False, 0)
+
+        p_ship.pack_start(_sec_lbl("PLASMA VECTOR EXHAUST TRIAD"), False, False, 0)
+        ex_grid, self._studio_exhaust_btns = _grid_buttons(
+            [(k, EXHAUST_THEMES[k]["name"]) for k in EXHAUST_ORDER],
+            2,
+            lambda k: self._studio_set_ship(exhaust_theme=k),
+        )
+        p_ship.pack_start(ex_grid, False, False, 0)
+
+        p_ship.pack_start(_sec_lbl("PLAYER 3P EVA SUIT ARMOR"), False, False, 0)
+        su_grid, self._studio_suit_btns = _grid_buttons(
+            [(k, SUIT_STYLES[k]["name"]) for k in SUIT_STYLE_ORDER],
+            2,
+            lambda k: self._studio_set_suit(suit_style=k),
+        )
+        p_ship.pack_start(su_grid, False, False, 0)
+
+        p_ship.pack_start(_sec_lbl("EVA HELMET VISOR OPTICS"), False, False, 0)
+        vi_grid, self._studio_visor_btns = _grid_buttons(
+            [(k, VISOR_TINTS[k]["name"]) for k in VISOR_TINT_ORDER],
+            2,
+            lambda k: self._studio_set_suit(visor_tint=k),
+        )
+        p_ship.pack_start(vi_grid, False, False, 0)
+
+        # -------- TAB 3: EMBEDDED GEM-N OS, AI ARCHITECT & MIXER --------
+        p_os = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        p_os.set_border_width(12)
+
+        p_os.pack_start(_sec_lbl("AI WORLD ARCHITECT (PLAIN ENGLISH)"), False, False, 0)
+        arch_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self._studio_prompt_entry = Gtk.Entry()
+        self._studio_prompt_entry.set_placeholder_text("e.g. low-g violet aurora + crystal dome + fire pit")
+        self._studio_prompt_entry.get_style_context().add_class("gem-flt-comms-entry")
+        self._studio_prompt_entry.connect("activate", self._on_studio_prompt_activate)
+        self._studio_prompt_entry.connect("key-press-event", self._on_comms_entry_key)
+        b_apply = Gtk.Button(label="Apply")
+        b_apply.set_relief(Gtk.ReliefStyle.NONE)
+        b_apply.set_can_focus(False)
+        b_apply.get_style_context().add_class("gem-obs-btn-primary")
+        b_apply.connect("clicked", self._on_studio_prompt_activate)
+        arch_row.pack_start(self._studio_prompt_entry, True, True, 0)
+        arch_row.pack_start(b_apply, False, False, 0)
+        p_os.pack_start(arch_row, False, False, 0)
+
+        self._studio_console_lbl = Gtk.Label(label=self._studio.last_architect_note)
+        self._studio_console_lbl.set_line_wrap(True)
+        self._studio_console_lbl.set_xalign(0.0)
+        self._studio_console_lbl.set_max_width_chars(38)
+        self._studio_console_lbl.get_style_context().add_class("gem-studio-console")
+        p_os.pack_start(self._studio_console_lbl, False, False, 2)
+
+        p_os.pack_start(_sec_lbl("EMBEDDED GEM-N OS TELEMETRY"), False, False, 0)
+        self._studio_telem_lbl = Gtk.Label(label="Zoe 17-Eq · GPU · CP/M 2.2 · Physics live...")
+        self._studio_telem_lbl.set_line_wrap(True)
+        self._studio_telem_lbl.set_xalign(0.0)
+        self._studio_telem_lbl.set_max_width_chars(38)
+        self._studio_telem_lbl.get_style_context().add_class("gem-studio-console")
+        p_os.pack_start(self._studio_telem_lbl, False, False, 2)
+
+        p_os.pack_start(_sec_lbl("AUDIO & NEURAL VOICE MIXER"), False, False, 0)
+        mg_row, mg_sc, mg_lv = _slider_row(
+            "Synth Master Gain", 0.0, 1.5, 0.05, self._studio.master_gain, "{:.0%}", self._studio_set_audio_gain
+        )
+        p_os.pack_start(mg_row, False, False, 0)
+        self._studio_scales["master_gain"] = (mg_sc, mg_lv, "{:.0%}")
+
+        self._studio_duck_btn = Gtk.Button(label="Voice TTS Ducking: ON")
+        self._studio_duck_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._studio_duck_btn.set_can_focus(False)
+        self._studio_duck_btn.get_style_context().add_class("gem-flt-chip")
+        self._studio_duck_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._studio_duck_btn.connect("clicked", lambda *_: self.toggle_studio_voice_ducking())
+        p_os.pack_start(self._studio_duck_btn, False, False, 2)
+
+        p_os.pack_start(_sec_lbl("SHA-384 SEALED WORLD PERSISTENCE"), False, False, 0)
+        sv_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        for lbl_s, cb_s, cls_s in (
+            ("Save Sealed", self.save_studio_world, "gem-flt-silicon"),
+            ("Load", self.load_studio_world, "gem-flt-chip"),
+            ("Reset", lambda: self.apply_studio_preset("nuclide_obsidian"), "gem-flt-mars-chip"),
+        ):
+            bs = Gtk.Button(label=lbl_s)
+            bs.set_relief(Gtk.ReliefStyle.NONE)
+            bs.set_can_focus(False)
+            bs.get_style_context().add_class(cls_s)
+            bs.connect("clicked", lambda _w, f=cb_s: f())
+            sv_row.pack_start(bs, True, True, 0)
+        p_os.pack_start(sv_row, False, False, 2)
+
+        self._studio_pages: dict[str, Any] = {"world": p_world, "ship": p_ship, "os": p_os}
+        for pg in self._studio_pages.values():
+            pg.show_all()
+            pg.set_no_show_all(True)
+            body_holder.pack_start(pg, False, False, 0)
+        self.set_studio_tab("world")
+        self._sync_studio_ui()
+        return drawer
+
+    def toggle_gemn_studio(self, open_state: bool | None = None) -> bool:
+        self._studio_open = (not self._studio_open) if open_state is None else bool(open_state)
+        self._studio_drawer.set_visible(self._studio_open)
+        ctx = self._studio_toggle_btn.get_style_context()
+        if self._studio_open:
+            ctx.remove_class("gem-flt-mars-chip")
+            ctx.add_class("gem-studio-btn-open")
+            self._studio_toggle_btn.set_label("GEM-N Studio: ON")
+            self._refresh_studio_os_telemetry()
+        else:
+            ctx.remove_class("gem-studio-btn-open")
+            ctx.add_class("gem-flt-mars-chip")
+            self._studio_toggle_btn.set_label("GEM-N Studio")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return self._studio_open
+
+    def set_studio_tab(self, tab_key: str) -> str:
+        tk = tab_key if tab_key in self._studio_pages else "world"
+        self._studio_tab = tk
+        for k, pg in self._studio_pages.items():
+            pg.set_visible(k == tk)
+        for k, btn in self._studio_tab_btns.items():
+            ctx = btn.get_style_context()
+            if k == tk:
+                ctx.add_class("gem-obs-tab-active")
+            else:
+                ctx.remove_class("gem-obs-tab-active")
+        if tk == "os":
+            self._refresh_studio_os_telemetry()
+        return tk
+
+    def _sync_studio_ui(self) -> None:
+        self._studio_syncing_ui = True
+        try:
+            st = self._studio
+            self._studio_badge_lbl.set_text(f"{len(st.props)}/{MAX_STUDIO_PROPS} Built")
+            self._studio_console_lbl.set_text(st.last_architect_note)
+            self._hangout_sim.apply_studio_physics(
+                gravity_scale=st.gravity_scale,
+                walk_speed_mult=st.walk_speed_mult,
+                jump_mult=st.jump_mult,
+            )
+            self._hangout_snap = self._hangout_sim.snapshot()
+
+            def _mark_active(btn_map: dict[str, Any], active_key: str) -> None:
+                for k, b in btn_map.items():
+                    c = b.get_style_context()
+                    if k == active_key:
+                        c.add_class("gem-flt-chip-active")
+                    else:
+                        c.remove_class("gem-flt-chip-active")
+
+            _mark_active(self._studio_preset_btns, st.preset_id)
+            _mark_active(self._studio_palette_btns, st.palette_id)
+            _mark_active(self._studio_ship_btns, st.ship_finish)
+            _mark_active(self._studio_canopy_btns, st.canopy_tint)
+            _mark_active(self._studio_exhaust_btns, st.exhaust_theme)
+            _mark_active(self._studio_suit_btns, st.suit_style)
+            _mark_active(self._studio_visor_btns, st.visor_tint)
+
+            vals = {
+                "gravity": st.gravity_scale,
+                "walk_spd": st.walk_speed_mult,
+                "time_flow": st.time_flow_mult,
+                "sun_elev": st.sun_elev_offset,
+                "aurora": st.aurora_intensity,
+                "wetness": st.floor_wetness,
+                "haze": st.haze_density,
+                "master_gain": st.master_gain,
+            }
+            for k, val in vals.items():
+                if k in self._studio_scales:
+                    sc_w, lv_w, fmt = self._studio_scales[k]
+                    sc_w.set_value(val)
+                    lv_w.set_text(fmt.format(val))
+            self._studio_duck_btn.set_label(f"Voice TTS Ducking: {'ON' if st.voice_ducking else 'OFF'}")
+        finally:
+            self._studio_syncing_ui = False
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+
+    def _refresh_studio_os_telemetry(self) -> None:
+        vtg = self._vtg_hub.latest()
+        meta = vtg.get("metacognition") or {}
+        gpuc = vtg.get("gpu_clocks") or {}
+        fps = float(self._gpu_info.get("fps", 0.0))
+        ms = float(self._gpu_info.get("frame_ms", 0.0))
+        cpm_ok = bool(self._cpm_info.get("ok"))
+        pos = self._hangout_snap.get("pos") or [0.0, 0.0, 0.0]
+        base_g = float(self._hangout_snap.get("g_base_ms2", 9.12))
+        rcpt = self._studio.compute_physics_receipt(world_g_ms2=base_g)
+        txt = (
+            f"ZOE 17-EQ : Phi4={float(meta.get('phi4', self._c_state.phi4)):.3f}  A_tau={int(meta.get('a_tau', self._c_state.a_tau))}  VPIN={float(meta.get('vpin', 0.12)):.2f}\n"
+            f"GPU FRAME : {fps:04.1f} FPS ({ms:04.1f} ms)  Boost {float(gpuc.get('boost_ratio', 0.5))*100:.0f}%\n"
+            f"CP/M 2.2  : {'12/12 CRC-32C VERIFIED' if cpm_ok else 'UNPACKING...'}\n"
+            f"PHYSICS   : g_eff={rcpt['g_earth']:.2f}g ({self._studio.gravity_scale:.2f}x) · Apex {rcpt['jump_apex_m']:.2f}m · Air {rcpt['hang_time_s']:.2f}s\n"
+            f"SEAL/POS  : SHA384:{rcpt['sha384_short']} · ({pos[0]:+.1f}, {pos[2]:+.1f}m) · {len(self._studio.props)}/{MAX_STUDIO_PROPS}"
+        )
+        self._studio_telem_lbl.set_text(txt)
+
+    def _studio_set_phys(self, **kw: float) -> None:
+        self._studio.set_physics(**kw)
+        self._hangout_sim.apply_studio_physics(
+            gravity_scale=self._studio.gravity_scale,
+            walk_speed_mult=self._studio.walk_speed_mult,
+            jump_mult=self._studio.jump_mult,
+        )
+        self._hangout_snap = self._hangout_sim.snapshot()
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+
+    def _studio_set_atmo(self, **kw: float) -> None:
+        self._studio.set_atmosphere(**kw)
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+
+    def _studio_set_ship(self, **kw: str) -> None:
+        self._studio.set_ship_custom(**kw)
+        self._sync_studio_ui()
+
+    def _studio_set_suit(self, **kw: str) -> None:
+        self._studio.set_suit_custom(**kw)
+        self._sync_studio_ui()
+
+    def _studio_set_audio_gain(self, val: float) -> None:
+        self._studio.set_audio_mix(master_gain=val)
+        self._audio.synth.master_gain = max(0.0, min(0.85, 0.36 * float(val)))
+
+    def toggle_studio_voice_ducking(self) -> bool:
+        self._studio.set_audio_mix(voice_ducking=not self._studio.voice_ducking)
+        self._sync_studio_ui()
+        return self._studio.voice_ducking
+
+    def set_studio_palette(self, palette_id: str) -> str:
+        res = self._studio.set_palette(palette_id)
+        self._sync_studio_ui()
+        return res
+
+    def apply_studio_preset(self, preset_id: str) -> dict[str, Any]:
+        snap = self._studio.apply_preset(preset_id)
+        self._sync_studio_ui()
+        self._audio.synth.trigger_event("copilot_comms")
+        pname = STUDIO_PRESETS.get(preset_id, {}).get("name", preset_id)
+        self._comms_hub.post_system_notice(f"GEM-N Studio -> {pname} ({len(self._studio.props)}/8 structures, {self._studio.gravity_scale:.2f}x gravity).")
+        if self._on_status:
+            self._on_status(f"GEM-N Studio preset loaded: {pname}")
+        return snap
+
+    def cycle_studio_preset(self) -> dict[str, Any]:
+        """Quick-cycle curated In-Game GEM-N World Studio presets (F5)."""
+        cur = self._studio.preset_id
+        try:
+            idx = PRESET_ORDER.index(cur)
+        except ValueError:
+            idx = -1
+        nxt = PRESET_ORDER[(idx + 1) % len(PRESET_ORDER)]
+        snap = self.apply_studio_preset(nxt)
+        self._comms_hub.post_system_notice(
+            f"GEM-N Studio preset switched to {STUDIO_PRESETS[nxt]['name']} (F5 to cycle)."
+        )
+        return snap
+
+    def capture_photo_mode(self, *, hide_hud: bool = False, output_dir: str | Path | None = None) -> dict[str, Any]:
+        """In-Game HDR Photo Mode (F12 / Shift+F12): save full-res timestamped PNG."""
+        base_dir = Path(output_dir) if output_dir is not None else (Path.home() / "Pictures" / "GEM-VTG")
+        base_dir.mkdir(parents=True, exist_ok=True)
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        tag = "clean" if hide_hud else "hud"
+        out_path = base_dir / f"gem_vtg_{self._mode_key}_{tag}_{ts}.png"
+        prev_hud = self._show_hud
+        if hide_hud:
+            self._show_hud = False
+        try:
+            res = self.capture_composite_png(out_path)
+        finally:
+            self._show_hud = prev_hud
+        short_p = str(out_path).replace(str(Path.home()), "~")
+        self._studio.last_architect_note = f"Photo saved: {short_p} ({res.get('width')}x{res.get('height')})"
+        self._studio_console_lbl.set_text(self._studio.last_architect_note)
+        self._comms_hub.post_system_notice(f"HDR Photo captured -> {short_p}")
+        self._audio.synth.trigger_event("copilot_comms")
+        if self._on_status:
+            self._on_status(f"HDR Photo saved: {short_p}")
+        self._invalidate_hud(full=True)
+        return res
+
+    def spawn_studio_prop(self, kind: str) -> dict[str, Any]:
+        p = self._studio.spawn_prop(
+            kind,
+            player_pos=(self._hangout_sim.x, self._hangout_sim.y, self._hangout_sim.z),
+            player_yaw=self._hangout_sim.yaw,
+        )
+        self._sync_studio_ui()
+        self._audio.synth.trigger_event("copilot_comms")
+        self._comms_hub.post_system_notice(f"Built {STUDIO_PROP_TYPES.get(p.kind, {}).get('name', p.kind)} at ({p.x:+.1f}m, {p.z:+.1f}m).")
+        return p.to_dict()
+
+    def spawn_studio_ring(self, kind: str = "obsidian_spire", *, count: int = 4) -> list[dict[str, Any]]:
+        built = self._studio.spawn_architectural_ring(kind, count=count)
+        self._sync_studio_ui()
+        self._audio.synth.trigger_event("copilot_comms")
+        self._comms_hub.post_system_notice(
+            f"Built {len(built)}x {STUDIO_PROP_TYPES.get(kind, {}).get('name', kind)} Architectural Ring around the Holo-Orrery."
+        )
+        return [p.to_dict() for p in built]
+
+    def undo_studio_prop(self) -> dict[str, Any] | None:
+        rem = self._studio.undo_last_prop()
+        self._sync_studio_ui()
+        return rem.to_dict() if rem is not None else None
+
+    def clear_studio_props(self) -> int:
+        n = self._studio.clear_props()
+        self._sync_studio_ui()
+        return n
+
+    def apply_studio_prompt(self, prompt: str) -> dict[str, Any]:
+        res = self._studio.apply_natural_language(
+            prompt,
+            player_pos=(self._hangout_sim.x, self._hangout_sim.y, self._hangout_sim.z),
+            player_yaw=self._hangout_sim.yaw,
+        )
+        self._sync_studio_ui()
+        if res.get("ok"):
+            self._audio.synth.trigger_event("copilot_comms")
+        return res
+
+    def _on_studio_prompt_activate(self, *_args: Any) -> None:
+        txt = str(self._studio_prompt_entry.get_text() or "").strip()
+        self._studio_prompt_entry.set_text("")
+        self._gl_area.grab_focus()
+        if txt:
+            self.apply_studio_prompt(txt)
+
+    def save_studio_world(self) -> dict[str, Any]:
+        res = self._studio.save()
+        self._sync_studio_ui()
+        return res
+
+    def load_studio_world(self) -> dict[str, Any]:
+        res = self._studio.load()
+        self._sync_studio_ui()
+        return res
+
+    def trigger_hangout_interact(self) -> dict[str, Any]:
+        if self._cam_mode != HANGOUT_MODE_CODE:
+            return {"action": "none"}
+        res = self._hangout_sim.interact_nearest()
+        self._hangout_snap = self._hangout_sim.snapshot()
+        act = str(res.get("action") or "")
+        if act == "open_gemn_studio":
+            self.toggle_gemn_studio(True)
+        elif act == "board_ship":
+            self.toggle_walk_hangout()
+        elif act == "talk_companion":
+            cid = str(res.get("companion_id") or "antigravity")
+            self._comms_hub.select_channel(cid)
+            self._sync_comms_ui()
+            self._comms_entry.grab_focus()
+        self._audio.synth.trigger_event("copilot_comms")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return res
+
+    def cycle_comms_channel(self) -> str:
+        ch = self._comms_hub.cycle_channel()
+        self._sync_comms_ui()
+        self._invalidate_hud(full=True)
+        return ch
+
+    def toggle_voice_tts(self) -> bool:
+        en = self._comms_hub.toggle_voice_tts()
+        self._sync_comms_ui()
+        self._invalidate_hud(full=True)
+        return en
+
+    def toggle_voice_ptt(self) -> dict[str, Any]:
+        res = self._comms_hub.toggle_ptt(world_context=self._current_world_context())
+        self._audio.synth.trigger_event("copilot_comms")
+        self._sync_comms_ui()
+        self._invalidate_hud(full=True)
+        return res
+
+    def send_comms_text(self, text: str, *, async_reply: bool = True) -> dict[str, Any]:
+        res = self._comms_hub.send_player_message(
+            text,
+            via="text",
+            world_context=self._current_world_context(),
+            async_reply=async_reply,
+        )
+        self._comms_snap = self._comms_hub.snapshot()
+        self._sync_comms_ui()
+        self._invalidate_hud(full=True)
+        return res
+
+    def _sync_comms_ui(self) -> None:
+        self._comms_snap = self._comms_hub.snapshot()
+        ch_name = str(self._comms_snap.get("channel_name") or "Antigravity")
+        self._comms_ch_btn.set_label(f"Ch: {ch_name}")
+        rec = bool(self._comms_snap.get("mic_recording"))
+        ctx_m = self._comms_mic_btn.get_style_context()
+        if rec:
+            self._comms_mic_btn.set_label("\u25cf REC · Send (Y)")
+            ctx_m.remove_class("gem-flt-silicon")
+            ctx_m.add_class("gem-flt-mic-rec")
+        else:
+            self._comms_mic_btn.set_label("\U0001f399 Talk (Y)")
+            ctx_m.remove_class("gem-flt-mic-rec")
+            ctx_m.add_class("gem-flt-silicon")
+        tts_on = bool(self._comms_snap.get("voice_tts_enabled", True))
+        self._comms_tts_btn.set_label("Voice: ON" if tts_on else "Voice: MUTE")
+        ctx_t = self._comms_tts_btn.get_style_context()
+        if tts_on:
+            ctx_t.add_class("gem-flt-chip-active")
+        else:
+            ctx_t.remove_class("gem-flt-chip-active")
+
+    def _on_comms_entry_activate(self, *_args: Any) -> None:
+        txt = str(self._comms_entry.get_text() or "").strip()
+        self._comms_entry.set_text("")
+        self._gl_area.grab_focus()
+        if txt:
+            self.send_comms_text(txt, async_reply=True)
+
+    def _on_comms_entry_key(self, _w: Any, ev: Any) -> bool:
+        if int(ev.keyval) == self._Gdk.KEY_Escape:
+            self._gl_area.grab_focus()
+            return True
+        return False
+
+    def _on_comms_message_event(self, _msg: dict[str, Any]) -> None:
+        if self._disposed:
+            return
+
+        def _ui() -> bool:
+            if not self._disposed:
+                self._comms_snap = self._comms_hub.snapshot()
+                self._sync_comms_ui()
+                self._invalidate_hud(full=True)
+            return False
+
+        try:
+            self._GLib.idle_add(_ui)
+        except Exception:
+            pass
+
+    def _on_comms_slash_action(self, cmd: dict[str, Any]) -> None:
+        if self._disposed:
+            return
+
+        def _ui() -> bool:
+            if self._disposed:
+                return False
+            act = str(cmd.get("action") or "")
+            if act == "mode":
+                mk = str(cmd.get("mode") or "")
+                if mk == "hangout_walk" and cmd.get("site"):
+                    self._hangout_snap = self._hangout_sim.select_site(str(cmd["site"]))
+                if mk:
+                    self.set_mode(mk)
+            elif act == "home":
+                self.jump_antigravity_homeworld()
+            elif act == "home_hangout":
+                self.toggle_walk_hangout("trappist_1e_promenade")
+            elif act == "mars_colony":
+                self.jump_mars_colony()
+            elif act == "mars_hangout":
+                self.toggle_walk_hangout("mars_aether_plaza")
+            elif act == "space_station":
+                self.set_mode("space_station")
+            elif act == "station_hangout":
+                self.toggle_walk_hangout("aetherion_skydeck")
+            elif act == "emote":
+                self.trigger_hangout_emote(str(cmd.get("emote") or "wave"))
+            elif act == "toggle_view":
+                if self._cam_mode == HANGOUT_MODE_CODE:
+                    self._hangout_sim.toggle_camera_perspective()
+                    self._hangout_snap = self._hangout_sim.snapshot()
+                    self._gl_area.queue_render()
+                    self._invalidate_hud(full=True)
+                else:
+                    self.toggle_f35_chase()
+            elif act == "hangout_tour":
+                self.toggle_hangout_tour()
+            elif act == "studio_toggle":
+                self.toggle_gemn_studio()
+            elif act == "studio_prompt":
+                self.apply_studio_prompt(str(cmd.get("prompt") or ""))
+            elif act == "studio_build":
+                raw_k = str(cmd.get("kind") or "bio_dome").strip().lower()
+                alias_map = {
+                    "dome": "bio_dome", "biodome": "bio_dome", "bio-dome": "bio_dome",
+                    "spire": "obsidian_spire", "tower": "obsidian_spire", "monolith": "obsidian_spire",
+                    "fire": "fire_bowl", "hearth": "fire_bowl", "firebowl": "fire_bowl",
+                    "orrery": "holo_orrery", "table": "holo_orrery",
+                    "crystal": "quantum_crystal", "diamond": "quantum_crystal",
+                    "bench": "lounge_bench", "sofa": "lounge_bench",
+                    "beacon": "beacon_pillar", "pillar": "beacon_pillar",
+                    "kiosk": "gemn_kiosk", "terminal": "gemn_kiosk",
+                }
+                if raw_k == "undo":
+                    self.undo_studio_prop()
+                elif raw_k == "clear":
+                    self.clear_studio_props()
+                else:
+                    self.spawn_studio_prop(alias_map.get(raw_k, raw_k))
+            elif act == "studio_ring":
+                raw_r = str(cmd.get("kind") or "obsidian_spire").strip().lower()
+                ring_alias = {
+                    "dome": "bio_dome", "biodome": "bio_dome",
+                    "spire": "obsidian_spire", "tower": "obsidian_spire", "monolith": "obsidian_spire",
+                    "fire": "fire_bowl", "hearth": "fire_bowl",
+                    "orrery": "holo_orrery", "crystal": "quantum_crystal",
+                    "bench": "lounge_bench", "beacon": "beacon_pillar", "kiosk": "gemn_kiosk",
+                }
+                self.spawn_studio_ring(ring_alias.get(raw_r, raw_r))
+            elif act == "studio_undo":
+                self.undo_studio_prop()
+            elif act == "studio_clear":
+                self.clear_studio_props()
+            elif act == "studio_theme":
+                raw_p = str(cmd.get("palette") or "nuclide_obsidian").strip().lower()
+                pal_alias = {
+                    "obsidian": "nuclide_obsidian", "nuclide": "nuclide_obsidian",
+                    "gold": "solar_gold", "solar": "solar_gold",
+                    "emerald": "emerald_borealis", "green": "emerald_borealis", "borealis": "emerald_borealis",
+                    "violet": "violet_nebula", "purple": "violet_nebula", "nebula": "violet_nebula",
+                    "silver": "cryo_silver", "cryo": "cryo_silver", "ice": "cryo_silver",
+                    "mars": "mars_dusk", "dusk": "mars_dusk",
+                }
+                self.set_studio_palette(pal_alias.get(raw_p, raw_p))
+            elif act == "studio_gravity":
+                raw_g = str(cmd.get("value") or "1.0").strip().lower()
+                if raw_g in ("zero", "zero-g", "zerog"):
+                    gv = 0.10
+                elif raw_g in ("moon", "low", "lunar"):
+                    gv = 0.22
+                elif raw_g in ("heavy", "high"):
+                    gv = 1.75
+                else:
+                    try:
+                        gv = float(raw_g)
+                    except ValueError:
+                        gv = 1.0
+                self._studio_set_phys(gravity_scale=gv)
+                self._sync_studio_ui()
+            elif act == "studio_ship":
+                self.apply_studio_prompt(f"{cmd.get('value', 'obsidian')} ship")
+            elif act == "studio_suit":
+                self.apply_studio_prompt(f"{cmd.get('value', 'obsidian')} suit")
+            elif act == "studio_preset":
+                raw_pr = str(cmd.get("preset") or "alien_utopia").strip().lower()
+                pr_alias = {
+                    "obsidian": "nuclide_obsidian", "default": "nuclide_obsidian", "reset": "nuclide_obsidian",
+                    "utopia": "alien_utopia", "crystal": "alien_utopia",
+                    "lounge": "zerog_lounge", "zerog": "zerog_lounge", "neon": "zerog_lounge",
+                    "sanctuary": "solar_sanctuary", "gold": "solar_sanctuary", "solar": "solar_sanctuary",
+                    "cyber": "cyber_aurora", "aurora": "cyber_aurora",
+                    "citadel": "mars_citadel", "mars": "mars_citadel",
+                }
+                self.apply_studio_preset(pr_alias.get(raw_pr, raw_pr))
+            elif act == "photo_mode":
+                self.capture_photo_mode(hide_hud=bool(cmd.get("clean", False)))
+            return False
+
+        try:
+            self._GLib.idle_add(_ui)
+        except Exception:
+            pass
+
+    def cycle_copilot(self) -> dict[str, Any]:
+        self._copilot_dir.cycle()
+        snap = self._refresh_copilot()
+        lbl = f"Co-Pilot: {snap.get('name', 'Antigravity')}" if snap.get("enabled") else "Co-Pilot: OFF"
+        self._copilot_btn.set_label(lbl)
+        ctx = self._copilot_btn.get_style_context()
+        if snap.get("enabled"):
+            ctx.add_class("gem-flt-chip-active")
+            self._audio.synth.trigger_event("copilot_comms")
+        else:
+            ctx.remove_class("gem-flt-chip-active")
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        return snap
+
     def _invalidate_hud(self, *, full: bool = False) -> None:
         alloc = self._hud_area.get_allocation()
         w, h = int(alloc.width), int(alloc.height)
-        if full or self._cam_mode == SOLAR_MODE_CODE or w < 320 or h < 200:
+        if full or self._cam_mode in (SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, HANGOUT_MODE_CODE) or self._hud_style == "f35" or w < 320 or h < 200:
             self._hud_area.queue_draw()
             return
         for rx, ry, rw, rh in compute_hud_dirty_rects(
@@ -6341,6 +11147,20 @@ class GemFlightSimulatorView:
                 self.toggle_solar_cern()
             elif act == "solar_toggle_shelter":
                 self.toggle_solar_shelter()
+            elif act == "chat" and params.get("text"):
+                self._comms_hub.receive_lan_message(str(params.get("text")), world_context=self._current_world_context())
+                self._sync_comms_ui()
+                self._invalidate_hud(full=True)
+            elif act == "toggle_walk":
+                self.toggle_walk_hangout()
+            elif act == "hangout_emote":
+                self.trigger_hangout_emote(str(params.get("emote") or "wave"))
+            elif act == "studio_preset":
+                self.apply_studio_preset(str(params.get("preset") or "nuclide_obsidian"))
+            elif act == "studio_build":
+                self.spawn_studio_prop(str(params.get("kind") or "bio_dome"))
+            elif act == "studio_ring":
+                self.spawn_studio_ring(str(params.get("kind") or "obsidian_spire"), count=int(params.get("count") or 4))
             return False
 
         self._GLib.idle_add(_apply)
@@ -6678,10 +11498,18 @@ class GemFlightSimulatorView:
 
     def _on_destroy(self, *_args: Any) -> None:
         self._disposed = True
+        try:
+            self._comms_hub.close()
+        except Exception:
+            pass
         self._on_unmap()
 
     def stop(self) -> None:
         self._disposed = True
+        try:
+            self._comms_hub.close()
+        except Exception:
+            pass
         self._on_unmap()
 
     def _poll_host_metrics(self) -> bool:
@@ -6778,7 +11606,129 @@ class GemFlightSimulatorView:
         a_tau_live = int(meta.get("a_tau", vtg_meta.get("a_tau", 1)))
         cpu_pct = float(self._host_info.get("cpu_pct", 18.0))
 
-        if self._cam_mode == SOLAR_MODE_CODE:
+        if self._cam_mode == BLACK_HOLE_MODE_CODE:
+            self._bh_snap = self._bh_sim.step(dt, pitch_in=pitch_in, roll_in=roll_in, yaw_in=yaw_in, thr_in=thr_in)
+            self._c_state.sim_time += dt
+            self._c_state.throttle = float(self._bh_sim.throttle)
+            self._c_state.speed_km_s = float(self._bh_snap.get("beta_orb", 0.3)) * 299_792.458
+            self._turb_snap = self._turbulence.step(
+                dt,
+                env_kind="black_hole",
+                pitch_rate_in=pitch_in,
+                roll_rate_in=roll_in,
+                yaw_rate_in=yaw_in,
+                throttle=self._bh_sim.throttle,
+                tidal_g=float(self._bh_snap.get("tidal_g", 0.0)),
+                warp_level=float(self._bh_snap.get("singularity_depth", 0.0)),
+            )
+            self._spacetime_snap = self._spacetime.step(
+                dt,
+                r_over_rs=float(self._bh_snap.get("r_over_rs", 5.0)),
+                spin_a_star=float(self._bh_snap.get("spin_a_star", 0.9)),
+                in_singularity=(self._bh_snap.get("regime") == "INTERIOR_SINGULARITY"),
+                scale_speed_c=float(self._bh_snap.get("beta_orb", 0.3)),
+            )
+            self._c_state.g_load = float(self._turb_snap.get("gz", 1.0))
+            self._c_state.a_tau = a_tau_live
+            self._c_state.phi4 = phi4_live
+            self._c_state.tick_count += 1
+        elif self._cam_mode == LANDING_MODE_CODE:
+            self._land_snap = self._land_sim.step(dt, pitch_in=pitch_in, roll_in=roll_in, yaw_in=yaw_in, thr_in=thr_in)
+            if self._prev_land_phase != "TOUCHDOWN" and self._land_snap.get("phase") == "TOUCHDOWN":
+                self._audio.synth.trigger_event("touchdown")
+            self._prev_land_phase = str(self._land_snap.get("phase", ""))
+            self._c_state.sim_time += dt
+            self._c_state.pos_y = float(self._land_snap.get("alt_m", 0.0)) / 1000.0
+            self._c_state.agl_km = self._c_state.pos_y
+            self._c_state.speed_km_s = float(self._land_snap.get("speed_ms", 0.0)) / 1000.0
+            self._c_state.throttle = float(self._land_snap.get("throttle", 0.0))
+            self._c_state.pitch = float(self._land_snap.get("pitch", 0.0))
+            self._c_state.roll = float(self._land_snap.get("roll", 0.0))
+            self._c_state.yaw = float(self._land_snap.get("yaw", 0.0))
+            self._turb_snap = self._turbulence.step(
+                dt,
+                env_kind="landing",
+                pitch_rate_in=pitch_in,
+                roll_rate_in=roll_in,
+                yaw_rate_in=yaw_in,
+                throttle=float(self._land_snap.get("throttle", 0.0)),
+                speed_kms=self._c_state.speed_km_s,
+                local_grav_g=float(self._land_snap.get("g_surf_earth", 0.38)),
+                atmo_density_kg_m3=float(self._land_snap.get("rho_kg_m3", 0.0)),
+            )
+            self._spacetime_snap = self._spacetime.step(dt, speed_km_s=self._c_state.speed_km_s)
+            self._c_state.g_load = float(self._turb_snap.get("gz", 1.0))
+            self._c_state.a_tau = a_tau_live
+            self._c_state.phi4 = phi4_live
+            self._c_state.tick_count += 1
+        elif self._cam_mode == UNIVERSE_MODE_CODE:
+            self._uni_snap = self._uni_sim.step(dt, pitch_in=pitch_in, roll_in=roll_in, yaw_in=yaw_in, thr_in=thr_in)
+            self._c_state.sim_time += dt
+            beta_u = float(self._uni_snap.get("warp_speed_c", 0.28))
+            self._c_state.throttle = beta_u
+            self._c_state.speed_km_s = beta_u * 299_792.458
+            self._turb_snap = self._turbulence.step(
+                dt,
+                env_kind="universe",
+                pitch_rate_in=pitch_in,
+                roll_rate_in=roll_in,
+                yaw_rate_in=yaw_in,
+                throttle=beta_u,
+                warp_level=beta_u,
+            )
+            self._spacetime_snap = self._spacetime.step(dt, scale_speed_c=beta_u)
+            self._c_state.g_load = float(self._turb_snap.get("gz", 1.0))
+            self._c_state.a_tau = a_tau_live
+            self._c_state.phi4 = phi4_live
+            self._c_state.tick_count += 1
+        elif self._cam_mode == HANGOUT_MODE_CODE:
+            fwd_w = (1.0 if Gdk.KEY_w in self._keys_down or Gdk.KEY_W in self._keys_down else 0.0) - (1.0 if Gdk.KEY_s in self._keys_down or Gdk.KEY_S in self._keys_down else 0.0)
+            str_w = (1.0 if Gdk.KEY_d in self._keys_down or Gdk.KEY_D in self._keys_down else 0.0) - (1.0 if Gdk.KEY_a in self._keys_down or Gdk.KEY_A in self._keys_down else 0.0)
+            yaw_w = (1.0 if Gdk.KEY_Right in self._keys_down else 0.0) - (1.0 if Gdk.KEY_Left in self._keys_down else 0.0)
+            pit_w = (1.0 if Gdk.KEY_Up in self._keys_down else 0.0) - (1.0 if Gdk.KEY_Down in self._keys_down else 0.0)
+            spr_w = bool(Gdk.KEY_Shift_L in self._keys_down or Gdk.KEY_Shift_R in self._keys_down)
+            jmp_w = bool(Gdk.KEY_space in self._keys_down)
+            self._hangout_snap = self._hangout_sim.step(
+                dt,
+                fwd_in=fwd_w,
+                strafe_in=str_w,
+                yaw_in=yaw_w,
+                pitch_in=pit_w,
+                sprint=spr_w,
+                jump=jmp_w,
+            )
+            self._c_state.sim_time += dt * max(0.0, float(self._studio.time_flow_mult))
+            self._c_state.speed_km_s = float(self._hangout_snap.get("speed_ms", 0.0)) / 1000.0
+            self._c_state.throttle = 0.0
+            self._c_state.g_load = float(self._hangout_snap.get("g_earth", 0.93))
+            self._spacetime_snap = self._spacetime.step(dt, speed_km_s=0.0)
+            self._c_state.a_tau = a_tau_live
+            self._c_state.phi4 = phi4_live
+            self._c_state.tick_count += 1
+            if self._studio_open and self._studio_tab == "os" and (self._frame_seq % 20 == 0):
+                self._refresh_studio_os_telemetry()
+        elif self._cam_mode == STATION_MODE_CODE:
+            self._stn_snap = self._stn_sim.step(dt, pitch_in=pitch_in, roll_in=roll_in, yaw_in=yaw_in, thr_in=thr_in)
+            self._c_state.sim_time += dt
+            self._c_state.pos_y = float(self._stn_snap.get("alt_km", 420.0))
+            self._c_state.speed_km_s = float(self._stn_snap.get("v_orb_kms", 7.66))
+            self._c_state.throttle = float(self._stn_snap.get("throttle", 0.36))
+            self._turb_snap = self._turbulence.step(
+                dt,
+                env_kind="solar",
+                pitch_rate_in=pitch_in,
+                roll_rate_in=roll_in,
+                yaw_rate_in=yaw_in,
+                throttle=self._c_state.throttle,
+                speed_kms=self._c_state.speed_km_s,
+                local_grav_g=0.02,
+            )
+            self._spacetime_snap = self._spacetime.step(dt, speed_km_s=self._c_state.speed_km_s)
+            self._c_state.g_load = float(self._turb_snap.get("gz", 0.0))
+            self._c_state.a_tau = a_tau_live
+            self._c_state.phi4 = phi4_live
+            self._c_state.tick_count += 1
+        elif self._cam_mode == SOLAR_MODE_CODE:
             boost_on = bool(Gdk.KEY_Shift_L in self._keys_down or Gdk.KEY_Shift_R in self._keys_down)
             brake_on = bool(Gdk.KEY_space in self._keys_down)
             self._solar_snap = self._solar_sim.step(
@@ -6794,7 +11744,19 @@ class GemFlightSimulatorView:
             self._c_state.pos_y = float(self._solar_snap.get("dominant_alt_km", 0.0))
             self._c_state.speed_km_s = float(self._solar_snap.get("speed_kms", 0.0))
             self._c_state.throttle = float(self._solar_snap.get("throttle", 0.0))
-            self._c_state.g_load = float(self._solar_snap.get("local_grav_g", 0.0))
+            self._turb_snap = self._turbulence.step(
+                dt,
+                env_kind="solar",
+                pitch_rate_in=pitch_in,
+                roll_rate_in=roll_in,
+                yaw_rate_in=yaw_in,
+                throttle=float(self._solar_snap.get("throttle", 0.0)),
+                speed_kms=self._c_state.speed_km_s,
+                local_grav_g=float(self._solar_snap.get("local_grav_g", 0.0)),
+                warp_level=float(self._solar_snap.get("warp_level", 0.0)),
+            )
+            self._spacetime_snap = self._spacetime.step(dt, speed_km_s=self._c_state.speed_km_s)
+            self._c_state.g_load = float(self._turb_snap.get("gz", 0.0))
             srad_s = self._solar_snap.get("radiation") or {}
             self._c_state.gate_state = int(srad_s.get("gate_code", 0))
             self._c_state.a_tau = a_tau_live
@@ -6841,9 +11803,26 @@ class GemFlightSimulatorView:
             self._c_state.g_load = 0.0
             self._c_state.tick_count += 1
 
-        # Push real-time flight + Mars propulsion + VTG telemetry into PipeWire stereo audio synth
+        # Push real-time flight + Mars + Solar + VTG v5.0 Black Hole / STOVL / 4D Universe telemetry into PipeWire audio synth
         vtg_svcs = vtg_snap.get("services") or {}
         vtg_gpuc = vtg_snap.get("gpu_clocks") or {}
+        if self._cam_mode not in (SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, HANGOUT_MODE_CODE):
+            self._turb_snap = self._turbulence.step(
+                dt,
+                env_kind="cockpit",
+                pitch_rate_in=pitch_in,
+                roll_rate_in=roll_in,
+                yaw_rate_in=yaw_in,
+                throttle=float(self._c_state.throttle),
+                speed_kms=float(self._c_state.speed_km_s),
+                g_override_gz=float(self._c_state.g_load),
+            )
+            self._spacetime_snap = self._spacetime.step(dt, speed_km_s=float(self._c_state.speed_km_s))
+        self._refresh_copilot()
+        self._audio.synth.set_voice_ducking(
+            bool(self._comms_hub.speaking_companion),
+            enabled=bool(self._studio.voice_ducking),
+        )
         self._audio.synth.update_telemetry(
             cam_mode=self._cam_mode,
             mach=float(self._c_state.mach),
@@ -6864,6 +11843,12 @@ class GemFlightSimulatorView:
             if self._cam_mode == SOLAR_MODE_CODE
             else 0.0,
             solar_warp=float(self._solar_snap.get("warp_level", 0.0)) if self._cam_mode == SOLAR_MODE_CODE else 0.0,
+            turb_intensity=float(self._turb_snap.get("turb_intensity", 0.0)),
+            greyout_level=float(self._turb_snap.get("greyout_level", 0.0)),
+            bh_lapse=float(self._bh_snap.get("gr_lapse", 1.0)) if self._cam_mode == BLACK_HOLE_MODE_CODE else 1.0,
+            bh_singularity=float(self._bh_snap.get("singularity_depth", 0.0)) if self._cam_mode == BLACK_HOLE_MODE_CODE else 0.0,
+            land_nozzle_deg=float(self._land_snap.get("nozzle_angle_deg", 0.0)) if self._cam_mode == LANDING_MODE_CODE else 0.0,
+            beta_c=float(self._spacetime_snap.get("beta_c", 0.0)),
         )
 
     # ------------------------------------------------------------------
@@ -6890,6 +11875,24 @@ class GemFlightSimulatorView:
         self._drag_last = (float(ev.x), float(ev.y))
         if self._cam_mode == SOLAR_MODE_CODE:
             self._solar_sim.step(0.016, look_dx=-dx * 0.24, look_dy=dy * 0.24)
+            return True
+        if self._cam_mode == BLACK_HOLE_MODE_CODE:
+            self._bh_sim.orbit_az -= dx * 0.0065
+            self._bh_sim.orbit_el = max(-1.12, min(1.12, self._bh_sim.orbit_el + dy * 0.0055))
+            return True
+        if self._cam_mode == UNIVERSE_MODE_CODE:
+            self._uni_sim.cam_yaw -= dx * 0.0060
+            self._uni_sim.cam_pitch = max(-1.10, min(1.10, self._uni_sim.cam_pitch + dy * 0.0055))
+            return True
+        if self._cam_mode == STATION_MODE_CODE:
+            self._stn_sim.orbit_az -= dx * 0.0060
+            self._stn_sim.orbit_el = max(-0.65, min(0.85, self._stn_sim.orbit_el + dy * 0.0055))
+            return True
+        if self._cam_mode == HANGOUT_MODE_CODE:
+            self._hangout_sim.cinematic_tour = False
+            self._hangout_sim.yaw = (self._hangout_sim.yaw + dx * 0.0055 + math.pi) % (2.0 * math.pi) - math.pi
+            self._hangout_sim.pitch = max(-0.72, min(0.88, self._hangout_sim.pitch - dy * 0.0048))
+            self._hangout_snap = self._hangout_sim.snapshot()
             return True
         self._look_yaw -= dx * 0.0055
         self._look_pitch = max(-1.15, min(1.15, self._look_pitch + dy * 0.0055))
@@ -6940,11 +11943,61 @@ class GemFlightSimulatorView:
         if kv == Gdk.KEY_9:
             self.set_mode("solar_flight")
             return True
+        if kv == Gdk.KEY_0:
+            self.set_mode("black_hole")
+            return True
+        if kv == Gdk.KEY_minus:
+            self.set_mode("planetary_landing")
+            return True
+        if kv == Gdk.KEY_equal:
+            self.set_mode("universe_explore")
+            return True
+        if kv == Gdk.KEY_backslash:
+            self.set_mode("space_station")
+            return True
+        if kv == Gdk.KEY_apostrophe:
+            self.cycle_copilot()
+            return True
         if kv in (Gdk.KEY_n, Gdk.KEY_N):
-            self.cycle_solar_destination()
+            self.cycle_active_target()
+            return True
+        if kv in (Gdk.KEY_i, Gdk.KEY_I):
+            self.trigger_singularity_dive()
+            return True
+        if kv in (Gdk.KEY_l, Gdk.KEY_L):
+            self.toggle_landing_gear()
+            return True
+        if kv in (Gdk.KEY_j, Gdk.KEY_J):
+            self.toggle_flight_path()
+            return True
+        if kv == Gdk.KEY_comma:
+            self.shift_cosmic_epoch(-1)
+            return True
+        if kv == Gdk.KEY_period:
+            self.shift_cosmic_epoch(1)
+            return True
+        if kv in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+            self.toggle_gemn_studio()
+            return True
+        if kv == Gdk.KEY_F5:
+            self.cycle_studio_preset()
+            return True
+        if kv == Gdk.KEY_F6:
+            self.toggle_hangout_tour()
+            return True
+        if kv == Gdk.KEY_F12:
+            shift_held = bool(int(getattr(ev, "state", 0)) & int(Gdk.ModifierType.SHIFT_MASK))
+            self.capture_photo_mode(hide_hud=shift_held)
+            return True
+        if kv in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self._keys_down.clear()
+            self._comms_entry.grab_focus()
+            return True
+        if kv in (Gdk.KEY_e, Gdk.KEY_E) and self._cam_mode == HANGOUT_MODE_CODE:
+            self.trigger_hangout_interact()
             return True
         if kv in (Gdk.KEY_f, Gdk.KEY_F):
-            self.toggle_solar_cruise()
+            self.toggle_walk_hangout()
             return True
         if kv in (Gdk.KEY_c, Gdk.KEY_C):
             self.toggle_solar_cern()
@@ -6956,7 +12009,12 @@ class GemFlightSimulatorView:
             self.toggle_solar_stars()
             return True
         if kv in (Gdk.KEY_r, Gdk.KEY_R):
-            self.trigger_mars_stage_flip()
+            if self._cam_mode == LANDING_MODE_CODE:
+                self._land_snap = self._land_sim.trigger_liftoff_or_reset()
+                self._gl_area.queue_render()
+                self._invalidate_hud(full=True)
+            else:
+                self.trigger_mars_stage_flip()
             return True
         if kv in (Gdk.KEY_x, Gdk.KEY_X):
             self.cycle_spacex_track()
@@ -6971,7 +12029,16 @@ class GemFlightSimulatorView:
             self.cycle_quality()
             return True
         if kv in (Gdk.KEY_v, Gdk.KEY_V):
-            self.toggle_auto_drs()
+            if self._cam_mode == HANGOUT_MODE_CODE:
+                self._hangout_sim.toggle_camera_perspective()
+                self._hangout_snap = self._hangout_sim.snapshot()
+                self._gl_area.queue_render()
+                self._invalidate_hud(full=True)
+            else:
+                self.toggle_f35_chase()
+            return True
+        if kv in (Gdk.KEY_y, Gdk.KEY_Y):
+            self.toggle_voice_ptt()
             return True
         if kv in (Gdk.KEY_t, Gdk.KEY_T):
             self.cycle_time()
@@ -6986,14 +12053,16 @@ class GemFlightSimulatorView:
             self.toggle_audio()
             return True
         if kv in (Gdk.KEY_k, Gdk.KEY_K):
-            self.toggle_phone_qr()
+            if self._cam_mode == BLACK_HOLE_MODE_CODE:
+                self.trigger_singularity_dive()
+            else:
+                self.toggle_phone_qr()
             return True
         if kv in (Gdk.KEY_u, Gdk.KEY_U):
             self.pair_usb_phone()
             return True
         if kv in (Gdk.KEY_h, Gdk.KEY_H):
-            self._show_hud = not self._show_hud
-            self._invalidate_hud(full=True)
+            self.cycle_hud_style()
             return True
         return False
 
@@ -7226,6 +12295,7 @@ class GemFlightSimulatorView:
             self._gpu_info["glsl"] = (GL.glGetString(GL.GL_SHADING_LANGUAGE_VERSION) or b"").decode("utf-8", errors="replace")
 
             self._gl_prog_main = self._link_program(QUAD_VERT_GLSL, PLANETARY_FRAG_GLSL)
+            self._gl_prog_hangout = self._link_program(QUAD_VERT_GLSL, HANGOUT_FRAG_GLSL)
             self._gl_prog_bloom_pre = self._link_program(QUAD_VERT_GLSL, BLOOM_PREFILTER_FRAG_GLSL)
             self._gl_prog_bloom_down = self._link_program(QUAD_VERT_GLSL, BLOOM_DOWN_FRAG_GLSL)
             self._gl_prog_bloom_up = self._link_program(QUAD_VERT_GLSL, BLOOM_UP_FRAG_GLSL)
@@ -7279,9 +12349,52 @@ class GemFlightSimulatorView:
                 "u_sol_pole",
                 "u_sol_count",
                 "u_sol_ctrl",
+                "u_f35_view",
+                "u_f35_att",
+                "u_bh_params",
+                "u_bh_fx",
+                "u_bh_disk_col",
+                "u_land_pos",
+                "u_land_fx",
+                "u_land_sky",
+                "u_land_gnd",
+                "u_land_dust",
+                "u_uni_params",
+                "u_uni_cam",
+                "u_uni_col",
+                "u_st_rel",
+                "u_copilot",
+                "u_stn_params",
+                "u_stn_view",
+                "u_studio_ship",
+                "u_studio_exhaust",
             ):
                 self._gl_u_main[uname] = int(GL.glGetUniformLocation(self._gl_prog_main, uname))
-            for pname in ("u_tex", "u_bloom_tex", "u_texel", "u_uv_scale", "u_uv_max", "u_bloom_str", "u_frame_seq"):
+            for hname in (
+                "u_earth_tex",
+                "u_cloud_tex",
+                "u_star_tex",
+                "u_star_ready",
+                "u_res",
+                "u_time",
+                "u_max_steps",
+                "u_hng_player",
+                "u_hng_state",
+                "u_hng_meta",
+                "u_hng_comp",
+                "u_hng_comp_col",
+                "u_studio_acc1",
+                "u_studio_acc2",
+                "u_studio_atmo",
+                "u_studio_ship",
+                "u_studio_exhaust",
+                "u_studio_suit",
+                "u_studio_prop_count",
+                "u_studio_props",
+                "u_studio_prop_meta",
+            ):
+                self._gl_u_hangout[hname] = int(GL.glGetUniformLocation(self._gl_prog_hangout, hname))
+            for pname in ("u_tex", "u_bloom_tex", "u_texel", "u_uv_scale", "u_uv_max", "u_bloom_str", "u_frame_seq", "u_physio_fx"):
                 self._gl_u_post[pname] = int(GL.glGetUniformLocation(self._gl_prog_post, pname))
             for bname in ("u_tex", "u_texel", "u_uv_scale", "u_uv_max"):
                 self._gl_u_bloom_pre[bname] = int(GL.glGetUniformLocation(self._gl_prog_bloom_pre, bname))
@@ -7320,7 +12433,7 @@ class GemFlightSimulatorView:
             if self._gl_vao:
                 GL.glDeleteVertexArrays(1, [self._gl_vao])
                 self._gl_vao = 0
-            for pattr in ("_gl_prog_main", "_gl_prog_post", "_gl_prog_bloom_pre", "_gl_prog_bloom_down", "_gl_prog_bloom_up"):
+            for pattr in ("_gl_prog_main", "_gl_prog_hangout", "_gl_prog_post", "_gl_prog_bloom_pre", "_gl_prog_bloom_down", "_gl_prog_bloom_up"):
                 pid = getattr(self, pattr, 0)
                 if pid:
                     GL.glDeleteProgram(pid)
@@ -7328,51 +12441,9 @@ class GemFlightSimulatorView:
         except Exception:
             pass
 
-    def _on_gl_render(self, area: Any, _ctx: Any) -> bool:
-        if not self._gpu_info.get("gl_ok") or not self._gl_prog_main:
-            return True
-        from OpenGL import GL
-
-        if self._cpm_pending_textures is not None or self._mars_pending_tex is not None or self._star_pending_tex is not None:
-            self._upload_pending_cpm_textures()
-
-        alloc = area.get_allocation()
-        scale_fac = int(area.get_scale_factor() or 1)
-        vw = max(64, int(alloc.width) * scale_fac)
-        vh = max(64, int(alloc.height) * scale_fac)
-
-        qcfg = QUALITY_PRESETS.get(self._quality_key, QUALITY_PRESETS["high"])
-        base_scale = float(qcfg["scale"])
-        eff_scale = base_scale * (self._drs_factor if self._auto_drs else 1.0)
-        max_w = max(320, int(round(vw * base_scale)))
-        max_h = max(200, int(round(vh * base_scale)))
-        draw_w = max(320, min(max_w, int(round(vw * eff_scale))))
-        draw_h = max(200, min(max_h, int(round(vh * eff_scale))))
-
-        gtk_fbo = int(GL.glGetIntegerv(GL.GL_FRAMEBUFFER_BINDING))
-        self._ensure_hdr_fbo(max_w, max_h)
-        self._ensure_bloom_fbos(self._gl_fbo_w, self._gl_fbo_h)
-
-        # Pass 1: HDR32F (R11F_G11F_B10F) Planetary / 3D Starship Raymarcher into active DRS viewport
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._gl_fbo)
-        GL.glViewport(0, 0, draw_w, draw_h)
-        GL.glDisable(GL.GL_DEPTH_TEST)
-        GL.glDisable(GL.GL_BLEND)
-        GL.glUseProgram(self._gl_prog_main)
-        GL.glBindVertexArray(self._gl_vao)
-
-        GL.glActiveTexture(GL.GL_TEXTURE0)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, self._gl_tex_terrain)
-        GL.glActiveTexture(GL.GL_TEXTURE1)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, self._gl_tex_earth)
-        GL.glActiveTexture(GL.GL_TEXTURE2)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, self._gl_tex_cloud)
-        GL.glActiveTexture(GL.GL_TEXTURE3)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, self._gl_tex_mars)
-        GL.glActiveTexture(GL.GL_TEXTURE4)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, self._gl_tex_star)
-
+    def _render_planetary_pass(self, GL: Any, draw_w: int, draw_h: int, qcfg: Mapping[str, Any]) -> None:
         s = self._c_state
+        GL.glUseProgram(self._gl_prog_main)
         u = self._gl_u_main
         GL.glUniform1i(u["u_terrain_tex"], 0)
         GL.glUniform1i(u["u_earth_tex"], 1)
@@ -7445,7 +12516,6 @@ class GemFlightSimulatorView:
             if u.get("u_vtg_focus_idx", -1) >= 0:
                 GL.glUniform1i(u["u_vtg_focus_idx"], int(focus_idx))
 
-        # Bind live Starship & NASA JPL Horizons Mars Mission Uniforms
         ms = self._mars_snap or {}
         if u.get("u_mars_phys", -1) >= 0:
             stg_or_flip = (1.0 if ms.get("flip_started") else 0.0) if self._cam_mode == 7 else (1.0 if int(ms.get("stage", 1)) >= 2 else 0.0)
@@ -7472,13 +12542,9 @@ class GemFlightSimulatorView:
             dm = ms.get("deimos_dir") or [-0.88, 0.14, 0.45]
             GL.glUniform4fv(u["u_mars_moons"], 2, [float(ph[0]), float(ph[1]), float(ph[2]), 1.0, float(dm[0]), float(dm[1]), float(dm[2]), 1.0])
 
-        # Bind 64-bit Floating-Origin Real Solar System + CERN Magnetosphere Uniforms (Mode 8)
         if self._cam_mode == SOLAR_MODE_CODE and u.get("u_sol_count", -1) >= 0:
             spkt = self._solar_sim.build_gpu_scene_packet()
-            cf = spkt["cam_fwd"]
-            cr_v = spkt["cam_right"]
-            cu = spkt["cam_up"]
-            sd = spkt["sun_dir"]
+            cf, cr_v, cu, sd = spkt["cam_fwd"], spkt["cam_right"], spkt["cam_up"], spkt["sun_dir"]
             if u.get("u_sol_fwd", -1) >= 0:
                 GL.glUniform3f(u["u_sol_fwd"], float(cf[0]), float(cf[1]), float(cf[2]))
             if u.get("u_sol_right", -1) >= 0:
@@ -7495,14 +12561,199 @@ class GemFlightSimulatorView:
                 GL.glUniform4fv(u["u_sol_pole"], 12, spkt["body_pole"].ravel().tolist())
             GL.glUniform1i(u["u_sol_count"], int(spkt["body_count"]))
             if u.get("u_sol_ctrl", -1) >= 0:
-                GL.glUniform4f(
-                    u["u_sol_ctrl"],
-                    float(spkt["mag_idx"]),
-                    float(spkt["mag_strength"]),
-                    float(spkt["warp_level"]),
-                    float(spkt["rad_intensity"]),
-                )
+                GL.glUniform4f(u["u_sol_ctrl"], float(spkt["mag_idx"]), float(spkt["mag_strength"]), float(spkt["warp_level"]), float(spkt["rad_intensity"]))
+
+        if u.get("u_f35_view", -1) >= 0:
+            f_thr = float(self._land_snap.get("throttle", 0.5)) if self._cam_mode == LANDING_MODE_CODE else max(0.32, float(s.throttle))
+            f_noz = float(self._land_snap.get("nozzle_angle_deg", 75.0)) if self._cam_mode == LANDING_MODE_CODE else 0.0
+            f_gear = 1.0 if (self._cam_mode == LANDING_MODE_CODE and self._land_snap.get("gear_deployed")) else 0.0
+            GL.glUniform4f(u["u_f35_view"], 1.0 if self._f35_chase_view else 0.0, f_thr, f_noz, f_gear)
+        if u.get("u_f35_att", -1) >= 0:
+            g_str = min(1.0, abs(float(self._turb_snap.get("gz", 1.0))) / 9.0)
+            GL.glUniform4f(u["u_f35_att"], float(s.pitch) + float(self._turb_snap.get("buffet_pitch", 0.0)) * 2.5, float(s.roll) + float(self._turb_snap.get("buffet_roll", 0.0)) * 2.5, float(s.yaw), g_str)
+        if u.get("u_bh_params", -1) >= 0:
+            bhs = self._bh_snap or {}
+            GL.glUniform4f(u["u_bh_params"], float(bhs.get("r_over_rs", 4.8)), float(bhs.get("spin_a_star", 0.9)), float(bhs.get("orbit_az", 0.35)), float(bhs.get("orbit_el", 0.24)))
+        if u.get("u_bh_fx", -1) >= 0:
+            bhs = self._bh_snap or {}
+            GL.glUniform4f(u["u_bh_fx"], float(bhs.get("singularity_depth", 0.0)), float(bhs.get("jet_power", 0.0)) if bhs.get("has_jet") else 0.0, float(bhs.get("disk_temp_k", 9000.0)) / 18000.0, float(bhs.get("r_isco_rs", 1.2)))
+        if u.get("u_bh_disk_col", -1) >= 0:
+            dc = (self._bh_snap or {}).get("disk_color_rgb") or [1.0, 0.72, 0.34]
+            GL.glUniform3f(u["u_bh_disk_col"], float(dc[0]), float(dc[1]), float(dc[2]))
+        if u.get("u_land_pos", -1) >= 0:
+            lds = self._land_snap or {}
+            GL.glUniform4f(u["u_land_pos"], float(lds.get("x_m", 0.0)), float(lds.get("alt_m", 120.0)), float(lds.get("z_m", -300.0)), float(lds.get("terrain_kind", 2)))
+        if u.get("u_land_fx", -1) >= 0:
+            lds = self._land_snap or {}
+            pcode = 2.0 if lds.get("phase") == "TOUCHDOWN" else (1.0 if lds.get("phase") == "STOVL_HOVER" else 0.0)
+            GL.glUniform4f(u["u_land_fx"], 1.0 if lds.get("has_atmo") else 0.0, float(lds.get("throttle", 0.45)), float(lds.get("pad_dist_m", 200.0)), pcode)
+        if u.get("u_land_sky", -1) >= 0:
+            lsk = (self._land_snap or {}).get("sky_rgb") or [0.72, 0.42, 0.28]
+            GL.glUniform3f(u["u_land_sky"], float(lsk[0]), float(lsk[1]), float(lsk[2]))
+        if u.get("u_land_gnd", -1) >= 0:
+            lgd = (self._land_snap or {}).get("ground_rgb") or [0.56, 0.25, 0.14]
+            GL.glUniform3f(u["u_land_gnd"], float(lgd[0]), float(lgd[1]), float(lgd[2]))
+        if u.get("u_land_dust", -1) >= 0:
+            lds_c = (self._land_snap or {}).get("dust_rgb") or [0.84, 0.48, 0.30]
+            GL.glUniform3f(u["u_land_dust"], float(lds_c[0]), float(lds_c[1]), float(lds_c[2]))
+        if u.get("u_uni_params", -1) >= 0:
+            uns = self._uni_snap or {}
+            sts = self._spacetime_snap or {}
+            GL.glUniform4f(u["u_uni_params"], float(uns.get("visual_kind", 4)), float(uns.get("warp_speed_c", 0.28)), float(sts.get("cosmic_age_gyr", 13.8035)), float(uns.get("fly_z", 0.0)))
+        if u.get("u_uni_cam", -1) >= 0:
+            uns = self._uni_snap or {}
+            GL.glUniform4f(u["u_uni_cam"], float(uns.get("cam_yaw", 0.0)), float(uns.get("cam_pitch", 0.14)), float(uns.get("cam_roll", 0.0)), float(uns.get("redshift", 0.0)))
+        if u.get("u_uni_col", -1) >= 0:
+            uc = (self._uni_snap or {}).get("color_rgb") or [0.98, 0.88, 0.72]
+            GL.glUniform3f(u["u_uni_col"], float(uc[0]), float(uc[1]), float(uc[2]))
+        if u.get("u_st_rel", -1) >= 0:
+            sts = self._spacetime_snap or {}
+            tbs = self._turb_snap or {}
+            GL.glUniform4f(u["u_st_rel"], float(sts.get("beta_c", 0.0)), float(tbs.get("turb_intensity", 0.0)), 1.0 if sts.get("time_warp_active") else 0.0, min(1.0, max(0.0, float(sts.get("redshift_z", 0.0)) / 10.0)))
+        if u.get("u_copilot", -1) >= 0:
+            cps = self._copilot_snap or {}
+            cpr = cps.get("accent_rgb") or [0.22, 0.85, 1.0]
+            GL.glUniform4f(u["u_copilot"], 1.0 if cps.get("enabled") else 0.0, float(cpr[0]), float(cpr[1]), float(cpr[2]))
+        if u.get("u_stn_params", -1) >= 0:
+            stns = self._stn_snap or {}
+            GL.glUniform4f(u["u_stn_params"], float(stns.get("host_kind", 0)), float(stns.get("dist_m", 138.0)), float(stns.get("ring_angle", 0.0)), float(stns.get("align_pct", 100.0)))
+        if u.get("u_stn_view", -1) >= 0:
+            stns = self._stn_snap or {}
+            GL.glUniform4f(u["u_stn_view"], float(stns.get("orbit_az", 0.22)), float(stns.get("orbit_el", 0.14)), float(stns.get("throttle", 0.36)), 0.0)
+        st_pkt = self._studio.build_gpu_uniform_packet()
+        if u.get("u_studio_ship", -1) >= 0:
+            GL.glUniform4f(u["u_studio_ship"], *st_pkt["ship"])
+        if u.get("u_studio_exhaust", -1) >= 0:
+            GL.glUniform4f(u["u_studio_exhaust"], *st_pkt["exhaust"])
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
+
+    def _on_gl_render(self, area: Any, _ctx: Any) -> bool:
+        if not self._gpu_info.get("gl_ok") or not self._gl_prog_main:
+            return True
+        from OpenGL import GL
+
+        if self._cpm_pending_textures is not None or self._mars_pending_tex is not None or self._star_pending_tex is not None:
+            self._upload_pending_cpm_textures()
+
+        alloc = area.get_allocation()
+        scale_fac = int(area.get_scale_factor() or 1)
+        vw = max(64, int(alloc.width) * scale_fac)
+        vh = max(64, int(alloc.height) * scale_fac)
+
+        qcfg = QUALITY_PRESETS.get(self._quality_key, QUALITY_PRESETS["high"])
+        base_scale = float(qcfg["scale"])
+        eff_scale = base_scale * (self._drs_factor if self._auto_drs else 1.0)
+        max_w = max(320, int(round(vw * base_scale)))
+        max_h = max(200, int(round(vh * base_scale)))
+        draw_w = max(320, min(max_w, int(round(vw * eff_scale))))
+        draw_h = max(200, min(max_h, int(round(vh * eff_scale))))
+
+        gtk_fbo = int(GL.glGetIntegerv(GL.GL_FRAMEBUFFER_BINDING))
+        self._ensure_hdr_fbo(max_w, max_h)
+        self._ensure_bloom_fbos(self._gl_fbo_w, self._gl_fbo_h)
+
+        # Pass 1: HDR32F (R11F_G11F_B10F) Raymarcher (Dedicated Ultra-Fast Program for Mode 13 Walkable Hangout!)
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._gl_fbo)
+        GL.glViewport(0, 0, draw_w, draw_h)
+        GL.glDisable(GL.GL_DEPTH_TEST)
+        GL.glDisable(GL.GL_BLEND)
+        GL.glBindVertexArray(self._gl_vao)
+
+        GL.glActiveTexture(GL.GL_TEXTURE0)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, self._gl_tex_terrain)
+        GL.glActiveTexture(GL.GL_TEXTURE1)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, self._gl_tex_earth)
+        GL.glActiveTexture(GL.GL_TEXTURE2)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, self._gl_tex_cloud)
+        GL.glActiveTexture(GL.GL_TEXTURE3)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, self._gl_tex_mars)
+        GL.glActiveTexture(GL.GL_TEXTURE4)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, self._gl_tex_star)
+
+        s = self._c_state
+        if self._cam_mode == HANGOUT_MODE_CODE and self._gl_prog_hangout:
+            GL.glUseProgram(self._gl_prog_hangout)
+            uh = self._gl_u_hangout
+            if uh.get("u_earth_tex", -1) >= 0:
+                GL.glUniform1i(uh["u_earth_tex"], 1)
+            if uh.get("u_cloud_tex", -1) >= 0:
+                GL.glUniform1i(uh["u_cloud_tex"], 2)
+            if uh.get("u_star_tex", -1) >= 0:
+                GL.glUniform1i(uh["u_star_tex"], 4)
+            if uh.get("u_star_ready", -1) >= 0:
+                GL.glUniform1i(uh["u_star_ready"], 1 if self._star_tex_uploaded else 0)
+            GL.glUniform2f(uh["u_res"], float(draw_w), float(draw_h))
+            GL.glUniform1f(uh["u_time"], float(s.sim_time))
+            if uh.get("u_max_steps", -1) >= 0:
+                GL.glUniform1i(uh["u_max_steps"], int(min(68, max(44, qcfg["terrain_steps"]))))
+            hngs = self._hangout_snap or {}
+            cms = self._comms_hub.snapshot()
+            self._comms_snap = cms
+            p_xyz = hngs.get("pos") or [0.0, 0.0, -14.5]
+            GL.glUniform4f(
+                uh["u_hng_player"],
+                float(p_xyz[0]),
+                float(p_xyz[1]),
+                float(p_xyz[2]),
+                float(hngs.get("yaw", 0.0)),
+            )
+            em_map = {"idle": 0.0, "wave": 1.0, "sit": 2.0, "inspect": 3.0}
+            GL.glUniform4f(
+                uh["u_hng_state"],
+                float(hngs.get("pitch", -0.04)),
+                float(hngs.get("walk_phase", 0.0)),
+                1.0 if hngs.get("third_person", True) else 0.0,
+                em_map.get(str(hngs.get("emote") or "idle"), 0.0),
+            )
+            comps = list(hngs.get("companions") or [])
+            spk_id = str(cms.get("speaking_companion") or "")
+            spk_idx = -1
+            c_pos_flat: list[float] = []
+            c_col_flat: list[float] = []
+            for ci in range(3):
+                if ci < len(comps):
+                    cc = comps[ci]
+                    cp = cc.get("pos") or [0.0, 0.0, 0.0]
+                    ca = cc.get("accent_rgb") or [0.24, 0.86, 1.0]
+                    is_s = 1.0 if str(cc.get("id") or "") == spk_id else 0.0
+                    if is_s > 0.5:
+                        spk_idx = ci
+                    c_pos_flat.extend([float(cp[0]), float(cp[1]), float(cp[2]), float(cc.get("yaw", 3.14))])
+                    c_col_flat.extend([float(ca[0]), float(ca[1]), float(ca[2]), is_s])
+                else:
+                    c_pos_flat.extend([0.0, -50.0, 0.0, 0.0])
+                    c_col_flat.extend([0.24, 0.86, 1.0, 0.0])
+            GL.glUniform4f(
+                uh["u_hng_meta"],
+                float(hngs.get("site_kind", 0)),
+                float(spk_idx),
+                float(cms.get("voice_level", 0.0)),
+                min(1.0, float(hngs.get("speed_ms", 0.0)) / 4.2),
+            )
+            GL.glUniform4fv(uh["u_hng_comp"], 3, c_pos_flat)
+            GL.glUniform4fv(uh["u_hng_comp_col"], 3, c_col_flat)
+            st_pkt = self._studio.build_gpu_uniform_packet()
+            if uh.get("u_studio_acc1", -1) >= 0:
+                GL.glUniform4f(uh["u_studio_acc1"], *st_pkt["acc1"])
+            if uh.get("u_studio_acc2", -1) >= 0:
+                GL.glUniform4f(uh["u_studio_acc2"], *st_pkt["acc2"])
+            if uh.get("u_studio_atmo", -1) >= 0:
+                GL.glUniform4f(uh["u_studio_atmo"], *st_pkt["atmo"])
+            if uh.get("u_studio_ship", -1) >= 0:
+                GL.glUniform4f(uh["u_studio_ship"], *st_pkt["ship"])
+            if uh.get("u_studio_exhaust", -1) >= 0:
+                GL.glUniform4f(uh["u_studio_exhaust"], *st_pkt["exhaust"])
+            if uh.get("u_studio_suit", -1) >= 0:
+                GL.glUniform4f(uh["u_studio_suit"], *st_pkt["suit"])
+            if uh.get("u_studio_prop_count", -1) >= 0:
+                GL.glUniform1i(uh["u_studio_prop_count"], int(st_pkt["prop_count"]))
+            if uh.get("u_studio_props", -1) >= 0:
+                GL.glUniform4fv(uh["u_studio_props"], MAX_STUDIO_PROPS, st_pkt["prop_pos"])
+            if uh.get("u_studio_prop_meta", -1) >= 0:
+                GL.glUniform4fv(uh["u_studio_prop_meta"], MAX_STUDIO_PROPS, st_pkt["prop_meta"])
+            GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
+        else:
+            self._render_planetary_pass(GL, draw_w, draw_h, qcfg)
 
         uv_scale_x = float(draw_w) / float(self._gl_fbo_w)
         uv_scale_y = float(draw_h) / float(self._gl_fbo_h)
@@ -7576,6 +12827,16 @@ class GemFlightSimulatorView:
             GL.glUniform1f(p["u_bloom_str"], 0.22 if bloom_ready else 0.0)
         if p.get("u_frame_seq", -1) >= 0:
             GL.glUniform1f(p["u_frame_seq"], float(self._gl_post_seq & 63))
+        if p.get("u_physio_fx", -1) >= 0:
+            tbs = self._turb_snap or {}
+            sts = self._spacetime_snap or {}
+            GL.glUniform4f(
+                p["u_physio_fx"],
+                float(tbs.get("greyout_level", 0.0)),
+                float(tbs.get("redout_level", 0.0)),
+                float(tbs.get("turb_intensity", 0.0)),
+                1.0 if sts.get("time_warp_active") else 0.0,
+            )
         self._gl_post_seq += 1
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
 
@@ -7605,6 +12866,38 @@ class GemFlightSimulatorView:
     def _on_hud_draw(self, area: Any, cr: Any) -> bool:
         alloc = area.get_allocation()
         w, h = int(alloc.width), int(alloc.height)
+        if not self._show_hud:
+            return False
+        if self._hud_style in ("obsidian", "f35") and self._cam_mode in (0, 2, 3, SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, HANGOUT_MODE_CODE):
+            cms_now = self._comms_hub.snapshot()
+            self._comms_snap = cms_now
+            draw_f35_hmds_hud(
+                cr,
+                w,
+                h,
+                cam_mode=self._cam_mode,
+                state=self.state_dict(),
+                gpu_info=self._gpu_info,
+                spacetime_info=self._spacetime_snap,
+                turbulence_info=self._turb_snap,
+                black_hole_info=self._bh_snap if self._cam_mode == BLACK_HOLE_MODE_CODE else None,
+                landing_info=self._land_snap if self._cam_mode == LANDING_MODE_CODE else None,
+                universe_info=self._uni_snap if self._cam_mode == UNIVERSE_MODE_CODE else None,
+                universe_beacons=self._uni_sim.project_landmark_beacons(w, h) if self._cam_mode == UNIVERSE_MODE_CODE else None,
+                station_info=self._stn_snap if self._cam_mode == STATION_MODE_CODE else None,
+                hangout_info=self._hangout_snap if self._cam_mode == HANGOUT_MODE_CODE else None,
+                hangout_tags=self._hangout_sim.project_hangout_tags(w, h, speaking_companion=str(cms_now.get("speaking_companion") or "")) if self._cam_mode == HANGOUT_MODE_CODE else None,
+                comms_info=cms_now,
+                copilot_info=self._copilot_snap,
+                solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
+                solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
+                flight_path_info=self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
+                show_flight_path=self._show_flight_path,
+                f35_chase_view=self._f35_chase_view,
+                audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
+                hud_theme=self._hud_style,
+            )
+            return False
         phi_hist, cpu_hist = self._vtg_hub.histories()
         draw_glass_cockpit_hud(
             cr,
@@ -7685,35 +12978,65 @@ class GemFlightSimulatorView:
         cr = cairo.Context(surf)
         vtg_snap = self.vtg_snapshot()
         phi_hist, cpu_hist = self._vtg_hub.histories()
-        draw_glass_cockpit_hud(
-            cr,
-            w,
-            h,
-            state=self.state_dict(),
-            gpu_info=self._gpu_info,
-            host_info=self._host_info,
-            silicon_info=self._silicon_info,
-            vtx_info=self._vtx_info,
-            cam_mode=self._cam_mode,
-            quality_key=self._quality_key,
-            time_key=self._time_key,
-            show_hud=self._show_hud,
-            cpm_info=self._cpm_info,
-            vtg_info=vtg_snap,
-            phi4_history=phi_hist,
-            cpu_history=cpu_hist,
-            look_yaw=self._look_yaw,
-            look_pitch=self._look_pitch,
-            orbit_zoom=self._orbit_zoom,
-            audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
-            phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
-            phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
-            show_phone_qr=self._phone_qr_visible,
-            mars_info=self._mars_snap,
-            mars_cpm_info=self._mars_cpm_info,
-            solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
-            solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
-        )
+        if self._show_hud and self._hud_style in ("obsidian", "f35") and self._cam_mode in (0, 2, 3, SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE, HANGOUT_MODE_CODE):
+            cms_now = self._comms_hub.snapshot()
+            self._comms_snap = cms_now
+            draw_f35_hmds_hud(
+                cr,
+                w,
+                h,
+                cam_mode=self._cam_mode,
+                state=self.state_dict(),
+                gpu_info=self._gpu_info,
+                spacetime_info=self._spacetime_snap,
+                turbulence_info=self._turb_snap,
+                black_hole_info=self._bh_snap if self._cam_mode == BLACK_HOLE_MODE_CODE else None,
+                landing_info=self._land_snap if self._cam_mode == LANDING_MODE_CODE else None,
+                universe_info=self._uni_snap if self._cam_mode == UNIVERSE_MODE_CODE else None,
+                universe_beacons=self._uni_sim.project_landmark_beacons(w, h) if self._cam_mode == UNIVERSE_MODE_CODE else None,
+                station_info=self._stn_snap if self._cam_mode == STATION_MODE_CODE else None,
+                hangout_info=self._hangout_snap if self._cam_mode == HANGOUT_MODE_CODE else None,
+                hangout_tags=self._hangout_sim.project_hangout_tags(w, h, speaking_companion=str(cms_now.get("speaking_companion") or "")) if self._cam_mode == HANGOUT_MODE_CODE else None,
+                comms_info=cms_now,
+                copilot_info=self._copilot_snap,
+                solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
+                solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
+                flight_path_info=self._solar_sim.project_conic_flight_path(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
+                show_flight_path=self._show_flight_path,
+                f35_chase_view=self._f35_chase_view,
+                audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
+                hud_theme=self._hud_style,
+            )
+        else:
+            draw_glass_cockpit_hud(
+                cr,
+                w,
+                h,
+                state=self.state_dict(),
+                gpu_info=self._gpu_info,
+                host_info=self._host_info,
+                silicon_info=self._silicon_info,
+                vtx_info=self._vtx_info,
+                cam_mode=self._cam_mode,
+                quality_key=self._quality_key,
+                time_key=self._time_key,
+                show_hud=self._show_hud,
+                cpm_info=self._cpm_info,
+                vtg_info=vtg_snap,
+                phi4_history=phi_hist,
+                cpu_history=cpu_hist,
+                look_yaw=self._look_yaw,
+                look_pitch=self._look_pitch,
+                orbit_zoom=self._orbit_zoom,
+                audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
+                phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
+                phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
+                show_phone_qr=self._phone_qr_visible,
+                mars_info=self._mars_snap,
+                mars_cpm_info=self._mars_cpm_info,
+                solar_info=self._solar_snap if self._cam_mode == SOLAR_MODE_CODE else None,
+                solar_markers=self._solar_sim.project_hud_markers(w, h) if self._cam_mode == SOLAR_MODE_CODE else None,
+            )
         surf.write_to_png(str(out))
         raw_png = out.read_bytes()
         return {
@@ -7754,6 +13077,16 @@ def launch_gem_flight_simulator(
     quality: str = "high",
     time_preset: str = "twilight",
     solar_target: str = "earth",
+    black_hole: str = "sgr_a",
+    landing_body: str = "mars",
+    landmark: str = "andromeda_m31",
+    station_host: str = "earth_leo",
+    hangout_site: str = "trappist_1e_promenade",
+    copilot: str = "antigravity",
+    hud_style: str = "obsidian",
+    f35_chase: bool = True,
+    cinematic_tour: bool = False,
+    enable_voice_tts: bool = True,
     width: int = 1600,
     height: int = 940,
     fullscreen: bool = False,
@@ -7768,7 +13101,7 @@ def launch_gem_flight_simulator(
     screenshot_out: str | None = None,
     screenshot_delay_ms: int = 1500,
 ) -> int:
-    """Launch standalone GEM VTG Visual Telemetry Cockpit, Solar Space Travel & Mars Simulator."""
+    """Launch standalone GEM VTG v5.0 F-35X Void Lightning, GR Black Hole, STOVL Landing & 4D Universe."""
     import gi
 
     gi.require_version("Gtk", "3.0")
@@ -7776,7 +13109,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v4.0 (Photorealistic Solar System Space Travel · NASA JPL + CERN + SpaceX)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v5.2 (Obsidian Optical Studio · In-Game GEM-N World Studio · F-35X · Walk & Hangout · Voice/Text)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
@@ -7787,6 +13120,16 @@ def launch_gem_flight_simulator(
         initial_quality=quality,
         initial_time=time_preset,
         initial_solar_target=solar_target,
+        initial_black_hole=black_hole,
+        initial_landing_body=landing_body,
+        initial_landmark=landmark,
+        initial_station_host=station_host,
+        initial_hangout_site=hangout_site,
+        initial_copilot=copilot,
+        initial_hud_style=hud_style,
+        initial_f35_chase=f35_chase,
+        enable_comms_services=not bool(screenshot_out),
+        enable_voice_tts=bool(enable_voice_tts and not screenshot_out),
         auto_bench_core3=True,
         auto_drs=auto_drs,
         enable_audio=bool(enable_audio and not screenshot_out),
@@ -7800,6 +13143,8 @@ def launch_gem_flight_simulator(
         view.trigger_vtg_ai_probe()
     if engage_vtx:
         view.engage_core3_silicon(run_vtx_ring0=True)
+    if cinematic_tour and mode == "hangout_walk":
+        view.toggle_hangout_tour(True)
 
     win.add(view.widget)
 
@@ -7828,7 +13173,7 @@ def launch_gem_flight_simulator(
             # Ensure CP/M Earth + Mars textures + optional VT-x Ring-0 receipt are ready before capture
             vtx_busy = bool(engage_vtx and view._vtx_info.get("running"))
             mars_wait = bool(view._cam_mode in MARS_MODE_CODES and not view._mars_tex_uploaded)
-            star_wait = bool(view._cam_mode == SOLAR_MODE_CODE and not view._star_tex_uploaded)
+            star_wait = bool(view._cam_mode in (SOLAR_MODE_CODE, BLACK_HOLE_MODE_CODE, LANDING_MODE_CODE, UNIVERSE_MODE_CODE, STATION_MODE_CODE) and not view._star_tex_uploaded)
             if (not view._cpm_textures_uploaded or mars_wait or star_wait or vtx_busy or now < min_ready_t) and now < deadline:
                 return True
             res = view.capture_composite_png(screenshot_out)

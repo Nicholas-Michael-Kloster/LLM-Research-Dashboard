@@ -967,3 +967,553 @@ def test_vtg_v4_dual_kawase_bloom_pbr_starship_4k_skybox_and_sympy_proofs() -> N
     assert sat_m["ang_deg"] >= 8.0
 
 
+def test_vtg_v5_f35x_4d_spacetime_blackholes_colonize_the_starz_and_sympy_proofs() -> None:
+    import numpy as np
+    import sympy as sp
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_flight_sim import FLIGHT_MODES, HANGOUT_FRAG_GLSL, PLANETARY_FRAG_GLSL
+    from caustic.gem_solar_cern_engine import SolarSpaceTravelEngine
+    from caustic.gem_universe_f35_engine import (
+        BLACK_HOLE_ORDER,
+        C_LIGHT_KM_S,
+        COPILOT_ORDER,
+        HANGOUT_SITE_ORDER,
+        LANDING_BODY_ORDER,
+        STATION_HOST_ORDER,
+        VTG5_ENGINE_CONTRACT,
+        BlackHoleSimulator,
+        CoPilotDirector,
+        PlanetaryLandingSimulator,
+        SpaceStationSimulator,
+        SpaceTurbulenceGForceModel,
+        SpacetimeNavigator,
+        UniverseExplorerEngine,
+        WalkableHangoutSimulator,
+        build_vtg5_diagnostic_report,
+        compute_conic_orbital_elements,
+        compute_hohmann_transfer,
+        load_universe_blackholes_archive,
+    )
+    from caustic.gem_vtg_audio import VtgAudioSynthesizer
+    from caustic.gem_vtg_comms import CHANNEL_ORDER, VtgCommsHub, parse_comms_slash_command
+
+    # 1. Zero U+2014 em-dash hygiene across all VTG v5.1 source files + GLSL shaders
+    root_src = Path(__file__).resolve().parents[1] / "src" / "caustic"
+    for fname in ("gem_universe_f35_engine.py", "gem_vtg_comms.py", "gem_f35_hmds_hud.py", "gem_flight_sim.py", "gem_vtg_audio.py"):
+        assert "\u2014" not in (root_src / fname).read_text(encoding="utf-8"), f"em dash found in {fname}"
+    for sym in (
+        "mapF35X",
+        "renderF35XAirframe",
+        "renderBlackHole",
+        "mapMarsColony",
+        "mapHomeObservatory",
+        "renderPlanetaryLanding",
+        "mapSpaceStation",
+        "renderSpaceStation",
+        "renderUniverseExplore",
+        "sdAvatarHuman",
+        "mapHangoutWorld",
+        "renderWalkableHangout",
+        "u_copilot",
+        "u_stn_params",
+        "u_hng_player",
+    ):
+        assert sym in (PLANETARY_FRAG_GLSL + HANGOUT_FRAG_GLSL)
+    mode_keys = {k for k, _, _ in FLIGHT_MODES}
+    assert {"solar_flight", "space_station", "hangout_walk", "black_hole", "planetary_landing", "universe_explore"}.issubset(mode_keys)
+
+    # 2. Seven Exact SymPy Symbolic Proofs (GR Black Holes + 4D Minkowski Spacetime + Centrifuge Gravity)
+    r, M, a_star, hbar, c, G, kB, L = sp.symbols("r M a_star hbar c G kB L", positive=True)
+    # (a) Schwarzschild photon sphere exact stationary point r_ph = 3M = 1.5 R_s
+    V_eff = (1 - 2 * M / r) / r**2
+    r_ph_sols = sp.solve(sp.diff(V_eff, r), r)
+    assert sp.simplify(r_ph_sols[0] - 3 * M) == 0
+
+    # (b) Kerr outer event horizon r_+ = M + sqrt(M^2 - (a_* M)^2) boundary limits
+    r_plus = M + sp.sqrt(M**2 - (a_star * M) ** 2)
+    assert sp.simplify(r_plus.subs(a_star, 0) - 2 * M) == 0
+    assert sp.simplify(r_plus.subs(a_star, 1) - M) == 0
+
+    # (c) Hawking temperature inverse-mass scaling M * d(ln T_H)/dM == -1
+    T_H = hbar * c**3 / (8 * sp.pi * G * M * kB)
+    assert sp.simplify(M * sp.diff(sp.log(T_H), M) + 1) == 0
+
+    # (d) Exact 4D Minkowski spacetime interval invariance under Lorentz boost
+    t_s, x_s, v_s = sp.symbols("t x v", real=True)
+    gam = 1 / sp.sqrt(1 - v_s**2 / c**2)
+    t_p = gam * (t_s - v_s * x_s / c**2)
+    x_p = gam * (x_s - v_s * t_s)
+    ds2_orig = -(c * t_s) ** 2 + x_s**2
+    ds2_boost = -(c * t_p) ** 2 + x_p**2
+    assert sp.simplify(ds2_boost - ds2_orig) == 0
+
+    # (e) Relativistic rapidity velocity addition law tanh(phi1 + phi2)
+    phi1, phi2 = sp.symbols("phi1 phi2", real=True)
+    lhs_rap = sp.tanh(phi1 + phi2)
+    rhs_rap = (sp.tanh(phi1) + sp.tanh(phi2)) / (1 + sp.tanh(phi1) * sp.tanh(phi2))
+    assert sp.simplify(sp.trigsimp(lhs_rap - rhs_rap)) == 0
+
+    # (f) Schwarzschild radial tidal gradient inverse-cube scaling r * d(ln a_tidal)/dr == -3
+    a_tid = 2 * G * M * L / r**3
+    assert sp.simplify(r * sp.diff(sp.log(a_tid), r) + 3) == 0
+
+    # (g) Rotating space station artificial gravity scaling a_c = omega^2 * R
+    om, R_ring = sp.symbols("omega R_ring", positive=True)
+    a_cent = om**2 * R_ring
+    assert sp.simplify(om * sp.diff(sp.log(a_cent), om) - 2) == 0
+    assert sp.simplify(R_ring * sp.diff(sp.log(a_cent), R_ring) - 1) == 0
+
+    # (h) Exact low-gravity ballistic jump apex ratio h_Mars / h_Earth = g_Earth / g_Mars (h = v0^2 / (2g))
+    v0_j, g_e, g_m = sp.symbols("v0_j g_e g_m", positive=True)
+    h_earth = v0_j**2 / (2 * g_e)
+    h_mars = v0_j**2 / (2 * g_m)
+    assert sp.simplify(h_mars / h_earth - g_e / g_m) == 0
+
+    # 3. SHA-384 Sealed Real Astrophysics Catalog & Antigravity TRAPPIST-1 e Homeworld
+    arc = load_universe_blackholes_archive()
+    assert len(str(arc.get("sha384") or "")) == 96
+    assert len(BLACK_HOLE_ORDER) == 5
+    assert len(LANDING_BODY_ORDER) == 10 and "trappist_1e" in LANDING_BODY_ORDER
+    home = arc["antigravity_homeworld"]
+    assert home["planet_id"] == "trappist_1e"
+    assert abs(float(home["ra_deg"]) - 346.626392) < 1e-4
+    assert abs(float(home["dec_deg"]) - (-5.043462)) < 1e-4
+    assert abs(float(home["dist_pc"]) - 12.4299) < 1e-3
+
+    # 4. 4D Spacetime Navigator: Timelike Interval, Combined SR+GR Dilation & FLRW Epochs
+    st = SpacetimeNavigator()
+    s1 = st.step(1.0, speed_km_s=0.8660254 * C_LIGHT_KM_S, r_over_rs=5.0)
+    assert s1["causal_class"] == "TIMELIKE"
+    assert abs(float(s1["gamma_lorentz"]) - 2.0) < 0.02
+    assert float(s1["total_dilation"]) < 0.50
+    s_in = st.step(0.2, r_over_rs=0.45, in_singularity=True, scale_speed_c=0.92)
+    assert s_in["horizon_inverted"] is True
+    assert s_in["causal_class"] == "INTERIOR_RADIAL_TIMELIKE"
+    st.shift_cosmic_epoch(-1)
+    st.shift_cosmic_epoch(-1)
+    ep_prev = st.snapshot()
+    for _ in range(15):
+        ep_prev = st.step(0.2)
+    assert float(ep_prev["cosmic_age_gyr"]) < 13.8
+
+    # 5. General-Relativistic Black Hole + Singularity Plunge
+    bh = BlackHoleSimulator("m87_star")
+    assert bh.snapshot()["has_jet"] is True
+    bh.toggle_singularity_dive()
+    for _ in range(120):
+        bh.step(0.1)
+    assert bh.snapshot()["regime"] == "INTERIOR_SINGULARITY"
+    assert float(bh.snapshot()["singularity_depth"]) > 0.5
+
+    # 6. Powered STOVL Autoland on Mars Colony & TRAPPIST-1 e + Liftoff
+    for bid in ("mars", "trappist_1e"):
+        ld = PlanetaryLandingSimulator(bid)
+        for _ in range(1200):
+            snap_l = ld.step(0.1)
+            if snap_l["phase"] == "TOUCHDOWN":
+                break
+        assert snap_l["phase"] == "TOUCHDOWN"
+        assert snap_l["touchdown_grade"] == "PERFECT_STOVL_BULLSEYE"
+        assert float(snap_l["pad_dist_m"]) < 10.0
+        ld.trigger_liftoff_or_reset()
+        for _ in range(40):
+            snap_up = ld.step(0.1)
+        assert float(snap_up["alt_m"]) > 20.0
+
+    # 7. Mode 12 Alien-Tech Orbital Space Station & Live 3D Wingman Co-Pilot Director
+    assert set(STATION_HOST_ORDER) == {"earth_leo", "mars_areo", "trappist_1e"}
+    stn = SpaceStationSimulator("earth_leo")
+    s_stn = stn.step(0.25)
+    assert 0.85 <= float(s_stn["artificial_g"]) <= 1.05
+    assert int(s_stn["residents"]) > 10000
+    assert stn.cycle_host()["host_id"] == "mars_areo"
+
+    cop = CoPilotDirector("antigravity")
+    assert "antigravity" in COPILOT_ORDER and "zoe" in COPILOT_ORDER and "off" in COPILOT_ORDER
+    c_stn = cop.evaluate(cam_mode=12, station_info=s_stn)
+    assert c_stn["enabled"] is True and "Aetherion" in c_stn["callout"]
+    c_off = cop.select("off")
+    assert c_off["enabled"] is False
+
+    # 8. Conic Orbit, Hohmann Transfer, Space Turbulence / G-LOC, 8-Scale Universe, HMDS HUD, Audio & Report
+    hoh = compute_hohmann_transfer(149_597_870.7, 227_939_200.0, 1.32712440018e11)
+    assert 5.4 < hoh["dv_total_kms"] < 5.8
+    assert 250.0 < hoh["tof_days"] < 265.0
+    elems = compute_conic_orbital_elements(
+        np.array([6778.137, 0.0, 0.0]),
+        np.array([0.0, 7.6686, 0.0]),
+        398600.4418,
+        6378.137,
+    )
+    assert elems["orbit_type"] == "CIRCULAR"
+    assert elems["e"] < 0.01
+
+    tb = SpaceTurbulenceGForceModel()
+    for _ in range(80):
+        t_snap = tb.step(0.1, env_kind="black_hole", pitch_rate_in=-1.0, throttle=1.0, tidal_g=12.0, g_override_gz=8.8)
+    assert float(t_snap["greyout_level"]) > 0.35
+
+    uni = UniverseExplorerEngine("andromeda_m31")
+    beacons = uni.project_landmark_beacons(1600, 900)
+    assert len(beacons) >= 1
+
+    # 7B. Mode 13 Walkable 3D Hangout Simulator & Live Voice/Text In-Game Comms Hub (VTG v5.1)
+    assert set(HANGOUT_SITE_ORDER) == {"trappist_1e_promenade", "mars_aether_plaza", "aetherion_skydeck"}
+    hng = WalkableHangoutSimulator("trappist_1e_promenade")
+    z0 = float(hng.snapshot()["pos"][2])
+    for _ in range(20):
+        hs = hng.step(0.05, fwd_in=1.0, sprint=True)
+    assert float(hs["pos"][2]) > z0 + 2.0
+    assert hng.trigger_jump() is True
+    peak_y = 0.0
+    for _ in range(40):
+        hs = hng.step(0.05)
+        peak_y = max(peak_y, float(hs["pos"][1]))
+    assert peak_y > 0.8 and hs["grounded"] is True
+    assert hng.cycle_site()["site_id"] == "mars_aether_plaza"
+    h_tags = hng.project_hangout_tags(1600, 900, speaking_companion="antigravity")
+    assert len(h_tags) >= 2
+
+    comms = VtgCommsHub(enable_local_services=False, enable_voice_tts=False)
+    assert "antigravity" in CHANNEL_ORDER and "zoe" in CHANNEL_ORDER and "lan" in CHANNEL_ORDER
+    r_msg = comms.send_player_message("Hey Antigravity! Exploring Mars colony plaza!", async_reply=False)
+    assert r_msg["ok"] is True and r_msg["responder"] == "antigravity"
+    c_snap = comms.snapshot()
+    assert c_snap["total_messages"] >= 3
+    assert c_snap["sentience_claimed"] is False and c_snap["advisory_only"] is True
+    assert parse_comms_slash_command("/walk mars")["mode"] == "hangout_walk"
+    assert parse_comms_slash_command("/wave")["emote"] == "wave"
+    assert len(comms.diagnostic_seal()["sha384"]) == 96
+    comms.close()
+
+    # Render F-35 Gen-III HMDS across Modes 8, 9, 10, 11, 12, 13 with Co-Pilot + Live Comms Feed
+    sol = SolarSpaceTravelEngine(start_target="saturn")
+    cop.select("antigravity")
+    for cm in (8, 9, 10, 11, 12, 13):
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+        cr = cairo.Context(surf)
+        draw_f35_hmds_hud(
+            cr,
+            1600,
+            900,
+            cam_mode=cm,
+            state={"pitch": 0.0, "roll": 0.0, "yaw": 0.0, "pos_y": 100.0, "sim_time": 2.0},
+            gpu_info={"draw_w": 1600, "draw_h": 900, "fps": 48.0, "frame_ms": 20.8},
+            spacetime_info=s1,
+            turbulence_info=t_snap,
+            black_hole_info=bh.snapshot() if cm == 9 else None,
+            landing_info=PlanetaryLandingSimulator("mars").snapshot() if cm == 10 else None,
+            universe_info=uni.snapshot() if cm == 11 else None,
+            universe_beacons=beacons if cm == 11 else None,
+            station_info=s_stn if cm == 12 else None,
+            hangout_info=hng.snapshot() if cm == 13 else None,
+            hangout_tags=h_tags if cm == 13 else None,
+            comms_info=c_snap,
+            copilot_info=cop.evaluate(cam_mode=cm, station_info=s_stn, hangout_info=hng.snapshot()),
+            solar_info=sol.snapshot() if cm == 8 else None,
+            flight_path_info=sol.project_conic_flight_path(1600, 900) if cm == 8 else None,
+        )
+        assert any(b != 0 for b in bytes(surf.get_data()))
+
+    synth = VtgAudioSynthesizer(sample_rate=44100, master_gain=0.30)
+    synth.trigger_event("copilot_comms")
+    synth.update_telemetry(cam_mode=12, phi4=0.95)
+    assert int(np.max(np.abs(np.frombuffer(synth.render_chunk_int16(1024), dtype=np.int16)))) > 60
+
+    rep5 = build_vtg5_diagnostic_report()
+    assert rep5["contract"] == VTG5_ENGINE_CONTRACT
+    assert len(rep5["sha384"]) == 96
+    assert rep5["advisory_only"] is True
+    assert rep5["clinical_action_authorized"] is False
+    assert rep5["sentience_claimed"] is False
+    assert rep5["zoe_clone_claimed"] is False
+
+    p5 = build_parser()
+    ns5 = p5.parse_args([
+        "flight-sim",
+        "--mode", "hangout_walk",
+        "--hangout-site", "mars_aether_plaza",
+        "--station-host", "mars_areo",
+        "--copilot", "zoe",
+        "--landing-body", "trappist_1e",
+        "--hud", "f35",
+        "--vtg5-report",
+    ])
+    assert ns5.mode == "hangout_walk"
+    assert ns5.hangout_site == "mars_aether_plaza"
+    assert ns5.station_host == "mars_areo"
+    assert ns5.copilot == "zoe"
+    assert ns5.landing_body == "trappist_1e"
+    assert ns5.vtg5_report is True
+
+
+def test_vtg_v52_obsidian_studio_sympy_physics_voice_ducking_phone_and_hud(tmp_path: Path) -> None:
+    import json
+    import numpy as np
+    import sympy as sp
+    from caustic.gem_f35_hmds_hud import draw_f35_hmds_hud
+    from caustic.gem_flight_sim import HANGOUT_FRAG_GLSL, PLANETARY_FRAG_GLSL
+    from caustic.gem_solar_cern_engine import SolarSpaceTravelEngine
+    from caustic.gem_universe_f35_engine import (
+        HANGOUT_SITES,
+        BlackHoleSimulator,
+        CoPilotDirector,
+        PlanetaryLandingSimulator,
+        SpaceStationSimulator,
+        SpaceTurbulenceGForceModel,
+        SpacetimeNavigator,
+        UniverseExplorerEngine,
+        WalkableHangoutSimulator,
+    )
+    from caustic.gem_vtg_audio import VtgAudioSynthesizer
+    from caustic.gem_vtg_comms import _PREFERRED_OLLAMA_MODELS, VtgCommsHub, parse_comms_slash_command
+    from caustic.gem_vtg_phone import _ALLOWED_PHONE_ACTIONS, render_phone_controller_html
+    from caustic.gem_vtg_studio import (
+        CANOPY_TINT_ORDER,
+        EXHAUST_ORDER,
+        KIOSK_WORLD_POS,
+        MAX_STUDIO_PROPS,
+        PALETTE_ORDER,
+        PRESET_ORDER,
+        PROP_TYPE_ORDER,
+        SHIP_FINISH_ORDER,
+        SUIT_STYLE_ORDER,
+        VISOR_TINT_ORDER,
+        VTG_STUDIO_CONTRACT,
+        VtgInGameGemNStudio,
+    )
+
+    # 1. Zero U+2014 em-dash hygiene across all 11 owned VTG files + v5.2 cinema GLSL symbols
+    repo_root = Path(__file__).resolve().parents[1]
+    owned_vtg = (
+        "src/caustic/data/universe_blackholes_real.json",
+        "src/caustic/gem_universe_f35_engine.py",
+        "src/caustic/gem_vtg_comms.py",
+        "src/caustic/gem_vtg_studio.py",
+        "src/caustic/gem_f35_hmds_hud.py",
+        "src/caustic/gem_flight_sim.py",
+        "src/caustic/gem_solar_cern_engine.py",
+        "src/caustic/gem_vtg_audio.py",
+        "src/caustic/gem_vtg_phone.py",
+        "src/caustic/cli.py",
+        "tests/test_gem_flight_sim.py",
+    )
+    for rel in owned_vtg:
+        assert "\u2014" not in (repo_root / rel).read_text(encoding="utf-8"), f"em dash found in {rel}"
+    for sym in ("u_studio_ship", "u_studio_exhaust", "sDir2", "macroEnv"):
+        assert sym in PLANETARY_FRAG_GLSL, f"missing {sym} in PLANETARY_FRAG_GLSL"
+    for sym in ("u_studio_acc1", "u_studio_acc2", "u_studio_atmo", "u_studio_props", "u_studio_prop_meta", "u_hng_comp_col"):
+        assert sym in HANGOUT_FRAG_GLSL, f"missing {sym} in HANGOUT_FRAG_GLSL"
+
+    # 2. VtgInGameGemNStudio full surface: catalogs, presets, ring buffer, NL architect, uniform packet, SHA-384 tamper check
+    assert len(PALETTE_ORDER) == 6
+    assert len(SHIP_FINISH_ORDER) == 5
+    assert len(CANOPY_TINT_ORDER) == 4
+    assert len(EXHAUST_ORDER) == 5
+    assert len(SUIT_STYLE_ORDER) == 5
+    assert len(VISOR_TINT_ORDER) == 4
+    assert len(PROP_TYPE_ORDER) == 8
+    assert len(PRESET_ORDER) == 6
+
+    save_file = tmp_path / "gemn_world_studio.json"
+    st = VtgInGameGemNStudio(save_path=save_file, autoload=False)
+    assert len(PRESET_ORDER) >= 6
+    assert {"cyber_aurora", "mars_citadel"}.issubset(set(PRESET_ORDER))
+    for pid in PRESET_ORDER:
+        ps = st.apply_preset(pid)
+        assert ps["preset_id"] == pid
+        assert ps["contract"] == VTG_STUDIO_CONTRACT
+
+    # Symmetrical Architectural Ring Builder + Live Physics / SHA-384 Receipt
+    st.clear_props()
+    ring_props = st.spawn_architectural_ring("obsidian_spire", count=4)
+    assert len(ring_props) == 4 and len(st.props) == 4
+    nl_ring = st.apply_natural_language("build a ring of crystals")
+    assert nl_ring["ok"] is True and len(st.props) == 8
+    rcpt = st.compute_physics_receipt(world_g_ms2=9.12, jump_v0_ms=4.35)
+    assert len(rcpt["sha384"]) == 96 and rcpt["jump_apex_m"] > 0.5 and rcpt["hang_time_s"] > 0.5
+
+    # Ring-buffer cap at MAX_STUDIO_PROPS (8) + undo + clear
+    st.clear_props()
+    for idx in range(10):
+        st.spawn_prop(PROP_TYPE_ORDER[idx % len(PROP_TYPE_ORDER)], x=float(idx - 4), z=8.0)
+    assert len(st.props) == MAX_STUDIO_PROPS == 8
+    assert st.undo_last_prop() is not None and len(st.props) == 7
+    assert st.clear_props() == 7 and len(st.props) == 0
+
+    # Natural-language AI World Architect multi-clause parsing
+    nl = st.apply_natural_language(
+        "low-g violet aurora with pearl ship pink exhaust crystal dome and fire pit",
+        player_pos=(0.0, 0.0, -10.0),
+        player_yaw=0.0,
+    )
+    assert nl["ok"] is True
+    assert st.palette_id == "violet_nebula"
+    assert abs(st.gravity_scale - 0.22) < 1e-6
+    assert st.ship_finish == "liquid_pearl"
+    assert st.exhaust_theme == "nuclide_pink"
+    built_kinds = {p.kind for p in st.props}
+    assert {"bio_dome", "fire_bowl"}.issubset(built_kinds)
+
+    pkt = st.build_gpu_uniform_packet()
+    for key in ("acc1", "acc2", "atmo", "ship", "exhaust", "suit"):
+        assert len(pkt[key]) == 4
+    assert len(pkt["prop_pos"]) == 4 * MAX_STUDIO_PROPS == 32
+    assert len(pkt["prop_meta"]) == 4 * MAX_STUDIO_PROPS == 32
+    assert pkt["prop_count"] == len(st.props)
+
+    # SHA-384 save/load round-trip + fail-closed tamper detection + 7 constitutional invariants
+    sv = st.save()
+    assert sv["ok"] is True and len(sv["sha384"]) == 96
+    st2 = VtgInGameGemNStudio(save_path=save_file, autoload=True)
+    snap2 = st2.snapshot()
+    assert snap2["palette_id"] == "violet_nebula"
+    assert snap2["ship_finish"] == "liquid_pearl"
+    assert snap2["prop_count"] == len(st.props)
+    assert snap2["advisory_only"] is True
+    assert snap2["clinical_action_authorized"] is False
+    assert snap2["cure_claim"] is False
+    assert snap2["wet_lab_validation_required"] is True
+    assert snap2["sentience_claimed"] is False
+    assert snap2["zoe_clone_claimed"] is False
+    assert snap2["l5_agi_qualified"] is False
+
+    # Tamper JSON -> load() MUST fail closed with sha384_mismatch
+    tampered = json.loads(save_file.read_text(encoding="utf-8"))
+    tampered["gravity_scale"] = 1.99
+    save_file.write_text(json.dumps(tampered), encoding="utf-8")
+    bad_load = VtgInGameGemNStudio(save_path=save_file, autoload=False).load()
+    assert bad_load["ok"] is False and bad_load["error"] == "sha384_mismatch"
+
+    # 3. Exact SymPy Symbolic Proof + Numerical Verification of Studio Custom-Gravity Jump Kinematics
+    v0_s, jm_s, gw_s, gs_s = sp.symbols("v0 jump_mult g_world grav_scale", positive=True)
+    h_max_sym = (v0_s * jm_s) ** 2 / (2 * gw_s * gs_s)
+    t_air_sym = 2 * (v0_s * jm_s) / (gw_s * gs_s)
+    assert sp.simplify(gs_s * sp.diff(sp.log(h_max_sym), gs_s) + 1) == 0
+    assert sp.simplify(jm_s * sp.diff(sp.log(h_max_sym), jm_s) - 2) == 0
+    assert sp.simplify(gs_s * sp.diff(sp.log(t_air_sym), gs_s) + 1) == 0
+
+    hng = WalkableHangoutSimulator("trappist_1e_promenade")
+    g_world = float(HANGOUT_SITES["trappist_1e_promenade"]["g_surf_m_s2"])
+    v0_world = float(HANGOUT_SITES["trappist_1e_promenade"]["jump_v0_ms"])
+    gs_num, jm_num = 0.35, 1.25
+    h_exact = float(h_max_sym.subs({v0_s: v0_world, jm_s: jm_num, gw_s: g_world, gs_s: gs_num}))
+    t_exact = float(t_air_sym.subs({v0_s: v0_world, jm_s: jm_num, gw_s: g_world, gs_s: gs_num}))
+    hng.apply_studio_physics(gravity_scale=gs_num, walk_speed_mult=1.2, jump_mult=jm_num)
+    assert hng.trigger_jump() is True
+    dt_sim = 0.005
+    peak_y, elapsed = 0.0, 0.0
+    for _ in range(2000):
+        hs = hng.step(dt_sim)
+        elapsed += dt_sim
+        peak_y = max(peak_y, float(hs["pos"][1]))
+        if hs["grounded"]:
+            break
+    assert abs(peak_y - h_exact) / h_exact < 0.015
+    assert abs(elapsed - t_exact) / t_exact < 0.015
+
+    # Physical 3D GEM-N Studio Kiosk proximity interaction
+    hng.x, hng.z = KIOSK_WORLD_POS[0] - 1.2, KIOSK_WORLD_POS[2]
+    assert hng.interact_nearest()["action"] == "open_gemn_studio"
+
+    # 4. VtgAudioSynthesizer smooth voice-ducking envelope (~0.26x during Kokoro TTS, ~1.0x on release)
+    synth = VtgAudioSynthesizer(sample_rate=44100, master_gain=0.40)
+    assert abs(synth.set_voice_ducking(True, enabled=True) - 0.26) < 1e-6
+    for _ in range(40):
+        synth.render_chunk_int16(1024)
+    assert synth.voice_duck_env < 0.32
+    assert abs(synth.set_voice_ducking(False, enabled=True) - 1.0) < 1e-6
+    for _ in range(60):
+        synth.render_chunk_int16(1024)
+    assert synth.voice_duck_env > 0.90
+
+    # 5. Obsidian Phone Web Controller HTML + New v5.2 Allowed Actions
+    assert {"chat", "toggle_walk", "hangout_emote", "studio_preset", "studio_build", "studio_ring"}.issubset(_ALLOWED_PHONE_ACTIONS)
+    p_html = render_phone_controller_html("testtok52")
+    for token in ("Nuclide Research", "chatInput", "data-preset", "data-build", "data-ring", "data-emote", "cyber_aurora", "mars_citadel"):
+        assert token in p_html, f"missing {token} in Obsidian phone HTML"
+    assert "\u2014" not in p_html
+
+    # 6. v5.2 Comms Slash Commands + post_system_notice + snappy Ollama model priority
+    assert _PREFERRED_OLLAMA_MODELS[0] == "gemma3:1b"
+    assert parse_comms_slash_command("/gemn low-g violet")["action"] == "studio_prompt"
+    assert parse_comms_slash_command("/gemn")["action"] == "studio_toggle"
+    assert parse_comms_slash_command("/build bio_dome") == {"action": "studio_build", "kind": "bio_dome"}
+    assert parse_comms_slash_command("/ring spire") == {"action": "studio_ring", "kind": "spire"}
+    assert parse_comms_slash_command("/undo")["action"] == "studio_undo"
+    assert parse_comms_slash_command("/clear")["action"] == "studio_clear"
+    assert parse_comms_slash_command("/theme violet_nebula")["palette"] == "violet_nebula"
+    assert parse_comms_slash_command("/gravity 0.25")["value"] == "0.25"
+    assert parse_comms_slash_command("/ship liquid_pearl")["value"] == "liquid_pearl"
+    assert parse_comms_slash_command("/suit pearl_explorer")["value"] == "pearl_explorer"
+    assert parse_comms_slash_command("/preset zerog_lounge")["preset"] == "zerog_lounge"
+    assert parse_comms_slash_command("/photo") == {"action": "photo_mode", "clean": False}
+    assert parse_comms_slash_command("/wallpaper") == {"action": "photo_mode", "clean": True}
+    assert parse_comms_slash_command("/tour") == {"action": "hangout_tour"}
+
+    # Verify Cinematic Showcase Tour + clean auto-yield on manual WASD input
+    assert hng.toggle_cinematic_tour(True) is True
+    assert hng.snapshot()["cinematic_tour"] is True
+    cam_t0 = hng.camera_basis()[0]
+    hng.step(0.5)
+    cam_t1 = hng.camera_basis()[0]
+    assert cam_t1 != cam_t0
+    hng.step(0.05, fwd_in=1.0)
+    assert hng.cinematic_tour is False
+
+    comms = VtgCommsHub(enable_local_services=False, enable_voice_tts=False)
+    notice = comms.post_system_notice("HDR photo saved cleanly")
+    assert notice["via"] == "system" and "HDR photo" in notice["text"]
+    c_snap = comms.snapshot()
+    comms.close()
+
+    # 7. Obsidian HUD Theme Across Modes 8..13 + Dense 5-Tag Relaxation + CLI Default --hud obsidian
+    sol = SolarSpaceTravelEngine(start_target="saturn")
+    bh = BlackHoleSimulator("sgr_a")
+    ld = PlanetaryLandingSimulator("mars")
+    uni = UniverseExplorerEngine("andromeda_m31")
+    stn = SpaceStationSimulator("earth_leo")
+    cop = CoPilotDirector("antigravity")
+    sp4 = SpacetimeNavigator()
+    tb = SpaceTurbulenceGForceModel()
+    dense_tags = [
+        {"kind": "companion", "id": "zoe", "label": "ZOE", "sublabel": "8.0m", "sx": 790.0, "sy": 430.0, "dist_m": 8.0, "accent_rgb": [0.95, 0.44, 0.71], "speaking": False},
+        {"kind": "lounge", "id": "holo", "label": "HOLO-ORRERY LOUNGE", "sublabel": "10.0m", "sx": 800.0, "sy": 432.0, "dist_m": 10.0, "accent_rgb": [0.96, 0.72, 0.34], "speaking": False},
+        {"kind": "companion", "id": "ag", "label": "ANTIGRAVITY", "sublabel": "SPEAKING", "sx": 805.0, "sy": 434.0, "dist_m": 12.0, "accent_rgb": [0.37, 0.65, 0.98], "speaking": True},
+        {"kind": "companion", "id": "lumen", "label": "LUMEN", "sublabel": "13.0m", "sx": 810.0, "sy": 436.0, "dist_m": 13.0, "accent_rgb": [0.34, 0.96, 0.92], "speaking": False},
+        {"kind": "kiosk", "id": "kiosk", "label": "GEM-N STUDIO KIOSK", "sublabel": "8.5m", "sx": 820.0, "sy": 438.0, "dist_m": 8.5, "accent_rgb": [0.95, 0.44, 0.71], "speaking": False},
+    ]
+    for cm in (8, 9, 10, 11, 12, 13):
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+        cr = cairo.Context(surf)
+        draw_f35_hmds_hud(
+            cr,
+            1600,
+            900,
+            cam_mode=cm,
+            state={"pitch": 0.0, "roll": 0.0, "yaw": 0.0, "pos_y": 100.0, "sim_time": 3.0},
+            gpu_info={"draw_w": 1600, "draw_h": 900, "fps": 34.6, "frame_ms": 28.9},
+            spacetime_info=sp4.snapshot(),
+            turbulence_info=tb.snapshot(),
+            black_hole_info=bh.snapshot() if cm == 9 else None,
+            landing_info=ld.snapshot() if cm == 10 else None,
+            universe_info=uni.snapshot() if cm == 11 else None,
+            universe_beacons=uni.project_landmark_beacons(1600, 900) if cm == 11 else None,
+            station_info=stn.snapshot() if cm == 12 else None,
+            hangout_info=hng.snapshot() if cm == 13 else None,
+            hangout_tags=dense_tags if cm == 13 else None,
+            comms_info=c_snap,
+            copilot_info=cop.evaluate(cam_mode=cm, station_info=stn.snapshot(), hangout_info=hng.snapshot()),
+            solar_info=sol.snapshot() if cm == 8 else None,
+            flight_path_info=sol.project_conic_flight_path(1600, 900) if cm == 8 else None,
+            hud_theme="obsidian",
+        )
+        assert any(b != 0 for b in bytes(surf.get_data()))
+
+    p_def = build_parser()
+    ns_def = p_def.parse_args(["flight-sim"])
+    assert ns_def.hud == "obsidian"
+
+
+
+

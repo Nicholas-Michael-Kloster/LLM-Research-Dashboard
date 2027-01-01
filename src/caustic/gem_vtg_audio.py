@@ -91,6 +91,8 @@ class VtgAudioSynthesizer:
         self._master_gain: float = max(0.0, min(0.85, float(master_gain)))
         self._t: float = 0.0
         self._fade_env: float = 0.0
+        self._voice_duck_target: float = 1.0
+        self._voice_duck_env: float = 1.0
         self._mode_blend: float = 0.0  # 0.0=cockpit, 1.0=orbit (smoothly crossfaded)
 
         # Live reactive telemetry state (written by UI/hub, read lock-free-style under tiny lock)
@@ -113,6 +115,12 @@ class VtgAudioSynthesizer:
         self._cern_dose_msv_day: float = 0.0
         self._solar_warp: float = 0.0
         self._geiger_timer: float = 0.0
+        self._turb_intensity: float = 0.0
+        self._greyout_level: float = 0.0
+        self._bh_lapse: float = 1.0
+        self._bh_singularity: float = 0.0
+        self._land_nozzle_deg: float = 0.0
+        self._beta_c: float = 0.0
 
         # Continuous phase accumulators (zero phase discontinuities between chunks)
         self._eng_phase1: float = 0.0
@@ -150,6 +158,17 @@ class VtgAudioSynthesizer:
             self._master_gain = max(0.0, min(0.85, float(gain)))
             return self._master_gain
 
+    def set_voice_ducking(self, speaking: bool, *, enabled: bool = True) -> float:
+        """Smoothly duck ambient synth to 26% while Kokoro neural voice TTS is speaking."""
+        with self._lock:
+            self._voice_duck_target = 0.26 if (bool(speaking) and bool(enabled)) else 1.0
+            return self._voice_duck_target
+
+    @property
+    def voice_duck_env(self) -> float:
+        with self._lock:
+            return self._voice_duck_env
+
     def update_telemetry(
         self,
         *,
@@ -170,6 +189,12 @@ class VtgAudioSynthesizer:
         mars_engines: int | None = None,
         cern_dose_msv_day: float | None = None,
         solar_warp: float | None = None,
+        turb_intensity: float | None = None,
+        greyout_level: float | None = None,
+        bh_lapse: float | None = None,
+        bh_singularity: float | None = None,
+        land_nozzle_deg: float | None = None,
+        beta_c: float | None = None,
     ) -> None:
         with self._lock:
             if cam_mode is not None:
@@ -214,6 +239,18 @@ class VtgAudioSynthesizer:
                 self._cern_dose_msv_day = max(0.0, float(cern_dose_msv_day))
             if solar_warp is not None:
                 self._solar_warp = max(0.0, min(1.0, float(solar_warp)))
+            if turb_intensity is not None:
+                self._turb_intensity = max(0.0, min(1.0, float(turb_intensity)))
+            if greyout_level is not None:
+                self._greyout_level = max(0.0, min(1.0, float(greyout_level)))
+            if bh_lapse is not None:
+                self._bh_lapse = max(0.0, min(1.0, float(bh_lapse)))
+            if bh_singularity is not None:
+                self._bh_singularity = max(0.0, min(1.0, float(bh_singularity)))
+            if land_nozzle_deg is not None:
+                self._land_nozzle_deg = max(0.0, min(90.0, float(land_nozzle_deg)))
+            if beta_c is not None:
+                self._beta_c = max(0.0, min(0.9999, float(beta_c)))
 
     def trigger_event(self, event: str, *, sister: str = "", pan: float = 0.0, gate: str = "ANSWER") -> None:
         ev = str(event or "").strip().lower()
@@ -252,6 +289,16 @@ class VtgAudioSynthesizer:
             elif ev == "radar_ping":
                 hz = 1318.5 if self._srv_health >= 0.99 else 783.99
                 self._chimes.append(_ActiveChime(hz, amp=0.065, decay_s=0.14, duration_s=0.32, pan=pan, harmonic=0.10))
+            elif ev == "singularity_dive":
+                self._chimes.append(_ActiveChime(180.0, freq_end_hz=38.0, amp=0.28, decay_s=0.75, duration_s=1.25, pan=0.0, harmonic=0.50))
+            elif ev == "time_jump":
+                self._chimes.append(_ActiveChime(320.0, freq_end_hz=960.0, amp=0.18, decay_s=0.36, duration_s=0.62, pan=-0.20, harmonic=0.32))
+                self._chimes.append(_ActiveChime(480.0, freq_end_hz=1280.0, amp=0.14, decay_s=0.40, duration_s=0.68, pan=0.20, harmonic=0.24))
+            elif ev == "touchdown":
+                self._chimes.append(_ActiveChime(440.0, amp=0.20, decay_s=0.32, duration_s=0.55, pan=-0.15))
+                self._chimes.append(_ActiveChime(659.25, amp=0.20, decay_s=0.42, duration_s=0.70, pan=0.15))
+            elif ev == "copilot_comms":
+                self._chimes.append(_ActiveChime(784.0, freq_end_hz=987.77, amp=0.14, decay_s=0.22, duration_s=0.36, pan=0.22, harmonic=0.20))
 
     def render_chunk_int16(self, num_frames: int = CHUNK_FRAMES) -> bytes:
         """Synthesize one interleaved stereo s16le PCM chunk (num_frames * 4 bytes)."""
@@ -262,6 +309,7 @@ class VtgAudioSynthesizer:
         with self._lock:
             muted = self._muted
             gain = self._master_gain
+            duck_target = self._voice_duck_target
             cam_mode = self._cam_mode
             mach = self._mach
             throttle = self._throttle
@@ -277,6 +325,12 @@ class VtgAudioSynthesizer:
             mars_engines = self._mars_engines
             cern_dose = self._cern_dose_msv_day
             solar_warp = self._solar_warp
+            turb_i = self._turb_intensity
+            greyout = self._greyout_level
+            bh_lapse = self._bh_lapse
+            bh_sing = self._bh_singularity
+            land_noz = self._land_nozzle_deg
+            beta_c = self._beta_c
 
             # Subtle CERN Geiger / Cosmic-Ray harmonic click proportional to live AMS-02 + belt dose (Mode 8)
             if cam_mode == 8 and cern_dose > 0.2:
@@ -311,8 +365,8 @@ class VtgAudioSynthesizer:
 
             active_chimes = list(self._chimes)
 
-        # Smooth crossfade between Cockpit/Rocket (0.0) and Orbital/Solar Deep-Space (1.0)
-        target_blend = 1.0 if cam_mode in (1, 5, 6, 8) else 0.0
+        # Smooth crossfade between Cockpit/Rocket/Landing (0.0) and Orbital/Solar/BH/Universe/Station Deep-Space (1.0)
+        target_blend = 1.0 if cam_mode in (1, 5, 6, 8, 9, 11, 12) else 0.0
         blend_start = self._mode_blend
         blend_end = blend_start + (target_blend - blend_start) * min(1.0, dt * 3.2)
         self._mode_blend = blend_end
@@ -393,16 +447,55 @@ class VtgAudioSynthesizer:
             pad_l += voice * (1.0 - p * 0.5)
             pad_r += voice * (1.0 + p * 0.5)
 
-        # Warm orbital sub-pulse heartbeat + deep Solar Super-Cruise warp shimmer (Mode 8)
+        # Warm orbital sub-pulse heartbeat + deep Solar Super-Cruise / Black Hole / 4D Universe layers
         orb_pulse = 0.06 * np.sin(2.0 * math.pi * 55.0 * t_arr) * (0.5 + 0.5 * np.sin(2.0 * math.pi * 0.45 * t_arr))
         if cam_mode == 8 and solar_warp > 0.04:
             warp_hz = 92.0 + 185.0 * solar_warp
             orb_pulse = orb_pulse + (0.14 * solar_warp) * np.sin(2.0 * math.pi * warp_hz * t_arr)
+        elif cam_mode == 9:
+            # General-Relativistic Black Hole gravitational bass drone + accretion plasma shimmer
+            f_bh = 36.0 + 24.0 * max(0.15, bh_lapse) - 14.0 * bh_sing
+            bh_drone = (
+                0.34 * np.sin(2.0 * math.pi * f_bh * t_arr)
+                + 0.18 * np.sin(2.0 * math.pi * (f_bh * 1.498) * t_arr)
+            ) * (0.65 + 0.55 * (1.0 - bh_lapse) + 0.45 * bh_sing)
+            orb_pulse = orb_pulse + bh_drone
+        elif cam_mode == 11:
+            # 4D Universe Explorer relativistic Doppler shimmer
+            dop_hz = 110.0 * (1.0 + 0.85 * beta_c)
+            orb_pulse = orb_pulse + (0.11 + 0.12 * beta_c) * np.sin(2.0 * math.pi * dop_hz * t_arr)
+        elif cam_mode == 12:
+            # Futuristic Alien-Tech Orbital Station crystalline harmonic shimmer
+            stn_sh = (0.075 * np.sin(2.0 * math.pi * 528.0 * t_arr) + 0.045 * np.sin(2.0 * math.pi * 792.0 * t_arr)) * (
+                0.55 + 0.45 * np.sin(2.0 * math.pi * 0.22 * t_arr)
+            )
+            orb_pulse = orb_pulse + stn_sh
         pad_l += orb_pulse
         pad_r += orb_pulse
 
+        if cam_mode == 10:
+            # F-35X STOVL vectored plasma hover roar + ground-effect acoustic wash
+            gnd_boost = 1.0 + 0.65 * math.exp(-max(0.0, agl_km * 1000.0) / 45.0)
+            stovl_hz = 58.0 + 34.0 * throttle + 12.0 * (land_noz / 90.0)
+            stovl_roar = 0.28 * np.sin(2.0 * math.pi * stovl_hz * t_arr) * (0.4 + 0.6 * throttle) * gnd_boost
+            cockpit_l = stovl_roar + wind_l * (0.55 + 1.15 * throttle * gnd_boost)
+            cockpit_r = stovl_roar + wind_r * (0.55 + 1.15 * throttle * gnd_boost)
+
         out_l = cockpit_l * (1.0 - blend) + pad_l * blend
         out_r = cockpit_r * (1.0 - blend) + pad_r * blend
+
+        # Multi-source space turbulence low-frequency structural rumble
+        if turb_i > 0.08:
+            rumble_f = 28.0 + 18.0 * turb_i
+            rumble = (0.18 * turb_i) * np.sin(2.0 * math.pi * rumble_f * t_arr)
+            out_l = out_l + rumble + wind_l * (0.38 * turb_i)
+            out_r = out_r + rumble + wind_r * (0.38 * turb_i)
+
+        # Physiological G-LOC progressive auditory muffling under sustained high +Gz
+        if greyout > 0.08:
+            muffle = max(0.28, 1.0 - 0.68 * greyout)
+            out_l = out_l * muffle
+            out_r = out_r * muffle
 
         # 3. Mix Polyphonic Live Telemetry Chimes (Beacons, Radar Sonar, AI Probe, C2 Alerts)
         keep: list[_ActiveChime] = []
@@ -434,9 +527,14 @@ class VtgAudioSynthesizer:
             for c in keep + newly_added:
                 self._chimes.append(c)
 
+        # Smooth voice TTS ambient ducking envelope (fast attack, silky release)
+        slew = 0.30 if duck_target < self._voice_duck_env else 0.08
+        self._voice_duck_env += (duck_target - self._voice_duck_env) * slew
+        duck_gain = gain * self._voice_duck_env
+
         # Soft-clip limiter (tanh) + smooth mute/startup envelope -> zero harsh clipping
-        out_l = np.tanh(out_l * gain * 1.45) * env
-        out_r = np.tanh(out_r * gain * 1.45) * env
+        out_l = np.tanh(out_l * duck_gain * 1.45) * env
+        out_r = np.tanh(out_r * duck_gain * 1.45) * env
 
         stereo = np.empty(n * 2, dtype=np.int16)
         stereo[0::2] = np.clip(out_l * 30000.0, -32767.0, 32767.0).astype(np.int16)
@@ -463,6 +561,7 @@ class VtgAudioEngine:
             "running": self._running and self._proc is not None and self._proc.poll() is None,
             "muted": self.synth.muted,
             "volume": round(self.synth.master_gain, 3),
+            "voice_duck_env": round(self.synth.voice_duck_env, 3),
             "backend": self._backend,
             "sample_rate": SAMPLE_RATE,
             "error": self._last_error,

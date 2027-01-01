@@ -1,0 +1,824 @@
+{
+  "contract": "gem-vtg5-universe-blackholes-real/v1.0",
+  "epoch_j2000": "2000-01-01T12:00:00Z",
+  "provenance": [
+    "EHT Collaboration (2019 ApJL 875 L1; 2022 ApJL 930 L12) & GRAVITY Collaboration (2022 A&A 657 L12)",
+    "Miller-Jones et al. (2021 Science 371 1046) & Reid et al. (2014 ApJ 796 2) VLBA Black Hole Parallaxes",
+    "Ge et al. (2019 MNRAS 488 4338) TON 618 Virial SMBH Mass",
+    "NASA Planetary Fact Sheet & JPL DE441 Physical Constants",
+    "NASA Exoplanet Archive, Hipparcos, OpenNGC, LocalVolume, CosmicWeb-Landmarks, ESA Planck 2018 PR3"
+  ],
+  "black_holes": [
+    {
+      "id": "sgr_a",
+      "name": "Sagittarius A*",
+      "subtitle": "Milky Way Galactic Center SMBH",
+      "catalog": "GRAVITY-2022 / EHT-2022",
+      "mass_msun": 4297000.0,
+      "spin_a_star": 0.9,
+      "dist_pc": 8178.0,
+      "ra_deg": 266.41683,
+      "dec_deg": -29.00781,
+      "redshift": 0.0,
+      "obs_inclination_deg": 30.0,
+      "disk_temp_k": 9200.0,
+      "has_jet": false,
+      "jet_power": 0.0,
+      "disk_color_rgb": [
+        1.0,
+        0.72,
+        0.34
+      ],
+      "notes": "Confirmed via S2 pericenter precession and EHT 230 GHz VLBI ring imaging."
+    },
+    {
+      "id": "m87_star",
+      "name": "M87* (Powehi)",
+      "subtitle": "Virgo A Supermassive Black Hole + 5,000 ly Jet",
+      "catalog": "EHT-2019 (ApJL 875 L1)",
+      "mass_msun": 6500000000.0,
+      "spin_a_star": 0.9,
+      "dist_pc": 16800000.0,
+      "ra_deg": 187.705917,
+      "dec_deg": 12.391111,
+      "redshift": 0.00428,
+      "obs_inclination_deg": 17.0,
+      "disk_temp_k": 6800.0,
+      "has_jet": true,
+      "jet_power": 1.0,
+      "disk_color_rgb": [
+        1.0,
+        0.56,
+        0.2
+      ],
+      "notes": "First directly imaged black hole shadow with Blandford-Znajek relativistic plasma jet."
+    },
+    {
+      "id": "cygnus_x1",
+      "name": "Cygnus X-1",
+      "subtitle": "Near-Extremal Stellar X-Ray Binary BH",
+      "catalog": "Miller-Jones 2021 (Science 371)",
+      "mass_msun": 21.2,
+      "spin_a_star": 0.9985,
+      "dist_pc": 2220.0,
+      "ra_deg": 299.5903,
+      "dec_deg": 35.2016,
+      "redshift": 0.0,
+      "obs_inclination_deg": 27.5,
+      "disk_temp_k": 18500.0,
+      "has_jet": true,
+      "jet_power": 0.65,
+      "disk_color_rgb": [
+        0.58,
+        0.84,
+        1.0
+      ],
+      "notes": "Near-extremal Kerr spin (a* > 0.998) accreting from O9.7Iab supergiant HDE 226868."
+    },
+    {
+      "id": "ton_618",
+      "name": "TON 618",
+      "subtitle": "Ultramassive Hyperluminous Quasar SMBH",
+      "catalog": "Ge et al. 2019 (MNRAS 488)",
+      "mass_msun": 40700000000.0,
+      "spin_a_star": 0.85,
+      "dist_pc": 5590000000.0,
+      "ra_deg": 190.4783,
+      "dec_deg": 31.7478,
+      "redshift": 2.219,
+      "obs_inclination_deg": 22.0,
+      "disk_temp_k": 14800.0,
+      "has_jet": true,
+      "jet_power": 0.92,
+      "disk_color_rgb": [
+        0.76,
+        0.88,
+        1.0
+      ],
+      "notes": "Schwarzschild diameter ~1,606 AU (~20x Pluto orbit); lookback time 10.8 Gyr."
+    },
+    {
+      "id": "grs_1915",
+      "name": "GRS 1915+105",
+      "subtitle": "Extremal-Kerr Superluminal Microquasar",
+      "catalog": "Reid 2014 / McClintock 2006",
+      "mass_msun": 12.4,
+      "spin_a_star": 0.98,
+      "dist_pc": 8600.0,
+      "ra_deg": 288.7981,
+      "dec_deg": 10.9458,
+      "redshift": 0.0,
+      "obs_inclination_deg": 60.0,
+      "disk_temp_k": 12400.0,
+      "has_jet": true,
+      "jet_power": 0.85,
+      "disk_color_rgb": [
+        0.95,
+        0.8,
+        0.56
+      ],
+      "notes": "Rapidly spinning Galactic Kerr black hole (a* ~ 0.98) exhibiting relativistic beaming."
+    }
+  ],
+  "landing_bodies": [
+    {
+      "id": "earth",
+      "name": "Earth",
+      "site_name": "Edwards Dry Lake / SLF",
+      "g_surf_m_s2": 9.80665,
+      "radius_km": 6371.0,
+      "mu_km3_s2": 398600.4418,
+      "rho0_kg_m3": 1.225,
+      "scale_height_km": 8.5,
+      "surf_temp_k": 288.0,
+      "has_atmo": true,
+      "terrain_kind": 0,
+      "sky_rgb": [
+        0.22,
+        0.52,
+        0.94
+      ],
+      "ground_rgb": [
+        0.26,
+        0.3,
+        0.24
+      ],
+      "dust_rgb": [
+        0.78,
+        0.84,
+        0.92
+      ]
+    },
+    {
+      "id": "moon",
+      "name": "Moon",
+      "site_name": "Shackleton Crater Rim (South Pole)",
+      "g_surf_m_s2": 1.625,
+      "radius_km": 1737.4,
+      "mu_km3_s2": 4902.8001,
+      "rho0_kg_m3": 0.0,
+      "scale_height_km": 0.0,
+      "surf_temp_k": 220.0,
+      "has_atmo": false,
+      "terrain_kind": 1,
+      "sky_rgb": [
+        0.01,
+        0.01,
+        0.02
+      ],
+      "ground_rgb": [
+        0.36,
+        0.37,
+        0.39
+      ],
+      "dust_rgb": [
+        0.68,
+        0.69,
+        0.72
+      ]
+    },
+    {
+      "id": "mars",
+      "name": "Mars",
+      "site_name": "Jezero Crater Delta",
+      "g_surf_m_s2": 3.72076,
+      "radius_km": 3389.5,
+      "mu_km3_s2": 42828.3752,
+      "rho0_kg_m3": 0.02,
+      "scale_height_km": 11.1,
+      "surf_temp_k": 210.0,
+      "has_atmo": true,
+      "terrain_kind": 2,
+      "sky_rgb": [
+        0.72,
+        0.42,
+        0.28
+      ],
+      "ground_rgb": [
+        0.56,
+        0.25,
+        0.14
+      ],
+      "dust_rgb": [
+        0.84,
+        0.48,
+        0.3
+      ]
+    },
+    {
+      "id": "mercury",
+      "name": "Mercury",
+      "site_name": "Caloris Basin Terminator",
+      "g_surf_m_s2": 3.7,
+      "radius_km": 2439.7,
+      "mu_km3_s2": 22032.09,
+      "rho0_kg_m3": 0.0,
+      "scale_height_km": 0.0,
+      "surf_temp_k": 440.0,
+      "has_atmo": false,
+      "terrain_kind": 3,
+      "sky_rgb": [
+        0.01,
+        0.01,
+        0.02
+      ],
+      "ground_rgb": [
+        0.3,
+        0.28,
+        0.27
+      ],
+      "dust_rgb": [
+        0.62,
+        0.58,
+        0.54
+      ]
+    },
+    {
+      "id": "io",
+      "name": "Io",
+      "site_name": "Loki Patera Volcanic Rim",
+      "g_surf_m_s2": 1.796,
+      "radius_km": 1821.6,
+      "mu_km3_s2": 5959.916,
+      "rho0_kg_m3": 1e-08,
+      "scale_height_km": 10.0,
+      "surf_temp_k": 110.0,
+      "has_atmo": false,
+      "terrain_kind": 4,
+      "sky_rgb": [
+        0.04,
+        0.03,
+        0.01
+      ],
+      "ground_rgb": [
+        0.64,
+        0.54,
+        0.18
+      ],
+      "dust_rgb": [
+        1.0,
+        0.66,
+        0.22
+      ]
+    },
+    {
+      "id": "europa",
+      "name": "Europa",
+      "site_name": "Conamara Chaos Ice Shelf",
+      "g_surf_m_s2": 1.315,
+      "radius_km": 1560.8,
+      "mu_km3_s2": 3202.739,
+      "rho0_kg_m3": 1e-11,
+      "scale_height_km": 12.0,
+      "surf_temp_k": 102.0,
+      "has_atmo": false,
+      "terrain_kind": 5,
+      "sky_rgb": [
+        0.01,
+        0.02,
+        0.04
+      ],
+      "ground_rgb": [
+        0.74,
+        0.78,
+        0.84
+      ],
+      "dust_rgb": [
+        0.68,
+        0.88,
+        1.0
+      ]
+    },
+    {
+      "id": "ganymede",
+      "name": "Ganymede",
+      "site_name": "Galileo Regio Cryo-Plain",
+      "g_surf_m_s2": 1.428,
+      "radius_km": 2634.1,
+      "mu_km3_s2": 9887.834,
+      "rho0_kg_m3": 1e-11,
+      "scale_height_km": 12.0,
+      "surf_temp_k": 110.0,
+      "has_atmo": false,
+      "terrain_kind": 6,
+      "sky_rgb": [
+        0.01,
+        0.02,
+        0.03
+      ],
+      "ground_rgb": [
+        0.46,
+        0.44,
+        0.42
+      ],
+      "dust_rgb": [
+        0.72,
+        0.74,
+        0.78
+      ]
+    },
+    {
+      "id": "titan",
+      "name": "Titan",
+      "site_name": "Kraken Mare Methane Shore",
+      "g_surf_m_s2": 1.352,
+      "radius_km": 2574.7,
+      "mu_km3_s2": 8978.138,
+      "rho0_kg_m3": 5.3,
+      "scale_height_km": 21.0,
+      "surf_temp_k": 94.0,
+      "has_atmo": true,
+      "terrain_kind": 7,
+      "sky_rgb": [
+        0.84,
+        0.56,
+        0.22
+      ],
+      "ground_rgb": [
+        0.44,
+        0.31,
+        0.16
+      ],
+      "dust_rgb": [
+        0.92,
+        0.68,
+        0.34
+      ]
+    },
+    {
+      "id": "enceladus",
+      "name": "Enceladus",
+      "site_name": "Baghdad Sulcus Cryo-Geysers",
+      "g_surf_m_s2": 0.113,
+      "radius_km": 252.1,
+      "mu_km3_s2": 7.2027,
+      "rho0_kg_m3": 0.0,
+      "scale_height_km": 0.0,
+      "surf_temp_k": 75.0,
+      "has_atmo": false,
+      "terrain_kind": 8,
+      "sky_rgb": [
+        0.01,
+        0.03,
+        0.06
+      ],
+      "ground_rgb": [
+        0.86,
+        0.92,
+        0.98
+      ],
+      "dust_rgb": [
+        0.58,
+        0.88,
+        1.0
+      ]
+    },
+    {
+      "id": "trappist_1e",
+      "name": "TRAPPIST-1 e (Home)",
+      "site_name": "Antigravity Twilight Observatory (14.20N, 0.00E)",
+      "g_surf_m_s2": 9.12,
+      "radius_km": 5861.0,
+      "mu_km3_s2": 313310.0,
+      "rho0_kg_m3": 1.15,
+      "scale_height_km": 9.2,
+      "surf_temp_k": 251.0,
+      "has_atmo": true,
+      "terrain_kind": 9,
+      "sky_rgb": [
+        0.56,
+        0.24,
+        0.34
+      ],
+      "ground_rgb": [
+        0.14,
+        0.17,
+        0.22
+      ],
+      "dust_rgb": [
+        0.42,
+        0.84,
+        1.0
+      ],
+      "ra_deg": 346.626392,
+      "dec_deg": -5.043462,
+      "dist_pc": 12.42988881,
+      "dist_ly": 40.541,
+      "constellation": "Aquarius",
+      "lat_deg": 14.2,
+      "lon_deg": 0.0,
+      "rendezvous_pad": "PAD ALPHA (Observatory Ridge \u00b7 Pad Bravo Occupied)"
+    }
+  ],
+  "universe_scales": [
+    {
+      "scale_id": 1,
+      "name": "Solar & Cislunar",
+      "span_label": "10^4 km - 30 AU",
+      "shader_kind": 0
+    },
+    {
+      "scale_id": 2,
+      "name": "Nearby Exoplanets",
+      "span_label": "4.2 - 1,200 ly",
+      "shader_kind": 1
+    },
+    {
+      "scale_id": 3,
+      "name": "Milky Way Nebulae",
+      "span_label": "1,300 - 8,500 ly",
+      "shader_kind": 2
+    },
+    {
+      "scale_id": 4,
+      "name": "Galactic Center",
+      "span_label": "26,673 ly (Sgr A*)",
+      "shader_kind": 3
+    },
+    {
+      "scale_id": 5,
+      "name": "Local Group",
+      "span_label": "163 kly - 2.54 Mly",
+      "shader_kind": 4
+    },
+    {
+      "scale_id": 6,
+      "name": "Virgo & Galaxies",
+      "span_label": "12 - 55 Mly",
+      "shader_kind": 5
+    },
+    {
+      "scale_id": 7,
+      "name": "Cosmic Web & QSO",
+      "span_label": "220 Mly - 18 Gly",
+      "shader_kind": 6
+    },
+    {
+      "scale_id": 8,
+      "name": "Planck CMB Horizon",
+      "span_label": "45.35 Gly (z=1089.8)",
+      "shader_kind": 7
+    }
+  ],
+  "universe_landmarks": [
+    {
+      "id": "proxima_b",
+      "scale_id": 2,
+      "name": "Proxima Centauri b",
+      "category": "Habitable-Zone Exoplanet",
+      "catalog": "NASA-Exoplanet",
+      "ra_deg": 217.393466,
+      "dec_deg": -62.676182,
+      "dist_pc": 1.30119,
+      "redshift": 0.0,
+      "lookback_gyr": 4.2439092564000005e-09,
+      "visual_kind": 1,
+      "color_rgb": [
+        0.92,
+        0.44,
+        0.28
+      ],
+      "summary": "Closest confirmed terrestrial exoplanet (4.24 ly) orbiting red dwarf Proxima Centauri."
+    },
+    {
+      "id": "trappist_1e",
+      "scale_id": 2,
+      "name": "TRAPPIST-1 e",
+      "category": "7-Planet Resonant System",
+      "catalog": "NASA-Exoplanet",
+      "ra_deg": 346.626392,
+      "dec_deg": -5.043462,
+      "dist_pc": 12.42988881,
+      "redshift": 0.0,
+      "lookback_gyr": 4.0540828147143596e-08,
+      "visual_kind": 1,
+      "color_rgb": [
+        0.36,
+        0.72,
+        0.98
+      ],
+      "summary": "Earth-size temperate ocean-world candidate 40.5 ly away in Aquarius."
+    },
+    {
+      "id": "kepler_442b",
+      "scale_id": 2,
+      "name": "Kepler-442 b",
+      "category": "Super-Earth Habitable Zone",
+      "catalog": "NASA-Exoplanet",
+      "ra_deg": 285.366603,
+      "dec_deg": 39.28007,
+      "dist_pc": 365.965,
+      "redshift": 0.0,
+      "lookback_gyr": 1.1936168053999998e-06,
+      "visual_kind": 1,
+      "color_rgb": [
+        0.34,
+        0.88,
+        0.74
+      ],
+      "summary": "K-dwarf super-Earth 1,194 ly away in Lyra with high rocky habitability index."
+    },
+    {
+      "id": "sirius_a",
+      "scale_id": 3,
+      "name": "Sirius A & B",
+      "category": "A1V + White Dwarf Binary",
+      "catalog": "Hipparcos (HIP 32349)",
+      "ra_deg": 101.288541,
+      "dec_deg": -16.713143,
+      "dist_pc": 2.6370612589330453,
+      "redshift": 0.0,
+      "lookback_gyr": 8.600933519685663e-09,
+      "visual_kind": 2,
+      "color_rgb": [
+        0.76,
+        0.9,
+        1.0
+      ],
+      "summary": "Brightest star in Earth sky (V=-1.44, 8.60 ly) paired with degenerate white dwarf Sirius B."
+    },
+    {
+      "id": "orion_m42",
+      "scale_id": 3,
+      "name": "Great Orion Nebula (M42)",
+      "category": "HII Stellar Nursery",
+      "catalog": "OpenNGC (NGC 1976)",
+      "ra_deg": 83.818667,
+      "dec_deg": -5.389667,
+      "dist_pc": 412.0,
+      "redshift": 0.0,
+      "lookback_gyr": 1.34376272e-06,
+      "visual_kind": 2,
+      "color_rgb": [
+        0.96,
+        0.42,
+        0.72
+      ],
+      "summary": "Active Trapezium OB star-forming molecular cloud 1,344 ly away."
+    },
+    {
+      "id": "crab_m1",
+      "scale_id": 3,
+      "name": "Crab Pulsar & Nebula (M1)",
+      "category": "Supernova Remnant + 30Hz Pulsar",
+      "catalog": "OpenNGC (NGC 1952)",
+      "ra_deg": 83.633208,
+      "dec_deg": 22.014472,
+      "dist_pc": 2000.0,
+      "redshift": 0.0,
+      "lookback_gyr": 6.52312e-06,
+      "visual_kind": 2,
+      "color_rgb": [
+        0.42,
+        0.86,
+        1.0
+      ],
+      "summary": "SN 1054 pulsar wind nebula powered by a 30.2 Hz spinning neutron star at 6,523 ly."
+    },
+    {
+      "id": "carina_ngc3372",
+      "scale_id": 3,
+      "name": "Carina Nebula (NGC 3372)",
+      "category": "Giant HII Region (Eta Carinae)",
+      "catalog": "OpenNGC (NGC 3372)",
+      "ra_deg": 161.285542,
+      "dec_deg": -59.866694,
+      "dist_pc": 2600.0,
+      "redshift": 0.0,
+      "lookback_gyr": 8.480055999999998e-06,
+      "visual_kind": 2,
+      "color_rgb": [
+        1.0,
+        0.56,
+        0.34
+      ],
+      "summary": "Colossal star-forming complex 8,480 ly away hosting luminous blue variable Eta Carinae."
+    },
+    {
+      "id": "sgr_a_core",
+      "scale_id": 4,
+      "name": "Milky Way Core (Sgr A*)",
+      "category": "Galactic Center SMBH",
+      "catalog": "Gravity-2019",
+      "ra_deg": 266.41683,
+      "dec_deg": -29.00781,
+      "dist_pc": 8178.0,
+      "redshift": 0.0,
+      "lookback_gyr": 2.6673037679999996e-05,
+      "visual_kind": 3,
+      "color_rgb": [
+        1.0,
+        0.76,
+        0.38
+      ],
+      "summary": "4.297 million solar mass central black hole surrounded by nuclear star cluster at 26,673 ly."
+    },
+    {
+      "id": "lmc_galaxy",
+      "scale_id": 5,
+      "name": "Large Magellanic Cloud",
+      "category": "Local Group Satellite Galaxy",
+      "catalog": "LocalVolume-NearGal",
+      "ra_deg": 80.894167,
+      "dec_deg": -69.756111,
+      "dist_pc": 50000.0,
+      "redshift": 0.00093,
+      "lookback_gyr": 0.000163078,
+      "visual_kind": 4,
+      "color_rgb": [
+        0.68,
+        0.84,
+        1.0
+      ],
+      "summary": "Milky Way satellite dwarf galaxy at 163 kly hosting Tarantula Nebula and SN 1987A."
+    },
+    {
+      "id": "andromeda_m31",
+      "scale_id": 5,
+      "name": "Andromeda Galaxy (M31)",
+      "category": "Grand-Design Spiral Galaxy",
+      "catalog": "OpenNGC (NGC 224)",
+      "ra_deg": 10.684792,
+      "dec_deg": 41.269056,
+      "dist_pc": 778000.0,
+      "redshift": -0.001001,
+      "lookback_gyr": 0.0025374936799999995,
+      "visual_kind": 4,
+      "color_rgb": [
+        0.98,
+        0.88,
+        0.72
+      ],
+      "summary": "Trillion-star barred spiral 2.54 Mly away approaching the Milky Way at 110 km/s."
+    },
+    {
+      "id": "centaurus_a",
+      "scale_id": 6,
+      "name": "Centaurus A (NGC 5128)",
+      "category": "Active Radio Galaxy",
+      "catalog": "OpenNGC (NGC 5128)",
+      "ra_deg": 201.365083,
+      "dec_deg": -43.019111,
+      "dist_pc": 3800000.0,
+      "redshift": 0.00183,
+      "lookback_gyr": 0.012393928,
+      "visual_kind": 5,
+      "color_rgb": [
+        0.88,
+        0.64,
+        1.0
+      ],
+      "summary": "Nearest active radio galaxy (12.4 Mly) with dark dust lane and 55M Msun AGN jets."
+    },
+    {
+      "id": "whirlpool_m51",
+      "scale_id": 6,
+      "name": "Whirlpool Galaxy (M51)",
+      "category": "Interacting Spiral Galaxy",
+      "catalog": "OpenNGC (NGC 5194)",
+      "ra_deg": 202.469625,
+      "dec_deg": 47.195167,
+      "dist_pc": 8580000.0,
+      "redshift": 0.00154,
+      "lookback_gyr": 0.027984184799999996,
+      "visual_kind": 5,
+      "color_rgb": [
+        0.54,
+        0.76,
+        1.0
+      ],
+      "summary": "Grand-design spiral galaxy at 28.0 Mly tidally sculpting companion NGC 5195."
+    },
+    {
+      "id": "virgo_m87",
+      "scale_id": 6,
+      "name": "Virgo Cluster Core (M87*)",
+      "category": "Supercluster Core & Elliptical",
+      "catalog": "CosmicWeb-Landmarks",
+      "ra_deg": 187.7059,
+      "dec_deg": 12.3911,
+      "dist_pc": 16500000.0,
+      "redshift": 0.0037,
+      "lookback_gyr": 0.0538,
+      "visual_kind": 5,
+      "color_rgb": [
+        1.0,
+        0.78,
+        0.42
+      ],
+      "summary": "Central supergiant elliptical of Virgo Cluster (53.8 Mly) powering 6.5B Msun M87*."
+    },
+    {
+      "id": "laniakea_ga",
+      "scale_id": 7,
+      "name": "Great Attractor (Laniakea)",
+      "category": "Gravitational Supercluster Basin",
+      "catalog": "CosmicWeb-Landmarks",
+      "ra_deg": 243.9,
+      "dec_deg": -60.9,
+      "dist_pc": 68000000.0,
+      "redshift": 0.0153,
+      "lookback_gyr": 0.2218,
+      "visual_kind": 6,
+      "color_rgb": [
+        0.46,
+        0.86,
+        0.98
+      ],
+      "summary": "Central gravitational convergence of the 100,000-galaxy Laniakea Supercluster (222 Mly)."
+    },
+    {
+      "id": "coma_cluster",
+      "scale_id": 7,
+      "name": "Coma Supercluster (Abell 1656)",
+      "category": "CfA2 Great Wall Anchor",
+      "catalog": "CosmicWeb-Landmarks",
+      "ra_deg": 194.953,
+      "dec_deg": 27.9806,
+      "dist_pc": 99000000.0,
+      "redshift": 0.0223,
+      "lookback_gyr": 0.3229,
+      "visual_kind": 6,
+      "color_rgb": [
+        0.96,
+        0.68,
+        0.34
+      ],
+      "summary": "Rich 1,000+ galaxy cluster at 323 Mly where Fritz Zwicky first inferred dark matter (1933)."
+    },
+    {
+      "id": "sloan_great_wall",
+      "scale_id": 7,
+      "name": "Sloan Great Wall",
+      "category": "420 Mpc Cosmic Filament",
+      "catalog": "CosmicWeb-Landmarks",
+      "ra_deg": 180.0,
+      "dec_deg": 0.0,
+      "dist_pc": 310000000.0,
+      "redshift": 0.07,
+      "lookback_gyr": 1.0111,
+      "visual_kind": 6,
+      "color_rgb": [
+        0.64,
+        0.54,
+        1.0
+      ],
+      "summary": "1.37 billion light-year cosmic web filament mapped by SDSS at z = 0.070."
+    },
+    {
+      "id": "planck_cmb_horizon",
+      "scale_id": 8,
+      "name": "Planck CMB Last-Scattering Surface",
+      "category": "Cosmological Particle Horizon",
+      "catalog": "ESA Planck-2018-PR3",
+      "ra_deg": 167.942,
+      "dec_deg": -6.944,
+      "dist_pc": 13905806218.489155,
+      "redshift": 1089.8,
+      "lookback_gyr": 13.80351065228987,
+      "visual_kind": 7,
+      "color_rgb": [
+        0.28,
+        0.68,
+        1.0
+      ],
+      "summary": "Observable edge at 45.35 Gly (z=1089.8, T=2.7255 K, RMS 108.485 uK, 379 kyr post-Big Bang)."
+    }
+  ],
+  "planck_cmb": {
+    "t_cmb_k": 2.7255,
+    "z_recomb": 1089.8,
+    "age_gyr": 13.8035,
+    "comoving_horizon_gly": 45.35,
+    "rms_uk": 108.485,
+    "h0_km_s_mpc": 67.4,
+    "omega_m": 0.315,
+    "omega_lambda": 0.685
+  },
+  "advisory_only": true,
+  "clinical_action_authorized": false,
+  "cure_claim": false,
+  "wet_lab_validation_required": true,
+  "sentience_claimed": false,
+  "zoe_clone_claimed": false,
+  "l5_agi_qualified": false,
+  "tokens_used": 0,
+  "antigravity_homeworld": {
+    "planet_id": "trappist_1e",
+    "planet_name": "TRAPPIST-1 e",
+    "catalog": "NASA Exoplanet Archive (Confirmed Terrestrial Habitable-Zone Exoplanet)",
+    "constellation": "Aquarius",
+    "ra_hms": "23h 06m 30.33s",
+    "dec_dms": "-05d 02m 36.5s",
+    "ra_deg": 346.626392,
+    "dec_deg": -5.043462,
+    "dist_pc": 12.42988881,
+    "dist_ly": 40.541,
+    "surface_lat_deg": 14.2,
+    "surface_lon_deg": 0.0,
+    "surface_g_m_s2": 9.12,
+    "site_name": "Antigravity Twilight Observatory \u00b7 Pad Alpha & Pad Bravo",
+    "epoch_j2000_note": "Permanent golden-crimson terminator belt facing TRAPPIST-1 with resonant sibling worlds d/f/g overhead."
+  },
+  "sha384": "e43bf459e7061898ecedb6a1d0c6b827b9ddb9b704e03c107ccaadfdd107df3b5afccfde1c88e444d3dd1096895fc581"
+}

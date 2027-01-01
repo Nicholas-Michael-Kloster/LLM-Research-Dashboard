@@ -1203,6 +1203,128 @@ class SolarSpaceTravelEngine:
             "constellation_lines": const_lines,
         }
 
+    def project_conic_flight_path(self, width: float, height: float, *, focal: float = 1.48) -> dict[str, Any]:
+        """Compute live 3D Keplerian/hyperbolic flight path around dominant body & project to HUD."""
+        from .gem_universe_f35_engine import (
+            compute_conic_orbital_elements,
+            compute_hohmann_transfer,
+            sample_3d_flight_path,
+        )
+
+        w = max(1.0, float(width))
+        h = max(1.0, float(height))
+        aspect = w / h
+
+        _, dom_id, dom_alt, dom_dist, _ = self._compute_gravity_and_dominant()
+        dom_sp = self._specs[dom_id]
+        dom_pos = self.body_pos_km[dom_id]
+        dom_vel = self.body_vel_kms.get(dom_id, np.zeros(3, dtype=np.float64))
+        mu = float(dom_sp["mu_km3_s2"])
+        rad_km = float(dom_sp["radius_km"])
+
+        r_rel = self.ship_pos_km - dom_pos
+        v_rel = self.ship_vel_kms - dom_vel
+        # If spacecraft is hovering/stationary in camera frame, synthesize the circular orbital velocity
+        # perpendicular to r_rel in the camera plane so a meaningful conic flight path is always shown!
+        if float(np.linalg.norm(v_rel)) < 0.05:
+            r_hat = r_rel / max(1.0, float(np.linalg.norm(r_rel)))
+            t_vec = np.cross(self.cam_up, r_hat)
+            tn = float(np.linalg.norm(t_vec))
+            if tn < 1e-4:
+                t_vec = np.cross(self.cam_right, r_hat)
+                tn = float(np.linalg.norm(t_vec))
+            v_circ = math.sqrt(mu / max(rad_km * 1.05, dom_dist))
+            v_rel = (t_vec / max(1e-9, tn)) * v_circ
+
+        elems = compute_conic_orbital_elements(r_rel, v_rel, mu, rad_km)
+        pts_3d = sample_3d_flight_path(elems, num_pts=56)
+
+        def _proj_world_pt(p_world_km: np.ndarray) -> tuple[float, float] | None:
+            dr = p_world_km - self.ship_pos_km
+            dist = float(np.linalg.norm(dr))
+            if dist < 1.0:
+                return None
+            d = dr / dist
+            vz = float(np.dot(d, self.cam_fwd))
+            if vz <= 0.08:
+                return None
+            vx = float(np.dot(d, self.cam_right))
+            vy = float(np.dot(d, self.cam_up))
+            px_ndc = (vx / vz) * focal / aspect
+            py_ndc = (vy / vz) * focal
+            if abs(px_ndc) > 1.35 or abs(py_ndc) > 1.35:
+                return None
+            return ((px_ndc * 0.5 + 0.5) * w, (0.5 - py_ndc * 0.5) * h)
+
+        def _proj_dir_vec(d_unit: np.ndarray) -> tuple[float, float, bool]:
+            vz = float(np.dot(d_unit, self.cam_fwd))
+            vx = float(np.dot(d_unit, self.cam_right))
+            vy = float(np.dot(d_unit, self.cam_up))
+            if vz > 0.12:
+                px_ndc = (vx / vz) * focal / aspect
+                py_ndc = (vy / vz) * focal
+                in_view = abs(px_ndc) <= 0.94 and abs(py_ndc) <= 0.90
+                px_ndc = max(-0.92, min(0.92, px_ndc))
+                py_ndc = max(-0.84, min(0.84, py_ndc))
+                return ((px_ndc * 0.5 + 0.5) * w, (0.5 - py_ndc * 0.5) * h, in_view)
+            ang = math.atan2(vy, vx)
+            px_ndc = math.cos(ang) * 0.90
+            py_ndc = math.sin(ang) * 0.80
+            return ((px_ndc * 0.5 + 0.5) * w, (0.5 - py_ndc * 0.5) * h, False)
+
+        # Project 3D conic trajectory segments (splitting across behind-camera gaps)
+        path_segments: list[list[tuple[float, float]]] = []
+        cur_seg: list[tuple[float, float]] = []
+        for p_rel in pts_3d:
+            pt2 = _proj_world_pt(dom_pos + p_rel)
+            if pt2 is not None:
+                cur_seg.append((round(pt2[0], 1), round(pt2[1], 1)))
+            else:
+                if len(cur_seg) >= 2:
+                    path_segments.append(cur_seg)
+                cur_seg = []
+        if len(cur_seg) >= 2:
+            path_segments.append(cur_seg)
+
+        pe_2d = _proj_world_pt(dom_pos + elems["pe_pos_rel_km"])
+        ap_2d = _proj_world_pt(dom_pos + elems["ap_pos_rel_km"]) if elems.get("ap_pos_rel_km") is not None else None
+
+        # Prograde / Retrograde / Target directional flight-director cues
+        pro_xy = _proj_dir_vec(elems["prograde"])
+        ret_xy = _proj_dir_vec(elems["retrograde"])
+        nrm_xy = _proj_dir_vec(elems["normal"])
+        tgt_dr = self.body_pos_km[self.target_id] - self.ship_pos_km
+        tgt_d = float(np.linalg.norm(tgt_dr))
+        tgt_xy = _proj_dir_vec(tgt_dr / max(1.0, tgt_d)) if tgt_d > 1.0 else None
+
+        # Live Hohmann transfer estimate from current heliocentric radius to target heliocentric radius
+        r_ship_sun = max(1e5, float(np.linalg.norm(self.ship_pos_km)))
+        r_tgt_sun = max(1e5, float(np.linalg.norm(self.body_pos_km[self.target_id])))
+        hohmann = (
+            compute_hohmann_transfer(r_ship_sun, r_tgt_sun, float(self._specs["sun"]["mu_km3_s2"]))
+            if self.target_id != "sun" and abs(r_ship_sun - r_tgt_sun) > 1e6
+            else None
+        )
+
+        return {
+            "dominant_id": dom_id,
+            "orbit_type": elems["orbit_type"],
+            "a_km": elems["a_km"],
+            "e": elems["e"],
+            "inc_deg": elems["inc_deg"],
+            "periapsis_alt_km": elems["periapsis_alt_km"],
+            "apoapsis_alt_km": elems["apoapsis_alt_km"],
+            "period_min": elems["period_min"],
+            "segments": path_segments,
+            "pe_2d": (round(pe_2d[0], 1), round(pe_2d[1], 1)) if pe_2d else None,
+            "ap_2d": (round(ap_2d[0], 1), round(ap_2d[1], 1)) if ap_2d else None,
+            "prograde_2d": pro_xy,
+            "retrograde_2d": ret_xy,
+            "normal_2d": nrm_xy,
+            "target_2d": tgt_xy,
+            "hohmann": hohmann,
+        }
+
 
 def build_solar_cern_report() -> dict[str, Any]:
     """Generate a full SHA-384 sealed real-data Solar System + CERN AMS-02 diagnostic report."""
