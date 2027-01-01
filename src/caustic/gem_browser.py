@@ -22,6 +22,12 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .browser_drm import (
+    build_drm_probe_js,
+    detect_widevine_runtime,
+    is_known_drm_host,
+    launch_gem_protected_media,
+)
 from .browser_privacy import (
     JS_STRIP_HYPERLINK_PING,
     BrowserPrivacyPolicy,
@@ -1383,6 +1389,61 @@ def open_gem_browser(
     perm_bar.pack_start(perm_lbl, True, True, 0)
     perm_bar.pack_start(b_perm_allow, False, False, 0)
     perm_bar.pack_start(b_perm_deny, False, False, 0)
+
+    # Inline Protected Media (Widevine DRM) notice bar (auto-shown when WebKit2GTK hits EME/Widevine DRM)
+    drm_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    drm_bar.get_style_context().add_class("gem-perm-bar")
+    drm_bar.set_no_show_all(True)
+    drm_bar.set_visible(False)
+    drm_lbl = Gtk.Label(label="", xalign=0)
+    drm_lbl.set_ellipsize(3)
+    b_drm_play = Gtk.Button(label="Play in GEM Protected Media (Widevine)")
+    b_drm_play.get_style_context().add_class("gem-perm-allow")
+    b_drm_close = Gtk.Button(label="Dismiss")
+    drm_bar.pack_start(drm_lbl, True, True, 0)
+    drm_bar.pack_start(b_drm_play, False, False, 0)
+    drm_bar.pack_start(b_drm_close, False, False, 0)
+    drm_state: dict[str, Any] = {"url": "", "dismissed_urls": set()}
+
+    def _hide_drm_bar() -> None:
+        drm_bar.hide()
+        drm_bar.set_no_show_all(True)
+
+    def _open_protected_media_for_url(target_url: str | None = None) -> dict[str, Any]:
+        tab = _active_tab()
+        cur_u = str(target_url or drm_state.get("url") or (tab.get("display_url") if tab else "") or "").strip()
+        if not cur_u or cur_u.startswith(_INTERNAL_BASE):
+            wv = _active_webview()
+            cur_u = _display_uri(wv.get_uri() if wv else None)
+        res = launch_gem_protected_media(cur_u)
+        if res.get("ok"):
+            status_lbl.set_text(
+                f"Protected Media (Widevine): opened {cur_u} in isolated GEM Widevine Player"
+            )
+            _emit(
+                {
+                    "phase": "BROWSER_PROTECTED_MEDIA",
+                    "stream": "both",
+                    "model": "gem-browser",
+                    "item_id": "widevine-drm",
+                    "url": cur_u,
+                    "runtime_label": res.get("runtime_label", ""),
+                    "profile_dir": res.get("profile_dir", ""),
+                    "action": "OPEN_PROTECTED_MEDIA",
+                    "halbwachs_state": "C0_READY",
+                    "message": str(res.get("message") or f"Opened {cur_u} in GEM Protected Media (Widevine)."),
+                }
+            )
+            _hide_drm_bar()
+        else:
+            status_lbl.set_text(f"Protected Media unavailable: {res.get('error', 'Widevine CDM missing')}")
+        return res
+
+    b_drm_play.connect("clicked", lambda *_: _open_protected_media_for_url())
+    b_drm_close.connect(
+        "clicked",
+        lambda *_: (drm_state["dismissed_urls"].add(str(drm_state.get("url") or "")), _hide_drm_bar()),
+    )
 
     # Inline Download progress bar (hidden until a download starts)
     dl_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -2824,6 +2885,11 @@ def open_gem_browser(
             ("set_enable_media", True),
             ("set_enable_media_stream", True),
             ("set_enable_mediasource", True),
+            ("set_enable_encrypted_media", True),
+            ("set_enable_media_capabilities", True),
+            ("set_enable_webaudio", True),
+            ("set_enable_webgl", True),
+            ("set_media_playback_requires_user_gesture", False),
             ("set_enable_html5_local_storage", not policy_state["policy"].ephemeral_ram_only),
             ("set_enable_html5_database", not policy_state["policy"].ephemeral_ram_only),
             ("set_enable_page_cache", True),
@@ -3357,7 +3423,52 @@ def open_gem_browser(
                             pass
                         return False
 
+                    def _check_drm_after_load() -> bool:
+                        if not engine_state["alive"] or int(tab.get("nav_gen") or 0) != nav_gen_snap:
+                            return False
+                        cur_u = _display_uri(wv.get_uri()) or str(tab.get("display_url") or "")
+                        if not cur_u.startswith(("http://", "https://")):
+                            return False
+                        if cur_u in drm_state["dismissed_urls"]:
+                            return False
+
+                        def _on_drm_probe(raw: str | None, err: Exception | None) -> None:
+                            if err is not None or not raw or _active_tab() is not tab:
+                                return
+                            try:
+                                info = json.loads(raw)
+                            except Exception:
+                                return
+                            if not isinstance(info, dict):
+                                return
+                            needs = bool(info.get("needs_widevine")) or (is_known_drm_host(cur_u) and not bool(info.get("has_eme")))
+                            if needs:
+                                rt = detect_widevine_runtime()
+                                drm_state["url"] = cur_u
+                                fams = ", ".join(info.get("drm_families") or ["Widevine"])
+                                if rt.get("ok"):
+                                    drm_lbl.set_text(
+                                        f"Protected video ({fams} DRM) cannot play in Linux WebKit2GTK. Open in GEM's isolated Widevine Player?"
+                                    )
+                                    b_drm_play.set_sensitive(True)
+                                else:
+                                    drm_lbl.set_text(
+                                        f"Protected video ({fams} DRM) requires Widevine CDM (install Google Chrome or Edge on host)."
+                                    )
+                                    b_drm_play.set_sensitive(False)
+                                drm_bar.set_no_show_all(False)
+                                drm_bar.show_all()
+                            elif drm_state.get("url") == cur_u:
+                                _hide_drm_bar()
+
+                        try:
+                            _eval_js_async(wv, build_drm_probe_js(), _on_drm_probe)
+                        except Exception:
+                            pass
+                        return False
+
                     GLib.timeout_add(400, _trigger_deferred_scan)
+                    GLib.timeout_add(1600, _check_drm_after_load)
             if _active_tab() is tab:
                 _sync_chrome()
 
@@ -4747,6 +4858,11 @@ def open_gem_browser(
     menu_devtools = _menu_btn("Web Inspector / DevTools  (F12)", _open_web_inspector)
     menu_taint = _menu_btn("Scan Page (Taint)", lambda: _run_dom_action("taint"))
     menu_cap = _menu_btn("Capture Page to Session", lambda: _run_dom_action("capture"))
+    menu_drm_player = _menu_btn(
+        "Play in GEM Protected Media (Widevine)",
+        lambda: _open_protected_media_for_url(),
+        "Open current DRM-protected movie/stream (YouTube Movies, Netflix, Prime) in GEM's isolated Widevine player",
+    )
 
     _browser_aes_wm_ref: dict[str, Any] = {"wm": None}
 
@@ -4820,6 +4936,7 @@ def open_gem_browser(
     menu_box.pack_start(b_dev_bar, False, False, 0)
     menu_box.pack_start(menu_taint, False, False, 0)
     menu_box.pack_start(menu_cap, False, False, 0)
+    menu_box.pack_start(menu_drm_player, False, False, 0)
     menu_box.pack_start(menu_aes_vdi, False, False, 0)
     menu_box.show_all()
     menu_pop.add(menu_box)
@@ -5499,6 +5616,35 @@ def open_gem_browser(
 
             return _run_on_main_sync(_do_upload, timeout_s=24.0)
 
+        if action == "detect_drm":
+            def _do_drm_detect(finish: Callable[[dict[str, Any]], None]) -> None:
+                t = _select_tab_by_id(tab_id)
+                if t is None:
+                    finish({"ok": False, "error": f"Tab {tab_id!r} not found."})
+                    return
+                wv = t["webview"]
+                def _after(raw: str | None, err: Exception | None) -> None:
+                    if err is not None:
+                        finish({"ok": False, "error": str(err)})
+                        return
+                    try:
+                        out = json.loads(raw or "{}")
+                    except Exception:
+                        out = {"ok": False, "error": f"Invalid DRM probe response: {raw}"}
+                    if isinstance(out, dict):
+                        out["widevine_runtime"] = detect_widevine_runtime()
+                    finish(out if isinstance(out, dict) else {"ok": False, "error": "Unexpected DRM probe output"})
+                _eval_js_async(wv, build_drm_probe_js(), _after)
+            return _run_on_main_sync(_do_drm_detect, timeout_s=8.0)
+
+        if action == "open_protected_media":
+            req_url = str(params.get("url") or "").strip()
+            def _do_open_drm(finish: Callable[[dict[str, Any]], None]) -> None:
+                t = _select_tab_by_id(tab_id)
+                u = req_url or (_display_uri(t["webview"].get_uri()) if t is not None else "")
+                finish(_open_protected_media_for_url(u))
+            return _run_on_main_sync(_do_open_drm, timeout_s=10.0)
+
         if action == "eval_js":
             script = str(params.get("script") or "")
             wrapped = (
@@ -5990,6 +6136,7 @@ def open_gem_browser(
     vbox.pack_start(bm_row, False, False, 0)
     vbox.pack_start(find_bar, False, False, 0)
     vbox.pack_start(perm_bar, False, False, 0)
+    vbox.pack_start(drm_bar, False, False, 0)
     vbox.pack_start(subbar_scroll, False, False, 0)
     vbox.pack_start(outer_paned, True, True, 0)
     vbox.pack_start(dl_bar, False, False, 0)
@@ -6015,6 +6162,8 @@ def open_gem_browser(
     win.close_find_bar = _close_find_bar  # type: ignore[attr-defined]
     win.download_bar = dl_bar  # type: ignore[attr-defined]
     win.permission_bar = perm_bar  # type: ignore[attr-defined]
+    win.drm_bar = drm_bar  # type: ignore[attr-defined]
+    win.open_protected_media = _open_protected_media_for_url  # type: ignore[attr-defined]
     win.hover_pill = hover_pill  # type: ignore[attr-defined]
     win.zoom_pill = zoom_pill  # type: ignore[attr-defined]
     win.set_active_zoom = _set_active_zoom  # type: ignore[attr-defined]
@@ -6067,6 +6216,7 @@ def open_gem_browser(
     subbar_scroll.hide()
     find_bar.hide()
     perm_bar.hide()
+    drm_bar.hide()
     dl_bar.hide()
     hover_pill.hide()
     zoom_pill.hide()

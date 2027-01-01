@@ -71,6 +71,7 @@ MUTATING_ACTIONS = frozenset(
         "click",
         "type",
         "upload_file",
+        "open_protected_media",
         "scroll",
         "press_key",
         "eval_js",
@@ -1483,6 +1484,19 @@ class GemBrowserControlClient:
         if tab_id is not None:
             p["tab_id"] = int(tab_id)
         return self.action("upload_file", p, timeout=timeout)
+
+    def detect_drm(self, *, tab_id: int | None = None) -> dict[str, Any]:
+        """Probe active tab for Widevine/EME DRM requirements and host CDM availability."""
+        return self.action("detect_drm", {"tab_id": int(tab_id)} if tab_id is not None else {}, timeout=10.0)
+
+    def open_protected_media(self, url: str | None = None, *, tab_id: int | None = None) -> dict[str, Any]:
+        """Open active tab (or explicit URL) in GEM's isolated Widevine Protected Media player."""
+        p: dict[str, Any] = {}
+        if url:
+            p["url"] = str(url)
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        return self.action("open_protected_media", p, timeout=12.0)
 
     def wait_for(
         self,
