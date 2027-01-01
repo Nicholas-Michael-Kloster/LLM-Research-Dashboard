@@ -1638,13 +1638,13 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
           ctx.setLineDash([]);
         }}
         ctx.fillStyle = tCol;
-        ctx.font = 'bold ' + Math.max(8, Math.round(minD * 0.025)) + 'px monospace';
-        ctx.textAlign = 'left';
-        const tag = (isMig ? 'ЗАХВАТ ' : 'LOCK ') + String(tk.id || 'TGT') + ' ' + Math.round(Number(tk.range_km || 0)) + 'km';
-        ctx.fillText(tag, tx + br + 4, ty - 2);
+        ctx.font = 'bold ' + Math.max(8, Math.round(minD * 0.023)) + 'px monospace';
+        ctx.textAlign = 'center';
+        const tag = (isMig ? 'ЗАХВАТ ' : 'LOCK ') + String(tk.id || 'TGT') + ' ' + Number(tk.range_km || 0).toFixed(1) + 'k';
+        ctx.fillText(tag, tx, ty - br - 5);
         ctx.fillStyle = COL_WHT;
-        ctx.font = Math.max(7, Math.round(minD * 0.022)) + 'px monospace';
-        ctx.fillText('M' + Number(tk.mach || tk.vc_mach || 2.0).toFixed(1) + ' · Pk ' + Math.round(Number(tk.pk_pct || 88)) + '%', tx + br + 4, ty + 9);
+        ctx.font = Math.max(7, Math.round(minD * 0.020)) + 'px monospace';
+        ctx.fillText('M' + Number(tk.mach || tk.vc_mach || 2.0).toFixed(1) + ' · Pk ' + Math.round(Number(tk.pk_pct || 88)) + '%', tx, ty + br + 10);
       }}
     }}
     if(eyeIdx <= 0) vr.hmsLockId = bestHms;
@@ -1656,10 +1656,10 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     const fSm = Math.max(8, Math.round(minD * 0.025));
     const fMd = Math.max(10, Math.round(minD * 0.032));
 
-    // Top Heading Tape
-    const tapeW = ew * 0.48;
+    // Top Heading Tape (inset cleanly inside circular Cardboard lens sweet spot!)
+    const tapeW = ew * (is3D && vr.lensOn ? 0.42 : 0.48);
     const tapeX = cx + sMid - tapeW * 0.5;
-    const tapeY = y0 + eh * 0.105;
+    const tapeY = y0 + eh * (is3D && vr.lensOn ? 0.165 : 0.125);
     ctx.fillStyle = 'rgba(4,12,18,0.68)';
     ctx.strokeStyle = COL_DIM;
     ctx.lineWidth = 1.0;
@@ -1739,10 +1739,10 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     ctx.fillStyle = '#93C5FD';
     ctx.fillText('CEP ' + Number(jetTelem.cep_50_m || 1.8).toFixed(1) + 'm', rBoxX + 6, lBoxY + 73);
 
-    // Bottom-Right Live Zaslon-X 600km Phased-Array Radar Scope
-    const radR = Math.min(ew * 0.14, eh * 0.17);
-    const radCx = x0 + ew * 0.79 + sMid;
-    const radCy = y0 + eh * 0.87;
+    // Bottom-Right Live Zaslon-X 600km Phased-Array Radar Scope (centered cleanly inside lens aperture!)
+    const radR = Math.min(ew * (is3D && vr.lensOn ? 0.12 : 0.14), eh * (is3D && vr.lensOn ? 0.145 : 0.17));
+    const radCx = x0 + ew * (is3D && vr.lensOn ? 0.71 : 0.79) + sMid;
+    const radCy = y0 + eh * (is3D && vr.lensOn ? 0.80 : 0.87);
     ctx.save();
     ctx.strokeStyle = COL_DIM;
     ctx.lineWidth = 0.9;
@@ -1779,25 +1779,26 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     ctx.fillText((isMig ? 'ZASLON-X ' : 'AESA ') + Math.round(rMax) + 'km', radCx, radCy + 10);
     ctx.restore();
 
-    // Bottom-Left VR Telemetry & VTG v9.1 Exact Math Block
-    const bLx = x0 + ew * 0.08 + sMid;
-    const bLy = y0 + eh * 0.74;
+    // Bottom-Left VR Telemetry & VTG v9.2 Exact Math / Valkyrie Wing Block (safe inside lens circle!)
+    const bLx = x0 + ew * (is3D && vr.lensOn ? 0.195 : 0.08) + sMid;
+    const bLy = y0 + eh * (is3D && vr.lensOn ? 0.71 : 0.74);
+    const fVr = is3D && vr.lensOn ? Math.max(7, fSm - 2) : fSm;
     ctx.textAlign = 'left';
     ctx.fillStyle = COL_MAIN;
-    ctx.font = 'bold ' + fSm + 'px monospace';
+    ctx.font = 'bold ' + fVr + 'px monospace';
     const pCall = String(jetTelem.pilot_callsign || 'VALKYRIE-1');
-    ctx.fillText((isMig ? 'МиГ-41 ЗШ-10Х · ' : (String(jetTelem.aircraft_short || 'F-35X') + ' · ')) + pCall, bLx, bLy);
+    ctx.fillText((isMig ? 'МиГ-41 · ' : (String(jetTelem.aircraft_short || 'F-35X') + ' · ')) + pCall, bLx, bLy);
     ctx.fillStyle = COL_WHT;
-    ctx.font = Math.max(7, fSm - 1) + 'px monospace';
-    ctx.fillText('VR Y:' + vr.headYawDeg.toFixed(0) + '° P:' + vr.headPitchDeg.toFixed(0) + '° R:' + vr.headRollDeg.toFixed(0) + '°', bLx, bLy + 12);
+    ctx.font = Math.max(7, fVr - 1) + 'px monospace';
+    ctx.fillText('VR Y:' + vr.headYawDeg.toFixed(0) + '° P:' + vr.headPitchDeg.toFixed(0) + '° R:' + vr.headRollDeg.toFixed(0) + '°', bLx, bLy + 11);
     ctx.fillStyle = '#93C5FD';
     if(jetTelem.dogfight_active){{
-      ctx.fillText('BFM W' + (jetTelem.dogfight_wave||1) + ' K:' + (jetTelem.dogfight_kills||0) + ' Ps:' + Number(jetTelem.boyd_ps_ms||0).toFixed(0) + ' P4:' + Number(jetTelem.intuition_phi4||0.94).toFixed(2), bLx, bLy + 24);
+      ctx.fillText('BFM W' + (jetTelem.dogfight_wave||1) + ' K:' + (jetTelem.dogfight_kills||0) + ' Ps:' + Number(jetTelem.boyd_ps_ms||0).toFixed(0) + ' P4:' + Number(jetTelem.intuition_phi4||0.94).toFixed(2), bLx, bLy + 22);
     }}else{{
-      ctx.fillText('V(x):' + Number(jetTelem.lyapunov_v || 0.01).toFixed(3) + ' GDOP:' + Number(jetTelem.crlb_gdop_m || 3.4).toFixed(1) + 'm', bLx, bLy + 24);
+      ctx.fillText('V(x):' + Number(jetTelem.lyapunov_v || 0.01).toFixed(3) + ' GDOP:' + Number(jetTelem.crlb_gdop_m || 3.4).toFixed(1) + 'm', bLx, bLy + 22);
     }}
     ctx.fillStyle = jetTelem.dogfight_incoming ? COL_ROSE : (vr.hmsLockId ? COL_AMB : COL_DIM);
-    ctx.fillText(jetTelem.dogfight_incoming ? '!! MISSILE INBOUND · FLARE !!' : (vr.hmsLockId ? ('HMS LOCK: ' + vr.hmsLockId + ' [TAP FOX-2]') : ('IPD ' + vr.ipdMm.toFixed(0) + 'mm · ' + (is3D ? '3D SBS' : 'MONO'))), bLx, bLy + 36);
+    ctx.fillText(jetTelem.dogfight_incoming ? '!! MISSILE · FLARE !!' : (vr.hmsLockId ? ('HMS: ' + vr.hmsLockId + ' [FOX-2]') : ('IPD ' + vr.ipdMm.toFixed(0) + 'mm · ' + (is3D ? '3D SBS' : 'MONO'))), bLx, bLy + 33);
 
     // -----------------------------------------------------------------------
     // LAYER 3: NEAR VISOR ARMOR FRAME (Z = 1.6m, bold foreground 3D stereo depth!)

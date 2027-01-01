@@ -684,9 +684,9 @@ def draw_f35_hmds_hud(
         _txt(hv_x + 12.0, hv_y + 35.0, f"T_SKIN {skin_k:04.0f}K · RCS {rcs_db:+.1f}dB · {p_tag}", 7.9, AMBER if skin_k > 750.0 else FROST, 0.92, bold=True)
 
         # Shchel-Next / HMDS 90-deg Off-Boresight Helmet Target Lock Box (projects primary Zaslon-X / AESA track!)
-        # Suppressed when Palantir 3D Geometric Fusion overlay is active so target covariance ellipses own the geometry cleanly!
+        # Suppressed when Palantir 3D Geometric Fusion or Live 3D Dogfight overlay owns target geometry cleanly!
         r_tracks = list(flt.get("radar_tracks") or [])
-        if r_tracks and not (tac and tac.get("overlay_on")):
+        if r_tracks and not (tac and tac.get("overlay_on")) and not (dogfight_info and dogfight_info.get("active")):
             t0 = r_tracks[0]
             taz = float(t0.get("az_deg", -14.0))
             tx_p = max(160.0, min(w - 160.0, cx + taz * (w * 0.0085)))
