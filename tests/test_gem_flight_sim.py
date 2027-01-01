@@ -861,3 +861,109 @@ def test_real_solar_system_cern_ams02_bsc5_sympy_and_hud() -> None:
     assert ns2.solar_target == "saturn"
     assert ns2.solar_report is True
 
+
+def test_vtg_v4_dual_kawase_bloom_pbr_starship_4k_skybox_and_sympy_proofs() -> None:
+    import math
+    import numpy as np
+    import sympy as sp
+    from caustic.gem_flight_sim import (
+        BLOOM_DOWN_FRAG_GLSL,
+        BLOOM_PREFILTER_FRAG_GLSL,
+        BLOOM_UP_FRAG_GLSL,
+        PLANETARY_FRAG_GLSL,
+        POST_FRAG_GLSL,
+    )
+    from caustic.gem_solar_cern_engine import (
+        BODY_IAU_POLE_AND_FLATTENING,
+        MESSIER_DEEP_SKY_OBJECTS,
+        SOLAR_CERN_CONTRACT,
+        SolarSpaceTravelEngine,
+        bake_bsc5_celestial_skybox,
+        get_body_iau_pole_gl,
+    )
+
+    # 1. Dual-Kawase HDR Bloom + Stephen Hill ACES + PBR 3D Starship GLSL symbols & zero em-dash hygiene
+    for src in (BLOOM_PREFILTER_FRAG_GLSL, BLOOM_DOWN_FRAG_GLSL, BLOOM_UP_FRAG_GLSL):
+        assert "#version 330 core" in src
+        assert "\u2014" not in src
+    assert "karisW" in BLOOM_PREFILTER_FRAG_GLSL
+    for sym in ("acesHill", "linearToSRGB", "u_bloom_tex", "ignPost"):
+        assert sym in POST_FRAG_GLSL
+    for sym in (
+        "D_GGX",
+        "V_SmithGGX_Hammon",
+        "F_Conductor",
+        "phaseSchlick",
+        "chapmanSolarTrans",
+        "blackbodyGlow",
+        "mapStarship3D",
+        "shadeStarshipPBR",
+        "evalMoonEclipseShadow",
+        "u_sol_pole",
+    ):
+        assert sym in PLANETARY_FRAG_GLSL
+
+    # 2. SymPy Exact Symbolic Verification of VTG v4.0 Graphics Equations
+    # (a) Oblate spheroid outward gradient normal scales polar component by (1 - f)^(-2)
+    x_s, y_s, z_s, R_s, f_s = sp.symbols("x y z R f", real=True, positive=True)
+    F_obl = x_s**2 + z_s**2 + y_s**2 / (1 - f_s) ** 2 - R_s**2
+    grad_F = [sp.diff(F_obl, v) for v in (x_s, y_s, z_s)]
+    assert sp.simplify(grad_F[0] - 2 * x_s) == 0
+    assert sp.simplify(grad_F[1] - 2 * y_s / (1 - f_s) ** 2) == 0
+    assert sp.simplify(grad_F[2] - 2 * z_s) == 0
+
+    # (b) Hammon height-correlated Smith-GGX Visibility exact analytic boundary limits
+    NoV, NoL, alpha = sp.symbols("NoV NoL alpha", positive=True)
+    V_ham = sp.Rational(1, 2) / ((1 - alpha) * 2 * NoL * NoV + alpha * (NoL + NoV))
+    assert sp.simplify(V_ham.subs(alpha, 0) - 1 / (4 * NoL * NoV)) == 0
+    assert sp.simplify(V_ham.subs(alpha, 1) - 1 / (2 * (NoL + NoV))) == 0
+
+    # (c) Blasi/Schlick Mie phase function exact normalization over the 4*pi unit sphere for |k| < 1
+    mu_s = sp.Symbol("mu", real=True)
+    k_s = sp.Rational(3, 5)
+    p_schlick = (1 - k_s**2) / (4 * sp.pi * (1 - k_s * mu_s) ** 2)
+    norm_int = sp.integrate(2 * sp.pi * p_schlick, (mu_s, -1, 1))
+    assert sp.simplify(norm_int - 1) == 0
+
+    # 3. Real IAU J2000 Spin Poles + Oblateness + 7 Messier/NGC Objects + 4K Deep-Sky Skybox
+    assert SOLAR_CERN_CONTRACT == "gem-solar-cern-nasa-space-travel/v4.0"
+    assert len(BODY_IAU_POLE_AND_FLATTENING) == 17
+    assert len(MESSIER_DEEP_SKY_OBJECTS) == 7
+    pole_sat, f_sat = get_body_iau_pole_gl("saturn")
+    assert abs(float(np.linalg.norm(pole_sat)) - 1.0) < 1e-6
+    assert 0.090 < f_sat < 0.105
+    _, f_jup = get_body_iau_pole_gl("jupiter")
+    assert 0.060 < f_jup < 0.070
+
+    sky4k = bake_bsc5_celestial_skybox(4096, 2048)
+    assert sky4k.shape == (2048, 4096, 4)
+    assert int(sky4k[:, :, :3].max()) >= 240
+    assert int(sky4k[:, :, 3].max()) >= 40
+
+    # 4. GPU Packet carries real IAU spin poles & oblateness + Segment-to-Disk Occlusion over Saturn Rings
+    eng = SolarSpaceTravelEngine(start_target="saturn")
+    eng.jump_to_body("saturn")
+    pkt = eng.build_gpu_scene_packet()
+    assert pkt["body_pole"].shape == (12, 4)
+    sat_rows = [i for i in range(pkt["body_count"]) if int(round(float(pkt["body_meta"][i, 0]))) == 11]
+    assert len(sat_rows) == 1
+    assert abs(float(pkt["body_pole"][sat_rows[0], 3]) - f_sat) < 1e-5
+
+    # Inject a synthetic constellation chord whose endpoints sit OUTSIDE Saturn's 2.38*R ring disk
+    # while the connecting line cuts straight through Saturn's center -> must be occluded!
+    w, h = 1840.0, 938.0
+    m0 = eng.project_hud_markers(w, h)
+    sat_m = next(b for b in m0["bodies"] if b["id"] == "saturn")
+    # Build two directions ±35 deg left/right of Saturn center (far outside disk, chord crosses Saturn!)
+    d_left = eng.cam_fwd * math.cos(0.55) - eng.cam_right * math.sin(0.55)
+    d_right = eng.cam_fwd * math.cos(0.55) + eng.cam_right * math.sin(0.55)
+    d_left = d_left / np.linalg.norm(d_left)
+    d_right = d_right / np.linalg.norm(d_right)
+    eng._star_by_hr[999001] = d_left
+    eng._star_by_hr[999002] = d_right
+    eng._constellations["SyntheticChord"] = [[999001, 999002]]
+    m1 = eng.project_hud_markers(w, h)
+    assert not any(c[4] == "SyntheticChord" for c in m1["constellation_lines"])
+    assert sat_m["ang_deg"] >= 8.0
+
+

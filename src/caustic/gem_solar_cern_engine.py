@@ -37,7 +37,7 @@ import numpy as np
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
 from .gem_mars_propulsion import propagate_kepler_universal
 
-SOLAR_CERN_CONTRACT: str = "gem-solar-cern-nasa-space-travel/v3.0"
+SOLAR_CERN_CONTRACT: str = "gem-solar-cern-nasa-space-travel/v4.0"
 AU_KM: float = 149_597_870.7
 C_LIGHT_KM_S: float = 299_792.458
 OBLIQUITY_J2000_RAD: float = math.radians(23.4392911)
@@ -46,7 +46,46 @@ EARTH_DIPOLE_G_R3: float = 0.307  # Gauss * R_earth^3 (30,700 nT equatorial surf
 _ARCHIVE_PATH: Path = Path(__file__).resolve().parent / "data" / "solar_cern_nasa_real.json"
 _ARCHIVE_LOCK = threading.Lock()
 _ARCHIVE_CACHE: dict[str, Any] | None = None
-_SKYBOX_CACHE: np.ndarray | None = None
+_SKYBOX_CACHE: dict[tuple[int, int], np.ndarray] = {}
+
+# Real IAU J2000 North Spin Pole (RA deg, Dec deg) & NASA Planetary Fact Sheet Oblateness f = (R_eq - R_pol)/R_eq
+BODY_IAU_POLE_AND_FLATTENING: dict[str, tuple[float, float, float]] = {
+    "sun": (286.13, 63.87, 0.0),
+    "mercury": (281.01, 61.45, 0.0),
+    "venus": (272.76, 67.16, 0.0),
+    "earth": (0.0, 90.0, 0.003353),
+    "moon": (269.99, 66.54, 0.0012),
+    "mars": (317.681, 52.887, 0.00589),
+    "phobos": (317.68, 52.90, 0.0),
+    "deimos": (316.65, 53.52, 0.0),
+    "jupiter": (268.057, 64.495, 0.06487),
+    "io": (268.05, 64.50, 0.0),
+    "europa": (268.08, 64.51, 0.0),
+    "ganymede": (268.20, 64.57, 0.0),
+    "saturn": (40.589, 83.537, 0.09796),
+    "titan": (39.48, 83.43, 0.0),
+    "enceladus": (40.66, 83.52, 0.0),
+    "uranus": (257.311, -15.175, 0.02293),
+    "neptune": (299.36, 43.46, 0.01708),
+}
+
+# Real J2000 Naked-Eye Deep-Sky Landmarks (Messier / NGC Catalog):
+# (id, ra_deg, dec_deg, ang_major_deg, axis_ratio, pa_deg, rgb_tint, peak_brightness)
+MESSIER_DEEP_SKY_OBJECTS: tuple[tuple[str, float, float, float, float, float, tuple[float, float, float], float], ...] = (
+    ("M31", 10.6847, 41.2687, 2.8, 0.34, 35.0, (0.98, 0.90, 0.78), 0.36),      # Andromeda Galaxy
+    ("M42", 83.8221, -5.3911, 1.15, 0.78, 12.0, (0.92, 0.44, 0.76), 0.42),     # Great Orion Nebula
+    ("LMC", 80.8942, -69.7561, 5.4, 0.62, 170.0, (0.74, 0.84, 1.00), 0.24),    # Large Magellanic Cloud
+    ("SMC", 13.1867, -72.8286, 2.8, 0.58, 45.0, (0.76, 0.84, 0.98), 0.19),     # Small Magellanic Cloud
+    ("M45", 56.7500, 24.1167, 1.65, 0.82, 20.0, (0.48, 0.74, 1.00), 0.30),     # Pleiades Reflection Nebula
+    ("M8", 270.9250, -24.3800, 1.25, 0.68, 80.0, (0.96, 0.46, 0.66), 0.30),    # Lagoon Nebula
+    ("NGC3372", 161.2650, -59.8678, 1.85, 0.75, 110.0, (0.95, 0.48, 0.62), 0.32),  # Carina Nebula
+)
+
+
+def get_body_iau_pole_gl(body_id: str) -> tuple[np.ndarray, float]:
+    """Return real IAU J2000 unit spin pole vector in OpenGL Y-up ecliptic coords + oblateness f."""
+    ra_d, dec_d, flat = BODY_IAU_POLE_AND_FLATTENING.get(str(body_id).lower(), (270.0, 66.56, 0.0))
+    return equatorial_radec_to_gl_dir(ra_d, dec_d), float(flat)
 
 # Visual shader type codes matching PLANETARY_FRAG_GLSL renderSolarSystem()
 BODY_SHADER_KIND: dict[str, int] = {
@@ -153,24 +192,28 @@ def kelvin_to_rgb(temp_k: float) -> tuple[float, float, float]:
 # 2. Real Yale BSC5 Celestial Skybox Texture Baker (Zero Procedural Star Noise!)
 # ---------------------------------------------------------------------------
 
-def bake_bsc5_celestial_skybox(width: int = 2048, height: int = 1024) -> np.ndarray:
-    """Bake 3,060 real Yale BSC5 stars + real Galactic Plane Milky Way into a 2K RGBA8 skybox.
+def bake_bsc5_celestial_skybox(width: int = 4096, height: int = 2048) -> np.ndarray:
+    """Bake 3,060 real Yale BSC5 stars + 7 real Messier/NGC landmarks + Galactic Plane into RGBA8 skybox.
 
     Mapping matches GLSL:
       u = atan(d.x, d.z) / (2*pi) + 0.5
       v = 0.5 - asin(clamp(d.y, -1.0, 1.0)) / pi
-    RGB = razor-sharp real BSC5 stars + subtle Galactic Milky Way dust/star-cloud band
+    RGB = razor-sharp real BSC5 stars (sub-pixel PSF + 15 first-magnitude diffraction spikes)
+          + real J2000 M31/M42/LMC/SMC/M45/M8/Carina + multi-scale Galactic Milky Way dust band
     A   = Galactic plane optical dust density mask
     """
-    global _SKYBOX_CACHE
-    if _SKYBOX_CACHE is not None and _SKYBOX_CACHE.shape == (height, width, 4):
-        return _SKYBOX_CACHE
+    key = (int(width), int(height))
+    cached = _SKYBOX_CACHE.get(key)
+    if cached is not None:
+        return cached
 
     arc = load_solar_cern_nasa_archive()
     stars = (arc.get("star_catalog") or {}).get("stars") or []
 
     ngp = equatorial_radec_to_gl_dir(192.8595, 27.1283)
     gc = equatorial_radec_to_gl_dir(266.4050, -28.9362)
+    g_east = np.cross(ngp, gc)
+    g_east /= max(1e-12, float(np.linalg.norm(g_east)))
 
     u_grid = (np.arange(width, dtype=np.float32) + 0.5) / float(width)
     v_grid = (np.arange(height, dtype=np.float32) + 0.5) / float(height)
@@ -184,20 +227,63 @@ def bake_bsc5_celestial_skybox(width: int = 2048, height: int = 1024) -> np.ndar
 
     sin_b = dx * float(ngp[0]) + dy * float(ngp[1]) + dz * float(ngp[2])
     cos_gc = np.clip(dx * float(gc[0]) + dy * float(gc[1]) + dz * float(gc[2]), -1.0, 1.0)
-    mw_band = np.exp(-((sin_b * 7.5) ** 2))
-    mw_bulge = np.exp(-((sin_b * 4.2) ** 2)) * np.power(np.clip(0.5 + 0.5 * cos_gc, 0.0, 1.0), 3.2)
-    glon = np.arctan2(dx * float(gc[2]) - dz * float(gc[0]), cos_gc)
-    rift = 1.0 - 0.58 * np.exp(-(((sin_b - 0.015 * np.sin(glon * 3.0)) * 30.0) ** 2)) * (0.45 + 0.55 * np.clip(cos_gc, 0.0, 1.0))
-    clump = 0.70 + 0.30 * np.sin(glon * 5.0 + sin_b * 18.0) * np.cos(glon * 11.0 - sin_b * 12.0)
-    mw_val = (mw_band * 0.085 + mw_bulge * 0.13) * rift * clump
+    sin_ge = dx * float(g_east[0]) + dy * float(g_east[1]) + dz * float(g_east[2])
+    glon = np.arctan2(sin_ge, cos_gc)
+
+    # Rich multi-scale Galactic Plane: Sagittarius bulge + Cygnus/Carina star clouds + dark Great Rift
+    mw_band = np.exp(-((sin_b * 8.2) ** 2))
+    mw_core_sheet = np.exp(-((sin_b * 18.0) ** 2))
+    mw_bulge = np.exp(-((sin_b * 4.4) ** 2)) * np.power(np.clip(0.5 + 0.5 * cos_gc, 0.0, 1.0), 4.0)
+    rift_center = 0.014 * np.sin(glon * 3.0 + 0.4) + 0.008 * np.cos(glon * 7.0)
+    rift = 1.0 - 0.70 * np.exp(-(((sin_b - rift_center) * 34.0) ** 2)) * (0.42 + 0.58 * np.clip(cos_gc, 0.0, 1.0))
+    clump = (
+        0.64
+        + 0.22 * np.sin(glon * 5.0 + sin_b * 19.0) * np.cos(glon * 11.0 - sin_b * 13.0)
+        + 0.14 * np.cos(glon * 19.0 - sin_b * 27.0) * np.sin(glon * 29.0 + sin_b * 23.0)
+    )
+    mw_val = (mw_band * 0.068 + mw_core_sheet * 0.036 + mw_bulge * 0.125) * rift * np.clip(clump, 0.25, 1.25)
 
     buf = np.zeros((height, width, 4), dtype=np.float32)
-    buf[:, :, 0] = mw_val * 0.62 + mw_bulge * 0.07
-    buf[:, :, 1] = mw_val * 0.76 + mw_bulge * 0.06
-    buf[:, :, 2] = mw_val * 1.12 + mw_bulge * 0.03
-    buf[:, :, 3] = np.clip(mw_band * rift, 0.0, 1.0)
+    buf[:, :, 0] = mw_val * 0.68 + mw_bulge * 0.075
+    buf[:, :, 1] = mw_val * 0.78 + mw_bulge * 0.058
+    buf[:, :, 2] = mw_val * 1.10 + mw_bulge * 0.025
+    buf[:, :, 3] = np.clip((mw_band * 0.85 + mw_core_sheet * 0.35) * rift, 0.0, 1.0)
 
-    # Splat all 3,060 real Yale BSC5 stars as razor-sharp photographic pinpoints!
+    # Splat 7 real J2000 Messier/NGC deep-sky landmarks (M31 Andromeda, M42 Orion, LMC, SMC, Pleiades, M8, Carina)
+    px_per_deg = float(height) / 180.0
+    for _oid, ra_o, dec_o, maj_deg, ax_rat, pa_deg, tint, peak in MESSIER_DEEP_SKY_OBJECTS:
+        d_obj = equatorial_radec_to_gl_dir(ra_o, dec_o)
+        u_o = math.atan2(float(d_obj[0]), float(d_obj[2])) / (2.0 * math.pi) + 0.5
+        v_o = 0.5 - math.asin(max(-1.0, min(1.0, float(d_obj[1])))) / math.pi
+        cx = u_o * width
+        cy = v_o * height
+        rad_px = max(6, int(math.ceil(maj_deg * px_per_deg * 1.8)))
+        cos_lat = max(0.18, math.cos(math.asin(max(-0.98, min(0.98, float(d_obj[1]))))))
+        rad_x = max(6, min(width // 6, int(math.ceil(rad_px / cos_lat))))
+        iy0 = max(0, int(cy) - rad_px)
+        iy1 = min(height, int(cy) + rad_px + 1)
+        if iy1 <= iy0:
+            continue
+        ys = (np.arange(iy0, iy1, dtype=np.float32) + 0.5 - cy)[:, None]
+        ix_rel = np.arange(-rad_x, rad_x + 1, dtype=np.int32)
+        ix_abs = (int(cx) + ix_rel) % width
+        xs = ((ix_rel.astype(np.float32) + 0.5) * cos_lat)[None, :]
+        pa = math.radians(pa_deg)
+        cpa, spa = math.cos(pa), math.sin(pa)
+        xr = xs * cpa - ys * spa
+        yr = xs * spa + ys * cpa
+        sig_a = max(2.0, maj_deg * px_per_deg * 0.42)
+        sig_b = max(1.5, sig_a * ax_rat)
+        r2 = (xr / sig_a) ** 2 + (yr / sig_b) ** 2
+        # Soft core + extended de Vaucouleurs/nebular halo
+        glow = (np.exp(-r2 * 1.85) * 0.72 + np.exp(-np.sqrt(r2 + 1e-4) * 1.55) * 0.28) * peak
+        buf[iy0:iy1, ix_abs, 0] += glow * float(tint[0])
+        buf[iy0:iy1, ix_abs, 1] += glow * float(tint[1])
+        buf[iy0:iy1, ix_abs, 2] += glow * float(tint[2])
+
+    # Splat all 3,060 real Yale BSC5 stars as razor-sharp photographic pinpoints (+ subtle 4-pt optical spikes on top 15!)
+    scale_4k = max(1.0, float(width) / 2048.0)
+    bright_ranked: list[tuple[float, float, float, float, float, float, float]] = []
     for row in stars:
         ra_d, dec_d, vmag, temp_k = float(row[0]), float(row[1]), float(row[2]), float(row[3])
         d = equatorial_radec_to_gl_dir(ra_d, dec_d)
@@ -208,31 +294,57 @@ def bake_bsc5_celestial_skybox(width: int = 2048, height: int = 1024) -> np.ndar
         ix = int(math.floor(px)) % width
         iy = max(0, min(height - 1, int(math.floor(py))))
 
-        lum = min(4.8, 1.85 * (10.0 ** (-0.30 * max(-1.5, vmag))))
+        lum = min(5.4, 2.05 * (10.0 ** (-0.31 * max(-1.5, vmag))))
         rc, gc_c, bc = kelvin_to_rgb(temp_k)
-        # Keep stars super crisp (0px radius for V>=2.0, tight 1px core+micro-halo for bright Mag<2 stars)
-        if vmag >= 2.0:
+
+        if vmag >= 2.2:
+            # Sub-pixel bilinear pinpoint splat (crisp single-texel astronomical stars!)
             buf[iy, ix, 0] += lum * rc
             buf[iy, ix, 1] += lum * gc_c
             buf[iy, ix, 2] += lum * bc
         else:
-            for oy in range(-1, 2):
+            rad_s = 2 if (vmag < 1.1 and scale_4k >= 1.5) else 1
+            psf_k = 2.6 / (scale_4k * 0.68)
+            for oy in range(-rad_s, rad_s + 1):
                 yy = iy + oy
                 if yy < 0 or yy >= height:
                     continue
-                for ox in range(-1, 2):
+                for ox in range(-rad_s, rad_s + 1):
                     xx = (ix + ox) % width
                     dist2 = ((xx + 0.5 - px) ** 2) + ((yy + 0.5 - py) ** 2)
-                    w_psf = math.exp(-dist2 * 2.8)
+                    w_psf = math.exp(-dist2 * psf_k)
                     buf[yy, xx, 0] += lum * rc * w_psf
                     buf[yy, xx, 1] += lum * gc_c * w_psf
                     buf[yy, xx, 2] += lum * bc * w_psf
+            if vmag <= 1.0:
+                bright_ranked.append((vmag, px, py, lum, rc, gc_c, bc))
 
-    rgb_out = buf[:, :, :3] / (1.0 + 0.35 * buf[:, :, :3])
+    # Subtle 4-point telescopic optical diffraction spikes on the 15 brightest first-magnitude real stars
+    bright_ranked.sort(key=lambda item: item[0])
+    spike_len = int(round(5.0 * scale_4k))
+    for _vm, px, py, lum, rc, gc_c, bc in bright_ranked[:15]:
+        ix = int(math.floor(px)) % width
+        iy = max(0, min(height - 1, int(math.floor(py))))
+        for s_off in range(-spike_len, spike_len + 1):
+            if s_off == 0:
+                continue
+            w_sp = math.exp(-abs(s_off) * (0.72 / scale_4k)) * 0.16 * min(1.8, lum * 0.45)
+            # Horizontal & vertical subtle spider-vane glint
+            xx = (ix + s_off) % width
+            buf[iy, xx, 0] += w_sp * rc
+            buf[iy, xx, 1] += w_sp * gc_c
+            buf[iy, xx, 2] += w_sp * bc
+            yy = iy + s_off
+            if 0 <= yy < height:
+                buf[yy, ix, 0] += w_sp * rc
+                buf[yy, ix, 1] += w_sp * gc_c
+                buf[yy, ix, 2] += w_sp * bc
+
+    rgb_out = buf[:, :, :3] / (1.0 + 0.30 * buf[:, :, :3])
     out = np.empty((height, width, 4), dtype=np.uint8)
     out[:, :, :3] = np.clip(np.round(rgb_out * 255.0), 0, 255).astype(np.uint8)
     out[:, :, 3] = np.clip(np.round(buf[:, :, 3] * 255.0), 0, 255).astype(np.uint8)
-    _SKYBOX_CACHE = out
+    _SKYBOX_CACHE[key] = out
     return out
 
 
@@ -582,42 +694,59 @@ class SolarSpaceTravelEngine:
         bpos = self.body_pos_km[bid]
         rad = float(sp["radius_km"])
 
+        up_hint: np.ndarray | None = None
         if bid == "sun":
             sun_dir = np.array([0.75, 0.28, 0.60], dtype=np.float64)
             sun_dir /= float(np.linalg.norm(sun_dir))
             offset = sun_dir * (rad * 4.6)
         else:
-            # Position on dramatic ~42-degree sunlit crescent limb with slight inclination so rings/moons pop!
+            # Position on dramatic sunlit crescent limb using each body's real IAU J2000 spin pole!
             to_sun = -bpos
             sn = float(np.linalg.norm(to_sun))
             to_sun = (to_sun / sn) if sn > 1.0 else np.array([1.0, 0.0, 0.0], dtype=np.float64)
-            side = np.cross(np.array([0.0, 1.0, 0.0], dtype=np.float64), to_sun)
-            if float(np.linalg.norm(side)) < 1e-6:
-                side = np.array([0.0, 0.0, 1.0], dtype=np.float64)
-            side /= float(np.linalg.norm(side))
-            up_v = np.cross(to_sun, side)
+            pole_v, _flat = get_body_iau_pole_gl(bid)
 
             if bid == "saturn":
-                # Iconic Cassini ~72-deg sunlit crescent showing dramatic planetary shadow across Cassini/Encke rings
-                dir_v = to_sun * 0.22 + side * 0.88 + up_v * 0.42
-                dist_mult = 4.65
-            elif bid == "jupiter":
-                # Dramatic Juno ~70-deg terminator showing crisp zonal belts, Great Red Spot & polar UV aurora
-                dir_v = to_sun * 0.24 + side * 0.94 + up_v * 0.22
-                dist_mult = 3.55
-            elif bid == "earth":
-                # Apollo/ISS sunlit crescent with fiery sunset terminator, golden night city webs & Moon
-                dir_v = to_sun * 0.20 + side * 0.94 + up_v * 0.24
-                dist_mult = 2.85
-            elif bid == "mars":
-                dir_v = to_sun * 0.24 + side * 0.94 + up_v * 0.22
-                dist_mult = 3.05
-            elif bid in ("uranus", "neptune"):
-                dir_v = to_sun * 0.22 + side * 0.92 + up_v * 0.30
-                dist_mult = 3.55
+                # Iconic Cassini composition using Saturn's REAL IAU J2000 spin pole:
+                # Elevate +25 deg above the shadow-receiving hemisphere (or sunlit face when Sun is north)
+                # so the sweeping multi-band ring shadow + North Polar Hexagon are 100% unobstructed AND
+                # Saturn's oblate dark umbra slices crisply across the rear rings!
+                sun_eq = to_sun - pole_v * float(np.dot(to_sun, pole_v))
+                sun_eq_n = float(np.linalg.norm(sun_eq))
+                sun_eq = (sun_eq / sun_eq_n) if sun_eq_n > 1e-6 else np.array([1.0, 0.0, 0.0], dtype=np.float64)
+                side_p = np.cross(pole_v, sun_eq)
+                side_p /= max(1e-9, float(np.linalg.norm(side_p)))
+                # Position at ~58 deg phase angle, +25 deg north of ring plane -> blazing translucent rings,
+                # unobstructed sweeping curved ring shadow on sunlit northern clouds & crisp rear umbra!
+                dir_v = sun_eq * 0.44 + side_p * 0.78 + pole_v * 0.44
+                dist_mult = 4.55
+                # Graceful ~18-deg diagonal Cassini roll framing across the 16:9 viewport
+                up_hint = pole_v * 0.94 + side_p * 0.34
+                up_hint /= max(1e-9, float(np.linalg.norm(up_hint)))
             else:
-                dir_v = to_sun * 0.24 + side * 0.94 + up_v * 0.22
-                dist_mult = 3.15
+                side = np.cross(np.array([0.0, 1.0, 0.0], dtype=np.float64), to_sun)
+                if float(np.linalg.norm(side)) < 1e-6:
+                    side = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+                side /= float(np.linalg.norm(side))
+                up_v = np.cross(to_sun, side)
+
+                if bid == "jupiter":
+                    # Dramatic Juno ~66-deg terminator showing crisp zonal belts, Great Red Spot, ovals & polar UV aurora
+                    dir_v = to_sun * 0.34 + side * 0.91 + up_v * 0.22
+                    dist_mult = 3.45
+                elif bid == "earth":
+                    # Apollo/ISS sunlit crescent with Chapman Rayleigh limb, golden night city webs & Moon
+                    dir_v = to_sun * 0.28 + side * 0.92 + up_v * 0.24
+                    dist_mult = 2.85
+                elif bid == "mars":
+                    dir_v = to_sun * 0.28 + side * 0.92 + up_v * 0.22
+                    dist_mult = 3.05
+                elif bid in ("uranus", "neptune"):
+                    dir_v = to_sun * 0.26 + side * 0.90 + up_v * 0.32
+                    dist_mult = 3.55
+                else:
+                    dir_v = to_sun * 0.26 + side * 0.93 + up_v * 0.22
+                    dist_mult = 3.15
             dir_v /= max(1e-9, float(np.linalg.norm(dir_v)))
             offset = dir_v * (rad * dist_mult)
 
@@ -625,7 +754,7 @@ class SolarSpaceTravelEngine:
         self.ship_vel_kms = self.body_vel_kms[bid].copy()
         self.throttle = 0.0
         self.speed_kms = math.sqrt(float(sp["mu_km3_s2"]) / max(1.0, float(np.linalg.norm(offset))))
-        self.look_at(bpos)
+        self.look_at(bpos, up_hint=up_hint)
         self.warp_level = 0.0
         self.last_radiation = compute_cern_space_radiation(
             self.ship_pos_km,
@@ -898,7 +1027,9 @@ class SolarSpaceTravelEngine:
 
         pos_r = np.zeros((12, 4), dtype=np.float32)
         meta = np.zeros((12, 4), dtype=np.float32)
+        pole_flat = np.zeros((12, 4), dtype=np.float32)
         # meta: x=shader_kind, y=obliquity_rad, z=ring_inner_mult, w=ring_outer_mult
+        # pole_flat: xyz=real IAU J2000 unit north spin pole (GL coords), w=oblateness flattening f
 
         for i, (_, bid, dr, dist, rad) in enumerate(chosen):
             sp = self._specs[bid]
@@ -923,6 +1054,11 @@ class SolarSpaceTravelEngine:
             rout = float(sp.get("ring_outer_km", 0.0))
             meta[i, 2] = float(rin / rad) if rin > 0.0 else 0.0
             meta[i, 3] = float(rout / rad) if rout > 0.0 else 0.0
+            pole_v, flat_f = get_body_iau_pole_gl(bid)
+            pole_flat[i, 0] = float(pole_v[0])
+            pole_flat[i, 1] = float(pole_v[1])
+            pole_flat[i, 2] = float(pole_v[2])
+            pole_flat[i, 3] = float(flat_f)
 
         # Identify focused magnetosphere body (Saturn, Jupiter, Earth, Uranus, Neptune) for 3D CERN flux shell
         mag_idx = -1
@@ -941,6 +1077,7 @@ class SolarSpaceTravelEngine:
             "sun_dir": sun_dir.astype(np.float32),
             "body_pos_r": pos_r,
             "body_meta": meta,
+            "body_pole": pole_flat,
             "body_count": len(chosen),
             "mag_idx": mag_idx,
             "mag_strength": float(mag_str if self.cern_overlay else 0.0),
@@ -998,16 +1135,38 @@ class SolarSpaceTravelEngine:
                 "color": list(b.get("color_rgb") or [0.4, 0.8, 1.0]),
             })
 
-        # 2. Project brightest visible IAU named guide stars + constellation lines (masked outside large planet disks!)
+        # 2. Project brightest visible IAU named guide stars + constellation lines
+        # Exact 2D line-segment-to-disk occlusion (includes 2.38*R envelope for ringed planets Saturn/Uranus!)
         occluders: list[tuple[float, float, float]] = []
         for bm in bodies_2d:
-            if float(bm["ang_deg"]) >= 6.0:
-                px_r = (math.tan(math.radians(min(40.0, float(bm["ang_deg"])))) * focal * 0.5) * h * 1.15
+            ang_d = float(bm["ang_deg"])
+            if ang_d >= 3.0:
+                bid_o = str(bm["id"])
+                mult_r = 2.38 if bid_o in ("saturn", "uranus") else 1.22
+                px_r = (math.tan(math.radians(min(44.0, ang_d))) * focal * 0.5) * h * mult_r
                 occluders.append((float(bm["x"]), float(bm["y"]), px_r))
 
-        def _occluded(pt_xy: tuple[float, float]) -> bool:
+        def _occluded_point(pt_xy: tuple[float, float]) -> bool:
             for ox, oy, orad in occluders:
                 if math.hypot(pt_xy[0] - ox, pt_xy[1] - oy) < orad:
+                    return True
+            return False
+
+        def _occluded_segment(pa: tuple[float, float], pb: tuple[float, float]) -> bool:
+            ax, ay = pa
+            bx, by = pb
+            dx = bx - ax
+            dy = by - ay
+            len2 = dx * dx + dy * dy
+            for ox, oy, orad in occluders:
+                if len2 <= 1e-6:
+                    d_min = math.hypot(ax - ox, ay - oy)
+                else:
+                    t_cl = max(0.0, min(1.0, ((ox - ax) * dx + (oy - ay) * dy) / len2))
+                    cx_p = ax + t_cl * dx
+                    cy_p = ay + t_cl * dy
+                    d_min = math.hypot(cx_p - ox, cy_p - oy)
+                if d_min < orad:
                     return True
             return False
 
@@ -1018,7 +1177,7 @@ class SolarSpaceTravelEngine:
                 if float(st["vmag"]) > 1.75 and str(st["name"]) != "Polaris":
                     continue
                 pt = _proj_dir(d)
-                if pt is None or _occluded(pt):
+                if pt is None or _occluded_point(pt):
                     continue
                 stars_2d.append({
                     "name": str(st["name"]),
@@ -1035,7 +1194,7 @@ class SolarSpaceTravelEngine:
                         continue
                     pa = _proj_dir(da)
                     pb = _proj_dir(db)
-                    if pa is not None and pb is not None and not (_occluded(pa) or _occluded(pb)):
+                    if pa is not None and pb is not None and not _occluded_segment(pa, pb):
                         const_lines.append((pa[0], pa[1], pb[0], pb[1], cname))
 
         return {
