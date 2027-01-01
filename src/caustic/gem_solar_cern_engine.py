@@ -586,6 +586,17 @@ class SolarSpaceTravelEngine:
 
         self.target_id: str = start_target if start_target in self._specs else "earth"
         self.autopilot_cruise: bool = False
+        self.brach_active: bool = False
+        self.brach_phase: str = "IDLE"
+        self.brach_origin_id: str = self.target_id
+        self.brach_accel_g: float = 1.0
+        self.brach_start_km: np.ndarray = np.zeros(3, dtype=np.float64)
+        self.brach_total_km: float = 0.0
+        self.brach_u: float = 0.0
+        self.brach_leg_sim_s: float = 16.0
+        self.brach_flip_angle_deg: float = 0.0
+        self.brach_thrust_sign: int = 0
+        self.brach_plan: dict[str, Any] = {}
         self.cern_overlay: bool = True
         self.constellation_overlay: bool = True
         self.storm_shelter: bool = False
@@ -690,6 +701,10 @@ class SolarSpaceTravelEngine:
             bid = "earth"
         self.target_id = bid
         self.autopilot_cruise = False
+        self.brach_active = False
+        self.brach_phase = "IDLE"
+        self.brach_flip_angle_deg = 0.0
+        self.brach_thrust_sign = 0
         sp = self._specs[bid]
         bpos = self.body_pos_km[bid]
         rad = float(sp["radius_km"])
@@ -777,7 +792,90 @@ class SolarSpaceTravelEngine:
     def engage_autopilot_to(self, body_id: str | None = None) -> None:
         if body_id is not None and body_id in self._specs:
             self.target_id = body_id
+        self.brach_active = False
+        self.brach_phase = "IDLE"
+        self.brach_flip_angle_deg = 0.0
         self.autopilot_cruise = True
+
+    def engage_brachistochrone_to(
+        self,
+        body_id: str | None = None,
+        *,
+        accel_g: float = 1.0,
+        leg_sim_duration_s: float = 16.0,
+    ) -> dict[str, Any]:
+        """Engage live 64-bit Constant-Acceleration Brachistochrone Flip-and-Burn Transfer (M31/M35/M36).
+
+        Executes three physically exact phases:
+          1. ACCEL BURN (+a): continuous parabolic thrust accelerating toward midpoint peak v_max
+          2. MIDPOINT FLIP 180 (M36): bang-bang time-optimal 180-deg spacecraft yaw flip maneuver
+          3. DECEL BRAKE (-a): retrograde braking burn decelerating smoothly into planetary capture orbit
+        """
+        _, dom_id, _, _, _ = self._compute_gravity_and_dominant()
+        cycle_map = {
+            "earth": "mars",
+            "moon": "mars",
+            "mars": "jupiter",
+            "jupiter": "saturn",
+            "saturn": "earth",
+            "mercury": "venus",
+            "venus": "earth",
+            "uranus": "neptune",
+            "neptune": "earth",
+        }
+        chosen = str(body_id or "").strip().lower()
+        if chosen not in self._specs or chosen == dom_id:
+            chosen = cycle_map.get(dom_id, "mars" if dom_id != "mars" else "jupiter")
+        self.target_id = chosen
+        self.autopilot_cruise = False
+        self.brach_active = True
+        self.brach_origin_id = dom_id
+        self.brach_accel_g = max(0.25, min(6.0, float(accel_g)))
+        self.brach_start_km = self.ship_pos_km.copy()
+        self.brach_u = 0.0
+        self.brach_leg_sim_s = max(4.0, min(60.0, float(leg_sim_duration_s)))
+        self.brach_phase = "ACCEL BURN"
+        self.brach_flip_angle_deg = 0.0
+        self.brach_thrust_sign = 1
+
+        tgt_pos = self.body_pos_km[chosen]
+        tgt_rad = float(self._specs[chosen]["radius_km"])
+        stop_dist = tgt_rad * (4.1 if chosen == "saturn" else 2.85)
+        dist_km = max(1000.0, float(np.linalg.norm(tgt_pos - self.brach_start_km)) - stop_dist)
+        self.brach_total_km = dist_km
+        dist_m = dist_km * 1000.0
+        a_m_s2 = self.brach_accel_g * 9.80665
+        c_ms = C_LIGHT_KM_S * 1000.0
+
+        # Exact M31 + M35 Special-Relativistic & Newtonian Flip-and-Burn Solution
+        x_half = 0.5 * dist_m
+        arg = 1.0 + (a_m_s2 * x_half) / (c_ms * c_ms)
+        rapidity_mid = math.acosh(max(1.0, arg))
+        tau_total_hr = (2.0 * (c_ms / a_m_s2) * rapidity_mid) / 3600.0
+        t_earth_hr = (2.0 * (c_ms / a_m_s2) * math.sinh(rapidity_mid)) / 3600.0
+        beta_peak = math.tanh(rapidity_mid)
+        v_peak_kms = beta_peak * C_LIGHT_KM_S
+
+        self.brach_plan = {
+            "origin_id": dom_id,
+            "target_id": chosen,
+            "target_name": str(self._specs[chosen]["name"]),
+            "accel_g": round(self.brach_accel_g, 2),
+            "distance_km": round(dist_km, 1),
+            "distance_au": round(dist_km / AU_KM, 5),
+            "v_peak_kms": round(v_peak_kms, 2),
+            "beta_peak": round(beta_peak, 6),
+            "ship_tau_total_hr": round(tau_total_hr, 2),
+            "earth_t_total_hr": round(t_earth_hr, 2),
+        }
+        self.last_snapshot = self.snapshot()
+        return dict(self.last_snapshot["brachistochrone"])
+
+    def cancel_brachistochrone(self) -> None:
+        self.brach_active = False
+        self.brach_phase = "IDLE"
+        self.brach_flip_angle_deg = 0.0
+        self.brach_thrust_sign = 0
 
     def toggle_cern_overlay(self) -> bool:
         self.cern_overlay = not self.cern_overlay
@@ -866,10 +964,68 @@ class SolarSpaceTravelEngine:
         to_tgt = tgt_pos - self.ship_pos_km
         dist_tgt = float(np.linalg.norm(to_tgt))
 
-        if self.autopilot_cruise:
+        if self.brach_active:
+            stop_dist = tgt_rad * (4.1 if self.target_id == "saturn" else 2.85)
+            if brake:
+                self.cancel_brachistochrone()
+            else:
+                self.brach_u = min(1.0, self.brach_u + dt / max(1.0, self.brach_leg_sim_s))
+                u = self.brach_u
+                # Exact symmetric parabolic Brachistochrone progress s(u) & speed v(u) (M31/M35)
+                if u <= 0.5:
+                    s_frac = 2.0 * u * u
+                    v_frac = 2.0 * u
+                else:
+                    rem_u = 1.0 - u
+                    s_frac = 1.0 - 2.0 * rem_u * rem_u
+                    v_frac = 2.0 * rem_u
+
+                # Exact M36 Bang-Bang Time-Optimal 180-deg Midpoint Flip-Over Slew across u in [0.44, 0.56]
+                if u < 0.44:
+                    self.brach_phase = "ACCEL BURN"
+                    self.brach_flip_angle_deg = 0.0
+                    self.brach_thrust_sign = 1
+                elif u <= 0.56:
+                    self.brach_phase = "MIDPOINT FLIP 180"
+                    wf = (u - 0.44) / 0.12
+                    bang = (2.0 * wf * wf) if wf <= 0.5 else (1.0 - 2.0 * (1.0 - wf) * (1.0 - wf))
+                    self.brach_flip_angle_deg = round(180.0 * bang, 2)
+                    self.brach_thrust_sign = 0
+                elif u < 1.0:
+                    self.brach_phase = "DECEL BRAKE"
+                    self.brach_flip_angle_deg = 180.0
+                    self.brach_thrust_sign = -1
+                else:
+                    self.brach_phase = "ORBIT CAPTURE"
+                    self.brach_flip_angle_deg = 0.0
+                    self.brach_thrust_sign = 0
+
+                leg_vec = tgt_pos - self.brach_start_km
+                leg_len = float(np.linalg.norm(leg_vec))
+                dir_t = leg_vec / max(1e-6, leg_len)
+                travel_km = max(1.0, leg_len - stop_dist)
+                self.ship_pos_km = self.brach_start_km + dir_t * (s_frac * travel_km)
+                self.cam_fwd = self.cam_fwd * (1.0 - min(0.28, dt * 4.8)) + dir_t * min(0.28, dt * 4.8)
+                self._orthonormalize_basis()
+
+                v_peak = float(self.brach_plan.get("v_peak_kms", 898.0))
+                orb_v_end = math.sqrt(float(self._specs[self.target_id]["mu_km3_s2"]) / max(1.0, stop_dist))
+                self.speed_kms = max(orb_v_end, v_peak * v_frac)
+                self.throttle = 0.96 if self.brach_thrust_sign != 0 else 0.18
+                self.warp_level = min(1.0, max(0.0, v_frac * 0.88))
+                if u >= 1.0:
+                    self.brach_active = False
+                    self.speed_kms = orb_v_end
+                    self.warp_level = 0.0
+                    self.throttle = 0.0
+        elif self.autopilot_cruise:
             stop_dist = tgt_rad * (4.1 if self.target_id == "saturn" else 2.85)
             if dist_tgt <= stop_dist * 1.05:
                 self.autopilot_cruise = False
+                self.brach_active = False
+                self.brach_phase = "IDLE"
+                self.brach_flip_angle_deg = 0.0
+                self.brach_thrust_sign = 0
                 self.warp_level = 0.0
                 self.speed_kms = math.sqrt(float(self._specs[self.target_id]["mu_km3_s2"]) / max(1.0, dist_tgt))
             else:
@@ -978,6 +1134,26 @@ class SolarSpaceTravelEngine:
             "throttle": round(self.throttle, 3),
             "warp_level": round(self.warp_level, 3),
             "autopilot_cruise": bool(self.autopilot_cruise),
+            "brachistochrone": {
+                "active": bool(self.brach_active),
+                "phase": self.brach_phase,
+                "origin_id": self.brach_origin_id,
+                "target_id": str(self.brach_plan.get("target_id") or self.target_id),
+                "target_name": str(self.brach_plan.get("target_name") or tgt_sp["name"]),
+                "accel_g": round(self.brach_accel_g, 2),
+                "progress_frac": round(self.brach_u, 4),
+                "progress_pct": round(self.brach_u * 100.0, 1),
+                "distance_au": float(self.brach_plan.get("distance_au", round(d_tgt_km / AU_KM, 5))),
+                "rem_distance_au": round(d_tgt_km / AU_KM, 5),
+                "v_live_kms": round(self.speed_kms, 2),
+                "v_peak_kms": float(self.brach_plan.get("v_peak_kms", 0.0)),
+                "beta_c": round(self.speed_kms / C_LIGHT_KM_S, 6),
+                "ship_tau_elapsed_hr": round(self.brach_u * float(self.brach_plan.get("ship_tau_total_hr", 0.0)), 2),
+                "ship_tau_total_hr": float(self.brach_plan.get("ship_tau_total_hr", 0.0)),
+                "earth_t_total_hr": float(self.brach_plan.get("earth_t_total_hr", 0.0)),
+                "flip_angle_deg": round(self.brach_flip_angle_deg, 2),
+                "thrust_sign": int(self.brach_thrust_sign),
+            },
             "cern_overlay": bool(self.cern_overlay),
             "constellation_overlay": bool(self.constellation_overlay),
             "storm_shelter": bool(self.storm_shelter),

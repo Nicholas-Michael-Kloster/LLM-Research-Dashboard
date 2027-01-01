@@ -106,6 +106,7 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "toggle_minimal_hud",
         "select_ag_x1",
         "select_helios",
+        "brach_launch",
     }
 )
 
@@ -902,6 +903,7 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     <button class="btn mint" data-act="vr_recenter">VR Zero</button>
     <button class="btn rose" data-act="select_ag_x1">AG-X1</button>
     <button class="btn cyan" data-act="select_helios">Helios</button>
+    <button class="btn mars" data-act="brach_launch">1g Flip-Burn</button>
     <button class="btn mint" data-act="cycle_nasa_mission">NASA DSN</button>
     <button class="btn" data-act="toggle_minimal_hud">Min HUD</button>
   </div>

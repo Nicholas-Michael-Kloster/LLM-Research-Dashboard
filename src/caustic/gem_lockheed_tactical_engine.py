@@ -1156,7 +1156,9 @@ class LockheedPalantirTacticalEngine:
         }
 
     def snapshot(self) -> dict[str, Any]:
-        return dict(self._last_snap)
+        snap = dict(self._last_snap)
+        snap["fbw"] = self.fbw.snapshot()
+        return snap
 
 
 def build_vtg7_lockheed_report() -> dict[str, Any]:

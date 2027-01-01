@@ -2158,29 +2158,34 @@ def _build_x47b(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> N
     # Blended cranked-kite stealth centerbody (-5.815m nose to +5.25m aft trailing diamond)
     _loft_fuselage(mb, [
         (-5.815, 0.04, 0.02, 0.02, 1.5, 2.8, -0.02, 0.96, 0.25),
-        (-4.10,  1.25, 0.52, 0.28, 1.5, 3.2,  0.00, 0.96, 0.25),
+        (-4.75,  0.76, 0.34, 0.18, 1.5, 3.0, -0.01, 0.96, 0.25),
+        (-3.65,  1.52, 0.64, 0.32, 1.5, 3.2,  0.00, 0.96, 0.25),
         (-1.80,  2.45, 0.96, 0.42, 1.6, 3.4,  0.02, 0.96, 0.0),
-        ( 0.80,  2.85, 1.04, 0.46, 1.7, 3.4,  0.02, 0.96, 0.5),
-        ( 3.20,  2.20, 0.72, 0.36, 1.8, 3.2,  0.02, 0.94, 0.5),
+        ( 0.00,  2.88, 1.06, 0.46, 1.7, 3.4,  0.02, 0.96, 0.5),
+        ( 1.60,  2.72, 0.96, 0.44, 1.7, 3.3,  0.02, 0.95, 0.5),
+        ( 3.40,  2.10, 0.68, 0.34, 1.8, 3.2,  0.02, 0.94, 0.5),
         ( 5.25,  0.95, 0.32, 0.20, 1.9, 3.0,  0.02, 0.92, 0.0),
-    ], n_ring=36)
+    ], n_ring=44)
 
-    # Flush dorsal serpentine F100-PW-220U inlet hood
+    # Flush dorsal serpentine F100-PW-220U inlet hood + carrier deck sensor pod & tailhook fairing
     _add_intake_duct(mb, -0.68, 0.68, 0.72, 1.18, -3.55, -2.95, 1.80, rake_in_out=0.0, mirror_x=False)
+    mb.add_sphere((0.0, -0.44, -2.10), (0.38, 0.16, 0.72), MAT_ORDNANCE, 0.9, n_lat=8, n_lon=14)
+    mb.add_box_oriented((0.0, -0.32, 4.15), (0.12, 0.10, 1.05), MAT_NOZZLE_TI, 0.5)
 
     # Iconic X-47B CRANKED-KITE TAILLESS CARRIER FLYING WING (exact span = 18.92 m -> +/-9.46 m!)
     _add_naca_wing(mb, [
         (2.15, 0.04, -2.85, 4.45, 0.078),   # Wide kite centerbody blend
         (4.10, 0.06, -0.55, 4.65, 0.066),   # Cranked-kite inflection
-        (6.85, 0.12,  1.35, 3.85, 0.054),   # Outer high-aspect folding carrier wing
+        (5.55, 0.09,  0.45, 4.22, 0.060),   # Carrier deck wing-fold hinge station
+        (7.45, 0.14,  1.75, 4.02, 0.050),   # Outer high-aspect folding carrier wing
         (9.46, 0.18,  3.15, 4.75, 0.042),
-    ], mirror_x=True, aux=0.0, n_chord=16)
+    ], mirror_x=True, aux=0.0, n_chord=20)
 
     # Autonomous carrier landing optical sensor aperture (zero cockpit!)
     _add_airliner_cockpit_glass(mb, glass, -4.40, -3.45, 0.42, 0.52, 0.16)
 
     # Shrouded low-observable exhaust trough (reaches +5.815m exact!)
-    _add_nozzle_and_plume(mb, plume, 0.0, 0.12, 5.15, 0.665, 0.42, style="recessed_slit", mirror_x=False, plume_len=3.4, petals=16)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.12, 5.15, 0.665, 0.42, style="recessed_slit", mirror_x=False, plume_len=3.4, petals=18)
     _add_nav_strobes_and_triad(mb, 9.42, 0.18, 3.95, 1.12, 0.50)
     _add_vortex_ribbon(plume, 9.46, 0.18, 4.75, 3.8)
 
@@ -2190,15 +2195,19 @@ def _build_mq25a(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> 
     # Chined stealth carrier tanker fuselage (-7.75m nose to +7.75m shrouded tail)
     _loft_fuselage(mb, [
         (-7.75, 0.04, 0.03, 0.03, 1.6, 2.6, -0.04, 0.94, 0.25),
-        (-5.60, 0.72, 0.52, 0.36, 1.6, 3.0, -0.02, 0.94, 0.25),
+        (-6.20, 0.50, 0.36, 0.24, 1.6, 2.8, -0.03, 0.94, 0.25),
+        (-4.50, 0.88, 0.66, 0.44, 1.6, 3.0, -0.01, 0.93, 0.0),
         (-2.20, 1.12, 0.86, 0.54, 1.7, 3.2,  0.00, 0.92, 0.0),
-        ( 1.60, 1.16, 0.92, 0.56, 1.8, 3.2,  0.02, 0.90, 0.5),
-        ( 5.20, 0.88, 0.68, 0.42, 1.9, 3.0,  0.02, 0.84, 0.5),
+        ( 0.80, 1.18, 0.94, 0.56, 1.8, 3.2,  0.02, 0.90, 0.5),
+        ( 3.20, 1.08, 0.84, 0.50, 1.8, 3.1,  0.02, 0.88, 0.5),
+        ( 5.40, 0.84, 0.64, 0.40, 1.9, 3.0,  0.02, 0.82, 0.5),
         ( 7.15, 0.56, 0.40, 0.28, 2.0, 2.8,  0.02, 0.75, 0.0),
-    ], n_ring=36)
+    ], n_ring=42)
 
-    # Flush dorsal stealth AE 3007N intake
+    # Flush dorsal stealth AE 3007N intake + dorsal SATCOM radome & carrier tailhook
     _add_intake_duct(mb, -0.52, 0.52, 0.72, 1.12, -1.95, -1.45, 3.20, rake_in_out=0.0, mirror_x=False)
+    mb.add_sphere((0.0, 0.90, -3.15), (0.42, 0.16, 0.78), MAT_AIRFRAME, 0.25, n_lat=8, n_lon=14)
+    mb.add_box_oriented((0.0, -0.34, 5.45), (0.10, 0.10, 1.25), MAT_NOZZLE_TI, 0.5)
 
     # High-aspect folding carrier tanker wings (exact span = 22.90 m -> +/-11.45 m!)
     _add_naca_wing(mb, [
@@ -2206,7 +2215,7 @@ def _build_mq25a(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> 
         ( 4.65, 0.14, -0.40, 2.15, 0.082),
         ( 8.20, 0.28,  1.05, 2.65, 0.068),
         (11.45, 0.42,  2.35, 3.25, 0.052),
-    ], mirror_x=True, aux=0.0, n_chord=16)
+    ], mirror_x=True, aux=0.0, n_chord=18)
 
     # Underwing Cobham ARS buddy aerial refueling store pod on port wing (x = -3.45 m!)
     _loft_fuselage(mb, [
@@ -2214,16 +2223,16 @@ def _build_mq25a(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> 
         (-0.80, 0.28, 0.28, 0.28, 2.0, 2.0, -0.55, 0.0, 0.0),
         ( 1.80, 0.28, 0.28, 0.28, 2.0, 2.0, -0.55, 0.0, 0.0),
         ( 2.45, 0.12, 0.12, 0.12, 2.0, 2.0, -0.55, 0.0, 0.5),
-    ], n_ring=14, x_offset=-3.45, mirror_x=False)
+    ], n_ring=20, x_offset=-3.45, mirror_x=False)
 
     # Twin outward-canted (38 deg) V-tail
-    _add_naca_vertical_tail(mb, 0.62, 0.48, 3.95, 6.85, 2.45, 38.0, 5.45, 7.35, thick_root=0.062, thick_tip=0.044, mirror_x=True, n_chord=12)
+    _add_naca_vertical_tail(mb, 0.62, 0.48, 3.95, 6.85, 2.45, 38.0, 5.45, 7.35, thick_root=0.062, thick_tip=0.044, mirror_x=True, n_chord=14)
 
     # Autonomous carrier optical sensor window
     _add_airliner_cockpit_glass(mb, glass, -5.20, -4.15, 0.44, 0.56, 0.18)
 
     # Shrouded dorsal exhaust (reaches +7.75m exact!)
-    _add_nozzle_and_plume(mb, plume, 0.0, 0.12, 7.10, 0.65, 0.40, style="recessed_slit", mirror_x=False, plume_len=3.4, petals=16)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.12, 7.10, 0.65, 0.40, style="recessed_slit", mirror_x=False, plume_len=3.4, petals=18)
     _add_nav_strobes_and_triad(mb, 11.40, 0.42, 2.80, 0.96, 1.20)
     _add_vortex_ribbon(plume, 11.45, 0.42, 3.25, 4.2)
 
@@ -2349,29 +2358,33 @@ def _build_bird_of_prey(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuild
     # Sculpted razor-chined organic stealth fuselage (-7.11m to +7.11m)
     _loft_fuselage(mb, [
         (-7.11, 0.04, 0.02, 0.02, 1.5, 2.8, -0.05, 0.96, 0.25),
-        (-5.20, 0.62, 0.34, 0.20, 1.5, 3.0, -0.02, 0.96, 0.25),
-        (-2.60, 1.05, 0.64, 0.32, 1.6, 3.2,  0.00, 0.96, 0.0),
+        (-5.85, 0.42, 0.24, 0.14, 1.5, 2.9, -0.03, 0.96, 0.25),
+        (-4.40, 0.80, 0.46, 0.26, 1.5, 3.1, -0.01, 0.96, 0.0),
+        (-2.20, 1.12, 0.68, 0.34, 1.6, 3.2,  0.00, 0.96, 0.0),
         ( 0.60, 1.24, 0.72, 0.36, 1.7, 3.2,  0.02, 0.96, 0.5),
-        ( 3.80, 1.08, 0.58, 0.32, 1.8, 3.0,  0.02, 0.94, 0.5),
+        ( 2.90, 1.16, 0.64, 0.34, 1.8, 3.1,  0.02, 0.95, 0.5),
+        ( 4.85, 0.94, 0.48, 0.28, 1.8, 3.0,  0.02, 0.93, 0.5),
         ( 6.45, 0.66, 0.32, 0.20, 1.9, 2.8,  0.02, 0.90, 0.0),
-    ], n_ring=36)
+    ], n_ring=44)
 
-    # Flush recessed dorsal S-duct intake tucked directly aft of canopy!
+    # Flush recessed dorsal S-duct intake tucked directly aft of canopy + recessed ventral sensor fairing!
     _add_intake_duct(mb, -0.42, 0.42, 0.52, 0.88, -0.20, 0.25, 4.10, rake_in_out=0.0, mirror_x=False)
+    mb.add_sphere((0.0, -0.34, -2.65), (0.28, 0.12, 0.68), MAT_ORDNANCE, 0.9, n_lat=8, n_lon=14)
 
     # UNMISTAKABLE BIRD OF PREY INVERTED-GULL DOWNWARD-DROOPING STEALTH WINGS (exact span = 6.91 m -> +/-3.455 m!)
     _add_naca_wing(mb, [
         (1.05,  0.04, -1.85, 4.65, 0.068),   # Inner blended dihedral strake
+        (1.68,  0.34, -0.75, 4.76, 0.063),   # Inner gull-wing rise
         (2.15,  0.52,  0.25, 4.85, 0.058),   # Gull-wing high knee!
         (2.92,  0.10,  1.95, 5.15, 0.048),   # Dramatic downward anhedral droop!
         (3.455, -0.62, 3.25, 5.65, 0.036),   # Downward-drooping stealth wingtips replacing vertical tails!
-    ], mirror_x=True, aux=0.0, n_chord=16)
+    ], mirror_x=True, aux=0.0, n_chord=20)
 
     # Flush sleek single-seat Phantom Works canopy
     _add_canopy_and_cockpit(mb, glass, -4.45, -0.55, 0.54, 0.56, 0.52, tandem=False, framed=False, peak_t=0.40)
 
     # Shrouded low-observable JT15D beaver-tail exhaust slit (reaches +7.11m exact!)
-    _add_nozzle_and_plume(mb, plume, 0.0, 0.08, 6.40, 0.71, 0.34, style="recessed_slit", mirror_x=False, plume_len=3.0, petals=16)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.08, 6.40, 0.71, 0.34, style="recessed_slit", mirror_x=False, plume_len=3.0, petals=18)
     _add_nav_strobes_and_triad(mb, 3.42, -0.62, 4.45, 0.90, 1.80)
     _add_vortex_ribbon(plume, 3.455, -0.62, 5.65, 3.0)
 

@@ -323,6 +323,28 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "fleet_select", "aircraft": "x51a"}
     if cmd in ("mq28", "mq-28", "ghostbat", "loyalwingman"):
         return {"action": "fleet_select", "aircraft": "mq28"}
+    if cmd in ("f117", "f117a", "f-117", "nighthawk", "wobblin"):
+        return {"action": "fleet_select", "aircraft": "f117a"}
+    if cmd in ("u2", "u2s", "u-2", "dragonlady"):
+        return {"action": "fleet_select", "aircraft": "u2s"}
+    if cmd in ("x59", "x-59", "quesst"):
+        return {"action": "fleet_select", "aircraft": "x59"}
+    if cmd in ("f14", "f14d", "f-14", "tomcat", "supertomcat"):
+        return {"action": "fleet_select", "aircraft": "f14d"}
+    if cmd in ("e2", "e2d", "e-2d", "hawkeye"):
+        return {"action": "fleet_select", "aircraft": "e2d"}
+    if cmd in ("x47", "x47b", "x-47b", "ucasd"):
+        return {"action": "fleet_select", "aircraft": "x47b"}
+    if cmd in ("mq25", "mq25a", "mq-25", "stingray"):
+        return {"action": "fleet_select", "aircraft": "mq25a"}
+    if cmd in ("b52", "b52j", "b-52", "buff", "stratofortress"):
+        return {"action": "fleet_select", "aircraft": "b52j"}
+    if cmd in ("c17", "c17a", "c-17", "globemaster"):
+        return {"action": "fleet_select", "aircraft": "c17a"}
+    if cmd in ("737", "b737", "737max", "b737_10", "max10"):
+        return {"action": "fleet_select", "aircraft": "b737_10"}
+    if cmd in ("birdofprey", "bird_of_prey", "yf118", "yf118g", "phantomworks"):
+        return {"action": "fleet_select", "aircraft": "bird_of_prey"}
     if cmd in ("fleet", "jet", "aircraft"):
         return {"action": "fleet_select", "aircraft": arg} if arg else {"action": "fleet_cycle"}
     if cmd in ("helmet", "visor", "zsh10", "hmds"):
@@ -339,6 +361,14 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "fbw_law", "value": "boeing_plm_magic_carpet"}
     if cmd in ("ifcs", "adaptive"):
         return {"action": "fbw_law", "value": "boeing_ifcs_adaptive"}
+    if cmd in ("quadfbw", "skunkworks", "skunkworks_f117_quad_fbw"):
+        return {"action": "fbw_law", "value": "skunkworks_f117_quad_fbw"}
+    if cmd in ("cadc", "sweep", "navy_f14_cadc_sweep"):
+        return {"action": "fbw_law", "value": "navy_f14_cadc_sweep"}
+    if cmd in ("dfp", "carrier", "navy_f35c_dfp_carrier"):
+        return {"action": "fbw_law", "value": "navy_f35c_dfp_carrier"}
+    if cmd in ("ebf", "stol", "boeing_c17_ebf_stol"):
+        return {"action": "fbw_law", "value": "boeing_c17_ebf_stol"}
     if cmd in ("weapon", "weap", "missile", "loadout"):
         return {"action": "weapon_select", "weapon": arg}
     if cmd in ("aim260", "pac3", "aim120", "aim9x", "jassm", "lrasm", "prsm", "r37m", "slamer", "slam_er", "harpoon", "sdb", "gbu39", "jdam"):
@@ -377,6 +407,8 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "nasa_mission", "mission": arg}
     if cmd in ("minimal", "declutter", "cleanhud"):
         return {"action": "minimal_hud_toggle", "value": arg}
+    if cmd in ("brach", "flipburn", "flip", "torch"):
+        return {"action": "brach_launch", "target": arg}
     if cmd in ("photo", "snap", "screenshot", "wallpaper"):
         return {"action": "photo_mode", "clean": (cmd == "wallpaper" or "clean" in arg or "nohud" in arg)}
     if cmd in ("help", "?"):
@@ -623,7 +655,7 @@ class VtgCommsHub:
                 sender="Comms",
                 callsign="SYS",
                 channel=self.active_channel,
-                text="Commands: /agx1 /lancer /helios /kronos /x15 /dsn /minimal /dogfight /mig41 /sr71 /f35x /fbw /weapon /fire /helmet /walk /fly /photo",
+                text="Commands: /agx1 /lancer /helios /kronos /x15 /brach /dsn /minimal /dogfight /mig41 /sr71 /f35x /fbw /weapon /fire /helmet /walk /fly /photo",
                 accent_rgb=(0.58, 0.84, 1.0),
                 via="system",
             )

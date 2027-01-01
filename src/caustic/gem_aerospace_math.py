@@ -2,7 +2,7 @@
 Optimal-Control, Nonlinear-Estimation, CAD, Stereoscopic 3D VR Optics, Boyd BFM Dogfighting
 & Antigravity Next-Gen Craft Exact Math Engine.
 
-Machine-checked mathematical foundations (34/34 SymPy Theorems M1-M34, 0 residual) powering
+Machine-checked mathematical foundations (36/36 SymPy Theorems M1-M36, 0 residual) powering
 live 6-DOF flight controls, supersonic inlet aerodynamics, kinematic weapon accuracy,
 Palantir-style multi-domain sensor fusion, Kerr black-hole geodesics, Mars pinpoint STOVL
 landing, oblate J2 astrodynamics, relativistic spacetime navigation, 3D fighter CAD,
@@ -43,6 +43,8 @@ NASA/JPL DSN & CR3BP Lagrange astrodynamics, and Antigravity's superior craft fl
   M32. Kerr Black-Hole Christodoulou Irreducible Mass & 29.2893% Penrose Ergosphere Extraction Limit (AG-S4)
   M33. Ideal Scramjet / Variable-Cycle Brayton Thermal Efficiency Independence of T_3 (AG-X1 / X-43A)
   M34. Forward-Swept Composite Wing Aeroelastic Wash-Out Tailoring Divergence Elimination (AG-A2)
+  M35. Special-Relativistic Hyperbolic Brachistochrone Worldline Invariant & Newtonian Limit (AG-S3)
+  M36. Pontryagin Time-Optimal Bang-Bang 180-deg Spacecraft Flip-Over Maneuver Closure (AG-S3/S4)
 
 Pure Python + NumPy at runtime (SymPy imported lazily ONLY inside verify_sympy_* functions).
 
@@ -1698,6 +1700,41 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
         "washout_slope_at_zero": str(dqD_dKbt_0),
         "washout_strictly_raises_qD": m34_washout_pos,
         "proved": bool(m34_iso_res == 0 and m34_washout_pos),
+    }
+
+    # M35: Special-Relativistic Constant-Proper-Acceleration Brachistochrone Hyperbolic Worldline Invariant & Newtonian Limit
+    # For half-leg rapidity eta > 0, proper acceleration a > 0, speed of light c > 0:
+    #   x_half = (c^2/a)*(cosh(eta) - 1),  ct_half = (c^2/a)*sinh(eta),  tau_half = (c/a)*eta
+    # Prove exact hyperbola invariant (x_half + c^2/a)^2 - ct_half^2 == (c^2/a)^2 AND lim_{eta->0} x_half / (0.5*a*tau_half^2) == 1
+    c_r, a_r, eta_r = sp.symbols("c_r a_r eta_r", positive=True)
+    x_half_r = (c_r**2 / a_r) * (sp.cosh(eta_r) - 1)
+    ct_half_r = (c_r**2 / a_r) * sp.sinh(eta_r)
+    tau_half_r = (c_r / a_r) * eta_r
+    m35_hyp_inv = sp.simplify((x_half_r + c_r**2 / a_r) ** 2 - ct_half_r**2 - (c_r**2 / a_r) ** 2)
+    m35_newt_lim = sp.simplify(sp.limit(x_half_r / (sp.Rational(1, 2) * a_r * tau_half_r**2), eta_r, 0) - 1)
+    proofs["M35_relativistic_brachistochrone_rapidity_identity"] = {
+        "hyperbola_worldline_residual": str(m35_hyp_inv),
+        "newtonian_limit_residual": str(m35_newt_lim),
+        "proved": bool(m35_hyp_inv == 0 and m35_newt_lim == 0),
+    }
+
+    # M36: Pontryagin Time-Optimal Bang-Bang 180-deg (pi rad) Spacecraft Midpoint Flip-Over Maneuver
+    # Under bounded RCS/CMG torque |tau| <= tau_max on inertia I_s:
+    #   +alpha_m on [0, t_s] then -alpha_m on [t_s, 2*t_s], alpha_m = tau_max / I_s, t_s = sqrt(pi * I_s / tau_max)
+    # Prove exact terminal flip angle theta(2*t_s) == pi AND exact terminal stop angular rate omega(2*t_s) == 0!
+    I_fl, tau_fl = sp.symbols("I_fl tau_fl", positive=True)
+    alp_fl = tau_fl / I_fl
+    t_slew = sp.sqrt(sp.pi * I_fl / tau_fl)
+    omega_mid = alp_fl * t_slew
+    theta_mid = sp.Rational(1, 2) * alp_fl * t_slew**2
+    omega_end = sp.simplify(omega_mid - alp_fl * t_slew)
+    theta_end = sp.simplify(theta_mid + omega_mid * t_slew - sp.Rational(1, 2) * alp_fl * t_slew**2)
+    m36_ang_res = sp.simplify(theta_end - sp.pi)
+    m36_rate_res = sp.simplify(omega_end)
+    proofs["M36_flip_over_bang_bang_time_optimal_torque"] = {
+        "flip_angle_minus_pi": str(m36_ang_res),
+        "terminal_rate_residual": str(m36_rate_res),
+        "proved": bool(m36_ang_res == 0 and m36_rate_res == 0),
     }
 
     proved_count = sum(1 for v in proofs.values() if v["proved"])

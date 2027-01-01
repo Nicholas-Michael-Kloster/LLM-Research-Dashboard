@@ -5017,8 +5017,9 @@ def build_parser() -> argparse.ArgumentParser:
             "f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41", "sr71",
             "b747_8", "b787_9", "b777_9", "x37b", "x51a", "mq28",
             "ag_seraph_x1", "ag_lancer_a2", "ag_helios_s3", "ag_kronos_s4", "x15_nasa",
+            "f117a", "u2s", "x59", "f14d", "e2d", "x47b", "mq25a", "b52j", "c17a", "b737_10", "bird_of_prey",
         ],
-        help="Active 20-craft fleet: Gen 4++ to Gen 6+ fighters, Boeing aerospace, NASA X-15A-2 & Antigravity superior craft.",
+        help="Active 31-craft fleet: Gen 4++ to Gen 7 fighters, Boeing, Skunk Works, U.S. Navy, NASA X-15A-2 & Antigravity craft.",
     )
     st_flt.add_argument("--helmet-visor", action="store_true", help="Enable ZSh-10X / HMDS panoramic AR helmet visor overlay on launch.")
     st_flt.add_argument(
@@ -5036,15 +5037,21 @@ def build_parser() -> argparse.ArgumentParser:
         choices=[
             "cas_9g", "high_alpha", "raw_6dof", "ag_intuition",
             "boeing_cstar_u", "boeing_plm_magic_carpet", "boeing_ifcs_adaptive", "boeing_secondary", "boeing_direct",
+            "skunkworks_f117_quad_fbw", "navy_f14_cadc_sweep", "navy_f35c_dfp_carrier", "boeing_c17_ebf_stol",
         ],
-        help="Initial 6-DOF Fly-By-Wire flight control law (AG-INTUITION, NASA TP-1538, or Boeing C*U / PLM / IFCS).",
+        help="Initial 6-DOF Fly-By-Wire flight control law (13 laws across Lockheed TP-1538, Antigravity, Boeing PFC/EBF, Skunk Works & U.S. Navy).",
     )
     st_flt.add_argument("--no-palantir-geo", action="store_true", help="Hide Palantir-style 3D geometric sensor-fusion overlay on startup.")
     st_flt.add_argument("--lockheed-report", action="store_true", help="Compute & seal VTG v7.0 public Lockheed aerospace + Palantir geometric fusion report and exit.")
     st_flt.add_argument("--boeing-report", action="store_true", help="Compute & seal VTG v9.0 public Boeing flight data, C*U / PLM / IFCS controls & 6/6 SymPy proof packet and exit.")
+    st_flt.add_argument("--compendium-report", action="store_true", help="Compute & seal VTG v9.3 67-aircraft Boeing + Skunk Works + U.S. Navy public/declassified compendium & 6/6 SymPy proof packet and exit.")
+    st_flt.add_argument("--compendium-query", default="", help="Query the 67-aircraft Boeing + Skunk Works + U.S. Navy public/declassified compendium by org (boeing|skunk_works|us_navy) or keyword and exit.")
     st_flt.add_argument("--nasa-report", action="store_true", help="Compute & seal VTG v10.0 public NASA/JPL DSN, Flagship Missions, CR3BP & Brachistochrone report and exit.")
+    st_flt.add_argument("--shader-manifest", action="store_true", help="Compute & seal VTG v10.1 modular 10-shader GLSL corpus SHA-384 manifest and exit.")
+    st_flt.add_argument("--brach-target", default="", help="Launch directly into a live 64-bit Brachistochrone Flip-and-Burn transfer toward a planet (e.g. mars, jupiter, saturn).")
+    st_flt.add_argument("--brach-accel", type=float, default=1.0, help="Constant proper acceleration in Earth g for Brachistochrone flip-and-burn leg (default 1.0g).")
     st_flt.add_argument("--minimal-hud", action="store_true", help="Start with Decluttered Tactical Minimal HUD (Ctrl+H to toggle full HUD).")
-    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 34 machine-checked SymPy formal aerospace/NASA/relativistic/VR/BFM proofs (M1-M34) and exit.")
+    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 36 machine-checked SymPy formal aerospace/NASA/relativistic/VR/BFM/Brachistochrone proofs (M1-M36) and exit.")
     st_flt.add_argument("--vr-hud", action="store_true", help="Enable Phone 3D VR Headset MiG-41 HUD sync server & display QR code on startup.")
     st_flt.add_argument("--dogfight", action="store_true", help="Start directly inside the VTG v9.2 All-Female Valkyrie Wing 3D Air-to-Air Dogfighting arena.")
     st_flt.add_argument("--dogfight-report", action="store_true", help="Compute & seal VTG v9.2 All-Female Valkyrie Wing + BFM Dogfight verification packet and exit.")
@@ -10319,10 +10326,33 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         print(json.dumps(rep_b, indent=2, ensure_ascii=True))
         return 0
 
+    if getattr(args, "compendium_report", False):
+        from .gem_aerospace_compendium import build_vtg93_compendium_report
+        rep_c = build_vtg93_compendium_report()
+        print(json.dumps(rep_c, indent=2, ensure_ascii=True))
+        return 0
+
+    comp_q = str(getattr(args, "compendium_query", "") or "").strip()
+    if comp_q:
+        from .gem_aerospace_compendium import query_aerospace_compendium
+        ql = comp_q.lower().replace("-", "_").replace(" ", "_")
+        if ql in ("boeing", "skunk_works", "us_navy"):
+            rows = query_aerospace_compendium(organization=ql)
+        else:
+            rows = query_aerospace_compendium(text=comp_q)
+        print(json.dumps({"query": comp_q, "count": len(rows), "aircraft": rows}, indent=2, ensure_ascii=True))
+        return 0
+
     if getattr(args, "nasa_report", False):
         from .gem_nasa_jpl_engine import build_nasa_jpl_report
         rep_n = build_nasa_jpl_report()
         print(json.dumps(rep_n, indent=2, ensure_ascii=True))
+        return 0
+
+    if getattr(args, "shader_manifest", False):
+        from .gem_vtg_shaders import build_shader_corpus_manifest
+        rep_s = build_shader_corpus_manifest()
+        print(json.dumps(rep_s, indent=2, ensure_ascii=True))
         return 0
 
     if getattr(args, "dogfight_report", False):
@@ -10369,6 +10399,8 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         f35_chase=not bool(getattr(args, "no_chase", False)),
         dogfight_active=bool(getattr(args, "dogfight", False)),
         minimal_hud=bool(getattr(args, "minimal_hud", False)),
+        brach_target=str(getattr(args, "brach_target", "") or ""),
+        brach_accel_g=float(getattr(args, "brach_accel", 1.0) or 1.0),
         cinematic_tour=bool(getattr(args, "tour", False)),
         companion_follow=bool(getattr(args, "follow", False)),
         companion_gather=bool(getattr(args, "gather", False)),

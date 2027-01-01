@@ -853,9 +853,16 @@ def draw_f35_hmds_hud(
         sel_wez = dict(sel_t.get("wez") or {})
         fbw_s = dict(tac.get("fbw") or {})
         b_fbw = dict(fbw_s.get("boeing") or {})
+        ext_fbw = dict(fbw_s.get("extended") or {})
         is_b_law = bool(fbw_s.get("is_boeing_law", False))
+        is_ext_law = bool(fbw_s.get("is_extended_law", False))
         sb_s = dict(tac.get("space_benchmarks") or {})
-        hdr_card = "BOEING PFC CONTROLS · PALANTIR GEO-FUSION" if is_b_law else "PALANTIR GEO-FUSION · LOCKHEED TP-1538"
+        if is_b_law:
+            hdr_card = "BOEING PFC CONTROLS · PALANTIR GEO-FUSION"
+        elif is_ext_law:
+            hdr_card = "SKUNK WORKS / NAVY / STOL · GEO-FUSION"
+        else:
+            hdr_card = "PALANTIR GEO-FUSION · LOCKHEED TP-1538"
         _txt(pg_x + 12.0, pg_y + 18.0, hdr_card, 8.3, CYAN, 0.98, bold=True, sans=True)
         kc_act = str(sel_t.get("kill_chain") or "TRACK")
         _txt(pg_x + 12.0, pg_y + 34.0, f"F2T2EA : FIND->FIX->TRACK->TARGET->[{kc_act}]", 7.6, AMBER if kc_act in ("TARGET", "ENGAGE") else HMDS, 0.96, bold=True)
@@ -883,7 +890,7 @@ def draw_f35_hmds_hud(
                 gla_s = f"GLA-{float(b_fbw.get('gla_reduction_pct', 0.0)):.0f}%" if b_fbw.get("gla_active") else f"PFC {int(b_fbw.get('pfc_channels_healthy', 3))}/3"
                 fbw_line = f"BOEING : C*U {float(b_fbw.get('c_star_u', 0.0)):+.2f} · {b_tag} · {gla_s}"
             elif lm == "boeing_plm_magic_carpet":
-                fbw_line = f"BOEING : PLM MAGIC CARPET · dGam {float(b_fbw.get('plm_gamma_cmd_deg_s', 0.0)):+.1f}\u00b0/s · DLC"
+                fbw_line = f"BOEING : PLM CARRIER · dGam {float(b_fbw.get('plm_gamma_cmd_deg_s', 0.0)):+.1f}\u00b0/s · DLC"
             elif lm == "boeing_ifcs_adaptive":
                 fbw_line = f"BOEING : IFCS ADAPTIVE K={float(b_fbw.get('ifcs_adaptive_gain', 1.0)):.2f} · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0"
             else:
@@ -893,6 +900,28 @@ def draw_f35_hmds_hud(
                 pg_x + 12.0,
                 pg_y + 94.0,
                 "BOEING : NASA CR-2144 · X-37B 908d · X-51A M5.1 · SLS 4xRS-25",
+                7.1,
+                HMDS_D,
+                0.90,
+            )
+        elif is_ext_law:
+            lm_e = str(fbw_s.get("law_mode") or "skunkworks_f117_quad_fbw")
+            if lm_e == "navy_f14_cadc_sweep":
+                dlc_s = "DLC ON" if ext_fbw.get("f14_dlc_active") else "CADC AUTO"
+                ext_line = f"NAVY   : F-14D SWEEP {float(ext_fbw.get('f14_sweep_deg', 20.0)):.1f}\u00b0 · {dlc_s} · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0"
+            elif lm_e == "skunkworks_f117_quad_fbw":
+                ext_line = f"SKUNK  : QUAD-FBW · U-2 +{float(ext_fbw.get('u2_coffin_margin_kt', 18.0)):.0f}kt · X-59 {float(ext_fbw.get('x59_pldb', 75.0)):.0f}PLdB"
+            elif lm_e == "navy_f35c_dfp_carrier":
+                dfp_s = "GLIDE LOCK" if ext_fbw.get("dfp_glideslope_locked") else "PATH CMD"
+                ext_line = f"NAVY   : DFP CARRIER {dfp_s} · E-2D 6RPM · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0"
+            else:
+                ebf_s = f"EBF -{float(ext_fbw.get('c17_speed_reduction_pct', 0.0)):.1f}% V_APP" if ext_fbw.get("c17_ebf_active") else "EBF CRUISE"
+                ext_line = f"BOEING : C-17A {ebf_s} · AoA {float(fbw_s.get('alpha_deg', 2.4)):.1f}\u00b0"
+            _txt(pg_x + 12.0, pg_y + 79.0, ext_line, 7.5, CYAN, 0.96, bold=True)
+            _txt(
+                pg_x + 12.0,
+                pg_y + 94.0,
+                "COMP   : 67 AIRCRAFT · 37 BOEING · 19 SKUNK · 22 NAVY (PUBLIC)",
                 7.1,
                 HMDS_D,
                 0.90,
@@ -1641,6 +1670,61 @@ def draw_f35_hmds_hud(
     if cm and (cm.get("mic_recording") or cm.get("speaking_companion") or int(cm.get("total_messages", 0)) >= 2):
         _draw_comms_feed(18.0, 344.0 if (show_phone_qr and phone_qr_matrix) else 108.0, min(355.0, w * 0.28))
 
+    # Live VTG v10.1 Brachistochrone Constant-Acceleration Flip-and-Burn Telemetry Bar (Solar Flight, M31/M35/M36!)
+    br_s = dict(so.get("brachistochrone") or {}) if so else {}
+    if cam_mode == 8 and (br_s.get("active") or str(br_s.get("phase") or "") == "ORBIT CAPTURE"):
+        bp_w = min(560.0, w - 340.0)
+        bp_h = 56.0
+        bp_x = cx - bp_w * 0.5
+        bp_y = 104.0
+        b_phase = str(br_s.get("phase") or "ACCEL BURN")
+        is_flip = "FLIP" in b_phase
+        is_brake = "BRAKE" in b_phase
+        b_col = ROSE if is_flip else (AMBER if is_brake else CYAN)
+        _draw_obsidian_panel(bp_x, bp_y, bp_w, bp_h, r=11.0, alpha=0.86, triad_top=True, accent_border=b_col, border_alpha=0.72)
+        orig_u = str(br_s.get("origin_id") or "EARTH").upper()
+        dest_u = str(br_s.get("target_name") or "MARS").upper()
+        _txt(
+            cx,
+            bp_y + 16.0,
+            f"BRACHISTOCHRONE {float(br_s.get('accel_g', 1.0)):.1f}g · {orig_u} -> {dest_u} · [{b_phase}] · FLIP {float(br_s.get('flip_angle_deg', 0.0)):05.1f}\u00b0",
+            8.3,
+            b_col,
+            0.98,
+            bold=True,
+            align="center",
+        )
+        # Progress bar with 50% Midpoint Flip diamond
+        bar_x = bp_x + 18.0
+        bar_w = bp_w - 36.0
+        bar_y = bp_y + 25.0
+        bar_h = 6.0
+        prog = max(0.0, min(1.0, float(br_s.get("progress_frac", 0.0))))
+        cr.set_source_rgba(0.14, 0.18, 0.28, 0.90)
+        cr.rectangle(bar_x, bar_y, bar_w, bar_h)
+        cr.fill()
+        cr.set_source_rgba(b_col[0], b_col[1], b_col[2], 0.94)
+        cr.rectangle(bar_x, bar_y, bar_w * prog, bar_h)
+        cr.fill()
+        # 50% Midpoint Flip Marker
+        mx = bar_x + bar_w * 0.5
+        cr.set_source_rgba(ROSE[0], ROSE[1], ROSE[2], 0.95)
+        cr.move_to(mx, bar_y - 3.5)
+        cr.line_to(mx + 4.5, bar_y + bar_h * 0.5)
+        cr.line_to(mx, bar_y + bar_h + 3.5)
+        cr.line_to(mx - 4.5, bar_y + bar_h * 0.5)
+        cr.close_path()
+        cr.fill()
+        _txt(
+            cx,
+            bp_y + 47.0,
+            f"v={float(br_s.get('v_live_kms', 0.0)):,.1f}/{float(br_s.get('v_peak_kms', 0.0)):,.0f} km/s (\u03b2={float(br_s.get('beta_c', 0.0)):.4f}c) · \u03c4={float(br_s.get('ship_tau_elapsed_hr', 0.0)):.1f}/{float(br_s.get('ship_tau_total_hr', 0.0)):.1f}h · REM {float(br_s.get('rem_distance_au', 0.0)):.3f} AU",
+            7.5,
+            FROST,
+            0.94,
+            align="center",
+        )
+
     # NASA / JPL Deep Space Network (DSN) & Flagship Mission Telemetry Card (Top-Right, zero overlap!)
     if nasa_info and not minimal_hud and w >= 960 and cam_mode != 13 and not (dogfight_info and dogfight_info.get("active")):
         n_inf = dict(nasa_info)
@@ -1661,10 +1745,10 @@ def draw_f35_hmds_hud(
 
     # Bottom Center Quick-Key Strip (Crisp Smoked-Obsidian Pill for 100% Contrast Over Any Sky/Dust!)
     qk_txt = (
-        f"MIN HUD (Ctrl+H) · {ac_short} · F9/F10: 20-Craft Fleet · F12: Dogfight · Shift+N: NASA DSN"
+        f"MIN HUD (Ctrl+H) · {ac_short} · F9/F10: 31-Craft Fleet · F12: Dogfight · Shift+N: NASA DSN"
         if minimal_hud
         else (
-            f"E: Seamless · F1: FBW · F3: Fox-2 · F9/F10: 20-Craft ({ac_short}) · F12: Dogfight · Shift+N: NASA · Ctrl+H: Min"
+            f"E: Seamless · F1: FBW · F3: Fox-2 · F9/F10: 31-Craft ({ac_short}) · F12: Dogfight · Shift+N: NASA · Ctrl+H: Min"
             if is_obsidian
             else f"{ac_short} {ac_gen} | E:ALL-ONE · F1:FBW · F3:FIRE · F9/F10:FLEET · F12:BFM · SHIFT+N:NASA · CTRL+H:MIN"
         )
