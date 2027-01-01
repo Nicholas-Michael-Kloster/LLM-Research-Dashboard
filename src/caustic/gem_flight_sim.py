@@ -199,18 +199,18 @@ TIME_PRESETS: tuple[tuple[str, str, int], ...] = (
 QUALITY_PRESETS: dict[str, dict[str, Any]] = {
     "balanced": {
         "label": "Turbo 60",
-        "scale": 0.72,
-        "terrain_steps": 48,
-        "cloud_steps": 12,
+        "scale": 0.85,
+        "terrain_steps": 54,
+        "cloud_steps": 14,
         "shadows": 1,
         "ao": 1,
-        "detail_octaves": 6,
+        "detail_octaves": 7,
     },
     "high": {
         "label": "High HD",
-        "scale": 0.92,
-        "terrain_steps": 64,
-        "cloud_steps": 16,
+        "scale": 0.98,
+        "terrain_steps": 72,
+        "cloud_steps": 18,
         "shadows": 1,
         "ao": 1,
         "detail_octaves": 8,
@@ -1376,6 +1376,7 @@ from .gem_vtg_shaders import (
     BLOOM_DOWN_FRAG_GLSL,
     BLOOM_PREFILTER_FRAG_GLSL,
     BLOOM_UP_FRAG_GLSL,
+    EARTH_FLIGHT_FRAG_GLSL,
     HANGOUT_FRAG_GLSL,
     PLANETARY_FRAG_GLSL,
     PLUME_MESH_FRAG_GLSL,
@@ -2992,7 +2993,7 @@ class GemFlightSimulatorView:
         *,
         initial_mode: str = "cockpit",
         initial_quality: str = "high",
-        initial_time: str = "twilight",
+        initial_time: str = "golden",
         initial_solar_target: str = "earth",
         initial_black_hole: str = "sgr_a",
         initial_landing_body: str = "mars",
@@ -3145,13 +3146,13 @@ class GemFlightSimulatorView:
         self._nasa_jpl_snap: dict[str, Any] = self._nasa_jpl.snapshot()
         self._docking = OrbitalDockingDirector(station_id="obsidian_gateway")
         self._docking_snap: dict[str, Any] = self._docking.snapshot()
-        self._formation = ValkyrieFormationDirector(formation="fingertip")
+        self._formation = ValkyrieFormationDirector(formation="off")
         self._formation_snap: dict[str, Any] = self._formation.snapshot()
         self._porkchop = InterplanetaryPorkchopDirector(target_id="mars")
         self._porkchop_snap: dict[str, Any] = self._porkchop.snapshot()
         self._override_flagship_v5: bool = False
         self._mp_hub = SharedCosmosMultiplayerHub(
-            enable_ai_friends=True,
+            enable_ai_friends=False,
             on_world_prop=self._on_mp_world_prop,
             on_world_switch=self._on_mp_world_switch,
             on_chat_message=self._on_mp_chat_message,
@@ -3230,6 +3231,7 @@ class GemFlightSimulatorView:
         }
 
         self._gl_prog_main: int = 0
+        self._gl_prog_earth: int = 0
         self._gl_prog_hangout: int = 0
         self._gl_prog_mesh: int = 0
         self._gl_prog_plume: int = 0
@@ -3257,6 +3259,7 @@ class GemFlightSimulatorView:
         self._gl_tex_mars: int = 0
         self._gl_tex_star: int = 0
         self._gl_u_main: dict[str, int] = {}
+        self._gl_u_earth: dict[str, int] = {}
         self._gl_u_hangout: dict[str, int] = {}
         self._gl_u_post: dict[str, int] = {}
         self._gl_u_bloom_pre: dict[str, int] = {}
@@ -8044,6 +8047,7 @@ class GemFlightSimulatorView:
             self._gpu_info["glsl"] = (GL.glGetString(GL.GL_SHADING_LANGUAGE_VERSION) or b"").decode("utf-8", errors="replace")
 
             self._gl_prog_main = self._link_program(QUAD_VERT_GLSL, PLANETARY_FRAG_GLSL)
+            self._gl_prog_earth = self._link_program(QUAD_VERT_GLSL, EARTH_FLIGHT_FRAG_GLSL)
             self._gl_prog_hangout = self._link_program(QUAD_VERT_GLSL, HANGOUT_FRAG_GLSL)
             self._gl_prog_mesh = self._link_program(AIRCRAFT_MESH_VERT_GLSL, AIRCRAFT_MESH_FRAG_GLSL)
             self._gl_prog_plume = self._link_program(AIRCRAFT_MESH_VERT_GLSL, PLUME_MESH_FRAG_GLSL)
@@ -8062,102 +8066,33 @@ class GemFlightSimulatorView:
             self._gl_tex_star = self._create_rgba_texture(np.zeros((2, 2, 4), dtype=np.uint8), clamp_t=True)
 
             for uname in (
-                "u_terrain_tex",
-                "u_earth_tex",
-                "u_cloud_tex",
-                "u_mars_tex",
-                "u_star_tex",
-                "u_cpm_ready",
-                "u_star_ready",
-                "u_res",
-                "u_time",
-                "u_cam_pos",
-                "u_cam_angles",
-                "u_look_offset",
-                "u_orbit_zoom",
-                "u_cam_mode",
-                "u_time_mode",
-                "u_terrain_steps",
-                "u_cloud_steps",
-                "u_shadows",
-                "u_ao",
-                "u_detail_oct",
-                "u_telemetry",
-                "u_vtg_env",
-                "u_vtg_beacons",
-                "u_vtg_focus_idx",
-                "u_mars_phys",
-                "u_mars_earth_au",
-                "u_mars_mars_au",
-                "u_mars_ship_au",
-                "u_mars_moons",
-                "u_sol_fwd",
-                "u_sol_right",
-                "u_sol_up",
-                "u_sol_sun",
-                "u_sol_pos_r",
-                "u_sol_meta",
-                "u_sol_pole",
-                "u_sol_count",
-                "u_sol_ctrl",
-                "u_f35_view",
-                "u_f35_att",
-                "u_bh_params",
-                "u_bh_fx",
-                "u_bh_disk_col",
-                "u_land_pos",
-                "u_land_fx",
-                "u_land_sky",
-                "u_land_gnd",
-                "u_land_dust",
-                "u_uni_params",
-                "u_uni_cam",
-                "u_uni_col",
-                "u_st_rel",
-                "u_copilot",
-                "u_stn_params",
-                "u_stn_view",
-                "u_studio_ship",
-                "u_studio_exhaust",
-                "u_fleet_geom",
-                "u_fleet_spec",
-                "u_fleet_hull",
-                "u_fleet_exh",
-                "u_mesh_airframe",
-                "u_kedw_state",
+                "u_terrain_tex", "u_earth_tex", "u_cloud_tex", "u_mars_tex", "u_star_tex",
+                "u_cpm_ready", "u_star_ready", "u_res", "u_time", "u_cam_pos", "u_cam_angles",
+                "u_look_offset", "u_orbit_zoom", "u_cam_mode", "u_time_mode", "u_terrain_steps",
+                "u_cloud_steps", "u_shadows", "u_ao", "u_detail_oct", "u_telemetry", "u_vtg_env",
+                "u_vtg_beacons", "u_vtg_focus_idx", "u_mars_phys", "u_mars_earth_au",
+                "u_mars_mars_au", "u_mars_ship_au", "u_mars_moons", "u_sol_fwd", "u_sol_right",
+                "u_sol_up", "u_sol_sun", "u_sol_pos_r", "u_sol_meta", "u_sol_pole", "u_sol_count",
+                "u_sol_ctrl", "u_f35_view", "u_f35_att", "u_bh_params", "u_bh_fx", "u_bh_disk_col",
+                "u_land_pos", "u_land_fx", "u_land_sky", "u_land_gnd", "u_land_dust",
+                "u_uni_params", "u_uni_cam", "u_uni_col", "u_st_rel", "u_copilot",
+                "u_stn_params", "u_stn_view", "u_studio_ship", "u_studio_exhaust",
+                "u_fleet_geom", "u_fleet_spec", "u_fleet_hull", "u_fleet_exh",
+                "u_mesh_airframe", "u_kedw_state",
             ):
                 self._gl_u_main[uname] = int(GL.glGetUniformLocation(self._gl_prog_main, uname))
             for hname in (
-                "u_earth_tex",
-                "u_cloud_tex",
-                "u_star_tex",
-                "u_star_ready",
-                "u_res",
-                "u_time",
-                "u_max_steps",
-                "u_hng_player",
-                "u_hng_state",
-                "u_hng_meta",
-                "u_hng_comp",
-                "u_hng_comp_col",
-                "u_hng_comp_anim",
-                "u_studio_acc1",
-                "u_studio_acc2",
-                "u_studio_atmo",
-                "u_studio_ship",
-                "u_studio_exhaust",
-                "u_studio_suit",
-                "u_studio_prop_count",
-                "u_studio_props",
-                "u_studio_prop_meta",
-                "u_fleet_geom",
-                "u_fleet_spec",
-                "u_fleet_hull",
-                "u_fleet_exh",
-                "u_mesh_airframe",
-                "u_kedw_state",
+                "u_earth_tex", "u_cloud_tex", "u_star_tex", "u_star_ready", "u_res", "u_time",
+                "u_max_steps", "u_hng_player", "u_hng_state", "u_hng_meta", "u_hng_comp",
+                "u_hng_comp_col", "u_hng_comp_anim", "u_studio_acc1", "u_studio_acc2",
+                "u_studio_atmo", "u_studio_ship", "u_studio_exhaust", "u_studio_suit",
+                "u_studio_prop_count", "u_studio_props", "u_studio_prop_meta",
+                "u_fleet_geom", "u_fleet_spec", "u_fleet_hull", "u_fleet_exh",
+                "u_mesh_airframe", "u_kedw_state",
             ):
                 self._gl_u_hangout[hname] = int(GL.glGetUniformLocation(self._gl_prog_hangout, hname))
+            for ename in ("u_terrain_tex", "u_cloud_tex", "u_star_tex", "u_cpm_ready", "u_star_ready", "u_res", "u_time", "u_cam_pos", "u_cam_angles", "u_look_offset", "u_cam_mode", "u_time_mode", "u_terrain_steps", "u_cloud_steps", "u_shadows", "u_ao", "u_telemetry", "u_vtg_env", "u_vtg_focus_idx", "u_kedw_state"):
+                self._gl_u_earth[ename] = int(GL.glGetUniformLocation(self._gl_prog_earth, ename))
             for pname in ("u_tex", "u_bloom_tex", "u_texel", "u_uv_scale", "u_uv_max", "u_bloom_str", "u_frame_seq", "u_physio_fx"):
                 self._gl_u_post[pname] = int(GL.glGetUniformLocation(self._gl_prog_post, pname))
             for bname in ("u_tex", "u_texel", "u_uv_scale", "u_uv_max"):
@@ -8211,13 +8146,37 @@ class GemFlightSimulatorView:
             if self._gl_vao:
                 GL.glDeleteVertexArrays(1, [self._gl_vao])
                 self._gl_vao = 0
-            for pattr in ("_gl_prog_main", "_gl_prog_hangout", "_gl_prog_mesh", "_gl_prog_plume", "_gl_prog_post", "_gl_prog_bloom_pre", "_gl_prog_bloom_down", "_gl_prog_bloom_up"):
+            for pattr in ("_gl_prog_main", "_gl_prog_earth", "_gl_prog_hangout", "_gl_prog_mesh", "_gl_prog_plume", "_gl_prog_post", "_gl_prog_bloom_pre", "_gl_prog_bloom_down", "_gl_prog_bloom_up"):
                 pid = getattr(self, pattr, 0)
                 if pid:
                     GL.glDeleteProgram(pid)
                     setattr(self, pattr, 0)
         except Exception:
             pass
+
+    def _render_earth_flight_pass(self, GL: Any, draw_w: int, draw_h: int, qcfg: Mapping[str, Any]) -> None:
+        """Pass 1A-Fast: Dedicated zero-register-spill photorealistic Earth / KEDW / FL850 shader."""
+        s, ue = self._c_state, self._gl_u_earth
+        GL.glUseProgram(self._gl_prog_earth)
+        for k, v in (("u_terrain_tex", 0), ("u_cloud_tex", 2), ("u_star_tex", 4), ("u_cpm_ready", int(self._cpm_textures_uploaded)), ("u_star_ready", int(self._star_tex_uploaded)), ("u_cam_mode", 0), ("u_time_mode", int(self._time_mode)), ("u_terrain_steps", int(qcfg["terrain_steps"])), ("u_cloud_steps", int(qcfg["cloud_steps"])), ("u_shadows", int(qcfg["shadows"])), ("u_ao", int(qcfg["ao"])), ("u_vtg_focus_idx", int(self._vtg_focus_idx))):
+            if ue.get(k, -1) >= 0: GL.glUniform1i(ue[k], v)
+        GL.glUniform2f(ue["u_res"], float(draw_w), float(draw_h))
+        GL.glUniform1f(ue["u_time"], float(s.sim_time))
+        kedw_on = 1.0 if (self._cam_mode == 0 and (self._kedw_active or self._physics_mode == "real_6dof")) else 0.0
+        cam_y = float(s.pos_y) + (0.0045 if (kedw_on > 0.5 and self._f35_chase_view and float(s.agl_km) < 0.05) else 0.0)
+        GL.glUniform3f(ue["u_cam_pos"], float(s.pos_x), cam_y, float(s.pos_z))
+        GL.glUniform3f(ue["u_cam_angles"], float(s.pitch), float(s.roll), float(s.yaw))
+        GL.glUniform2f(ue["u_look_offset"], float(self._look_yaw), float(self._look_pitch))
+        vs = self._vtg_hub.latest()
+        vm, vsv, vgp, vpr = vs.get("metacognition") or {}, vs.get("services") or {}, vs.get("gpu_clocks") or {}, vs.get("projector") or {}
+        if ue.get("u_telemetry", -1) >= 0:
+            GL.glUniform4f(ue["u_telemetry"], float(self._host_info.get("cpu_pct", 18.0)) / 100.0, float(vm.get("phi4", s.phi4)), float(vm.get("a_tau", s.a_tau)), float(s.gate_state))
+        if ue.get("u_vtg_env", -1) >= 0:
+            GL.glUniform4f(ue["u_vtg_env"], float(vgp.get("gpu_boost_norm", 0.5)), float(vsv.get("health_ratio", 1.0)), float(vm.get("vpin", 0.0)), 1.0 if vpr.get("online") else 0.0)
+        if ue.get("u_kedw_state", -1) >= 0:
+            hr = math.radians(KEDW_RWY_22L_TRUE_DEG)
+            GL.glUniform4f(ue["u_kedw_state"], 2.02 * math.sin(hr), max(0.0, float(s.agl_km) * 1000.0), 2.02 * math.cos(hr), kedw_on)
+        GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
 
     def _render_planetary_pass(self, GL: Any, draw_w: int, draw_h: int, qcfg: Mapping[str, Any]) -> None:
         s = self._c_state
@@ -8553,8 +8512,24 @@ class GemFlightSimulatorView:
             uc = (self._uni_snap or {}).get("color_rgb") or [0.75, 0.85, 1.0]
             env_t = (0.45 * float(uc[0]) + 0.24, 0.45 * float(uc[1]) + 0.42, 0.45 * float(uc[2]) + 0.55)
         else:
-            sun_d = (0.56, 0.72, 0.41)
-            env_t = (0.46, 0.72, 1.00)
+            alt_km_l = max(0.0, float(s.pos_y))
+            strat_l = max(0.0, min(1.0, (alt_km_l - 7.0) / 16.5))
+            if self._time_mode == 1:
+                sun_d = (0.58, 0.34, 0.74)
+                env_t = (
+                    0.96 * (1.0 - 0.52 * strat_l) + 0.34 * strat_l,
+                    0.68 * (1.0 - 0.25 * strat_l) + 0.62 * strat_l,
+                    0.48 * (1.0 - 0.45 * strat_l) + 0.98 * strat_l,
+                )
+            elif self._time_mode == 2:
+                sun_d = (0.44, 0.74, 0.51)
+                env_t = (0.56, 0.78, 1.00)
+            elif self._time_mode == 3:
+                sun_d = (-0.52, 0.42, 0.74)
+                env_t = (0.28, 0.48, 0.86)
+            else:
+                sun_d = (0.50, 0.36, 0.79)
+                env_t = (0.56, 0.74, 1.00)
 
         pitch_a = max(-0.55, min(0.55, float(s.pitch) + float(self._turb_snap.get("buffet_pitch", 0.0)) * 2.2))
         roll_a = max(-0.85, min(0.85, float(s.roll) + float(self._turb_snap.get("buffet_roll", 0.0)) * 2.2))
@@ -8621,7 +8596,10 @@ class GemFlightSimulatorView:
         sr_therm_elong_w = max(0.0, min(0.01, (sr_stretch_in * 0.0254) / 32.74))
         sr_u_side_s = str(sr71_d.get("unstart_side", "NONE")).upper()
         sr_u_side_f = -1.0 if sr_u_side_s == "LEFT" else (1.0 if sr_u_side_s == "RIGHT" else (2.0 if sr_u_side_s == "BOTH" else 0.0))
-        if aid == "sr71" and sr_teb_flash > 0.05:
+        if aid == "sr71" and sr_chute_d > 0.25:
+            f_thr = 0.08
+            sr_teb_flash = 0.0
+        elif aid == "sr71" and sr_teb_flash > 0.05:
             f_thr = max(f_thr, 0.88)
         GL.glUniform1i(um["u_aircraft_idx"], a_idx)
         GL.glUniform4f(um["u_mesh_fx"], f_thr, f_noz_rad, spike_world, sim_t)
@@ -9024,6 +9002,9 @@ class GemFlightSimulatorView:
             if uh.get("u_fleet_exh", -1) >= 0:
                 GL.glUniform4f(uh["u_fleet_exh"], *fpkt_h["exhaust"])
             GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
+        elif self._cam_mode in (0, 2, 3, CANYON_RALLY_MODE_CODE) and self._gl_prog_earth:
+            self._render_earth_flight_pass(GL, draw_w, draw_h, qcfg)
+            self._render_aircraft_mesh_pass(GL, draw_w, draw_h)
         else:
             self._render_planetary_pass(GL, draw_w, draw_h, qcfg)
             self._render_aircraft_mesh_pass(GL, draw_w, draw_h)
@@ -9327,7 +9308,7 @@ def launch_gem_flight_simulator(
     *,
     mode: str = "cockpit",
     quality: str = "high",
-    time_preset: str = "twilight",
+    time_preset: str = "golden",
     solar_target: str = "earth",
     black_hole: str = "sgr_a",
     landing_body: str = "mars",
@@ -9359,7 +9340,7 @@ def launch_gem_flight_simulator(
     porkchop_target: str = "",
     flagship_v5: bool = False,
     custom_world: str = "starlight_sanctuary",
-    ai_friends: bool = True,
+    ai_friends: bool = False,
     invite_sisters: bool = False,
     join_url: str = "",
     join_token: str = "",
