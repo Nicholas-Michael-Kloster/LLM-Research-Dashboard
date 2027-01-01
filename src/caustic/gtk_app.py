@@ -1129,6 +1129,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("app_store")
 
     @property
+    def gem_x_academy_view(self) -> Any:
+        return self._ensure_bp_panel("x_academy_xpert")
+
+    @property
     def gem_profiles_view(self) -> Any:
         return self._ensure_bp_panel("profiles")
 
@@ -3091,7 +3095,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -3460,7 +3464,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_canvas_view.refresh()
             return
         store_rec = self._get_store_registry().get_installed_store_apps().get(aid.lower())
-        if store_rec is not None:
+        if store_rec is not None and aid.lower() != "x_academy_xpert":
             if self.is_show_apps_open():
                 self.toggle_show_apps(False)
             launch_url = str(store_rec.get("launch_url") or "").strip()
@@ -3559,7 +3563,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -3586,7 +3590,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -3636,6 +3640,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_model_safety_view.refresh()
             elif aid == "app_store" and hasattr(self, "gem_app_store_view"):
                 self.gem_app_store_view.refresh()
+            elif aid == "x_academy_xpert" and hasattr(self, "gem_x_academy_view"):
+                self.gem_x_academy_view.refresh()
             elif aid == "software_updater" and hasattr(self, "gem_software_updater_view"):
                 self.gem_software_updater_view.refresh()
             elif aid == "profiles" and hasattr(self, "gem_profiles_view"):
@@ -3888,6 +3894,18 @@ class CausticWindow(Gtk.ApplicationWindow):
             win.add(sv.widget)
             win.show_all()
             win.present()
+        elif aid == "x_academy_xpert":
+            from .gem_x_academy_xpert import GemXAcademyXpertView
+            win = Gtk.Window(title="X Academy Xpert")
+            win.set_default_size(1120, 740)
+            xv = GemXAcademyXpertView(
+                data_dir=self._get_store_registry().get_app_data_dir("x_academy_xpert"),
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_status=self._set_research_status,
+            )
+            win.add(xv.widget)
+            win.show_all()
+            win.present()
         elif aid == "profiles":
             from .gem_profiles_app import GemProfilesAppView
             win = Gtk.Window(title="GEM Team Profiles")
@@ -4122,6 +4140,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "github": ("GitHub", "blue"),
             "model_safety": ("Model Safety", "pink"),
             "app_store": ("App Center", "pink"),
+            "x_academy_xpert": ("X Academy Xpert", "pink"),
             "software_updater": ("Software Updater", "blue"),
             "profiles": ("Team Profiles", "blue"),
             "cac_verifier": ("CAC Verifier", "pink"),
@@ -4188,6 +4207,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "github": "github",
             "model_safety": "model_safety",
             "app_store": "app_store",
+            "x_academy_xpert": "x_academy_xpert",
             "software_updater": "software_updater",
             "profiles": "profiles",
             "cac_verifier": "cac_verifier",
@@ -5564,6 +5584,15 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, APP_STORE_CSS
 
+        def _build_x_academy_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_x_academy_xpert import X_ACADEMY_CSS, GemXAcademyXpertView
+            v = GemXAcademyXpertView(
+                data_dir=self._get_store_registry().get_app_data_dir("x_academy_xpert"),
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, X_ACADEMY_CSS
+
         def _build_profiles_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_profiles_app import PROFILES_CSS, GemProfilesAppView
             v = GemProfilesAppView(
@@ -5675,6 +5704,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_github = _make_lazy_host("github", _build_github_panel)
         self._page_bp_model_safety = _make_lazy_host("model_safety", _build_model_safety_panel)
         self._page_bp_app_store = _make_lazy_host("app_store", _build_app_store_panel)
+        self._page_bp_x_academy_xpert = _make_lazy_host("x_academy_xpert", _build_x_academy_panel)
         self._page_bp_software_updater = _make_lazy_host("software_updater", _build_software_updater_panel)
         self._page_bp_profiles = _make_lazy_host("profiles", _build_profiles_panel)
         self._page_bp_cac_verifier = _make_lazy_host("cac_verifier", _build_cac_verifier_panel)
@@ -5777,6 +5807,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("github", "GitHub", self._page_bp_github, "blue"),
             ("model_safety", "Model Safety", self._page_bp_model_safety, "pink"),
             ("app_store", "App Center", self._page_bp_app_store, "pink"),
+            ("x_academy_xpert", "X Academy Xpert", self._page_bp_x_academy_xpert, "pink"),
             ("software_updater", "Software Updater", self._page_bp_software_updater, "blue"),
             ("profiles", "Team Profiles", self._page_bp_profiles, "blue"),
             ("cac_verifier", "CAC Verifier", self._page_bp_cac_verifier, "pink"),

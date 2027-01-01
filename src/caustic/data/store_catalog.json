@@ -1,8 +1,8 @@
 {
   "contract": "gem-app-store-catalog/v1.0",
-  "epoch": 4,
+  "epoch": 5,
   "publisher": "Nuclide Research",
-  "updated_at": "2026-12-31T01:16:10Z",
+  "updated_at": "2027-01-01T00:51:55Z",
   "constitutional": {
     "advisory_only": true,
     "clinical_action_authorized": false,
@@ -491,7 +491,44 @@
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
       "default_on_canvas": false
+    },
+    {
+      "app_id": "x_academy_xpert",
+      "title": "X Academy Xpert",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Interactive X.com Creator Academy workbench: all 12 Tools & Monetization guides, 0-token post/Article/Original Content Rewards auditor, Grok Imagine prompt lab & Subscriptions 2.0 calculator.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "x",
+        "twitter",
+        "creator",
+        "academy",
+        "xpert",
+        "articles",
+        "grok",
+        "imagine",
+        "live",
+        "clipping",
+        "monetization",
+        "subscriptions",
+        "threads",
+        "rewards"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://x.com/i/jf/creators/creator_academy",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_x_academy_xpert",
+        "curriculum"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
     }
   ],
-  "catalog_sha384": "7746220bda7e784c384011ff4d2b7c76963561b1ad229f10bd24d9e8dc3103c5443c2d08deb4318b6f5767c8d03b1333"
+  "catalog_sha384": "6857237af60b8e71b328dc34b1ff6b4851dc80e09a661ee760022bbf250dccaa2324e134a8b6c18d106e04805f1deb5b"
 }

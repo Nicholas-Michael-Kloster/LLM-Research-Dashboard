@@ -2586,6 +2586,28 @@ def _draw_presentation_glyph(
         cr.line_to(cx + w * 0.18, p + w * 0.34)
         cr.stroke()
 
+    elif app_id == "x_academy_xpert":
+        # X Academy Xpert: bold geometric X + scholar cap diamond accent
+        cr.set_line_width(max(1.6, s * 0.052))
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.22, p + w * 0.32)
+        cr.line_to(p + w * 0.78, p + w * 0.86)
+        cr.move_to(p + w * 0.78, p + w * 0.32)
+        cr.line_to(p + w * 0.22, p + w * 0.86)
+        cr.stroke()
+        # Scholar cap diamond crest above X
+        cr.set_source_rgb(*acc)
+        cr.move_to(cx, p + w * 0.08)
+        cr.line_to(p + w * 0.80, p + w * 0.22)
+        cr.line_to(cx, p + w * 0.35)
+        cr.line_to(p + w * 0.20, p + w * 0.22)
+        cr.close_path()
+        cr.fill()
+        cr.set_line_width(max(1.2, s * 0.036))
+        cr.move_to(p + w * 0.80, p + w * 0.22)
+        cr.line_to(p + w * 0.84, p + w * 0.42)
+        cr.stroke()
+
     elif app_id in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab", "cisco_talos", "cisco_devnet", "cisco_meraki", "cisco_duo", "cisco_umbrella", "cisco_thousandeyes", "cisco_u", "fortiguard_labs", "fortinet_docs"):
         cr.set_source_rgb(*rim)
         cr.move_to(cx, p + w * 0.12)
@@ -3433,6 +3455,20 @@ def _draw_optical_glyph(
         cr.line_to(cx, p + w * 0.16)
         cr.line_to(cx + w * 0.16, p + w * 0.32)
         cr.stroke()
+    elif app_id == "x_academy_xpert":
+        cr.set_source_rgb(*fg)
+        cr.move_to(p + w * 0.22, p + w * 0.34)
+        cr.line_to(p + w * 0.78, p + w * 0.86)
+        cr.move_to(p + w * 0.78, p + w * 0.34)
+        cr.line_to(p + w * 0.22, p + w * 0.86)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(cx, p + w * 0.10)
+        cr.line_to(p + w * 0.78, p + w * 0.22)
+        cr.line_to(cx, p + w * 0.34)
+        cr.line_to(p + w * 0.22, p + w * 0.22)
+        cr.close_path()
+        cr.fill()
     elif app_id in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab", "cisco_talos", "cisco_devnet", "cisco_meraki", "cisco_duo", "cisco_umbrella", "cisco_thousandeyes", "cisco_u", "fortiguard_labs", "fortinet_docs"):
         cr.set_source_rgb(*rim)
         cr.move_to(cx, p + w * 0.12)

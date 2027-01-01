@@ -169,6 +169,7 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("security_center", "Security Center", "secure", "SECCTRPT", "pink", "agent_deck", "Desktop Security Center for app permissions, encryption & host protection."),
     PanelPtSpec("software_updater", "Software Updater", "secure", "SOFTUPPT", "blue", "agent_deck", "Ubuntu-style signed Software Updater for GEM Core, App Center bundles, publisher push & automatic rollback."),
     PanelPtSpec("cpm_mpm_brain", "CP/M+MP/M Brain", "operate", "BRAINPT", "pink", "agent_deck", "599 GiB CP/M 2.2 128B FCB Cortical Weight Catalog, MP/M-II 8-Bank MEMSEG + BRAIN.COM/BRAIN.PRL on GEM-N."),
+    PanelPtSpec("x_academy_xpert", "X Academy Xpert", "studio", "XACDMYPT", "pink", "agent_deck", "X.com Creator Academy mastery workbench: 12 modules, 0-token auditor, blueprints & monetization calculator."),
 )
 
 PANEL_PT_BY_ID: dict[str, PanelPtSpec] = {sp.panel_id: sp for sp in PANEL_PT_SPECS}
@@ -198,6 +199,8 @@ def normalize_panel_id(panel_id: str | None) -> str:
         "disk": "storage",
         "drives": "storage",
         "cas": "storage",
+        "x_academy": "x_academy_xpert",
+        "xpert": "x_academy_xpert",
         "gem_vdi": "vdi",
         "ptq": "ptq_audit",
         "agy": "antigravity",
