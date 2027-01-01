@@ -47,6 +47,11 @@ from .gem_boeing_flight_engine import (
     BoeingFlightControlLawEngine,
     load_boeing_public_archive,
 )
+from .gem_aerospace_compendium import (
+    EXTENDED_FBW_LAW_LABELS,
+    EXTENDED_FBW_LAW_ORDER,
+    ExtendedAerospaceControlEngine,
+)
 
 VTG7_LOCKHEED_CONTRACT: str = "gem-vtg7-lockheed-public-aerospace-tactical/v7.0"
 _ARCHIVE_PATH: Path = Path(__file__).resolve().parent / "data" / "lockheed_aerospace_public.json"
@@ -69,13 +74,17 @@ FBW_LAW_ORDER: tuple[str, ...] = (
     "cas_9g",
     "high_alpha",
     "raw_6dof",
+    "ag_intuition",
     *BOEING_FBW_LAW_ORDER,
+    *EXTENDED_FBW_LAW_ORDER,
 )
 FBW_LAW_LABELS: dict[str, str] = {
     "cas_9g": "CAS-9G (TP-1538)",
     "high_alpha": "HIGH-ALPHA (42 deg)",
     "raw_6dof": "RAW 6-DOF",
+    "ag_intuition": "AG-INTUITION (FLUIDIC-TVC)",
     **BOEING_FBW_LAW_LABELS,
+    **EXTENDED_FBW_LAW_LABELS,
 }
 
 CHI2_2D_95: float = 5.991464547107979  # -2 * ln(1 - 0.95)
@@ -379,9 +388,12 @@ class LockheedFlyByWireController:
         self._tp = arc["nasa_tp1538_f16_6dof"]
         self._sr = arc["nasa_dryden_sr71_blackbird"]
         self.boeing = BoeingFlightControlLawEngine("boeing_cstar_u")
+        self.extended = ExtendedAerospaceControlEngine("skunkworks_f117_quad_fbw")
         self.law_mode: str = law_mode if law_mode in FBW_LAW_ORDER else "cas_9g"
         if self.law_mode in BOEING_FBW_LAW_ORDER:
             self.boeing.set_law(self.law_mode)
+        elif self.law_mode in EXTENDED_FBW_LAW_ORDER:
+            self.extended.set_law(self.law_mode)
         self.alpha_deg: float = 2.4
         self.beta_deg: float = 0.0
         self.roll_rate_deg_s: float = 0.0
@@ -403,6 +415,8 @@ class LockheedFlyByWireController:
         self.law_mode = FBW_LAW_ORDER[(idx + 1) % len(FBW_LAW_ORDER)]
         if self.law_mode in BOEING_FBW_LAW_ORDER:
             self.boeing.set_law(self.law_mode)
+        elif self.law_mode in EXTENDED_FBW_LAW_ORDER:
+            self.extended.set_law(self.law_mode)
         return self.law_mode
 
     def set_law(self, law_mode: str) -> str:
@@ -424,20 +438,44 @@ class LockheedFlyByWireController:
             "tp1538": "cas_9g",
             "alpha": "high_alpha",
             "raw": "raw_6dof",
+            "ag": "ag_intuition",
+            "intuition": "ag_intuition",
+            "ag_tvc": "ag_intuition",
+            "fluidic": "ag_intuition",
+            "skunkworks": "skunkworks_f117_quad_fbw",
+            "f117": "skunkworks_f117_quad_fbw",
+            "quad_fbw": "skunkworks_f117_quad_fbw",
+            "cadc": "navy_f14_cadc_sweep",
+            "f14": "navy_f14_cadc_sweep",
+            "sweep": "navy_f14_cadc_sweep",
+            "dfp": "navy_f35c_dfp_carrier",
+            "carrier": "navy_f35c_dfp_carrier",
+            "ebf": "boeing_c17_ebf_stol",
+            "stol": "boeing_c17_ebf_stol",
         }
         key = alias.get(raw, raw)
         if key in FBW_LAW_ORDER:
             self.law_mode = key
             if key in BOEING_FBW_LAW_ORDER:
                 self.boeing.set_law(key)
+            elif key in EXTENDED_FBW_LAW_ORDER:
+                self.extended.set_law(key)
         return self.law_mode
 
     def sync_law_to_aircraft(self, aircraft_id: str) -> str:
-        """Select authentic Boeing or Lockheed flight-control law when switching aircraft."""
+        """Select authentic Antigravity, Skunk Works, U.S. Navy, Boeing, or Lockheed flight-control law."""
+        aid = str(aircraft_id or "").strip().lower()
+        if aid in ("ag_seraph_x1", "ag_lancer_a2", "ag_helios_s3", "ag_kronos_s4"):
+            return self.set_law("ag_intuition")
+        if aid == "x15_nasa":
+            return self.set_law("high_alpha")
+        ext_rec = self.extended.recommended_law_for_aircraft(aid)
+        if ext_rec is not None:
+            return self.set_law(ext_rec)
         rec = self.boeing.recommended_law_for_aircraft(aircraft_id)
         if rec is not None:
             return self.set_law(rec)
-        if self.law_mode in BOEING_FBW_LAW_ORDER:
+        if self.law_mode in BOEING_FBW_LAW_ORDER or self.law_mode in EXTENDED_FBW_LAW_ORDER or self.law_mode == "ag_intuition":
             return self.set_law("cas_9g")
         return self.law_mode
 
@@ -473,6 +511,30 @@ class LockheedFlyByWireController:
         wedge_deg = 13.0 if aircraft_id == "sr71" else (11.0 if aircraft_id in ("mig41", "x51a") else 9.0)
         self.oblique_shock = solve_oblique_shock_tbm(m_sr, wedge_deg)
 
+        # Delegate live Skunk Works / US Navy / Boeing C-17 EBF STOL control laws!
+        if self.law_mode in EXTENDED_FBW_LAW_ORDER:
+            self.extended.set_law(self.law_mode)
+            p_e, r_e, y_e = self.extended.filter_controls(
+                dt_c,
+                pitch_in=pitch_in,
+                roll_in=roll_in,
+                yaw_in=yaw_in,
+                mach=mach,
+                alt_km=alt_km,
+                gz_live=gz_live,
+                max_g_airframe=max_g_airframe,
+                aircraft_id=aircraft_id,
+            )
+            self.alpha_deg = self.extended.alpha_deg
+            self.beta_deg = self.extended.beta_deg
+            self.aoa_limiter_active = self.extended.aoa_limiter_active
+            self.g_limiter_active = self.extended.g_limiter_active
+            self.roll_rate_deg_s = round(r_e * 180.0, 1)
+            self.pitch_rate_deg_s = round(p_e * 32.0, 1)
+            self.ari_yaw_cmd = round(r_e * 0.28, 3)
+            self.inertia_cancel_rad_s2 = 0.0
+            return (p_e, r_e, y_e)
+
         # Delegate live Boeing C*U / Magic Carpet PLM / IFCS Adaptive / Secondary / Direct control laws!
         if self.law_mode in BOEING_FBW_LAW_ORDER:
             self.boeing.set_law(self.law_mode)
@@ -499,6 +561,34 @@ class LockheedFlyByWireController:
             self.ari_yaw_cmd = round(self.boeing.tac_rudder_deg / 27.0, 3)
             self.inertia_cancel_rad_s2 = 0.0
             return (p_b, r_b, y_b)
+
+        # Antigravity Direct-Intuition Fluidic-TVC Control Law (zero-overshoot, 65-deg post-stall, 0-beta ARI)
+        if self.law_mode == "ag_intuition":
+            def _ag_shape(u: float) -> float:
+                uc = max(-1.0, min(1.0, float(u)))
+                return 0.62 * uc + 0.38 * (uc * uc * uc)
+            sp_ag = _ag_shape(pitch_in)
+            sr_ag = _ag_shape(roll_in)
+            sy_ag = _ag_shape(yaw_in)
+            blend_ag = min(1.0, dt_c / 0.024)  # 2.7x crisper zero-lag fluidic-TVC actuation
+            self._p_filt += (sp_ag - self._p_filt) * blend_ag
+            self._r_filt += (sr_ag - self._r_filt) * blend_ag
+            self._y_filt += (sy_ag - self._y_filt) * blend_ag
+            aoa_cap_ag = 65.0
+            self.alpha_deg += ((1.6 + self._p_filt * 58.0) - self.alpha_deg) * min(1.0, dt_c * 11.0)
+            self.alpha_deg = max(-22.0, min(aoa_cap_ag, self.alpha_deg))
+            self.beta_deg *= max(0.0, 1.0 - dt_c * 14.0)  # Active fluidic zero-sideslip cancellation
+            self.aoa_limiter_active = abs(self.alpha_deg) > 60.0
+            g_lim_ag = max(13.5, float(max_g_airframe))
+            self.g_limiter_active = abs(gz_live) > g_lim_ag * 0.92
+            p_ag = self._p_filt * (0.72 if self.g_limiter_active else 1.14)
+            r_ag = self._r_filt * 1.24
+            y_ag = self._y_filt * 1.12 + 0.10 * self._r_filt
+            self.roll_rate_deg_s = round(r_ag * 340.0, 1)
+            self.pitch_rate_deg_s = round(p_ag * 68.0, 1)
+            self.ari_yaw_cmd = round(0.10 * self._r_filt, 3)
+            self.inertia_cancel_rad_s2 = 0.0
+            return (max(-1.25, min(1.25, p_ag)), max(-1.35, min(1.35, r_ag)), max(-1.15, min(1.15, y_ag)))
 
         # Raw 6-DOF bypass mode (direct unfiltered stick)
         if self.law_mode == "raw_6dof":
@@ -562,10 +652,12 @@ class LockheedFlyByWireController:
 
     def snapshot(self) -> dict[str, Any]:
         bs = self.boeing.snapshot()
+        es = self.extended.snapshot()
         return {
             "law_mode": self.law_mode,
             "law_label": FBW_LAW_LABELS.get(self.law_mode, self.law_mode.upper()),
             "is_boeing_law": bool(self.law_mode in BOEING_FBW_LAW_ORDER),
+            "is_extended_law": bool(self.law_mode in EXTENDED_FBW_LAW_ORDER),
             "alpha_deg": round(self.alpha_deg, 1),
             "beta_deg": round(self.beta_deg, 2),
             "roll_rate_deg_s": self.roll_rate_deg_s,
@@ -582,6 +674,7 @@ class LockheedFlyByWireController:
             "shock_p02_p01": self.oblique_shock["p02_p01"],
             "unstart_margin_deg": self.oblique_shock["unstart_margin_deg"],
             "boeing": bs,
+            "extended": es,
         }
 
 

@@ -1,0 +1,269 @@
+{
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "l5_agi_qualified": false,
+    "sentience_claimed": false,
+    "tokens_used": 0,
+    "wet_lab_validation_required": true,
+    "zoe_clone_claimed": false
+  },
+  "contract": "gem-vtg10-nasa-jpl-dsn-astrodynamics/v10.0",
+  "dsn_bands": {
+    "dsoc_optical": {
+      "atm_impl_loss_db": 5.5,
+      "freq_hz": 193414000000000.0,
+      "label": "DSOC LASER 1550 nm",
+      "rx_gain_dbi": 134.8,
+      "system_noise_temp_k": 15.0,
+      "wavelength_m": 1.55e-06
+    },
+    "ka_band": {
+      "atm_impl_loss_db": 2.9,
+      "freq_hz": 32000000000.0,
+      "label": "Ka-BAND 32.0 GHz",
+      "rx_gain_dbi": 79.0,
+      "system_noise_temp_k": 34.0,
+      "wavelength_m": 0.0093685
+    },
+    "x_band": {
+      "atm_impl_loss_db": 1.8,
+      "freq_hz": 8420000000.0,
+      "label": "X-BAND 8.42 GHz",
+      "rx_gain_dbi": 74.3,
+      "system_noise_temp_k": 20.0,
+      "wavelength_m": 0.0356048
+    }
+  },
+  "dsn_complexes": {
+    "canberra": {
+      "bwg_dishes": [
+        "DSS-34",
+        "DSS-35",
+        "DSS-36"
+      ],
+      "full_name": "Canberra Deep Space Communications Complex (CDSCC)",
+      "id": "canberra",
+      "lat_deg": -35.4014,
+      "lon_deg": 148.9817,
+      "optical_partner": "Southern Hemisphere Sole Voyager-2 Uplink",
+      "primary_dish": "DSS-43 (70m Southern)",
+      "short_name": "CANBERRA AU"
+    },
+    "goldstone": {
+      "bwg_dishes": [
+        "DSS-24",
+        "DSS-25",
+        "DSS-26"
+      ],
+      "full_name": "Goldstone Deep Space Communications Complex (GDSCC)",
+      "id": "goldstone",
+      "lat_deg": 35.4267,
+      "lon_deg": -116.89,
+      "optical_partner": "Palomar 5.1m Hale Telescope (DSOC)",
+      "primary_dish": "DSS-14 (70m Mars)",
+      "short_name": "GOLDSTONE CA"
+    },
+    "madrid": {
+      "bwg_dishes": [
+        "DSS-53",
+        "DSS-54",
+        "DSS-55",
+        "DSS-56"
+      ],
+      "full_name": "Madrid Deep Space Communications Complex (MDSCC)",
+      "id": "madrid",
+      "lat_deg": 40.4314,
+      "lon_deg": -4.2481,
+      "optical_partner": "ESA Cebreros Deep-Space Cross-Support",
+      "primary_dish": "DSS-63 (70m Robledo)",
+      "short_name": "MADRID ES"
+    }
+  },
+  "flagship_missions": {
+    "artemis_gateway": {
+      "bw_hz": 20000000.0,
+      "center": "NASA JSC / ESA / JAXA",
+      "dsn_band": "ka_band",
+      "dsn_dish_m": 34.0,
+      "highlight_metric": "6.56d CR3BP Halo \u00b7 C_J = 3.046 \u00b7 Zero-Eclipse Polar Relay",
+      "id": "artemis_gateway",
+      "name": "Artemis Lunar Gateway",
+      "nominal_distance_au": 0.00257,
+      "orbit_regime": "9:2 Southern NRHO (3,000 x 70,000 km)",
+      "short_name": "GATEWAY NRHO",
+      "tx_gain_dbi": 38.0,
+      "tx_power_w": 25.0
+    },
+    "dragonfly_titan": {
+      "bw_hz": 100000.0,
+      "center": "NASA / JHU APL",
+      "dsn_band": "x_band",
+      "dsn_dish_m": 70.0,
+      "highlight_metric": "8-Rotor MMRTG Octocopter \u00b7 Shangri-La -> Selk Crater",
+      "id": "dragonfly_titan",
+      "name": "Dragonfly Rotorcraft",
+      "nominal_distance_au": 9.54,
+      "orbit_regime": "Saturnian Moon Titan (1.45 bar N2, 94 K)",
+      "short_name": "DRAGONFLY TITAN",
+      "tx_gain_dbi": 39.0,
+      "tx_power_w": 20.0
+    },
+    "europa_clipper": {
+      "bw_hz": 200000.0,
+      "center": "NASA JPL / JHU APL",
+      "dsn_band": "x_band",
+      "dsn_dish_m": 70.0,
+      "highlight_metric": "REASON Ice-Penetrating Radar \u00b7 Ti-Al Radiation Vault",
+      "id": "europa_clipper",
+      "name": "Europa Clipper",
+      "nominal_distance_au": 5.2,
+      "orbit_regime": "Jovian Resonant 49-Flyby Tour (25 km)",
+      "short_name": "EUROPA CLIPPER",
+      "tx_gain_dbi": 44.0,
+      "tx_power_w": 25.0
+    },
+    "jwst": {
+      "bw_hz": 12000000.0,
+      "center": "NASA GSFC / STScI",
+      "dsn_band": "ka_band",
+      "dsn_dish_m": 34.0,
+      "highlight_metric": "6.5m 18-seg Gold-Be Mirror \u00b7 5-Layer Kapton 383K->40K",
+      "id": "jwst",
+      "name": "James Webb Space Telescope",
+      "nominal_distance_au": 0.01003,
+      "orbit_regime": "Sun-Earth L2 Halo (1.5M km)",
+      "short_name": "JWST L2",
+      "tx_gain_dbi": 42.0,
+      "tx_power_w": 15.0
+    },
+    "parker_solar": {
+      "bw_hz": 1000000.0,
+      "center": "NASA / JHU APL",
+      "dsn_band": "ka_band",
+      "dsn_dish_m": 70.0,
+      "highlight_metric": "191.7 km/s (690k km/h) \u00b7 1,644 K Carbon-Carbon TPS",
+      "id": "parker_solar",
+      "name": "Parker Solar Probe",
+      "nominal_distance_au": 0.954,
+      "orbit_regime": "9.86 R_sun Solar Corona Perihelion",
+      "short_name": "PARKER PSP",
+      "tx_gain_dbi": 43.0,
+      "tx_power_w": 18.0
+    },
+    "perseverance_ingenuity": {
+      "bw_hz": 500000.0,
+      "center": "NASA JPL",
+      "dsn_band": "x_band",
+      "dsn_dish_m": 70.0,
+      "highlight_metric": "JPL TRN 40m Pinpoint EDL \u00b7 Ingenuity 72 Flights (0.015 kg/m3)",
+      "id": "perseverance_ingenuity",
+      "name": "Perseverance & Ingenuity",
+      "nominal_distance_au": 0.55,
+      "orbit_regime": "Mars Jezero Crater (18.38N, 77.58E)",
+      "short_name": "MARS 2020 TRN",
+      "tx_gain_dbi": 32.0,
+      "tx_power_w": 15.0
+    },
+    "psyche_dsoc": {
+      "bw_hz": 50000000.0,
+      "center": "NASA JPL / Caltech",
+      "dsn_band": "dsoc_optical",
+      "dsn_dish_m": 5.1,
+      "highlight_metric": "1550 nm Optical Laser \u00b7 Verified 267 Mbps @ 31M km",
+      "id": "psyche_dsoc",
+      "name": "Psyche + DSOC Laser",
+      "nominal_distance_au": 0.207,
+      "orbit_regime": "Main-Belt Metal Asteroid 16 Psyche",
+      "short_name": "PSYCHE DSOC",
+      "tx_gain_dbi": 108.0,
+      "tx_power_w": 4.0
+    },
+    "voyager_1": {
+      "bw_hz": 400.0,
+      "center": "NASA JPL",
+      "dsn_band": "x_band",
+      "dsn_dish_m": 70.0,
+      "highlight_metric": "23.07 hr 1-Way Light Time \u00b7 Heliopause 121.6 AU \u00b7 160 bps",
+      "id": "voyager_1",
+      "name": "Voyager 1 Interstellar",
+      "nominal_distance_au": 166.4,
+      "orbit_regime": "Interstellar Medium (166.4 AU)",
+      "short_name": "VOYAGER 1",
+      "tx_gain_dbi": 48.1,
+      "tx_power_w": 22.4
+    }
+  },
+  "nasa_standard_constants": {
+    "au_m": 149597870700.0,
+    "c_m_s": 299792458.0,
+    "earth_moon_mu": 0.0121505856,
+    "gm_earth_km3_s2": 398600.435436,
+    "gm_mars_km3_s2": 42828.375214,
+    "gm_moon_km3_s2": 4902.800066,
+    "gm_sun_km3_s2": 132712440041.93938,
+    "sun_earth_mu": 3.040423398e-06
+  },
+  "nasa_x_planes": {
+    "x15_nasa": {
+      "center": "NASA Armstrong (Dryden) / USAF",
+      "engine": "Thiokol XLR99-RM-1 Throttleable Liquid Rocket (254 kN)",
+      "flights": 199,
+      "highlight": "Fastest manned winged aircraft record (Mach 6.70, 7,274 km/h) & Karman-line ballistic RCS",
+      "hull_material": "Inconel-X Nickel-Chromium Superalloy",
+      "id": "x15_nasa",
+      "max_alt_km": 107.96,
+      "max_mach": 6.7,
+      "name": "North American / NASA X-15A-2"
+    },
+    "x43a_hyperx": {
+      "center": "NASA Langley & Dryden",
+      "engine": "Airframe-Integrated Hydrogen Scramjet",
+      "flights": 3,
+      "highlight": "World air-breathing scramjet speed record (Mach 9.68, 11,850 km/h)",
+      "hull_material": "Carbon-Carbon Nose + Tungsten Ballast",
+      "id": "x43a_hyperx",
+      "max_alt_km": 33.5,
+      "max_mach": 9.68,
+      "name": "NASA X-43A Hyper-X"
+    },
+    "x59_quesst": {
+      "center": "NASA Armstrong / Skunk Works",
+      "engine": "1x General Electric F414-GE-100",
+      "flights": 1,
+      "highlight": "75 PLdB quiet supersonic thump acoustic demonstrator with 4K eXternal Vision System",
+      "hull_material": "Shaped Low-Boom Acoustic Fuselage (30.4m L)",
+      "id": "x59_quesst",
+      "max_alt_km": 16.8,
+      "max_mach": 1.42,
+      "name": "NASA / Lockheed Martin X-59 QueSST"
+    },
+    "xb70_valkyrie": {
+      "center": "NASA Flight Research Center",
+      "engine": "6x General Electric YJ93-GE-3 Afterburning Turbojets",
+      "flights": 129,
+      "highlight": "Compression-lift 65-deg drooping wingtips riding its own Mach 3 shockwave",
+      "hull_material": "Brazed Stainless-Steel Honeycomb & Titanium",
+      "id": "xb70_valkyrie",
+      "max_alt_km": 23.6,
+      "max_mach": 3.08,
+      "name": "North American / NASA XB-70A Valkyrie"
+    }
+  },
+  "sha384": "f56eb2fe923e61c08086d0a74778d8f9376e3a263994947c10ca4e5a76468aee739a77b7510928fa3e38583ec2ef5059",
+  "simulation_only": true,
+  "sources": [
+    "NASA Deep Space Network (DSN) Telecommunications Link Design Handbook (810-005)",
+    "JPL Horizons / DE440-DE441 Planetary Ephemeris Constants",
+    "NASA JWST Sun-Earth L2 Mission Profile (GSFC / STScI)",
+    "NASA / APL Parker Solar Probe Perihelion 9.86 R_sun Telemetry",
+    "NASA / JPL Voyager Interstellar Mission (VIM) Heliopause & 70m DSS-14/43/63 Records",
+    "NASA Artemis Lunar Gateway 9:2 Southern NRHO White Paper (CR3BP)",
+    "NASA / JPL Mars 2020 Perseverance TRN & Ingenuity 72-Flight Rotorcraft Log",
+    "NASA / JPL Psyche Deep Space Optical Communications (DSOC 1550nm, 267 Mbps @ 31M km)",
+    "NASA / JPL Europa Clipper & APL Dragonfly Titan Octocopter Public Specifications",
+    "NASA Armstrong Flight Research Center X-15A-2, X-43A, XB-70A Valkyrie & X-59 QueSST Public Flight Logs"
+  ],
+  "unclassified_public_sources_only": true
+}

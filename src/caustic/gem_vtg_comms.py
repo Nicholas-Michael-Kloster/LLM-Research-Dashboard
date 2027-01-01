@@ -363,6 +363,20 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "dogfight_flare"}
     if cmd in ("pilot", "valkyrie", "squadron"):
         return {"action": "cycle_pilot"}
+    if cmd in ("agx1", "ag-x1", "seraph", "antigravity"):
+        return {"action": "fleet_select", "aircraft": "ag_seraph_x1"}
+    if cmd in ("aga2", "ag-a2", "lancer"):
+        return {"action": "fleet_select", "aircraft": "ag_lancer_a2"}
+    if cmd in ("ags3", "ag-s3", "helios", "torchship"):
+        return {"action": "fleet_select", "aircraft": "ag_helios_s3"}
+    if cmd in ("ags4", "ag-s4", "kronos", "dart"):
+        return {"action": "fleet_select", "aircraft": "ag_kronos_s4"}
+    if cmd in ("x15", "x-15", "x15a2"):
+        return {"action": "fleet_select", "aircraft": "x15_nasa"}
+    if cmd in ("dsn", "nasa", "jpl"):
+        return {"action": "nasa_mission", "mission": arg}
+    if cmd in ("minimal", "declutter", "cleanhud"):
+        return {"action": "minimal_hud_toggle", "value": arg}
     if cmd in ("photo", "snap", "screenshot", "wallpaper"):
         return {"action": "photo_mode", "clean": (cmd == "wallpaper" or "clean" in arg or "nohud" in arg)}
     if cmd in ("help", "?"):
@@ -609,7 +623,7 @@ class VtgCommsHub:
                 sender="Comms",
                 callsign="SYS",
                 channel=self.active_channel,
-                text="Commands: /allone /odyssey /action /4dmars /mig41 /sr71 /f15 /f22 /f35x /su57 /ngad /palantir /fbw /weapon /fire /helmet /walk /fly /photo",
+                text="Commands: /agx1 /lancer /helios /kronos /x15 /dsn /minimal /dogfight /mig41 /sr71 /f35x /fbw /weapon /fire /helmet /walk /fly /photo",
                 accent_rgb=(0.58, 0.84, 1.0),
                 via="system",
             )

@@ -73,6 +73,22 @@ AIRCRAFT_REAL_SPECS_M: dict[str, dict[str, float]] = {
     "x37b":     {"length_m": 8.90,  "span_m": 4.50,  "height_m": 2.90,  "visual_len": 2.54},
     "x51a":     {"length_m": 4.27,  "span_m": 1.28,  "height_m": 0.86,  "visual_len": 2.68},
     "mq28":     {"length_m": 11.70, "span_m": 7.30,  "height_m": 2.60,  "visual_len": 2.66},
+    "ag_seraph_x1": {"length_m": 20.40, "span_m": 16.20, "height_m": 3.25, "visual_len": 3.16},
+    "ag_lancer_a2": {"length_m": 22.60, "span_m": 14.80, "height_m": 3.95, "visual_len": 3.24},
+    "ag_helios_s3": {"length_m": 72.00, "span_m": 24.00, "height_m": 24.00, "visual_len": 4.10},
+    "ag_kronos_s4": {"length_m": 26.00, "span_m": 11.60, "height_m": 9.80, "visual_len": 3.40},
+    "x15_nasa":     {"length_m": 15.45, "span_m": 6.80,  "height_m": 4.12, "visual_len": 2.86},
+    "f117a":        {"length_m": 20.09, "span_m": 13.20, "height_m": 3.78, "visual_len": 2.98},
+    "u2s":          {"length_m": 19.20, "span_m": 31.39, "height_m": 4.88, "visual_len": 3.05},
+    "x59":          {"length_m": 30.39, "span_m": 8.99,  "height_m": 4.27, "visual_len": 3.55},
+    "f14d":         {"length_m": 19.10, "span_m": 19.55, "height_m": 4.88, "visual_len": 2.94},
+    "e2d":          {"length_m": 17.60, "span_m": 24.56, "height_m": 5.58, "visual_len": 3.06},
+    "x47b":         {"length_m": 11.63, "span_m": 18.92, "height_m": 3.10, "visual_len": 2.86},
+    "mq25a":        {"length_m": 15.50, "span_m": 22.90, "height_m": 3.00, "visual_len": 3.02},
+    "b52j":         {"length_m": 48.60, "span_m": 56.40, "height_m": 12.40, "visual_len": 3.74},
+    "c17a":         {"length_m": 53.00, "span_m": 51.75, "height_m": 16.79, "visual_len": 3.78},
+    "b737_10":      {"length_m": 43.79, "span_m": 35.92, "height_m": 12.30, "visual_len": 3.48},
+    "bird_of_prey": {"length_m": 14.22, "span_m": 6.91,  "height_m": 2.82, "visual_len": 2.78},
 }
 
 _MESH_CACHE_LOCK = threading.Lock()
@@ -1651,6 +1667,715 @@ def _build_mq28(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> N
     _add_vortex_ribbon(plume, 3.65, 0.14, 2.85, 3.2)
 
 
+def _add_torus_ring(
+    mb: _MeshBuilder,
+    z_center: float,
+    major_r: float,
+    minor_r: float,
+    *,
+    y_center: float = 0.0,
+    z_squash: float = 1.0,
+    n_major: int = 36,
+    n_minor: int = 12,
+    mat_id: float = MAT_AIRFRAME,
+    aux: float = 0.5,
+) -> None:
+    """Build a smooth closed 3D torus ring coaxial with the Z flight axis (centrifuges & field coils)."""
+    u_ang = np.linspace(0.0, 2.0 * math.pi, n_major, endpoint=False)
+    v_ang = np.linspace(0.0, 2.0 * math.pi, n_minor, endpoint=False)
+    grid = np.zeros((n_major + 1, n_minor, 3), dtype=np.float64)
+    uvs = np.zeros((n_major + 1, n_minor, 2), dtype=np.float64)
+    for i in range(n_major + 1):
+        th = u_ang[i % n_major]
+        ct, st = math.cos(th), math.sin(th)
+        for j, ph in enumerate(v_ang):
+            cp, sp = math.cos(ph), math.sin(ph)
+            rr = major_r + minor_r * cp
+            grid[i, j] = [rr * ct, y_center + rr * st, z_center + minor_r * z_squash * sp]
+            uvs[i, j] = [j / float(n_minor), i / float(n_major)]
+    mb.add_grid_surface(grid, uvs, mat_id, aux, closed_u=True, flip=False)
+
+
+def _build_ag_seraph_x1(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """15. AG-X1 Obsidian Seraph (20.40 m L x 16.20 m b): Antigravity tailless Gen-7 fluidic-TVC air-dominance fighter."""
+    # Razor-chined blended-wing-body stealth fuselage (-10.20m nose to +9.25m aft deck)
+    _loft_fuselage(mb, [
+        (-10.20, 0.03, 0.02, 0.02, 1.5, 2.8, -0.04, 0.96, 0.25),  # Quantum-photonic knife radome
+        (-8.60,  0.58, 0.30, 0.20, 1.5, 3.0, -0.02, 0.96, 0.25),
+        (-6.40,  1.22, 0.56, 0.34, 1.6, 3.2,  0.00, 0.96, 0.0),   # Forward stealth diamond chine
+        (-3.60,  1.95, 0.80, 0.44, 1.7, 3.4,  0.02, 0.96, 0.0),   # Cockpit blend + internal bay crown
+        (-0.40,  2.65, 0.88, 0.48, 1.8, 3.5,  0.04, 0.96, 0.5),   # Wide lifting blended centerbody
+        ( 3.20,  2.80, 0.86, 0.46, 1.8, 3.4,  0.04, 0.95, 0.5),   # Twin PDRE scramjet core nacelles
+        ( 6.40,  2.35, 0.72, 0.40, 1.9, 3.2,  0.03, 0.92, 0.5),
+        ( 9.25,  1.65, 0.48, 0.32, 2.0, 3.0,  0.02, 0.88, 0.0),   # Aft beaver-tail deck
+    ], n_ring=40)
+
+    # Flush twin dorsal canted diamond air inlets (zero frontal fan signature!)
+    _add_intake_duct(mb, 0.82, 1.92, 0.22, 0.82, -2.20, -1.55, 5.20, rake_in_out=0.65, mirror_x=True)
+
+    # Cranked-kite tailless diamond-delta wings (exact span = 16.20 m -> +/-8.10 m!)
+    _add_naca_wing(mb, [
+        (1.65, 0.04, -4.40, 8.85, 0.056),   # Deep blended LERX root
+        (3.60, 0.04, -1.80, 8.60, 0.048),   # Inner cranked diamond
+        (5.85, 0.02,  1.35, 6.75, 0.038),   # Outer stealth kite sweep (46 deg LE, -20 deg TE!)
+        (8.10, 0.00,  4.45, 7.60, 0.028),   # Razor wingtip
+    ], mirror_x=True, aux=0.0, n_chord=16, supersonic_diamond=True)
+
+    # Subtle faceted canted wingtip split-drag micro-winglets (tailless yaw authority, exact 8.10m tip!)
+    _add_naca_vertical_tail(mb, 7.56, 0.02, 4.75, 7.45, 0.68, 52.0, 5.90, 7.58, thick_root=0.034, thick_tip=0.022, mirror_x=True, n_chord=10, aux=1.0)
+
+    # Flush panoramic smoked obsidian canopy + cockpit tub + pilot + HUD
+    _add_canopy_and_cockpit(mb, glass, -5.85, -1.15, 0.66, 0.60, 0.62, tandem=False, framed=False, peak_t=0.40)
+
+    # Glowing Cobalt-Blue & Rose-Magenta dorsal photonic spine trim strips
+    mb.add_box_oriented((0.0, 0.89, 1.80), (0.06, 0.035, 2.75), MAT_LIGHT, 0.85)
+    mb.add_box_oriented((0.46, 0.86, 2.10), (0.035, 0.025, 2.15), MAT_LIGHT, 0.25, mirror_x=True)
+
+    # Ventral sapphire EOTS & quantum LIDAR aperture
+    mb.add_sphere((0.0, -0.44, -6.20), (0.20, 0.12, 0.34), MAT_ORDNANCE, 0.9, n_lat=8, n_lon=12)
+
+    # Twin 3D fluidic thrust-vectoring rectangular scramjet nozzles (reach +10.20m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.88, 0.02, 9.05, 1.15, 0.56, style="rect_2d", mirror_x=True, plume_len=6.8, petals=20)
+    _add_nav_strobes_and_triad(mb, 8.08, 0.02, 5.65, 0.92, 1.65)
+    _add_vortex_ribbon(plume, 8.10, 0.02, 7.55, 6.2)
+
+
+def _build_ag_lancer_a2(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """16. AG-A2 Aether Lancer (22.60 m L x 14.80 m b): Antigravity forward-swept (-28 deg) Mach 12.5 SSTO spaceplane."""
+    # Sleek hypersonic waverider needle fuselage (-11.30m to +10.35m)
+    _loft_fuselage(mb, [
+        (-11.30, 0.025, 0.02, 0.02, 1.5, 2.8, -0.04, 0.96, 0.25),
+        (-9.40,  0.48,  0.28, 0.18, 1.6, 3.0, -0.03, 0.96, 0.25),
+        (-6.80,  0.96,  0.54, 0.34, 1.7, 3.2, -0.01, 0.95, 0.0),
+        (-3.60,  1.32,  0.74, 0.44, 1.8, 3.4,  0.00, 0.94, 0.0),
+        ( 0.40,  1.56,  0.84, 0.50, 1.8, 3.5,  0.02, 0.92, 0.5),
+        ( 4.60,  1.72,  0.86, 0.52, 1.9, 3.4,  0.02, 0.90, 0.5),
+        ( 8.20,  1.62,  0.74, 0.46, 2.0, 3.2,  0.02, 0.86, 0.5),
+        (10.35,  1.42,  0.52, 0.38, 2.0, 3.0,  0.00, 0.82, 0.0),
+    ], n_ring=40)
+
+    # Flush dorsal hypersonic scramjet intake spine
+    _add_intake_duct(mb, -0.56, 0.56, 0.72, 1.18, -1.60, -1.05, 6.20, rake_in_out=0.0, mirror_x=False)
+
+    # Close-coupled active dihedral forward canards (super-maneuverable pitch authority!)
+    _add_naca_wing(mb, [
+        (0.95, 0.08, -6.20, -3.55, 0.044),
+        (2.25, 0.22, -4.85, -3.05, 0.036),
+        (3.55, 0.36, -3.70, -2.55, 0.028),
+    ], mirror_x=True, aux=1.0, n_chord=14, supersonic_diamond=True)
+
+    # SIGNATURE FORWARD-SWEPT (-28 deg) AEROELASTICALLY-TAILORED WINGS (M34! exact span = 14.80 m -> +/-7.40 m!)
+    _add_naca_wing(mb, [
+        (1.48, -0.02,  2.10, 8.65, 0.058),   # Aft-mounted strong carbon-weave root
+        (3.40,  0.06,  0.80, 5.55, 0.048),   # Sweeping FORWARD!
+        (5.45,  0.16, -0.55, 2.95, 0.038),   # Mid forward-swept aeroelastic span
+        (7.40,  0.28, -1.85, 0.85, 0.030),   # Forward-raked wingtip!
+    ], mirror_x=True, aux=0.0, n_chord=16, supersonic_diamond=True)
+
+    # Twin sleek outward-canted V-tails (42 deg cant) flanking linear aerospike ramp
+    _add_naca_vertical_tail(mb, 1.15, 0.42, 6.45, 9.95, 2.55, 42.0, 8.15, 10.45, thick_root=0.046, thick_tip=0.030, mirror_x=True, n_chord=14, aux=0.5)
+
+    # Seamless high-speed orbital bubble canopy + pilot
+    _add_canopy_and_cockpit(mb, glass, -6.55, -2.25, 0.58, 0.56, 0.60, tandem=False, framed=False, peak_t=0.42)
+
+    # Twin glowing orbital-telemetry wing-root trim bars
+    mb.add_box_oriented((0.92, 0.72, 1.80), (0.04, 0.03, 2.85), MAT_LIGHT, 0.85, mirror_x=True)
+
+    # Ventral linear aerospike + twin side scramjet nozzles (reach +11.30m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.0, -0.10, 10.15, 1.15, 0.82, style="recessed_slit", mirror_x=False, plume_len=8.4, petals=20)
+    _add_nozzle_and_plume(mb, plume, 0.78, 0.24, 10.20, 1.05, 0.36, style="rect_2d", mirror_x=True, plume_len=5.8, petals=16)
+    _add_nav_strobes_and_triad(mb, 7.40, 0.28, -0.50, 0.88, 1.60)
+    _add_vortex_ribbon(plume, 7.40, 0.28, 0.85, 7.2)
+
+
+def _build_ag_helios_s3(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """17. AG-S3 Helios Horizon (72.0 m L x 24.0 m b x 24.0 m h): Antigravity 1.0g Brachistochrone fusion torchship."""
+    # Forward parabolic obsidian-titanium Whipple/magnetic deflector nose + octahedral core spine (-36.0m to +31.8m)
+    _loft_fuselage(mb, [
+        (-36.00, 0.12, 0.12, 0.12, 2.0, 2.0, 0.0, 0.0, 0.25),   # Magnetic bow-shock emitter tip
+        (-34.20, 2.90, 2.75, 2.75, 2.0, 2.0, 0.0, 0.0, 0.25),   # Parabolic Whipple dust/radiation bow shield
+        (-32.40, 3.85, 3.55, 3.55, 2.2, 2.2, 0.0, 0.0, 0.25),   # Shield rim
+        (-30.50, 2.35, 2.15, 2.15, 2.4, 2.4, 0.0, 0.0, 0.0),    # Command citadel neck
+        (-22.00, 2.70, 2.35, 2.35, 2.6, 2.6, 0.0, 0.0, 0.0),    # Forward avionics & DSOC 1550nm laser bay
+        (-13.50, 2.45, 2.25, 2.25, 2.6, 2.6, 0.0, 0.0, 0.5),    # Centrifuge hub bearing bay
+        (  3.50, 2.55, 2.35, 2.35, 2.6, 2.6, 0.0, 0.0, 0.5),    # Cryo-propellant truss spine
+        ( 16.00, 3.20, 2.90, 2.90, 2.4, 2.4, 0.0, 0.0, 0.5),    # D-He3 fusion core reactor housing
+        ( 26.50, 3.65, 3.45, 3.45, 2.2, 2.2, 0.0, 0.0, 0.0),    # Magnetic nozzle collector manifold
+        ( 31.80, 2.40, 2.40, 2.40, 2.0, 2.0, 0.0, 0.0, 0.0),
+    ], n_ring=32)
+
+    # Dual counter-rotating 1.0g Centrifuge Habitat Torus Rings (outer diameter = 24.0 m exact!)
+    for z_ring in (-9.8, -1.8):
+        _add_torus_ring(mb, z_ring, major_r=10.65, minor_r=1.35, n_major=40, n_minor=12, mat_id=MAT_AIRFRAME, aux=0.5)
+        # Crystal-glass observation viewport ring around habitat equator
+        _add_torus_ring(glass, z_ring, major_r=11.72, minor_r=0.34, n_major=40, n_minor=8, mat_id=MAT_CANOPY, aux=0.0)
+        # Glowing Cobalt-Blue rotational horizon trim strips on torus flanks
+        _add_torus_ring(mb, z_ring - 1.02, major_r=10.65, minor_r=0.22, n_major=36, n_minor=6, mat_id=MAT_LIGHT, aux=0.85)
+        # 4 radial titanium elevator spokes linking centrifuge ring to core spine
+        mb.add_box_oriented((0.0, 0.0, z_ring), (10.50, 0.42, 0.42), MAT_NOZZLE_TI, 0.4)
+        mb.add_box_oriented((0.0, 0.0, z_ring), (0.42, 10.50, 0.42), MAT_NOZZLE_TI, 0.4)
+
+    # 4 External Helium-3 / Deuterium Spherical Cryo-Tanks around mid-aft spine
+    for ang_deg in (45.0, 135.0, 225.0, 315.0):
+        ar = math.radians(ang_deg)
+        mb.add_sphere((4.35 * math.cos(ar), 4.35 * math.sin(ar), 9.5), (1.75, 1.75, 4.40), MAT_NOZZLE_TI, 0.25, n_lat=8, n_lon=14)
+
+    # Twin glowing rose-amber liquid-droplet thermal radiator wings (cruiser cooling, MAT_AIRFRAME aux=0.92!)
+    _add_naca_wing(mb, [
+        (3.10, 0.0,  7.50, 24.50, 0.018),
+        (7.20, 0.0, 10.50, 25.50, 0.014),
+        (11.60, 0.0, 13.50, 26.20, 0.010),
+    ], mirror_x=True, mat_id=MAT_AIRFRAME, aux=0.92, n_chord=10, supersonic_diamond=True)
+    # Dorsal & ventral radiator fins
+    _add_naca_vertical_tail(mb, 0.0,  2.85,  8.50, 24.80, 6.80, 0.0, 13.80, 26.00, thick_root=0.016, thick_tip=0.010, mirror_x=False, mat_id=MAT_AIRFRAME, aux=0.92, n_chord=10)
+    _add_naca_vertical_tail(mb, 0.0, -2.85,  8.50, 24.80, 6.80, 0.0, 13.80, 26.00, thick_root=0.016, thick_tip=0.010, mirror_x=False, mat_id=MAT_AIRFRAME, aux=0.92, n_chord=10, ventral=True)
+
+    # Forward Panoramic Command Bridge Glass Dome
+    _add_canopy_and_cockpit(mb, glass, -28.80, -23.50, 1.65, 2.05, 1.35, tandem=False, framed=True, peak_t=0.45)
+
+    # Aft Superconducting Magnetic-Nozzle Fusion Drive Torus & Colossal Cobalt Plasma Torch (reaches +36.0m exact!)
+    _add_torus_ring(mb, 34.40, major_r=5.35, minor_r=0.78, n_major=36, n_minor=10, mat_id=MAT_NOZZLE_TI, aux=0.6)
+    _add_torus_ring(mb, 34.95, major_r=5.35, minor_r=0.34, n_major=36, n_minor=8, mat_id=MAT_LIGHT, aux=0.92)
+    mb.add_box_oriented((0.0, 0.0, 32.80), (5.20, 0.36, 1.65), MAT_NOZZLE_TI, 0.4)
+    mb.add_box_oriented((0.0, 0.0, 32.80), (0.36, 5.20, 1.65), MAT_NOZZLE_TI, 0.4)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.0, 31.60, 4.40, 3.60, style="round", mirror_x=False, plume_len=24.0, petals=24)
+
+
+def _build_ag_kronos_s4(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """18. AG-S4 Kronos Dart (26.0 m L x 11.6 m b x 9.8 m h): Antigravity 0.42c Kerr ergosphere Penrose-skimmer."""
+    # Sculpted obsidian-crystal geodesic needle hull (-13.00m to +11.65m)
+    _loft_fuselage(mb, [
+        (-13.00, 0.02, 0.02, 0.02, 1.4, 1.4, 0.0, 0.96, 0.25),   # Relativistic bow needle
+        (-10.20, 0.56, 0.46, 0.36, 1.5, 1.8, 0.0, 0.95, 0.25),
+        (-6.50,  1.08, 0.86, 0.64, 1.6, 2.0, 0.0, 0.94, 0.0),
+        (-2.20,  1.38, 1.06, 0.82, 1.7, 2.2, 0.0, 0.92, 0.0),
+        ( 2.80,  1.45, 1.08, 0.86, 1.8, 2.2, 0.0, 0.90, 0.5),
+        ( 7.60,  1.24, 0.92, 0.76, 1.9, 2.2, 0.0, 0.88, 0.5),
+        (11.65,  0.86, 0.66, 0.58, 2.0, 2.0, 0.0, 0.82, 0.0),
+    ], n_ring=36)
+
+    # Tri-Fin 120-deg Geodesic Relativistic Sails:
+    # 1. Sweeping ventral-lateral gull wings (exact span = 11.60 m -> +/-5.80 m!)
+    _add_naca_wing(mb, [
+        (1.22, -0.35, -3.60,  9.20, 0.052),
+        (3.45, -1.55,  0.85,  9.60, 0.040),
+        (5.80, -3.15,  5.40, 10.60, 0.028),
+    ], mirror_x=True, aux=0.0, n_chord=14, supersonic_diamond=True)
+    # 2. Soaring dorsal obsidian geodesic crest sail (height ~9.8 m total!)
+    _add_naca_vertical_tail(mb, 0.0, 0.98, -3.20, 9.60, 5.65, 0.0, 5.80, 11.20, thick_root=0.050, thick_tip=0.024, mirror_x=False, n_chord=14, aux=0.5)
+
+    # Twin Coaxial Superconducting Kerr Ergosphere Field Containment Rings!
+    # Forward Cobalt Ring + Aft Rose-Magenta Ring mounted on sleek 3-way pylons
+    _add_torus_ring(mb, -1.10, major_r=4.65, minor_r=0.34, n_major=42, n_minor=10, mat_id=MAT_NOZZLE_TI, aux=0.5)
+    _add_torus_ring(mb, -1.10, major_r=4.28, minor_r=0.16, n_major=42, n_minor=8, mat_id=MAT_LIGHT, aux=0.92)
+    _add_torus_ring(mb,  3.60, major_r=3.95, minor_r=0.30, n_major=42, n_minor=10, mat_id=MAT_NOZZLE_TI, aux=0.5)
+    _add_torus_ring(mb,  3.60, major_r=3.62, minor_r=0.15, n_major=42, n_minor=8, mat_id=MAT_LIGHT, aux=0.22)
+    # Sleek tri-pylon ring mounts (0 deg dorsal, +/-120 deg ventral-lateral)
+    for z_p, r_p in ((-1.10, 4.50), (3.60, 3.82)):
+        mb.add_box_oriented((0.0, r_p * 0.52, z_p), (0.14, r_p * 0.48, 0.48), MAT_NOZZLE_TI, 0.4)
+        mb.add_box_oriented(( r_p * 0.45, -r_p * 0.26, z_p), (r_p * 0.48, 0.14, 0.48), MAT_NOZZLE_TI, 0.4, rot_z_deg=-30.0)
+        mb.add_box_oriented((-r_p * 0.45, -r_p * 0.26, z_p), (r_p * 0.48, 0.14, 0.48), MAT_NOZZLE_TI, 0.4, rot_z_deg= 30.0)
+
+    # Iridescent sapphire-prism command canopy dome
+    _add_canopy_and_cockpit(mb, glass, -7.80, -3.10, 0.62, 0.84, 0.62, tandem=False, framed=False, peak_t=0.42)
+
+    # Relativistic Penrose Ion Emitter & Cherenkov-Violet Plume (reaches +13.00m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.0, 11.45, 1.55, 0.72, style="round", mirror_x=False, plume_len=11.5, petals=22)
+    _add_vortex_ribbon(plume, 5.80, -3.15, 10.60, 8.5)
+
+
+def _build_x15_nasa(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """19. NASA X-15A-2 Hypersonic Rocket Plane (15.45 m L x 6.80 m b): Inconel-X, side fairings, wedge cruciform tail, XLR99."""
+    # Exact cylindrical black Inconel-X fuselage (-7.725m Q-ball nose to +6.725m tail skirt)
+    _loft_fuselage(mb, [
+        (-7.725, 0.08, 0.08, 0.08, 2.0, 2.0, 0.0, 0.0, 0.25),   # Iconic NASA Q-Ball hypersonic nose sphere!
+        (-7.10,  0.24, 0.24, 0.24, 2.0, 2.0, 0.0, 0.0, 0.25),
+        (-5.60,  0.46, 0.46, 0.46, 2.0, 2.0, 0.0, 0.0, 0.0),    # Forward H2O2 ballistic RCS bay
+        (-3.40,  0.64, 0.66, 0.62, 2.0, 2.0, 0.0, 0.0, 0.0),    # Cockpit station
+        (-0.50,  0.72, 0.74, 0.70, 2.0, 2.0, 0.0, 0.0, 0.5),    # Main LOX / ammonia cylindrical tank
+        ( 3.20,  0.74, 0.74, 0.72, 2.0, 2.0, 0.0, 0.0, 0.5),
+        ( 5.80,  0.72, 0.72, 0.70, 2.0, 2.0, 0.0, 0.0, 0.5),
+        ( 6.725, 0.68, 0.68, 0.66, 2.0, 2.0, 0.0, 0.0, 0.0),
+    ], n_ring=36)
+
+    # Signature X-15 Lateral Side Propellant Tunnel Fairings (give the iconic flattened-oval cross section!)
+    _loft_fuselage(mb, [
+        (-4.20, 0.14, 0.18, 0.18, 1.8, 1.8, -0.04, 0.4, 0.0),
+        (-1.80, 0.36, 0.38, 0.34, 1.8, 2.0, -0.04, 0.5, 0.0),
+        ( 2.80, 0.40, 0.40, 0.36, 1.8, 2.0, -0.04, 0.5, 0.5),
+        ( 6.45, 0.34, 0.34, 0.32, 1.8, 2.0, -0.04, 0.4, 0.5),
+    ], n_ring=20, x_offset=0.68, mirror_x=True)
+
+    # Stubby trapezoidal hypersonic mid-wings (exact real span = 6.80 m -> +/-3.40 m!)
+    _add_naca_wing(mb, [
+        (0.92, -0.04,  0.85, 4.45, 0.052),
+        (2.15, -0.04,  1.52, 4.35, 0.046),
+        (3.40, -0.04,  2.22, 4.25, 0.040),
+    ], mirror_x=True, aux=0.0, n_chord=14, supersonic_diamond=True)
+
+    # All-moving anhedral (-15 deg!) horizontal stabilators
+    _add_naca_wing(mb, [
+        (0.86, -0.10, 4.85, 6.65, 0.050),
+        (2.75, -0.58, 5.88, 6.95, 0.036),
+    ], mirror_x=True, aux=0.75, n_chord=12, supersonic_diamond=True)
+
+    # Unmistakable X-15 Thick Wedge-Section Dorsal & Ventral Cruciform Vertical Stabilizers!
+    _add_naca_vertical_tail(mb, 0.0,  0.66, 3.85, 6.70, 2.05, 0.0, 5.15, 6.75, thick_root=0.140, thick_tip=0.115, mirror_x=False, n_chord=12, aux=0.5)
+    _add_naca_vertical_tail(mb, 0.0, -0.64, 4.05, 6.70, 1.38, 0.0, 5.05, 6.75, thick_root=0.135, thick_tip=0.110, mirror_x=False, n_chord=12, aux=0.5, ventral=True)
+
+    # Flush low-drag twin-slit high-Mach cockpit canopy + NASA pressure-suit pilot
+    _add_canopy_and_cockpit(mb, glass, -4.45, -1.85, 0.36, 0.54, 0.34, tandem=False, framed=True, peak_t=0.35)
+
+    # Single massive Thiokol XLR99-RM-1 254 kN liquid rocket bell nozzle (reaches +7.725m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.0, 6.625, 1.10, 0.58, style="round", mirror_x=False, plume_len=7.6, petals=20)
+    _add_nav_strobes_and_triad(mb, 3.40, -0.04, 3.25, 0.78, 1.25)
+    _add_vortex_ribbon(plume, 3.40, -0.04, 4.25, 4.2)
+
+
+def _build_f117a(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """20. Lockheed F-117A Nighthawk (20.09 m L x 13.20 m b): unmistakable faceted diamond pyramid stealth, gridded intakes, V-tail!"""
+    # Sharp flat-faceted triangular-diamond Skunk Works pyramid fuselage (-10.045m to +10.045m)
+    _loft_fuselage(mb, [
+        (-10.045, 0.04, 0.02, 0.02, 1.05, 3.6, -0.10, 0.98, 0.25),  # Faceted needle-chisel nose!
+        ( -7.40,  1.05, 0.56, 0.14, 1.05, 3.8, -0.06, 0.98, 0.25),
+        ( -4.20,  2.10, 1.38, 0.22, 1.08, 4.0, -0.04, 0.98, 0.0),   # Forward cockpit pyramid peak
+        ( -0.60,  2.85, 1.72, 0.28, 1.10, 4.0, -0.02, 0.98, 0.5),   # Iconic central faceted stealth crown
+        (  3.60,  2.70, 1.48, 0.28, 1.12, 4.0, -0.02, 0.98, 0.5),
+        (  7.20,  2.15, 0.92, 0.22, 1.15, 3.8, -0.02, 0.95, 0.0),
+        (  9.45,  1.65, 0.42, 0.16, 1.18, 3.6, -0.02, 0.92, 0.0),   # Wide flat beaver-tail IR deck
+    ], n_ring=28)
+
+    # Flush twin gridded stealth intake housings flanking forward dorsal shoulders
+    _add_intake_duct(mb, 1.08, 2.05, 0.06, 0.78, -3.55, -2.75, 4.20, rake_in_out=0.68, mirror_x=True)
+
+    # Sharply swept (67.5 deg!) faceted delta stealth wings (exact span = 13.20 m -> +/-6.60 m!)
+    _add_naca_wing(mb, [
+        (2.45, -0.04, -3.80, 6.20, 0.062),
+        (4.55, -0.06,  0.95, 7.65, 0.046),
+        (6.60, -0.08,  5.65, 8.95, 0.030),
+    ], mirror_x=True, aux=0.0, n_chord=16, supersonic_diamond=True)
+
+    # Iconic F-117A outward-canted (45 deg) faceted all-moving V-tail butterfly rudders!
+    _add_naca_vertical_tail(mb, 1.05, 0.52, 5.20, 8.95, 2.95, 45.0, 7.55, 9.75, thick_root=0.048, thick_tip=0.030, mirror_x=True, n_chord=14)
+
+    # 5-pane faceted flat-glass gold-ITO Nighthawk cockpit canopy
+    _add_canopy_and_cockpit(mb, glass, -5.85, -1.65, 0.76, 1.02, 0.68, tandem=False, framed=True, peak_t=0.35)
+
+    # Twin recessed flat platypus IR-suppressing exhaust troughs (reach +10.045m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.92, 0.08, 9.35, 0.695, 0.44, style="recessed_slit", mirror_x=True, plume_len=3.2, petals=14)
+    _add_nav_strobes_and_triad(mb, 6.55, -0.08, 7.40, 1.75, 0.50)
+    _add_vortex_ribbon(plume, 6.60, -0.08, 8.95, 3.8)
+
+
+def _build_u2s(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """21. Lockheed U-2S Dragon Lady (19.20 m L x 31.39 m b): ultra-high-aspect 70,000-ft stratospheric glider wings + superpods!"""
+    # Slender tubular high-altitude fuselage (-9.60m nose to +9.60m F118 tailpipe)
+    _loft_fuselage(mb, [
+        (-9.60, 0.10, 0.10, 0.10, 2.0, 2.0,  0.00, 0.0, 0.25),
+        (-8.10, 0.54, 0.52, 0.50, 2.0, 2.0,  0.00, 0.0, 0.25),  # Interchangeable Q-bay sensor nose
+        (-5.40, 0.78, 0.78, 0.74, 2.0, 2.0,  0.00, 0.0, 0.0),
+        (-1.20, 0.84, 0.86, 0.78, 2.0, 2.0,  0.00, 0.0, 0.5),
+        ( 4.20, 0.76, 0.78, 0.70, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 8.90, 0.48, 0.48, 0.46, 2.0, 2.0,  0.00, 0.0, 0.0),
+    ], n_ring=32)
+
+    # Signature Senior-Span dorsal teardrop SATCOM radome canoe
+    mb.add_sphere((0.0, 1.15, 0.40), (0.48, 0.42, 2.25), MAT_AIRFRAME, 0.5, n_lat=10, n_lon=16)
+
+    # Twin side semi-circular F118 intake cheeks
+    _add_intake_duct(mb, 0.76, 1.24, -0.35, 0.36, -3.20, -2.90, 2.40, rake_in_out=0.18, mirror_x=True)
+
+    # Iconic SOARING 31.39 m ULTRA-HIGH-ASPECT STRATOSPHERIC GLIDER WINGS (exact span = 31.39 m -> +/-15.695 m!)
+    _add_naca_wing(mb, [
+        ( 0.80, -0.10, -2.40, 1.95, 0.115),
+        ( 4.80,  0.10, -2.15, 1.50, 0.105),
+        (10.60,  0.48, -1.78, 0.92, 0.092),
+        (15.695, 0.92, -1.42, 0.35, 0.072),
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # Signature U-2S underwing mid-span reconnaissance SUPERPODS (x = +/-4.75 m!)
+    _loft_fuselage(mb, [
+        (-4.65, 0.10, 0.10, 0.10, 2.0, 2.0, -0.12, 0.0, 0.25),
+        (-3.20, 0.42, 0.42, 0.42, 2.0, 2.0, -0.12, 0.0, 0.0),
+        ( 2.80, 0.42, 0.42, 0.42, 2.0, 2.0, -0.12, 0.0, 0.0),
+        ( 4.35, 0.10, 0.10, 0.10, 2.0, 2.0, -0.12, 0.0, 0.5),
+    ], n_ring=18, x_offset=4.75, mirror_x=True)
+
+    # Swept tailplane & tall U-2S vertical stabilizer
+    _add_naca_wing(mb, [
+        (0.45, 0.22, 6.45, 8.55, 0.085),
+        (3.85, 0.22, 7.15, 8.45, 0.065),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+    _add_naca_vertical_tail(mb, 0.0, 0.52, 5.45, 8.95, 3.65, 0.0, 7.45, 9.25, thick_root=0.088, thick_tip=0.065, mirror_x=False, n_chord=12)
+
+    # Bubble pressure-suit canopy
+    _add_canopy_and_cockpit(mb, glass, -5.80, -3.20, 0.52, 0.72, 0.56, tandem=False, framed=True, peak_t=0.40)
+
+    # Single aft F118-GE-101 circular tailpipe (reaches +9.60m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.0, 8.85, 0.75, 0.44, style="round", mirror_x=False, plume_len=3.6, petals=18)
+    _add_nav_strobes_and_triad(mb, 15.65, 0.92, -0.55, 1.56, 0.40)
+    _add_vortex_ribbon(plume, 15.695, 0.92, 0.35, 5.5)
+
+
+def _build_x59(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """22. Lockheed Martin X-59 QueSST (30.39 m L x 8.99 m b): 11.5m needle-thin quiet-boom nose, dorsal F414 engine, canards & T-tail!"""
+    # Unmistakable elongated needle sonic-boom-shaping fuselage (-15.195m to +15.195m!)
+    _loft_fuselage(mb, [
+        (-15.195, 0.03, 0.02, 0.02, 2.0, 2.0, -0.10, 0.0, 0.25),  # 11.5m needle-thin low-boom nose tip!
+        (-11.20,  0.22, 0.18, 0.16, 2.0, 2.0, -0.08, 0.0, 0.25),
+        ( -7.20,  0.42, 0.36, 0.28, 2.0, 2.2, -0.05, 0.0, 0.0),
+        ( -3.40,  0.66, 0.56, 0.40, 2.0, 2.4,  0.00, 0.0, 0.0),
+        (  1.20,  0.94, 0.76, 0.52, 2.0, 2.4,  0.00, 0.0, 0.5),
+        (  7.80,  0.98, 0.78, 0.54, 2.0, 2.4,  0.00, 0.0, 0.5),
+        ( 13.80,  0.82, 0.62, 0.46, 2.0, 2.2,  0.00, 0.0, 0.0),
+    ], n_ring=32)
+
+    # Dorsal top-mounted F414-GE-100 supersonic engine nacelle (shields shock wave upward!)
+    _loft_fuselage(mb, [
+        ( 5.40, 0.48, 0.48, 0.42, 2.0, 2.0, 1.02, 0.0, 0.25),
+        ( 8.60, 0.58, 0.58, 0.50, 2.0, 2.0, 1.02, 0.0, 0.5),
+        (14.10, 0.52, 0.52, 0.46, 2.0, 2.0, 1.02, 0.0, 0.0),
+    ], n_ring=22)
+
+    # Forward swept supersonic canards & main low-boom cranked delta wing (exact span = 8.99 m -> +/-4.495 m!)
+    _add_naca_wing(mb, [
+        (0.62, 0.06, -3.90, -2.00, 0.045),
+        (1.92, 0.06, -2.45, -1.65, 0.032),
+    ], mirror_x=True, aux=0.75, n_chord=12, supersonic_diamond=True)
+    _add_naca_wing(mb, [
+        (0.90, -0.08,  1.20, 11.40, 0.042),
+        (2.65, -0.10,  4.80, 11.20, 0.036),
+        (4.495, -0.12, 8.65, 11.35, 0.028),
+    ], mirror_x=True, aux=0.0, n_chord=16, supersonic_diamond=True)
+
+    # Aft sub-stabilator + tall swept vertical tail with high T-tail horizontal boom-shaper!
+    _add_naca_wing(mb, [
+        (0.75, 0.05, 12.10, 14.30, 0.040),
+        (2.65, 0.05, 13.45, 14.65, 0.028),
+    ], mirror_x=True, aux=0.75, n_chord=10, supersonic_diamond=True)
+    _add_naca_vertical_tail(mb, 0.0, 1.38, 9.80, 14.20, 2.55, 0.0, 12.25, 14.75, thick_root=0.048, thick_tip=0.034, mirror_x=False, n_chord=12)
+    _add_naca_wing(mb, [
+        (0.05, 3.88, 12.35, 14.55, 0.042),
+        (1.65, 3.88, 13.20, 14.68, 0.030),
+    ], mirror_x=True, aux=0.75, n_chord=10, supersonic_diamond=True)
+
+    # Recessed aft X-59 canopy (no forward windshield - uses 4K XVS!)
+    _add_canopy_and_cockpit(mb, glass, -1.60, 1.85, 0.56, 0.68, 0.54, tandem=False, framed=True, peak_t=0.45)
+
+    # Dorsal F414 afterburning nozzle (reaches +15.195m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.0, 1.02, 14.05, 1.145, 0.46, style="round", mirror_x=False, plume_len=5.0, petals=18)
+    _add_nav_strobes_and_triad(mb, 4.46, -0.12, 10.10, 1.56, 6.20)
+    _add_vortex_ribbon(plume, 4.495, -0.12, 11.35, 4.8)
+
+
+def _build_f14d(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """23. US Navy F-14D Super Tomcat (19.10 m L x 19.55 m b unswept): CADC 20-68 deg live swing wings, pancake tunnel, twin tails!"""
+    # Wide iconic Tomcat "pancake" lifting-body fuselage (-9.55m nose to +8.35m engine shroud)
+    _loft_fuselage(mb, [
+        (-9.55, 0.04, 0.04, 0.04, 2.0, 2.0, -0.10, 0.0, 0.25),  # AN/APG-71 radome
+        (-7.40, 0.58, 0.54, 0.46, 2.0, 2.2, -0.05, 0.0, 0.25),
+        (-4.20, 0.92, 0.84, 0.64, 2.1, 2.4,  0.00, 0.0, 0.0),
+        (-1.20, 1.98, 0.92, 0.68, 2.8, 3.0,  0.02, 0.2, 0.5),   # Wide wing-glove pivot box!
+        ( 3.20, 2.20, 0.86, 0.62, 3.0, 3.0,  0.02, 0.2, 0.5),   # Twin F110 pancake tunnel
+        ( 7.60, 1.88, 0.70, 0.54, 2.8, 2.8,  0.00, 0.1, 0.0),
+    ], n_ring=32)
+
+    # Boxy slanted Tomcat variable-ramp side air intakes
+    _add_intake_duct(mb, 1.08, 2.15, -0.52, 0.62, -2.95, -2.10, 5.80, rake_in_out=0.38, mirror_x=True)
+
+    # Unmistakable F-14D VARIABLE-SWEEP SWING WINGS (20-deg unswept span = 19.55 m -> +/-9.775 m; sweeps live to 68 deg in GLSL!)
+    _add_naca_wing(mb, [
+        (2.15, 0.10, -1.80, 2.45, 0.072),   # Fixed wing glove & titanium pivot box
+        (3.15, 0.08, -0.95, 2.25, 0.068),   # Pivot station (|x| > 2.35 sweeps dynamically!)
+        (6.45, 0.04,  0.25, 2.70, 0.058),
+        (9.775, 0.00, 1.45, 3.05, 0.046),
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # Wide swept F-14D horizontal stabilators
+    _add_naca_wing(mb, [
+        (1.85, -0.06, 4.95, 8.20, 0.052),
+        (4.85, -0.10, 7.15, 8.95, 0.036),
+    ], mirror_x=True, aux=0.75, n_chord=12)
+
+    # Twin slightly outward-canted (5 deg) vertical tails + ventral strakes!
+    _add_naca_vertical_tail(mb, 1.45, 0.68, 4.05, 7.95, 3.25, 5.0, 6.25, 8.65, thick_root=0.052, thick_tip=0.036, mirror_x=True, n_chord=12)
+    _add_naca_vertical_tail(mb, 1.35, -0.54, 4.60, 7.65, 0.68, 12.0, 5.45, 7.75, thick_root=0.042, thick_tip=0.028, mirror_x=True, n_chord=8, ventral=True)
+
+    # Iconic spacious tandem Pilot + RIO bubble canopy
+    _add_canopy_and_cockpit(mb, glass, -6.50, -1.65, 0.68, 0.78, 0.74, tandem=True, framed=True, peak_t=0.36)
+
+    # Wide-spaced twin GE F110-GE-400 turkey-feather nozzles (reach +9.55m exact!)
+    _add_nozzle_and_plume(mb, plume, 1.28, -0.04, 7.60, 1.95, 0.62, style="round", mirror_x=True, plume_len=5.8, petals=20)
+    _add_nav_strobes_and_triad(mb, 9.72, 0.00, 2.25, 0.94, 0.80)
+    _add_vortex_ribbon(plume, 9.775, 0.00, 3.05, 4.6)
+
+
+def _build_e2d(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """24. US Navy E-2D Advanced Hawkeye (17.60 m L x 24.56 m b): 7.32m live spinning AN/APY-9 rotodome, 4 tail fins, twin turboprops!"""
+    # Compact carrier AEW fuselage (-8.80m nose to +8.80m tail)
+    _loft_fuselage(mb, [
+        (-8.80, 0.14, 0.14, 0.14, 2.0, 2.0, -0.15, 0.0, 0.25),
+        (-7.40, 0.85, 0.82, 0.70, 2.0, 2.0, -0.05, 0.0, 0.25),
+        (-4.60, 1.22, 1.28, 1.05, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 2.20, 1.22, 1.28, 1.05, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 6.60, 0.68, 0.82, 0.50, 2.0, 2.0,  0.25, 0.0, 0.0),
+        ( 8.80, 0.20, 0.26, 0.18, 2.0, 2.0,  0.45, 0.0, 0.5),
+    ], n_ring=32)
+
+    # High-mounted straight carrier AEW wing (exact span = 24.56 m -> +/-12.28 m!)
+    _add_naca_wing(mb, [
+        ( 1.15, 1.05, -2.10, 1.85, 0.135),
+        ( 4.60, 1.08, -1.95, 1.65, 0.125),
+        ( 9.20, 1.14, -1.68, 1.32, 0.105),
+        (12.28, 1.18, -1.45, 1.05, 0.088),
+    ], mirror_x=True, aux=0.0, n_chord=14)
+
+    # Twin Rolls-Royce T56-A-427A turboprop nacelles + spinning NP2000 propeller discs (x = +/-4.35 m!)
+    _add_underwing_turbofan(mb, plume, 4.35, 0.70, -4.35, 5.20, 0.66, 1.08, chevron=False, mirror_x=True)
+    for sgn in (1.0, -1.0):
+        mb.add_sphere((4.35 * sgn, 0.70, -4.45), (1.85, 1.85, 0.04), MAT_CANOPY, 0.0, n_lat=6, n_lon=18)
+
+    # Dihedral horizontal stabilizer + UNMISTAKABLE 4 VERTICAL TAIL FINS!
+    _add_naca_wing(mb, [
+        (0.55, 0.55, 6.20, 8.45, 0.095),
+        (3.85, 1.25, 6.45, 8.55, 0.080),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+    _add_naca_vertical_tail(mb, 3.85, 0.70, 6.05, 8.65, 2.55, 0.0, 6.65, 8.75, thick_root=0.075, thick_tip=0.055, mirror_x=True, n_chord=10)
+    _add_naca_vertical_tail(mb, 1.95, 0.55, 6.15, 8.55, 2.35, 0.0, 6.75, 8.65, thick_root=0.070, thick_tip=0.050, mirror_x=True, n_chord=10)
+
+    # ICONIC 7.32 m (radius = 3.66 m!) AN/APY-9 UHF ROTATING RADAR ROTODOME + dorsal support struts!
+    mb.add_box_oriented((0.45, 2.25, 1.05), (0.14, 1.25, 0.75), MAT_AIRFRAME, 0.5, mirror_x=True)
+    mb.add_sphere((0.0, 3.55, 1.05), (3.66, 0.42, 3.66), MAT_AIRFRAME, 0.25, n_lat=12, n_lon=36)
+
+    # Carrier AEW flight-deck glass
+    _add_airliner_cockpit_glass(mb, glass, -7.20, -5.20, 1.05, 0.42, 0.85)
+    _add_nav_strobes_and_triad(mb, 12.24, 1.18, -0.20, 3.98, 1.05)
+    _add_vortex_ribbon(plume, 12.28, 1.18, 1.05, 4.4)
+
+
+def _build_x47b(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """25. US Navy X-47B UCAS-D (11.63 m L x 18.92 m b): iconic cranked-kite tailless carrier stealth flying wing!"""
+    # Blended cranked-kite stealth centerbody (-5.815m nose to +5.25m aft trailing diamond)
+    _loft_fuselage(mb, [
+        (-5.815, 0.04, 0.02, 0.02, 1.5, 2.8, -0.02, 0.96, 0.25),
+        (-4.10,  1.25, 0.52, 0.28, 1.5, 3.2,  0.00, 0.96, 0.25),
+        (-1.80,  2.45, 0.96, 0.42, 1.6, 3.4,  0.02, 0.96, 0.0),
+        ( 0.80,  2.85, 1.04, 0.46, 1.7, 3.4,  0.02, 0.96, 0.5),
+        ( 3.20,  2.20, 0.72, 0.36, 1.8, 3.2,  0.02, 0.94, 0.5),
+        ( 5.25,  0.95, 0.32, 0.20, 1.9, 3.0,  0.02, 0.92, 0.0),
+    ], n_ring=36)
+
+    # Flush dorsal serpentine F100-PW-220U inlet hood
+    _add_intake_duct(mb, -0.68, 0.68, 0.72, 1.18, -3.55, -2.95, 1.80, rake_in_out=0.0, mirror_x=False)
+
+    # Iconic X-47B CRANKED-KITE TAILLESS CARRIER FLYING WING (exact span = 18.92 m -> +/-9.46 m!)
+    _add_naca_wing(mb, [
+        (2.15, 0.04, -2.85, 4.45, 0.078),   # Wide kite centerbody blend
+        (4.10, 0.06, -0.55, 4.65, 0.066),   # Cranked-kite inflection
+        (6.85, 0.12,  1.35, 3.85, 0.054),   # Outer high-aspect folding carrier wing
+        (9.46, 0.18,  3.15, 4.75, 0.042),
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # Autonomous carrier landing optical sensor aperture (zero cockpit!)
+    _add_airliner_cockpit_glass(mb, glass, -4.40, -3.45, 0.42, 0.52, 0.16)
+
+    # Shrouded low-observable exhaust trough (reaches +5.815m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.12, 5.15, 0.665, 0.42, style="recessed_slit", mirror_x=False, plume_len=3.4, petals=16)
+    _add_nav_strobes_and_triad(mb, 9.42, 0.18, 3.95, 1.12, 0.50)
+    _add_vortex_ribbon(plume, 9.46, 0.18, 4.75, 3.8)
+
+
+def _build_mq25a(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """26. Boeing / US Navy MQ-25A Stingray (15.50 m L x 22.90 m b): stealth carrier aerial refueling tanker + Cobham pod!"""
+    # Chined stealth carrier tanker fuselage (-7.75m nose to +7.75m shrouded tail)
+    _loft_fuselage(mb, [
+        (-7.75, 0.04, 0.03, 0.03, 1.6, 2.6, -0.04, 0.94, 0.25),
+        (-5.60, 0.72, 0.52, 0.36, 1.6, 3.0, -0.02, 0.94, 0.25),
+        (-2.20, 1.12, 0.86, 0.54, 1.7, 3.2,  0.00, 0.92, 0.0),
+        ( 1.60, 1.16, 0.92, 0.56, 1.8, 3.2,  0.02, 0.90, 0.5),
+        ( 5.20, 0.88, 0.68, 0.42, 1.9, 3.0,  0.02, 0.84, 0.5),
+        ( 7.15, 0.56, 0.40, 0.28, 2.0, 2.8,  0.02, 0.75, 0.0),
+    ], n_ring=36)
+
+    # Flush dorsal stealth AE 3007N intake
+    _add_intake_duct(mb, -0.52, 0.52, 0.72, 1.12, -1.95, -1.45, 3.20, rake_in_out=0.0, mirror_x=False)
+
+    # High-aspect folding carrier tanker wings (exact span = 22.90 m -> +/-11.45 m!)
+    _add_naca_wing(mb, [
+        ( 1.05, 0.02, -1.85, 1.65, 0.095),
+        ( 4.65, 0.14, -0.40, 2.15, 0.082),
+        ( 8.20, 0.28,  1.05, 2.65, 0.068),
+        (11.45, 0.42,  2.35, 3.25, 0.052),
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # Underwing Cobham ARS buddy aerial refueling store pod on port wing (x = -3.45 m!)
+    _loft_fuselage(mb, [
+        (-1.60, 0.08, 0.08, 0.08, 2.0, 2.0, -0.55, 0.0, 0.25),
+        (-0.80, 0.28, 0.28, 0.28, 2.0, 2.0, -0.55, 0.0, 0.0),
+        ( 1.80, 0.28, 0.28, 0.28, 2.0, 2.0, -0.55, 0.0, 0.0),
+        ( 2.45, 0.12, 0.12, 0.12, 2.0, 2.0, -0.55, 0.0, 0.5),
+    ], n_ring=14, x_offset=-3.45, mirror_x=False)
+
+    # Twin outward-canted (38 deg) V-tail
+    _add_naca_vertical_tail(mb, 0.62, 0.48, 3.95, 6.85, 2.45, 38.0, 5.45, 7.35, thick_root=0.062, thick_tip=0.044, mirror_x=True, n_chord=12)
+
+    # Autonomous carrier optical sensor window
+    _add_airliner_cockpit_glass(mb, glass, -5.20, -4.15, 0.44, 0.56, 0.18)
+
+    # Shrouded dorsal exhaust (reaches +7.75m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.12, 7.10, 0.65, 0.40, style="recessed_slit", mirror_x=False, plume_len=3.4, petals=16)
+    _add_nav_strobes_and_triad(mb, 11.40, 0.42, 2.80, 0.96, 1.20)
+    _add_vortex_ribbon(plume, 11.45, 0.42, 3.25, 4.2)
+
+
+def _build_b52j(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """27. Boeing B-52J Stratofortress (48.60 m L x 56.40 m b): 8x F130 engines in 4 twin pods, 35-deg swept high wings, tall tail!"""
+    # Slab-sided intercontinental bomber fuselage (-24.30m nose to +24.30m tail)
+    _loft_fuselage(mb, [
+        (-24.30, 0.15, 0.15, 0.15, 2.0, 2.0, -0.35, 0.0, 0.25),
+        (-22.20, 1.28, 1.38, 1.12, 2.4, 2.4, -0.15, 0.0, 0.25),
+        (-17.80, 1.62, 2.15, 1.68, 2.6, 2.6,  0.00, 0.0, 0.0),
+        ( 12.20, 1.62, 2.15, 1.68, 2.6, 2.6,  0.00, 0.0, 0.0),
+        ( 19.60, 0.96, 1.48, 0.95, 2.4, 2.4,  0.35, 0.0, 0.0),
+        ( 24.30, 0.34, 0.48, 0.32, 2.2, 2.2,  0.65, 0.0, 0.5),
+    ], n_ring=32)
+
+    # Iconic high-mounted 35-deg swept B-52 bomber wing (exact span = 56.40 m -> +/-28.20 m!)
+    _add_naca_wing(mb, [
+        ( 1.55,  1.65, -8.80,  0.80, 0.125),
+        (10.80,  1.15, -2.40,  4.80, 0.110),
+        (19.60,  0.55,  3.80,  8.90, 0.095),
+        (28.20, -0.15,  9.85, 12.90, 0.072),
+    ], mirror_x=True, aux=0.0, n_chord=14)
+
+    # UNMISTAKABLE 8 ROLLS-ROYCE F130 ENGINES IN 4 TWIN-POD NACELLES (inboard +/-10.4m & outboard +/-18.8m!)
+    _add_underwing_turbofan(mb, plume,  9.65, -0.85, -6.20, 4.90, 0.72, 1.15, chevron=False, mirror_x=True)
+    _add_underwing_turbofan(mb, plume, 11.20, -0.85, -6.20, 4.90, 0.72, 1.15, chevron=False, mirror_x=True)
+    _add_underwing_turbofan(mb, plume, 18.05, -1.25,  0.10, 4.75, 0.70, 0.55, chevron=False, mirror_x=True)
+    _add_underwing_turbofan(mb, plume, 19.55, -1.25,  0.10, 4.75, 0.70, 0.55, chevron=False, mirror_x=True)
+
+    # Swept tailplane & iconic tall straight-chord B-52 vertical tail
+    _add_naca_wing(mb, [
+        (0.85, 0.55, 17.60, 22.80, 0.095),
+        (8.60, 0.85, 22.40, 24.10, 0.070),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+    _add_naca_vertical_tail(mb, 0.0, 1.45, 14.80, 23.40, 9.85, 0.0, 20.60, 24.20, thick_root=0.095, thick_tip=0.072, mirror_x=False, n_chord=12)
+
+    # B-52 wrap flight-deck greenhouse
+    _add_airliner_cockpit_glass(mb, glass, -21.20, -18.20, 1.38, 1.18, 0.96)
+    _add_nav_strobes_and_triad(mb, 28.15, -0.15, 11.30, 2.22, 0.00)
+    _add_vortex_ribbon(plume, 28.20, -0.15, 12.90, 14.0)
+
+
+def _build_c17a(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """28. Boeing C-17A Globemaster III (53.00 m L x 51.75 m b): wide cargo body, 4x F117 blown-flap engines, winglets & tall T-tail!"""
+    # Wide Globemaster heavy cargo fuselage with upswept aft loading ramp (-26.50m to +26.50m)
+    _loft_fuselage(mb, [
+        (-26.50, 0.16, 0.16, 0.16, 2.0, 2.0, -0.65, 0.0, 0.25),
+        (-24.20, 1.95, 1.85, 1.55, 2.0, 2.0, -0.35, 0.0, 0.25),
+        (-19.50, 3.35, 3.35, 2.95, 2.1, 2.2,  0.00, 0.0, 0.0),
+        ( 12.50, 3.45, 3.45, 3.05, 2.1, 2.2,  0.00, 0.0, 0.0),
+        ( 20.40, 2.15, 2.95, 1.35, 2.1, 2.2,  0.95, 0.0, 0.0),   # Upswept cargo ramp belly!
+        ( 26.50, 0.42, 0.56, 0.36, 2.0, 2.0,  1.85, 0.0, 0.5),
+    ], n_ring=32)
+
+    # High-mounted 25-deg swept supercritical wing + upturned C-17 winglets (exact span = 51.75 m -> +/-25.875 m!)
+    _add_naca_wing(mb, [
+        ( 3.10, 2.65, -8.80,  0.80, 0.130),
+        (11.40, 2.15, -4.60,  3.20, 0.115),
+        (19.80, 1.65, -0.35,  5.55, 0.098),
+        (25.45, 1.30,  2.55,  7.10, 0.080),
+        (25.875, 3.85, 3.65,  7.35, 0.065),  # Signature upturned 2.9m C-17 winglets!
+    ], mirror_x=True, aux=0.0, n_chord=14)
+
+    # 4 underwing F117-PW-100 externally blown-flap turbofans!
+    _add_underwing_turbofan(mb, plume,  8.65, 0.55, -9.20, 5.40, 1.35, 2.25, chevron=False, mirror_x=True)
+    _add_underwing_turbofan(mb, plume, 15.85, 0.15, -5.20, 5.20, 1.32, 1.85, chevron=False, mirror_x=True)
+
+    # ICONIC TALL C-17 T-TAIL (vertical fin + high-mounted swept horizontal tailplane!)
+    _add_naca_vertical_tail(mb, 0.0, 2.45, 14.80, 24.40, 11.40, 0.0, 21.80, 26.40, thick_root=0.105, thick_tip=0.082, mirror_x=False, n_chord=12)
+    _add_naca_wing(mb, [
+        (0.45, 13.75, 21.40, 26.20, 0.092),
+        (9.80, 13.45, 24.60, 26.45, 0.068),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+
+    # Globemaster 6-pane flight-deck glass
+    _add_airliner_cockpit_glass(mb, glass, -24.00, -20.60, 2.45, 1.15, 1.65)
+    _add_nav_strobes_and_triad(mb, 25.84, 3.85, 5.40, 3.52, 0.00)
+    _add_vortex_ribbon(plume, 25.875, 3.85, 7.35, 13.5)
+
+
+def _build_b737_10(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """29. Boeing 737 MAX 10 (43.79 m L x 35.92 m b): narrowbody fuselage, chevron LEAP-1B, split-scimitar AT winglets!"""
+    # Classic Boeing 737 MAX 10 stretched narrowbody fuselage (-21.895m to +21.895m)
+    _loft_fuselage(mb, [
+        (-21.895, 0.12, 0.12, 0.12, 2.0, 2.0, -0.35, 0.0, 0.25),
+        (-20.10,  1.12, 1.08, 0.92, 2.0, 2.0, -0.18, 0.0, 0.25),
+        (-17.40,  1.88, 2.00, 1.92, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 13.20,  1.88, 2.00, 1.92, 2.0, 2.0,  0.00, 0.0, 0.0),
+        ( 18.20,  1.12, 1.38, 0.88, 2.0, 2.0,  0.42, 0.0, 0.0),
+        ( 21.895, 0.22, 0.30, 0.20, 2.0, 2.0,  0.82, 0.0, 0.5),
+    ], n_ring=32)
+
+    # Swept 737 MAX wings + SIGNATURE SPLIT-SCIMITAR ADVANCED TECHNOLOGY (AT) WINGLETS (exact span = 35.92 m -> +/-17.96 m!)
+    _add_naca_wing(mb, [
+        ( 1.75, -0.82, -4.40, 2.80, 0.118),
+        ( 7.60, -0.32, -1.00, 4.10, 0.102),
+        (14.60,  0.32,  3.05, 6.20, 0.086),
+        (17.65,  0.62,  4.85, 7.10, 0.072),
+        (17.96,  2.35,  5.85, 7.35, 0.056),  # Upper split-scimitar winglet!
+    ], mirror_x=True, aux=0.0, n_chord=14)
+    # Lower ventral strake blade of the Boeing MAX Split-Scimitar AT winglet!
+    _add_naca_vertical_tail(mb, 17.60, 0.58, 5.15, 7.05, 1.15, 22.0, 5.95, 7.25, thick_root=0.062, thick_tip=0.042, mirror_x=True, n_chord=10, ventral=True)
+
+    # Twin CFM LEAP-1B chevron turbofans
+    _add_underwing_turbofan(mb, plume, 5.45, -1.58, -5.65, 4.45, 1.12, -0.45, chevron=True, mirror_x=True)
+
+    # Horizontal stabilizers & classic 737 dorsal-strake swept vertical fin
+    _add_naca_wing(mb, [
+        (0.85, 0.65, 15.80, 19.90, 0.090),
+        (7.15, 1.35, 19.80, 21.55, 0.068),
+    ], mirror_x=True, aux=0.75, n_chord=10)
+    _add_naca_vertical_tail(mb, 0.0, 1.35, 12.60, 20.80, 8.65, 0.0, 18.80, 21.75, thick_root=0.092, thick_tip=0.068, mirror_x=False, n_chord=12)
+
+    # 737 flight-deck windscreen
+    _add_airliner_cockpit_glass(mb, glass, -19.80, -17.30, 1.52, 0.62, 1.18)
+    _add_nav_strobes_and_triad(mb, 17.92, 2.35, 6.60, 2.04, 1.00)
+    _add_vortex_ribbon(plume, 17.96, 2.35, 7.35, 10.5)
+
+
+def _build_bird_of_prey(mb: _MeshBuilder, glass: _MeshBuilder, plume: _MeshBuilder) -> None:
+    """30. Boeing Phantom Works Bird of Prey YF-118G (14.22 m L x 6.91 m b): declassified gull-wing gapless stealth demonstrator!"""
+    # Sculpted razor-chined organic stealth fuselage (-7.11m to +7.11m)
+    _loft_fuselage(mb, [
+        (-7.11, 0.04, 0.02, 0.02, 1.5, 2.8, -0.05, 0.96, 0.25),
+        (-5.20, 0.62, 0.34, 0.20, 1.5, 3.0, -0.02, 0.96, 0.25),
+        (-2.60, 1.05, 0.64, 0.32, 1.6, 3.2,  0.00, 0.96, 0.0),
+        ( 0.60, 1.24, 0.72, 0.36, 1.7, 3.2,  0.02, 0.96, 0.5),
+        ( 3.80, 1.08, 0.58, 0.32, 1.8, 3.0,  0.02, 0.94, 0.5),
+        ( 6.45, 0.66, 0.32, 0.20, 1.9, 2.8,  0.02, 0.90, 0.0),
+    ], n_ring=36)
+
+    # Flush recessed dorsal S-duct intake tucked directly aft of canopy!
+    _add_intake_duct(mb, -0.42, 0.42, 0.52, 0.88, -0.20, 0.25, 4.10, rake_in_out=0.0, mirror_x=False)
+
+    # UNMISTAKABLE BIRD OF PREY INVERTED-GULL DOWNWARD-DROOPING STEALTH WINGS (exact span = 6.91 m -> +/-3.455 m!)
+    _add_naca_wing(mb, [
+        (1.05,  0.04, -1.85, 4.65, 0.068),   # Inner blended dihedral strake
+        (2.15,  0.52,  0.25, 4.85, 0.058),   # Gull-wing high knee!
+        (2.92,  0.10,  1.95, 5.15, 0.048),   # Dramatic downward anhedral droop!
+        (3.455, -0.62, 3.25, 5.65, 0.036),   # Downward-drooping stealth wingtips replacing vertical tails!
+    ], mirror_x=True, aux=0.0, n_chord=16)
+
+    # Flush sleek single-seat Phantom Works canopy
+    _add_canopy_and_cockpit(mb, glass, -4.45, -0.55, 0.54, 0.56, 0.52, tandem=False, framed=False, peak_t=0.40)
+
+    # Shrouded low-observable JT15D beaver-tail exhaust slit (reaches +7.11m exact!)
+    _add_nozzle_and_plume(mb, plume, 0.0, 0.08, 6.40, 0.71, 0.34, style="recessed_slit", mirror_x=False, plume_len=3.0, petals=16)
+    _add_nav_strobes_and_triad(mb, 3.42, -0.62, 4.45, 0.90, 1.80)
+    _add_vortex_ribbon(plume, 3.455, -0.62, 5.65, 3.0)
+
+
 _BUILDERS = {
     "f15ex": _build_f15ex,
     "f16v": _build_f16v,
@@ -1667,6 +2392,22 @@ _BUILDERS = {
     "x37b": _build_x37b,
     "x51a": _build_x51a,
     "mq28": _build_mq28,
+    "ag_seraph_x1": _build_ag_seraph_x1,
+    "ag_lancer_a2": _build_ag_lancer_a2,
+    "ag_helios_s3": _build_ag_helios_s3,
+    "ag_kronos_s4": _build_ag_kronos_s4,
+    "x15_nasa": _build_x15_nasa,
+    "f117a": _build_f117a,
+    "u2s": _build_u2s,
+    "x59": _build_x59,
+    "f14d": _build_f14d,
+    "e2d": _build_e2d,
+    "x47b": _build_x47b,
+    "mq25a": _build_mq25a,
+    "b52j": _build_b52j,
+    "c17a": _build_c17a,
+    "b737_10": _build_b737_10,
+    "bird_of_prey": _build_bird_of_prey,
 }
 
 

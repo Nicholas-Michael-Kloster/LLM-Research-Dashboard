@@ -57,6 +57,8 @@ def draw_f35_hmds_hud(
     vr_info: Mapping[str, Any] | None = None,
     dogfight_info: Mapping[str, Any] | None = None,
     dogfight_overlay: Mapping[str, Any] | None = None,
+    nasa_info: Mapping[str, Any] | None = None,
+    minimal_hud: bool = False,
     phone_info: Mapping[str, Any] | None = None,
     phone_qr_matrix: list[list[bool]] | None = None,
     show_phone_qr: bool = False,
@@ -715,8 +717,9 @@ def draw_f35_hmds_hud(
 
     # ------------------------------------------------------------------
     # 0B. Palantir-Style Multi-Domain 3D Geometric Sensor-Fusion & Accuracy Layer
+    #     (Automatically decluttered during minimal_hud or live 3D Dogfight!)
     # ------------------------------------------------------------------
-    if cam_mode != 13 and tac and tac.get("overlay_on") and tov:
+    if cam_mode != 13 and not minimal_hud and not (dogfight_info and dogfight_info.get("active")) and tac and tac.get("overlay_on") and tov:
         p_tracks = list(tov.get("tracks") or [])
         p_shots = list(tov.get("shots") or [])
         anchors = dict(tov.get("sensor_anchors") or {})
@@ -1354,7 +1357,7 @@ def draw_f35_hmds_hud(
         _txt(tx, bl_y + 69.0, f"r_ph : {float(bh.get('r_photon_rs', 1.5)):.2f}Rs  b_sh:{float(bh.get('b_crit_shadow_rs', 2.60)):.2f}Rs", 8.7, HMDS, 0.94)
         _txt(tx, bl_y + 85.0, f"ZAMO : {float(bh.get('omega_zamo', 0.0)):.4f} c/rg  z_g={float(bh.get('z_grav', 0.0)):.3f}", 8.7, FROST, 0.92)
         _txt(tx, bl_y + 101.0, f"TIDAL: {float(bh.get('tidal_g', 0.0)):.2e} g/18m  K={float(bh.get('kretschmann_norm', 0.0)):.1e}", 8.5, ROSE if inv_hor else AMBER, 0.95)
-        _txt(tx, bl_y + 118.0, f"REGIME: {bh.get('regime', 'ORBIT')} · 26/26 SYMPY", 8.7, ROSE if inv_hor else HMDS, 0.98, bold=True)
+        _txt(tx, bl_y + 118.0, f"REGIME: {bh.get('regime', 'ORBIT')} · 34/34 SYMPY", 8.7, ROSE if inv_hor else HMDS, 0.98, bold=True)
         _txt(tx, bl_y + 136.0, f"SRC: {str(bh.get('catalog', 'EHT'))[:34]}", 8.0, CYAN, 0.86)
     elif cam_mode == 10 and ld:
         _txt(bl_x + 12.0, bl_y + 17.0, f"STOVL LANDING · {str(ld.get('body_name', 'MARS')).upper()}", 9.6, HMDS, 0.98, bold=True)
@@ -1460,8 +1463,8 @@ def draw_f35_hmds_hud(
         _txt(rad_x + rad_w - 5.0, rad_y + 11.0, f"{r_max_km:.0f}km", 7.2, CYAN, 0.92, align="right")
         _txt(rad_x + rad_w * 0.5, rad_y + rad_h - 3.0, str(flt.get("selected_weapon") or "R-37M")[:15], 7.1, AMBER, 0.94, bold=True, align="center")
 
-    hdr_full = f"{ac_name.upper()} · {ac_gen.upper()} · VTG v9.2"
-    hdr_ac = hdr_full if len(hdr_full) <= 44 else f"{ac_name.upper()[:31]} · VTG v9.2"
+    hdr_full = f"{ac_name.upper()} · {ac_gen.upper()} · VTG v10.0"
+    hdr_ac = hdr_full if len(hdr_full) <= 44 else f"{ac_name.upper()[:31]} · VTG v10.0"
     _txt(br_x + 12.0, br_y + 19.0, hdr_ac, 9.1, FROST if is_obsidian else HMDS, 0.98, bold=True, sans=True)
     _txt(br_x + 12.0, br_y + 38.0, f"HDR32F : {fbo_w}x{fbo_h} · {fps:04.1f} FPS ({ms:04.1f}ms)", 8.7, CYAN, 0.98, bold=True)
     if flt:
@@ -1588,7 +1591,7 @@ def draw_f35_hmds_hud(
         _draw_obsidian_panel(vp_x, vp_y, vp_w, vp_h, r=10.0, alpha=0.84, triad_top=True, accent_border=vr_col, border_alpha=0.68)
         v_hdr = f"PHONE VR HEADSET SYNC · {'3D SBS' if vr_is_3d else 'MONO HUD'} · IPD {vr_ipd:.0f}mm"
         _txt(vp_x + 11.0, vp_y + 18.0, v_hdr, 8.3, vr_col, 0.98, bold=True)
-        v_sub = f"HEAD Y:{vr_y:+05.1f}\u00b0 P:{vr_p:+05.1f}\u00b0 R:{vr_r:+05.1f}\u00b0" + (f" · HMS {vr_lock}" if vr_lock else " · 26/26 SYMPY")
+        v_sub = f"HEAD Y:{vr_y:+05.1f}\u00b0 P:{vr_p:+05.1f}\u00b0 R:{vr_r:+05.1f}\u00b0" + (f" · HMS {vr_lock}" if vr_lock else " · 34/34 SYMPY")
         _txt(vp_x + 11.0, vp_y + 36.0, v_sub, 8.0, AMBER if vr_lock else FROST, 0.96, bold=True)
 
         # Off-Boresight VR Headset Gaze Reticle Diamond projected on Desktop Canopy!
@@ -1638,11 +1641,33 @@ def draw_f35_hmds_hud(
     if cm and (cm.get("mic_recording") or cm.get("speaking_companion") or int(cm.get("total_messages", 0)) >= 2):
         _draw_comms_feed(18.0, 344.0 if (show_phone_qr and phone_qr_matrix) else 108.0, min(355.0, w * 0.28))
 
+    # NASA / JPL Deep Space Network (DSN) & Flagship Mission Telemetry Card (Top-Right, zero overlap!)
+    if nasa_info and not minimal_hud and w >= 960 and cam_mode != 13 and not (dogfight_info and dogfight_info.get("active")):
+        n_inf = dict(nasa_info)
+        n_lnk = dict(n_inf.get("link") or {})
+        n_cr = dict(n_inf.get("cr3bp") or {})
+        n_br = dict(n_inf.get("brachistochrone") or {})
+        np_w = 342.0
+        np_h = 86.0
+        np_x = w - np_w - 18.0
+        tac_shown = bool(tac and tac.get("overlay_on") and tov)
+        np_y = (202.0 if (helmet_visor_on or not f35_chase_view) else 150.0) if tac_shown else (66.0 if (helmet_visor_on or not f35_chase_view) else 14.0)
+        _draw_obsidian_panel(np_x, np_y, np_w, np_h, r=10.0, alpha=0.82, triad_top=True, accent_border=CYAN, border_alpha=0.52)
+        _txt(np_x + 11.0, np_y + 17.0, f"NASA/JPL DSN · {str(n_inf.get('short_name', 'JWST L2'))} · {str(n_inf.get('dsn_complex_name', 'GOLDSTONE CA'))}", 8.0, CYAN, 0.98, bold=True, sans=True)
+        _txt(np_x + 11.0, np_y + 33.0, f"{str(n_inf.get('dsn_station', 'DSS-14'))} · {str(n_lnk.get('band_label', 'Ka-BAND'))} · {str(n_lnk.get('rate_str', '12 Mbps'))}", 7.4, SAGE if n_lnk.get("link_locked", True) else AMBER, 0.96, bold=True)
+        _txt(np_x + 11.0, np_y + 48.0, f"OWLT {str(n_lnk.get('owlt_str', '5.0 s'))} · FSPL {float(n_lnk.get('fspl_db', 210.0)):.1f}dB · C_J {float(n_cr.get('jacobi_constant_cj', 3.047)):.4f}", 7.3, FROST, 0.92)
+        _txt(np_x + 11.0, np_y + 63.0, f"1g BRACH MARS: {float(n_br.get('newtonian_hours', 50.89)):.1f}h · {str(n_inf.get('orbit_regime', ''))[:26]}", 7.1, HMDS_D, 0.90)
+        _txt(np_x + 11.0, np_y + 77.0, "SHIFT+N: CYCLE NASA MISSION · CTRL+H: MINIMAL HUD", 6.6, HMDS_D, 0.84)
+
     # Bottom Center Quick-Key Strip (Crisp Smoked-Obsidian Pill for 100% Contrast Over Any Sky/Dust!)
     qk_txt = (
-        f"E: Seamless · F5: Odyssey · F1: FBW · F3: Fire APN · L: Geo · F9/F10: Fleet ({ac_short}) · J: Helmet"
-        if is_obsidian
-        else f"{ac_short} {ac_gen} | E:ALL-ONE · F5:ODYSSEY · F1:FBW · F3:FIRE · L:GEO · F9/F10:FLEET · J:HELMET"
+        f"MIN HUD (Ctrl+H) · {ac_short} · F9/F10: 20-Craft Fleet · F12: Dogfight · Shift+N: NASA DSN"
+        if minimal_hud
+        else (
+            f"E: Seamless · F1: FBW · F3: Fox-2 · F9/F10: 20-Craft ({ac_short}) · F12: Dogfight · Shift+N: NASA · Ctrl+H: Min"
+            if is_obsidian
+            else f"{ac_short} {ac_gen} | E:ALL-ONE · F1:FBW · F3:FIRE · F9/F10:FLEET · F12:BFM · SHIFT+N:NASA · CTRL+H:MIN"
+        )
     )
     if is_obsidian:
         qk_w = min(w - 780.0, max(440.0, len(qk_txt) * 5.2 + 32.0))
@@ -1660,7 +1685,7 @@ def draw_f35_hmds_hud(
         sans=is_obsidian,
     )
 
-    if unified_info:
+    if unified_info and not minimal_hud:
         draw_unified_cosmos_hud_strip(cr, w, h, unified_info, cam_mode=cam_mode, is_obsidian=is_obsidian)
 
     cr.restore()

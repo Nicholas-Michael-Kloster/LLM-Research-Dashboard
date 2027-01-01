@@ -82,6 +82,7 @@ from .gem_universe_f35_engine import (
 )
 from .gem_aerospace_math import compute_multi_sensor_crlb_gdop, evaluate_lyapunov_flight_margin
 from .gem_dogfight_engine import AirToAirDogfightEngine
+from .gem_nasa_jpl_engine import NasaJplMissionEngine
 from .gem_f35_hmds_hud import draw_f35_hmds_hud, draw_unified_cosmos_hud_strip
 from .gem_fleet_meshes import VERTEX_STRIDE_FLOATS, build_aircraft_mesh
 from .gem_lockheed_tactical_engine import (
@@ -8066,13 +8067,76 @@ void main() {
             if (plasmaLv > 0.05 && v_local.z < -0.30) {
                 emit += vec3(0.32, 0.78, 2.20) * plasmaLv * fres * 0.65;
             }
-        } else {
+        } else if (u_aircraft_idx == 14) {
             // Boeing MQ-28 Ghost Bat: Matte Low-Observable Charcoal-Slate Stealth Composite + Sawtooth Seam Trim!
             baseCol = vec3(0.125, 0.142, 0.168);
             if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.085, 0.098, 0.120);
             if (aux > 0.70) baseCol = vec3(0.20, 0.23, 0.28);
             metallic = 0.44;
             rough = 0.30;
+        } else if (u_aircraft_idx == 15) {
+            // AG-X1 Obsidian Seraph: Antigravity Volcanic Obsidian Metamaterial + Cobalt-Blue & Rose-Magenta Photonic Leading Edges!
+            float hexWeave = 0.92 + 0.08 * sin(v_local.x * 78.0 + v_local.z * 52.0) * cos(v_local.z * 68.0);
+            baseCol = vec3(0.024, 0.029, 0.044) * hexWeave;
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.042, 0.052, 0.082);
+            metallic = 0.64;
+            rough = 0.19;
+            float leGlow = smoothstep(0.85, 0.99, aux);
+            vec3 triadAccent = mix(vec3(0.22, 0.56, 2.45), vec3(2.25, 0.36, 1.38), clamp(abs(v_local.x) * 0.75, 0.0, 1.0));
+            emit += triadAccent * leGlow * 0.52 + vec3(0.16, 0.42, 1.25) * fres * 0.38;
+        } else if (u_aircraft_idx == 16) {
+            // AG-A2 Aether Lancer: Brushed Satin Pearl-Titanium Dorsal Deck + Obsidian Thermal Belly + Rose-Magenta Forward-Swept Edge!
+            vec3 satinTi = vec3(0.76, 0.80, 0.88);
+            vec3 obsBelly = vec3(0.032, 0.038, 0.054);
+            baseCol = (N.y < -0.05) ? obsBelly : satinTi;
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.055, 0.068, 0.095);
+            float roseEdge = smoothstep(0.86, 0.99, aux);
+            baseCol = mix(baseCol, vec3(0.92, 0.28, 0.62), roseEdge * 0.78);
+            metallic = (N.y < -0.05) ? 0.48 : 0.68;
+            rough = 0.20;
+            emit += vec3(1.85, 0.34, 1.12) * roseEdge * 0.42 + vec3(0.18, 0.52, 1.35) * fres * 0.28;
+        } else if (u_aircraft_idx == 17) {
+            // AG-S3 Helios Horizon: Deep-Space Brushed Titanium-Obsidian Spine + Warm Centrifuge Windows + Molten Rose-Amber Radiators!
+            bool isShield = (v_local.z < -1.70);
+            bool isRadiator = (aux > 0.85 && v_local.z > 0.35);
+            if (isRadiator) {
+                float radRibs = 0.72 + 0.28 * sin(v_local.z * 58.0);
+                baseCol = vec3(0.26, 0.06, 0.08);
+                emit += vec3(2.10, 0.48, 0.26) * radRibs * 0.74;
+                metallic = 0.38;
+                rough = 0.28;
+            } else {
+                baseCol = isShield ? vec3(0.11, 0.13, 0.18) : vec3(0.56, 0.60, 0.68);
+                if (aux > 0.45 && aux < 0.58) baseCol = vec3(0.14, 0.17, 0.24);
+                float habWin = smoothstep(0.42, 0.78, sin(atan(v_local.y, v_local.x) * 28.0)) * step(0.48, length(v_local.xy)) * step(abs(v_local.z + 0.33), 0.38);
+                emit += vec3(1.25, 0.92, 0.46) * habWin * 0.68 + vec3(0.16, 0.44, 1.05) * fres * 0.22;
+                metallic = 0.66;
+                rough = 0.24;
+            }
+        } else if (u_aircraft_idx == 18) {
+            // AG-S4 Kronos Dart: Relativistic Geodesic Obsidian-Crystal Hull + Cherenkov Violet-Cobalt Fresnel Shimmer!
+            float crystal = 0.88 + 0.12 * abs(sin(v_local.z * 32.0 + abs(v_local.x) * 44.0));
+            baseCol = vec3(0.022, 0.028, 0.052) * crystal;
+            metallic = 0.76;
+            rough = 0.15;
+            vec3 cherenkov = mix(vec3(0.24, 0.58, 2.55), vec3(1.95, 0.30, 1.65), clamp(v_local.z * 0.35 + 0.5, 0.0, 1.0));
+            emit += cherenkov * fres * 0.64;
+        } else if (u_aircraft_idx == 19) {
+            // NASA X-15A-2 Hypersonic Rocket Plane: Matte Black Inconel-X Superalloy + Crisp White NASA Dorsal Stripe & Tail Accent!
+            baseCol = vec3(0.026, 0.028, 0.035);
+            if (aux > 0.20 && aux < 0.30) baseCol = vec3(0.16, 0.18, 0.22); // Metallic Q-Ball nose sphere
+            float nasaStripe = smoothstep(0.030, 0.008, abs(v_local.x)) * step(0.25, N.y) * step(-0.75, v_local.z) * step(v_local.z, 0.92);
+            float tailBand = smoothstep(0.032, 0.008, abs(v_local.y - 0.36)) * step(0.62, v_local.z) * step(abs(v_local.x), 0.12);
+            baseCol = mix(baseCol, vec3(0.92, 0.94, 0.96), nasaStripe * 0.92);
+            baseCol = mix(baseCol, vec3(0.96, 0.76, 0.18), tailBand * 0.92);
+            metallic = 0.46;
+            rough = 0.34;
+        } else {
+            // Extended Historic/USN/NASA/Boeing Compendium Fleet (indices 20+): Authentic catalog hull livery + crisp metallic finish
+            baseCol = max(vec3(0.035), u_aircraft_hull.rgb);
+            if (aux > 0.20 && aux < 0.30) baseCol *= 0.72;
+            metallic = 0.46;
+            rough = 0.28;
         }
 
         // Crisp subtle panel line darkening & control-surface seam contrast
@@ -9862,6 +9926,7 @@ class GemFlightSimulatorView:
         initial_palantir_geo: bool = True,
         initial_f35_chase: bool = True,
         initial_dogfight: bool = False,
+        initial_minimal_hud: bool = False,
         enable_comms_services: bool = True,
         enable_voice_tts: bool = True,
         autoload_studio: bool = False,
@@ -9956,6 +10021,9 @@ class GemFlightSimulatorView:
         self._unified_snap: dict[str, Any] = self._unified.snapshot(cam_mode=self._cam_mode)
         self._dogfight = AirToAirDogfightEngine(active=bool(initial_dogfight), pilot_id="astrid")
         self._dogfight_snap: dict[str, Any] = self._dogfight.snapshot()
+        self._nasa_jpl = NasaJplMissionEngine(initial_mission="jwst")
+        self._nasa_jpl_snap: dict[str, Any] = self._nasa_jpl.snapshot()
+        self._minimal_hud: bool = bool(initial_minimal_hud)
         self._hud_style: str = str(initial_hud_style or "obsidian").strip().lower()
         if self._hud_style not in ("obsidian", "f35", "cern"):
             self._hud_style = "obsidian"
@@ -12316,6 +12384,15 @@ class GemFlightSimulatorView:
                 self.deploy_dogfight_flares()
             elif act == "cycle_pilot":
                 self.cycle_valkyrie_pilot(1)
+            elif act == "nasa_mission":
+                m_arg = str(cmd.get("mission") or "").strip()
+                if m_arg:
+                    self.select_nasa_mission(m_arg)
+                else:
+                    self.cycle_nasa_mission(1)
+            elif act == "minimal_hud_toggle":
+                v_arg = str(cmd.get("value") or "").strip().lower()
+                self.toggle_minimal_hud(True if v_arg in ("on", "1", "true") else (False if v_arg in ("off", "0", "false") else None))
             elif act == "cycle_target":
                 self.cycle_tactical_target(1)
             elif act == "studio_toggle":
@@ -12971,6 +13048,14 @@ class GemFlightSimulatorView:
                 self.deploy_dogfight_flares()
             elif act == "cycle_pilot":
                 self.cycle_valkyrie_pilot(1)
+            elif act == "cycle_nasa_mission":
+                self.cycle_nasa_mission(1)
+            elif act == "toggle_minimal_hud":
+                self.toggle_minimal_hud()
+            elif act == "select_ag_x1":
+                self.select_aircraft("ag_seraph_x1", auto_helmet=False)
+            elif act == "select_helios":
+                self.select_aircraft("ag_helios_s3", auto_helmet=False)
             elif act == "toggle_vr_sync":
                 self._vr_sync_enabled = not self._vr_sync_enabled
             elif act == "unified_toggle":
@@ -13043,6 +13128,30 @@ class GemFlightSimulatorView:
         )
         self._invalidate_hud(full=True)
         return pil
+
+    def cycle_nasa_mission(self, delta: int = 1) -> dict[str, Any]:
+        self._nasa_jpl_snap = self._nasa_jpl.cycle_mission(delta)
+        self._comms_hub.post_system_notice(
+            f"NASA/JPL DSN Tracking: {self._nasa_jpl_snap['mission_name']} via {self._nasa_jpl_snap['dsn_station']} ({self._nasa_jpl_snap['link']['rate_str']} · OWLT {self._nasa_jpl_snap['link']['owlt_str']})."
+        )
+        self._invalidate_hud(full=True)
+        return self._nasa_jpl_snap
+
+    def select_nasa_mission(self, mission_id: str) -> dict[str, Any]:
+        self._nasa_jpl_snap = self._nasa_jpl.select_mission(mission_id)
+        self._comms_hub.post_system_notice(
+            f"NASA/JPL DSN Tracking: {self._nasa_jpl_snap['mission_name']} via {self._nasa_jpl_snap['dsn_station']}."
+        )
+        self._invalidate_hud(full=True)
+        return self._nasa_jpl_snap
+
+    def toggle_minimal_hud(self, active: bool | None = None) -> bool:
+        self._minimal_hud = (not self._minimal_hud) if active is None else bool(active)
+        self._comms_hub.post_system_notice(
+            f"HUD Declutter Mode: {'TACTICAL MINIMAL ON (Ctrl+H to restore full MFD)' if self._minimal_hud else 'FULL OBSIDIAN INSTRUMENTATION'}."
+        )
+        self._invalidate_hud(full=True)
+        return self._minimal_hud
 
     def _on_phone_client_change(self, count: int) -> None:
         if self._disposed:
@@ -13770,6 +13879,11 @@ class GemFlightSimulatorView:
             vr_gaze_yaw_deg=float(self._vr_telem.get("head_yaw_deg", 0.0)) if self._vr_telem.get("active") else 0.0,
             vr_gaze_pitch_deg=float(self._vr_telem.get("head_pitch_deg", 0.0)) if self._vr_telem.get("active") else 0.0,
         )
+        # Step VTG v10.0 Real NASA & JPL Deep Space Network + Flagship Mission Telemetry
+        self._nasa_jpl_snap = self._nasa_jpl.step(
+            dt,
+            aircraft_id=self._fleet_dir.aircraft_id,
+        )
         # Step VTG v8.2 Unified All-in-One Seamless Cosmos Orchestrator (auto boundary transitions + 4D Mars!)
         auto_cmd = self._unified.evaluate(
             dt,
@@ -14101,7 +14215,13 @@ class GemFlightSimulatorView:
             self.pair_usb_phone()
             return True
         if kv in (Gdk.KEY_h, Gdk.KEY_H):
-            self.cycle_hud_style()
+            if bool(ev.state & Gdk.ModifierType.CONTROL_MASK):
+                self.toggle_minimal_hud()
+            else:
+                self.cycle_hud_style()
+            return True
+        if kv == Gdk.KEY_N and bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
+            self.cycle_nasa_mission(1)
             return True
         return False
 
@@ -15251,6 +15371,8 @@ class GemFlightSimulatorView:
                 vr_info=self._vr_telem,
                 dogfight_info=self._dogfight_snap,
                 dogfight_overlay=self._dogfight.project_dogfight_hud(w, h) if self._dogfight.active else None,
+                nasa_info=self._nasa_jpl_snap,
+                minimal_hud=self._minimal_hud,
                 phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
                 phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
                 show_phone_qr=self._phone_qr_visible,
@@ -15372,6 +15494,8 @@ class GemFlightSimulatorView:
                 vr_info=self._vr_telem,
                 dogfight_info=self._dogfight_snap,
                 dogfight_overlay=self._dogfight.project_dogfight_hud(w, h) if self._dogfight.active else None,
+                nasa_info=self._nasa_jpl_snap,
+                minimal_hud=self._minimal_hud,
                 phone_info=self._phone_srv.status() if self._phone_srv is not None else None,
                 phone_qr_matrix=self._phone_srv.qr_matrix if self._phone_srv is not None else None,
                 show_phone_qr=self._phone_qr_visible,
@@ -15467,6 +15591,7 @@ def launch_gem_flight_simulator(
     palantir_geo: bool = True,
     f35_chase: bool = True,
     dogfight_active: bool = False,
+    minimal_hud: bool = False,
     cinematic_tour: bool = False,
     companion_follow: bool = False,
     companion_gather: bool = False,
@@ -15494,7 +15619,7 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v9.0 (Boeing C*U/PLM/IFCS + Lockheed TP-1538 6-DOF · Palantir Geo-Fusion · 15-Aircraft Fleet: B747-8I / B787-9 / B777-9X / X-37B / X-51A / MQ-28 / F-15EX -> MiG-41 & SR-71)")
+    win.set_title("Nuclide Research ||| · GEM-N VTG v10.0 (NASA/JPL DSN + Antigravity Superior Fleet AG-X1/A2/S3/S4 + X-15A-2 + 20-Craft PBR CAD · 34/34 SymPy · Valkyrie BFM · 3D VR)")
     win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
@@ -15519,6 +15644,7 @@ def launch_gem_flight_simulator(
         initial_palantir_geo=palantir_geo,
         initial_f35_chase=f35_chase,
         initial_dogfight=bool(dogfight_active),
+        initial_minimal_hud=bool(minimal_hud),
         enable_comms_services=not bool(screenshot_out),
         enable_voice_tts=bool(enable_voice_tts and not screenshot_out),
         auto_bench_core3=True,

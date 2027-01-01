@@ -5016,8 +5016,9 @@ def build_parser() -> argparse.ArgumentParser:
         choices=[
             "f15ex", "f16v", "fa18e", "f22a", "f35x", "su57", "ngad_f47", "mig41", "sr71",
             "b747_8", "b787_9", "b777_9", "x37b", "x51a", "mq28",
+            "ag_seraph_x1", "ag_lancer_a2", "ag_helios_s3", "ag_kronos_s4", "x15_nasa",
         ],
-        help="Active multi-generation fighter & Boeing aerospace fleet (15 exact-copy 3D CAD aircraft).",
+        help="Active 20-craft fleet: Gen 4++ to Gen 6+ fighters, Boeing aerospace, NASA X-15A-2 & Antigravity superior craft.",
     )
     st_flt.add_argument("--helmet-visor", action="store_true", help="Enable ZSh-10X / HMDS panoramic AR helmet visor overlay on launch.")
     st_flt.add_argument(
@@ -5033,15 +5034,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--fbw-law",
         default="cas_9g",
         choices=[
-            "cas_9g", "high_alpha", "raw_6dof",
+            "cas_9g", "high_alpha", "raw_6dof", "ag_intuition",
             "boeing_cstar_u", "boeing_plm_magic_carpet", "boeing_ifcs_adaptive", "boeing_secondary", "boeing_direct",
         ],
-        help="Initial 6-DOF Fly-By-Wire flight control law (NASA TP-1538 or Boeing C*U / Magic Carpet PLM / IFCS / Secondary / Direct).",
+        help="Initial 6-DOF Fly-By-Wire flight control law (AG-INTUITION, NASA TP-1538, or Boeing C*U / PLM / IFCS).",
     )
     st_flt.add_argument("--no-palantir-geo", action="store_true", help="Hide Palantir-style 3D geometric sensor-fusion overlay on startup.")
     st_flt.add_argument("--lockheed-report", action="store_true", help="Compute & seal VTG v7.0 public Lockheed aerospace + Palantir geometric fusion report and exit.")
     st_flt.add_argument("--boeing-report", action="store_true", help="Compute & seal VTG v9.0 public Boeing flight data, C*U / PLM / IFCS controls & 6/6 SymPy proof packet and exit.")
-    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 28 machine-checked SymPy formal aerospace/relativistic/VR/BFM proofs (M1-M28) and exit.")
+    st_flt.add_argument("--nasa-report", action="store_true", help="Compute & seal VTG v10.0 public NASA/JPL DSN, Flagship Missions, CR3BP & Brachistochrone report and exit.")
+    st_flt.add_argument("--minimal-hud", action="store_true", help="Start with Decluttered Tactical Minimal HUD (Ctrl+H to toggle full HUD).")
+    st_flt.add_argument("--math-proofs", action="store_true", help="Run & seal all 34 machine-checked SymPy formal aerospace/NASA/relativistic/VR/BFM proofs (M1-M34) and exit.")
     st_flt.add_argument("--vr-hud", action="store_true", help="Enable Phone 3D VR Headset MiG-41 HUD sync server & display QR code on startup.")
     st_flt.add_argument("--dogfight", action="store_true", help="Start directly inside the VTG v9.2 All-Female Valkyrie Wing 3D Air-to-Air Dogfighting arena.")
     st_flt.add_argument("--dogfight-report", action="store_true", help="Compute & seal VTG v9.2 All-Female Valkyrie Wing + BFM Dogfight verification packet and exit.")
@@ -10316,6 +10319,12 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         print(json.dumps(rep_b, indent=2, ensure_ascii=True))
         return 0
 
+    if getattr(args, "nasa_report", False):
+        from .gem_nasa_jpl_engine import build_nasa_jpl_report
+        rep_n = build_nasa_jpl_report()
+        print(json.dumps(rep_n, indent=2, ensure_ascii=True))
+        return 0
+
     if getattr(args, "dogfight_report", False):
         from .gem_dogfight_engine import build_dogfight_valkyrie_report
         rep92 = build_dogfight_valkyrie_report()
@@ -10359,6 +10368,7 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         palantir_geo=not bool(getattr(args, "no_palantir_geo", False)),
         f35_chase=not bool(getattr(args, "no_chase", False)),
         dogfight_active=bool(getattr(args, "dogfight", False)),
+        minimal_hud=bool(getattr(args, "minimal_hud", False)),
         cinematic_tour=bool(getattr(args, "tour", False)),
         companion_follow=bool(getattr(args, "follow", False)),
         companion_gather=bool(getattr(args, "gather", False)),
