@@ -1117,6 +1117,18 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("ibm")
 
     @property
+    def gem_cisco_view(self) -> Any:
+        return self._ensure_bp_panel("cisco")
+
+    @property
+    def gem_fortinet_view(self) -> Any:
+        return self._ensure_bp_panel("fortinet")
+
+    @property
+    def gem_darpa_internet_view(self) -> Any:
+        return self._ensure_bp_panel("darpa_internet")
+
+    @property
     def gem_huggingface_view(self) -> Any:
         return self._ensure_bp_panel("huggingface")
 
@@ -3107,7 +3119,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "ibm", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "ibm", "cisco", "fortinet", "darpa_internet", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -3637,7 +3649,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "ibm", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "ibm", "cisco", "fortinet", "darpa_internet", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -3664,7 +3676,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "ibm", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "research_partner", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "gutenberg_library", "ibm", "cisco", "fortinet", "darpa_internet", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "netsec_lab", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "x_academy_xpert", "all_religious_texts", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -3710,6 +3722,12 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_gutenberg_view.refresh()
             elif aid == "ibm" and hasattr(self, "gem_ibm_view"):
                 self.gem_ibm_view.refresh()
+            elif aid == "cisco" and hasattr(self, "gem_cisco_view"):
+                self.gem_cisco_view.refresh()
+            elif aid == "fortinet" and hasattr(self, "gem_fortinet_view"):
+                self.gem_fortinet_view.refresh()
+            elif aid == "darpa_internet" and hasattr(self, "gem_darpa_internet_view"):
+                self.gem_darpa_internet_view.refresh()
             elif aid == "huggingface" and hasattr(self, "gem_huggingface_view"):
                 self.gem_huggingface_view.refresh()
             elif aid == "github" and hasattr(self, "gem_github_view"):
@@ -3992,6 +4010,45 @@ class CausticWindow(Gtk.ApplicationWindow):
                 win.add(iv.widget)
                 win.show_all()
                 win.present()
+        elif aid == "cisco":
+            from .gem_cisco_app_view import CISCO_APP_CSS, GemCiscoAppView
+
+            if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                self._set_research_status("Skipped Cisco Hub pop-out under test runner.")
+            else:
+                self._ensure_panel_css(CISCO_APP_CSS)
+                win = Gtk.Window(title="Cisco · Nuclide Network & RE Hub")
+                win.set_default_size(1180, 780)
+                cv = GemCiscoAppView(on_open_app=self.activate_shell_app, on_status=self._set_research_status)
+                win.add(cv.widget)
+                win.show_all()
+                win.present()
+        elif aid == "fortinet":
+            from .gem_fortinet_app_view import FORTINET_APP_CSS, GemFortinetAppView
+
+            if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                self._set_research_status("Skipped Fortinet Hub pop-out under test runner.")
+            else:
+                self._ensure_panel_css(FORTINET_APP_CSS)
+                win = Gtk.Window(title="Fortinet · Nuclide Firewall & RE Hub")
+                win.set_default_size(1180, 780)
+                fv = GemFortinetAppView(on_open_app=self.activate_shell_app, on_status=self._set_research_status)
+                win.add(fv.widget)
+                win.show_all()
+                win.present()
+        elif aid == "darpa_internet":
+            from .gem_darpa_internet_app_view import DARPA_INTERNET_APP_CSS, GemDarpaInternetAppView
+
+            if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                self._set_research_status("Skipped DARPA Internet pop-out under test runner.")
+            else:
+                self._ensure_panel_css(DARPA_INTERNET_APP_CSS)
+                win = Gtk.Window(title="DARPA Internet · GEM-N Core & Optical FW Vault")
+                win.set_default_size(1180, 780)
+                dv = GemDarpaInternetAppView(on_status=self._set_research_status)
+                win.add(dv.widget)
+                win.show_all()
+                win.present()
         elif aid == "app_store":
             from .gem_app_store_view import GemAppStoreView
             win = Gtk.Window(title="GEM App Center")
@@ -4266,6 +4323,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             "oreilly_learn": ("GEM O'Reilly", "pink"),
             "gutenberg_library": ("Gutenberg Library", "pink"),
             "ibm": ("IBM", "blue"),
+            "cisco": ("Cisco", "blue"),
+            "fortinet": ("Fortinet", "pink"),
+            "darpa_internet": ("DARPA Internet", "blue"),
             "huggingface": ("Hugging Face", "pink"),
             "github": ("GitHub", "blue"),
             "model_safety": ("Model Safety", "pink"),
@@ -4336,6 +4396,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             "oreilly_learn": "oreilly_learn",
             "gutenberg_library": "gutenberg_library",
             "ibm": "ibm",
+            "cisco": "cisco",
+            "fortinet": "fortinet",
+            "darpa_internet": "darpa_internet",
             "huggingface": "huggingface",
             "github": "github",
             "model_safety": "model_safety",
@@ -5676,6 +5739,24 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, IBM_APP_CSS
 
+        def _build_cisco_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_cisco_app_view import CISCO_APP_CSS, GemCiscoAppView
+            v = GemCiscoAppView(on_open_app=self.activate_shell_app, on_status=self._set_research_status)
+            return v, v.widget, CISCO_APP_CSS
+
+        def _build_fortinet_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_fortinet_app_view import FORTINET_APP_CSS, GemFortinetAppView
+            v = GemFortinetAppView(on_open_app=self.activate_shell_app, on_status=self._set_research_status)
+            return v, v.widget, FORTINET_APP_CSS
+
+        def _build_darpa_internet_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_darpa_internet_app_view import DARPA_INTERNET_APP_CSS, GemDarpaInternetAppView
+            v = GemDarpaInternetAppView(
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, DARPA_INTERNET_APP_CSS
+
         def _build_huggingface_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_huggingface_app import HUGGINGFACE_APP_CSS, GemHuggingFaceAppView
             v = GemHuggingFaceAppView(
@@ -5864,6 +5945,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_oreilly = _make_lazy_host("oreilly_learn", _build_oreilly_panel)
         self._page_bp_gutenberg = _make_lazy_host("gutenberg_library", _build_gutenberg_panel)
         self._page_bp_ibm = _make_lazy_host("ibm", _build_ibm_panel)
+        self._page_bp_cisco = _make_lazy_host("cisco", _build_cisco_panel)
+        self._page_bp_fortinet = _make_lazy_host("fortinet", _build_fortinet_panel)
+        self._page_bp_darpa_internet = _make_lazy_host("darpa_internet", _build_darpa_internet_panel)
         self._page_bp_huggingface = _make_lazy_host("huggingface", _build_huggingface_panel)
         self._page_bp_github = _make_lazy_host("github", _build_github_panel)
         self._page_bp_model_safety = _make_lazy_host("model_safety", _build_model_safety_panel)
@@ -5970,6 +6054,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("oreilly_learn", "GEM O'Reilly", self._page_bp_oreilly, "pink"),
             ("gutenberg_library", "Gutenberg Library", self._page_bp_gutenberg, "pink"),
             ("ibm", "IBM", self._page_bp_ibm, "blue"),
+            ("cisco", "Cisco", self._page_bp_cisco, "blue"),
+            ("fortinet", "Fortinet", self._page_bp_fortinet, "pink"),
+            ("darpa_internet", "DARPA Internet", self._page_bp_darpa_internet, "blue"),
             ("huggingface", "Hugging Face", self._page_bp_huggingface, "pink"),
             ("github", "GitHub", self._page_bp_github, "blue"),
             ("model_safety", "Model Safety", self._page_bp_model_safety, "pink"),

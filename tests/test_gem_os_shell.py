@@ -64,7 +64,7 @@ def test_catalog_integrity_and_zero_em_dashes() -> None:
         "antigravity", "gemini", "youtube", "google_play", "apple_app_store",
         "graphene_app_store", "claude", "codex", "perplexity", "grok", "copilot",
         "tiktok", "x_com", "instagram", "doordash", "ebay", "amazon", "white_house",
-        "oreilly_learn", "gutenberg_library", "ibm", "huggingface", "github", "model_safety", "safeconvert", "ablation", "everyome", "app_store", "profiles",
+        "oreilly_learn", "gutenberg_library", "ibm", "cisco", "fortinet", "darpa_internet", "huggingface", "github", "model_safety", "safeconvert", "ablation", "everyome", "app_store", "profiles",
         "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
         "libreoffice", "doc_viewer", "camera", "vlc", "shotwell", "brave", "tor_browser",
         "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab",
@@ -294,7 +294,7 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
         assert set(win.gem_canvas_view._dock_widgets.keys()) >= {"live", "browser", "terminal", "action:gemz_os", "zoe", "lume", "settings", "all_apps"}
         assert set(win.gem_canvas_view._home_quick_widgets.keys()) >= {
             "live", "dashboard", "optics", "browser", "terminal", "models",
-            "evals", "intercept", "fuzzer", "gutenberg_library", "ibm", "live_monitor",
+            "evals", "intercept", "fuzzer", "gutenberg_library", "ibm", "cisco", "fortinet", "darpa_internet", "live_monitor",
         }
         sg = win.export_spatial_scene_graph()
         assert sg["spatial_audit"]["all_invariants_passed"] is True
@@ -531,6 +531,9 @@ def test_editable_canvas_move_apps_custom_cards_freeform_and_backdrops(tmp_path:
         "live_monitor": "VTG Cosmos",
         "gutenberg_library": "Gutenberg Library",
         "ibm": "IBM",
+        "cisco": "Cisco",
+        "fortinet": "Fortinet",
+        "darpa_internet": "DARPA Internet",
     }
 
     # 3. Live GTK3 CausticWindow edit mode, drag payload dispatch, freeform mode, & preferences.json persistence

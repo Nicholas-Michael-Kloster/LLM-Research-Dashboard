@@ -1146,6 +1146,155 @@ def cmd_ibm(args: argparse.Namespace) -> int:
     return _emit({"ok": False, "error": f"Unsupported ibm action: {act!r}"})
 
 
+def _launch_hub_window(app_id: str, title: str, view_factory: Any, css: str) -> int:
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk
+
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+        sys.stdout.write(json.dumps({"ok": True, "skipped": True, "app_id": app_id}) + "\n")
+        return 0
+    screen = Gdk.Screen.get_default()
+    if screen is not None:
+        prov = Gtk.CssProvider()
+        prov.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
+    app = Gtk.Application(application_id=app_id)
+
+    def _on_activate(_app: Any) -> None:
+        win = Gtk.ApplicationWindow(application=app, title=title)
+        win.set_default_size(1220, 800)
+        v = view_factory()
+        win.add(v.widget)
+        win.show_all()
+        win.present()
+
+    app.connect("activate", _on_activate)
+    return int(app.run([]))
+
+
+def _dispatch_vault_drive(bridge: Any, targs: list[str], args: argparse.Namespace) -> dict[str, Any]:
+    sub_act = (targs[0].lower() if targs else "status")
+    rest = " ".join(targs[1:]).strip()
+    if sub_act == "status":
+        st = bridge.check_status()
+        idx = bridge.load_index()
+        return {**st, "indexed_items": idx.get("total_items", 0), "indexed_human": idx.get("total_human", "0 B"), "roots": idx.get("roots", [])}
+    if sub_act == "discover":
+        return bridge.discover_roots()
+    if sub_act == "sync":
+        return bridge.sync_index(max_depth=int(getattr(args, "depth", 2) or 2))
+    if sub_act == "ls":
+        return bridge.list_dir(rest, max_depth=int(getattr(args, "depth", 1) or 1))
+    if sub_act == "search":
+        return bridge.search_index(rest, category=str(getattr(args, "category", "all") or "all"), limit=int(getattr(args, "limit", 40) or 40))
+    if sub_act == "preview":
+        return bridge.preview_text_file(rest)
+    if sub_act == "stage":
+        return bridge.stage_file(rest)
+    if sub_act == "add-root":
+        return bridge.add_root(rest)
+    return {"ok": False, "error": f"Unknown drive sub-action: {sub_act!r}"}
+
+
+def cmd_cisco(args: argparse.Namespace) -> int:
+    from .gem_cisco import CISCO_APP_ID, CiscoHubEngine
+    from .gem_cisco_app_view import CISCO_APP_CSS, GemCiscoAppView
+
+    act = str(args.cisco_action or "status").strip().lower()
+    if act == "app":
+        return _launch_hub_window(CISCO_APP_ID, "Cisco · Nuclide Network & RE Hub", lambda: GemCiscoAppView(), CISCO_APP_CSS)
+    eng = CiscoHubEngine()
+    targs = list(getattr(args, "targets", []) or [])
+    if act == "status":
+        inv = eng.build_inventory()
+        res = {"ok": True, "contract": inv["contract"], "counts": inv["counts"], "receipt_sha384": inv["receipt_sha384"], "constitutional": inv["constitutional"]}
+    elif act == "search":
+        res = eng.search(" ".join(targs), limit=int(getattr(args, "limit", 40) or 40))
+    elif act == "cli":
+        res = eng.run_cli_command(" ".join(targs) or "show version")
+    elif act == "bench":
+        res = eng.run_ipsec_acl_benchmark(duration_sec=0.5, threads=2)
+    elif act == "briefing":
+        txt = eng.build_briefing_text()
+        if getattr(args, "speak", False):
+            eng.speak_via_lume(txt)
+        res = {"ok": True, "briefing": txt, "constitutional": eng.build_inventory()["constitutional"]}
+    elif act == "drive":
+        res = _dispatch_vault_drive(eng.gdrive, targs, args)
+    else:
+        res = {"ok": False, "error": f"Unsupported cisco action: {act!r}"}
+    sys.stdout.write(json.dumps(res, indent=2) + "\n")
+    return 0 if res.get("ok", True) else 1
+
+
+def cmd_fortinet(args: argparse.Namespace) -> int:
+    from .gem_fortinet import FORTINET_APP_ID, FortinetHubEngine, SAMPLE_FORTIOS_POLICY, audit_fortios_policy_config
+    from .gem_fortinet_app_view import FORTINET_APP_CSS, GemFortinetAppView
+
+    act = str(args.fortinet_action or "status").strip().lower()
+    if act == "app":
+        return _launch_hub_window(FORTINET_APP_ID, "Fortinet · Nuclide Firewall & RE Hub", lambda: GemFortinetAppView(), FORTINET_APP_CSS)
+    eng = FortinetHubEngine()
+    targs = list(getattr(args, "targets", []) or [])
+    if act == "status":
+        inv = eng.build_inventory()
+        res = {"ok": True, "contract": inv["contract"], "counts": inv["counts"], "receipt_sha384": inv["receipt_sha384"], "constitutional": inv["constitutional"]}
+    elif act == "search":
+        res = eng.search(" ".join(targs), limit=int(getattr(args, "limit", 40) or 40))
+    elif act == "audit-policy":
+        cfg = Path(targs[0]).read_text(encoding="utf-8", errors="replace") if (targs and Path(targs[0]).is_file()) else SAMPLE_FORTIOS_POLICY
+        res = audit_fortios_policy_config(cfg)
+    elif act == "briefing":
+        txt = eng.build_briefing_text()
+        if getattr(args, "speak", False):
+            eng.speak_via_lume(txt)
+        res = {"ok": True, "briefing": txt, "constitutional": eng.build_inventory()["constitutional"]}
+    elif act == "drive":
+        res = _dispatch_vault_drive(eng.gdrive, targs, args)
+    else:
+        res = {"ok": False, "error": f"Unsupported fortinet action: {act!r}"}
+    sys.stdout.write(json.dumps(res, indent=2) + "\n")
+    return 0 if res.get("ok", True) else 1
+
+
+def cmd_darpa_internet(args: argparse.Namespace) -> int:
+    from .gem_darpa_internet import DARPA_INTERNET_APP_ID, DarpaInternetEngine
+    from .gem_darpa_internet_app_view import DARPA_INTERNET_APP_CSS, GemDarpaInternetAppView
+
+    act = str(args.internet_action or "status").strip().lower()
+    if act == "app":
+        return _launch_hub_window(DARPA_INTERNET_APP_ID, "DARPA Internet · GEM-N Core & Optical FW Vault", lambda: GemDarpaInternetAppView(), DARPA_INTERNET_APP_CSS)
+    eng = DarpaInternetEngine()
+    targs = list(getattr(args, "targets", []) or [])
+    if act == "status":
+        inv = eng.build_inventory(probe_ports=not bool(getattr(args, "offline", False)))
+        res = {"ok": True, "contract": inv["contract"], "counts": inv["counts"], "receipt_sha384": inv["receipt_sha384"], "constitutional": inv["constitutional"]}
+    elif act == "route":
+        src = targs[0] if len(targs) >= 1 else "IMP-1-UCLA"
+        dst = targs[1] if len(targs) >= 2 else "EDGE-GEM-N"
+        res = eng.sim.route_packet(src, dst)
+    elif act == "tcp":
+        res = eng.sim.simulate_tcp_aimd()
+    elif act == "bgp":
+        res = eng.sim.validate_bgp_announcement("10.196.9.0/24", int(targs[0]) if targs else 64501, [64512, int(targs[0]) if targs else 64501])
+    elif act == "dns":
+        res = eng.sim.trace_dns_resolution(targs[0] if targs else "www.nuclide-research.com")
+    elif act == "briefing":
+        txt = eng.build_briefing_text()
+        if getattr(args, "speak", False):
+            eng.speak_via_lume(txt)
+        res = {"ok": True, "briefing": txt, "constitutional": eng.build_inventory()["constitutional"]}
+    elif act == "drive":
+        res = _dispatch_vault_drive(eng.camera_gdrive, targs, args)
+    else:
+        res = {"ok": False, "error": f"Unsupported internet action: {act!r}"}
+    sys.stdout.write(json.dumps(res, indent=2) + "\n")
+    return 0 if res.get("ok", True) else 1
+
+
 def cmd_gutenberg(args: argparse.Namespace) -> int:
     """GEM Gutenberg Library CLI: search 75,000+ classics, read via Lume native voice, and run Zoe self-study."""
     from .gem_gutenberg import (
@@ -3824,6 +3973,34 @@ def build_parser() -> argparse.ArgumentParser:
     ibmp.add_argument("--speak", action="store_true", help="Narrate `briefing` aloud via GEM Lume.")
     ibmp.add_argument("--offline", action="store_true", help="Skip live loopback Ollama polling.")
     ibmp.add_argument("--json", action="store_true")
+
+    cp = sub.add_parser("cisco", help="GEM Cisco Hub: live IOS-XE/ASA console, IPsec/ACL bench, Ablation & Google Drive Cisco Vault.")
+    cp.add_argument("cisco_action", choices=["app", "status", "search", "cli", "bench", "briefing", "drive"])
+    cp.add_argument("targets", nargs="*")
+    cp.add_argument("--category", default="all")
+    cp.add_argument("--depth", type=int, default=2)
+    cp.add_argument("--limit", type=int, default=40)
+    cp.add_argument("--speak", action="store_true")
+    cp.add_argument("--json", action="store_true")
+
+    fp = sub.add_parser("fortinet", help="GEM Fortinet Hub: 21 Forti* families Google Drive Vault, Ablation & FortiOS policy auditor.")
+    fp.add_argument("fortinet_action", choices=["app", "status", "search", "audit-policy", "briefing", "drive"])
+    fp.add_argument("targets", nargs="*")
+    fp.add_argument("--category", default="all")
+    fp.add_argument("--depth", type=int, default=2)
+    fp.add_argument("--limit", type=int, default=40)
+    fp.add_argument("--speak", action="store_true")
+    fp.add_argument("--json", action="store_true")
+
+    dp = sub.add_parser("internet", help="GEM-N DARPA Internet Core (ARPANET, TCP/IP, BGP RPKI, DNS) + Camera/Optical FW Google Drive Vault.")
+    dp.add_argument("internet_action", choices=["app", "status", "route", "tcp", "bgp", "dns", "briefing", "drive"])
+    dp.add_argument("targets", nargs="*")
+    dp.add_argument("--category", default="all")
+    dp.add_argument("--depth", type=int, default=2)
+    dp.add_argument("--limit", type=int, default=40)
+    dp.add_argument("--offline", action="store_true")
+    dp.add_argument("--speak", action="store_true")
+    dp.add_argument("--json", action="store_true")
 
     hfp = sub.add_parser("hf", help="Hugging Face Hub & GEM Profile Account Linking (status, link, unlink, whoami, repos, search, cache).")
     hfp.add_argument("hf_action", choices=["status", "link", "unlink", "whoami", "repos", "search", "cache"], help="Hugging Face action.")
@@ -11032,6 +11209,21 @@ def main_gem_ibm(argv: Sequence[str] | None = None) -> int:
     return main(["ibm", *raw])
 
 
+def main_gem_cisco(argv: Sequence[str] | None = None) -> int:
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    return main(["cisco", "app"] if not raw else ["cisco", *raw])
+
+
+def main_gem_fortinet(argv: Sequence[str] | None = None) -> int:
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    return main(["fortinet", "app"] if not raw else ["fortinet", *raw])
+
+
+def main_gem_internet(argv: Sequence[str] | None = None) -> int:
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    return main(["internet", "app"] if not raw else ["internet", *raw])
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -11125,6 +11317,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "gutenberg": cmd_gutenberg,
         "ibm-window": cmd_ibm_window,
         "ibm": cmd_ibm,
+        "cisco": cmd_cisco,
+        "fortinet": cmd_fortinet,
+        "internet": cmd_darpa_internet,
         "hf": cmd_hf,
         "github": cmd_github,
         "model-safety": cmd_model_safety,

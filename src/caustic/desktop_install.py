@@ -12,6 +12,9 @@ BROWSER_APP_ID = "com.nuclide.gem.browser"
 OREILLY_APP_ID = "com.nuclide.gem.oreilly"
 GUTENBERG_APP_ID = "com.nuclide.gem.gutenberg"
 IBM_APP_ID = "com.nuclide.gem.ibm"
+CISCO_APP_ID = "com.nuclide.gem.cisco"
+FORTINET_APP_ID = "com.nuclide.gem.fortinet"
+DARPA_INTERNET_APP_ID = "com.nuclide.gem.darpa_internet"
 CAPTURE_APP_ID = "com.nuclide.gem.capture"
 HELP_APP_ID = "com.nuclide.gem.help"
 ICON_SIZES = (24, 32, 48, 64, 128, 256)
@@ -331,6 +334,33 @@ def install_desktop_integration(
     ibm_desktop = apps / f"{IBM_APP_ID}.desktop"
     ibm_desktop.write_text(ibm_desktop_entry_text(), encoding="utf-8")
 
+    # 8-10. GEM Cisco, Fortinet & DARPA Internet hubs
+    from .gem_cisco import render_gem_cisco_icon_png
+    from .gem_fortinet import render_gem_fortinet_icon_png
+    from .gem_darpa_internet import render_gem_darpa_internet_icon_png
+
+    extra_hubs = {}
+    for key, aid, name, gname, comment, kw, exe_name, svg_name, png_fn in (
+        ("cisco", CISCO_APP_ID, "Cisco", "GEM Cisco Unified Hub", "Live Cisco IOS-XE/ASA server, IPsec/ACL engine, Ablation stack & Google Drive Cisco Vault", "GEM;Cisco;IOS;ASA;LINA;FMC;HyperFlex;PSIRT;", "gem-cisco", "gem-cisco-icon.svg", render_gem_cisco_icon_png),
+        ("fortinet", FORTINET_APP_ID, "Fortinet", "GEM Fortinet Unified Hub", "21 Forti* product families Google Drive Vault, Ablation FortiOS stack & policy auditor", "GEM;Fortinet;FortiGate;FortiOS;FortiWeb;Firewall;", "gem-fortinet", "gem-fortinet-icon.svg", render_gem_fortinet_icon_png),
+        ("darpa_internet", DARPA_INTERNET_APP_ID, "DARPA Internet", "GEM-N DARPA Internet & Camera FW Vault", "ARPANET IMP packet switching, TCP/BGP/DNS lab & Google Drive Camera/Optical Firmware Vault", "GEM;DARPA;ARPANET;Internet;TCP;BGP;DNS;AXIS;Firmware;", "gem-internet", "gem-darpa-internet-icon.svg", render_gem_darpa_internet_icon_png),
+    ):
+        esvg = hicolor / "scalable" / "apps" / f"{aid}.svg"
+        shutil.copyfile(ICONS_DIR / svg_name, esvg)
+        epngs = []
+        for s in ICON_SIZES:
+            dst = hicolor / f"{s}x{s}" / "apps" / f"{aid}.png"
+            png_fn(s, dst)
+            epngs.append(str(dst))
+        ecmd = shutil.which(exe_name) or str(Path.home() / "bin" / exe_name)
+        edesk = apps / f"{aid}.desktop"
+        edesk.write_text(
+            f"[Desktop Entry]\nType=Application\nName={name}\nGenericName={gname}\nComment={comment}\nKeywords={kw}\n"
+            f"Exec={ecmd}\nIcon={aid}\nTerminal=false\nStartupNotify=true\nStartupWMClass={aid}\nCategories=Network;Development;Science;Security;\n",
+            encoding="utf-8",
+        )
+        extra_hubs[key] = {"app_id": aid, "desktop_file": str(edesk), "svg_icon": str(esvg), "png_icons": epngs}
+
     legacy = apps / LEGACY_DESKTOP
     removed = legacy.exists()
     if removed:
@@ -381,6 +411,7 @@ def install_desktop_integration(
             "svg_icon": str(ibm_svg_dst),
             "png_icons": ibm_pngs,
         },
+        **extra_hubs,
         "removed_legacy": removed,
         "cache_updated": {"icons": icon_ok, "desktop_db": db_ok},
     }

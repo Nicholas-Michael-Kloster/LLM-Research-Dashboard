@@ -174,11 +174,11 @@ _CATEGORY_RULES: tuple[tuple[str, frozenset[str]], ...] = (
     ),
     (
         "Science & Bio",
-        frozenset({"everyome", "oreilly_learn", "gutenberg_library", "ibm", "live", "dashboard", "optics", "graphs", "automaton", "sunburst", "discordance", "evaluate", "cern_hci", "live_monitor", "systat", "capture", "tracking"}),
+        frozenset({"everyome", "oreilly_learn", "gutenberg_library", "ibm", "darpa_internet", "live", "dashboard", "optics", "graphs", "automaton", "sunburst", "discordance", "evaluate", "cern_hci", "live_monitor", "systat", "capture", "tracking"}),
     ),
     (
         "System & Privacy",
-        frozenset({"model_safety", "software_updater", "profiles", "safeconvert", "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "netsec_lab", "transmission", "security_center", "logs", "evals", "intercept", "fuzzer", "attest", "ptq_audit", "storage", "camera", "vlc", "shotwell"}),
+        frozenset({"model_safety", "software_updater", "profiles", "safeconvert", "mullvad_vpn", "cisco", "fortinet", "cisco_vpn", "forticlient_vpn", "netsec_lab", "transmission", "security_center", "logs", "evals", "intercept", "fuzzer", "attest", "ptq_audit", "storage", "camera", "vlc", "shotwell"}),
     ),
 )
 
@@ -207,6 +207,9 @@ FEATURED_APP_IDS: tuple[str, ...] = (
     "oreilly_learn",
     "gutenberg_library",
     "ibm",
+    "cisco",
+    "fortinet",
+    "darpa_internet",
     "profiles",
     "apple_app_store",
     "graphene_app_store",

@@ -800,6 +800,65 @@ def _tool_gem_ibm_drive(args: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": False, "error": f"Unknown gem_ibm_drive action: {act!r}"}
 
 
+def _tool_gem_cisco(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_cisco import CiscoHubEngine
+
+    eng = CiscoHubEngine()
+    act = str(args.get("action") or "status").strip().lower()
+    if act == "status":
+        inv = eng.build_inventory()
+        return {"ok": True, "counts": inv["counts"], "receipt_sha384": inv["receipt_sha384"], "constitutional": inv["constitutional"]}
+    if act == "search":
+        return eng.search(str(args.get("query") or ""), limit=int(args.get("limit") or 40))
+    if act == "cli":
+        return eng.run_cli_command(str(args.get("command") or "show version"))
+    if act == "drive_search":
+        return eng.gdrive.search_index(str(args.get("query") or ""), category=str(args.get("category") or "all"), limit=int(args.get("limit") or 40))
+    if act == "drive_ls":
+        return eng.gdrive.list_dir(str(args.get("path") or ""), max_depth=1)
+    return {"ok": False, "error": f"Unknown gem_cisco action: {act!r}"}
+
+
+def _tool_gem_fortinet(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_fortinet import FortinetHubEngine, SAMPLE_FORTIOS_POLICY, audit_fortios_policy_config
+
+    eng = FortinetHubEngine()
+    act = str(args.get("action") or "status").strip().lower()
+    if act == "status":
+        inv = eng.build_inventory()
+        return {"ok": True, "counts": inv["counts"], "receipt_sha384": inv["receipt_sha384"], "constitutional": inv["constitutional"]}
+    if act == "search":
+        return eng.search(str(args.get("query") or ""), limit=int(args.get("limit") or 40))
+    if act == "audit_policy":
+        return audit_fortios_policy_config(str(args.get("config") or SAMPLE_FORTIOS_POLICY))
+    if act == "drive_search":
+        return eng.gdrive.search_index(str(args.get("query") or ""), category=str(args.get("category") or "all"), limit=int(args.get("limit") or 40))
+    if act == "drive_ls":
+        return eng.gdrive.list_dir(str(args.get("path") or ""), max_depth=1)
+    return {"ok": False, "error": f"Unknown gem_fortinet action: {act!r}"}
+
+
+def _tool_gem_darpa_internet(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_darpa_internet import DarpaInternetEngine
+
+    eng = DarpaInternetEngine()
+    act = str(args.get("action") or "status").strip().lower()
+    if act == "status":
+        inv = eng.build_inventory(probe_ports=False)
+        return {"ok": True, "counts": inv["counts"], "receipt_sha384": inv["receipt_sha384"], "constitutional": inv["constitutional"]}
+    if act == "route":
+        return eng.sim.route_packet(str(args.get("src") or "IMP-1-UCLA"), str(args.get("dst") or "EDGE-GEM-N"))
+    if act == "tcp":
+        return eng.sim.simulate_tcp_aimd()
+    if act == "bgp":
+        return eng.sim.validate_bgp_announcement(str(args.get("prefix") or "10.196.9.0/24"), int(args.get("origin_asn") or 64501), [64512, int(args.get("origin_asn") or 64501)])
+    if act == "dns":
+        return eng.sim.trace_dns_resolution(str(args.get("hostname") or "www.nuclide-research.com"))
+    if act == "drive_search":
+        return eng.camera_gdrive.search_index(str(args.get("query") or ""), category=str(args.get("category") or "all"), limit=int(args.get("limit") or 40))
+    return {"ok": False, "error": f"Unknown gem_darpa_internet action: {act!r}"}
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -1353,6 +1412,60 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_ibm_drive,
+    },
+    {
+        "name": "gem_cisco",
+        "description": "Inspect GEM Cisco Hub holdings, execute loopback IOS-XE/ASA CLI commands, and search/browse the user's authenticated Google Drive Cisco Vault.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["status", "search", "cli", "drive_search", "drive_ls"], "default": "status"},
+                "query": {"type": "string", "default": ""},
+                "command": {"type": "string", "default": "show version"},
+                "path": {"type": "string", "default": ""},
+                "category": {"type": "string", "default": "all"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 40},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_cisco,
+    },
+    {
+        "name": "gem_fortinet",
+        "description": "Inspect GEM Fortinet Hub holdings, audit FortiOS firewall policies at 0 tokens, and search/browse the user's 21-family Google Drive Fortinet Vault.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["status", "search", "audit_policy", "drive_search", "drive_ls"], "default": "status"},
+                "query": {"type": "string", "default": ""},
+                "config": {"type": "string", "default": ""},
+                "path": {"type": "string", "default": ""},
+                "category": {"type": "string", "default": "all"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 40},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_fortinet,
+    },
+    {
+        "name": "gem_darpa_internet",
+        "description": "Run GEM-N embedded DARPA Internet ARPANET routing (Halbwachs + Kloster A_tau), TCP AIMD, BGP RPKI hijack validation, DNS tracing, and search the Google Drive Camera/Optical Firmware Vault.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["status", "route", "tcp", "bgp", "dns", "drive_search"], "default": "status"},
+                "src": {"type": "string", "default": "IMP-1-UCLA"},
+                "dst": {"type": "string", "default": "EDGE-GEM-N"},
+                "prefix": {"type": "string", "default": "10.196.9.0/24"},
+                "origin_asn": {"type": "integer", "default": 64501},
+                "hostname": {"type": "string", "default": "www.nuclide-research.com"},
+                "query": {"type": "string", "default": ""},
+                "category": {"type": "string", "default": "all"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 40},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_darpa_internet,
     },
 ]
 

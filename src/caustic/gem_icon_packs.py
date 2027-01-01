@@ -3878,6 +3878,10 @@ BUILTIN_APP_ICON_FILES: dict[str, Path] = {
     "gutenberg": _ICONS_DIR / "gem-gutenberg-app-icon.png",
     "ibm": _ICONS_DIR / "gem-ibm-app-icon.png",
     "ibm_hub": _ICONS_DIR / "gem-ibm-app-icon.png",
+    "cisco": _ICONS_DIR / "gem-cisco-app-icon.png",
+    "fortinet": _ICONS_DIR / "gem-fortinet-app-icon.png",
+    "darpa_internet": _ICONS_DIR / "gem-darpa-internet-app-icon.png",
+    "internet": _ICONS_DIR / "gem-darpa-internet-app-icon.png",
     "research_partner": _ICONS_DIR / "sanctuary-app-icon.png",
     **BUILTIN_BRAND_ICON_FILES,
 }
