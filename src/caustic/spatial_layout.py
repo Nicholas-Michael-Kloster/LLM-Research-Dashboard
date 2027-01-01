@@ -306,7 +306,7 @@ APP_ROLE_CUES: dict[str, str] = {
     "decks": "Slide Decks",
     "wordchart": "Briefs & PDF",
     "systat": "Kernel Monitor",
-    "live_monitor": "VTG Telemetry",
+    "live_monitor": "3D Flight Cosmos",
     "presentation_team": "Creative Studio",
     "research_partner": "AI Sanctuary",
     "vdi": "C99 VDI 3.1",

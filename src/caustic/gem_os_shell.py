@@ -1825,11 +1825,11 @@ def default_canvas_layout() -> dict[str, Any]:
                 "id": z.id,
                 "title": z.title,
                 "accent": z.accent,
-                "app_ids": list(z.canvas_quick_ids),
+                "app_ids": list(z.canvas_quick_ids) + (["live_monitor"] if z.id == "secure" else []),
             }
             for z in SPATIAL_ZONES
         ],
-        "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS),
+        "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS) + ["live_monitor"],
         "show_quick_dock": True,
         "bg_color": "",
         "bg_image": DEFAULT_CANVAS_WALLPAPER,
@@ -1838,7 +1838,7 @@ def default_canvas_layout() -> dict[str, Any]:
         "icon_size": 36,
         "snap_grid": 24,
         "tile_positions": {},
-        "app_labels": {},
+        "app_labels": {"live_monitor": "VTG Cosmos"},
     }
 
 
