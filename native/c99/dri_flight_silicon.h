@@ -122,6 +122,13 @@ int dri_flight_bake_terrain_atlas(uint8_t *rgba_out, uint32_t size, int target_c
  *   A = sparse coastal & lowland metropolitan city-light clusters */
 int dri_flight_bake_earth_atlas(uint8_t *rgba_out, uint32_t width, uint32_t height, int target_cpu);
 
+/* Seamless equirectangular width x height RGBA8 3D NASA MOLA-grounded Mars atlas:
+ *   R = Martian crustal dichotomy + Olympus Mons, Tharsis, Valles Marineris, Hellas, Argyre
+ *   G = impact crater rims, canyon scarps, and ridged lava-flow relief
+ *   B = bright ferric dust vs dark basaltic maria (Syrtis Major, Acidalia, Solis Planum)
+ *   A = North/South polar CO2/H2O ice caps + Korolev crater ice dome */
+int dri_flight_bake_mars_atlas(uint8_t *rgba_out, uint32_t width, uint32_t height, int target_cpu);
+
 /* Seamless tileable size x size RGBA8 Worley-Perlin volumetric cloud + blue-noise LUT:
  *   R = inverted-Worley + FBM cumulus billow density
  *   G = domain-warped high-altitude cirrus & cyclone bands

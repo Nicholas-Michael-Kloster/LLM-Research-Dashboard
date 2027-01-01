@@ -4941,7 +4941,18 @@ def build_parser() -> argparse.ArgumentParser:
         "flight-sim",
         help="Launch the ultra-high-resolution Intel Iris Xe OpenGL 4.6 Planetary Flight Simulator & Orbital Earth live telemetry cockpit with Core-3 silicon.",
     )
-    st_flt.add_argument("--mode", default="cockpit", choices=["cockpit", "orbit", "dive", "autopilot"], help="Initial camera mode.")
+    st_flt.add_argument(
+        "--mode",
+        default="solar_flight",
+        choices=["solar_flight", "cockpit", "orbit", "dive", "autopilot", "mars_launch", "mars_transfer", "mars_orbit", "mars_edl"],
+        help="Initial camera / Solar Travel / Mars mission mode.",
+    )
+    st_flt.add_argument(
+        "--solar-target",
+        default="earth",
+        choices=["sun", "mercury", "venus", "earth", "moon", "mars", "phobos", "deimos", "jupiter", "io", "europa", "ganymede", "saturn", "titan", "enceladus", "uranus", "neptune"],
+        help="Initial NASA JPL DE441 destination body when starting in solar_flight mode.",
+    )
     st_flt.add_argument("--quality", default="high", choices=["balanced", "high", "ultra", "overdrive"], help="GPU raymarch resolution & volumetric preset.")
     st_flt.add_argument("--time", default="twilight", choices=["twilight", "golden", "noon", "night"], help="Atmospheric lighting preset.")
     st_flt.add_argument("--width", type=int, default=1600, help="Window width.")
@@ -4955,6 +4966,8 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument("--core3-vtx", action="store_true", help="Engage reboot-volatile Physical Core 3 Intel VT-x Ring-0 KVM coprocessor on startup.")
     st_flt.add_argument("--bench-core3", action="store_true", help="Run Physical Core 3 AVX-512F + optional VT-x Ring-0 silicon proof headlessly and exit.")
     st_flt.add_argument("--cpm-pack", action="store_true", help="Build/verify CP/M 2.2 CSPC compressed planetary cartridge + 8080 boot receipt and exit.")
+    st_flt.add_argument("--mars-report", action="store_true", help="Compute & seal verified Starship B3 propulsion, Hohmann/JPL Lambert & SpaceX telemetry report and exit.")
+    st_flt.add_argument("--solar-report", action="store_true", help="Compute & seal real NASA JPL DE441 + CERN AMS-02/Geant4 + Yale BSC5 Solar System report and exit.")
     st_flt.add_argument(
         "--focus",
         default="all",
@@ -10021,6 +10034,40 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
             )
         return 0 if snap.get("ok") else 1
 
+    if getattr(args, "solar_report", False):
+        from .gem_solar_cern_engine import build_solar_cern_report
+
+        rep = build_solar_cern_report()
+        if getattr(args, "json", False):
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            wp = rep["waypoints"]
+            print(
+                f"Real Solar System + CERN ({rep['epoch_tdb']}) | JPL DE441={rep['jpl_bodies']} bodies | "
+                f"Yale BSC5={rep['bsc5_stars']} stars | CERN AMS-02={rep['cern_ams02_proton_bins']} bins | "
+                f"Earth={wp['earth_leo']['dose_msv_day']}mSv/d | Mars={wp['mars_flyby']['dose_msv_day']}mSv/d ({wp['mars_flyby']['light_delay_min']}m LT) | "
+                f"Jupiter={wp['jupiter_radiation_belt']['dose_msv_day']}mSv/d [{wp['jupiter_radiation_belt']['gate']}] | "
+                f"Saturn={wp['saturn_cassini_rings']['dose_unshielded_msv_day']}->{wp['saturn_cassini_rings']['dose_shelter_msv_day']}mSv/d | sha384={rep['sha384'][:16]}"
+            )
+        return 0
+
+    if getattr(args, "mars_report", False):
+        from .gem_mars_propulsion import compute_starship_mission_budget
+
+        rep = compute_starship_mission_budget("starship_b3")
+        if getattr(args, "json", False):
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            hoh = rep["hohmann_earth_mars"]
+            jpl = rep["live_jpl_transfer_210d"]
+            print(
+                f"{rep['vehicle']} | Liftoff {rep['liftoff_mass_t']}t ({rep['liftoff_thrust_mn']}MN, TWR {rep['liftoff_twr']}) | "
+                f"Raptor3 SL Isp={rep['raptor_sl']['isp_sl_s']}s / RVac={rep['raptor_vac']['isp_vac_s']}s | "
+                f"Hohmann ToF={hoh['tof_days']}d C3={hoh['c3_km2_s2']} dV_TMI={hoh['dv_tmi_leo_km_s']}km/s | "
+                f"JPL 2026-12-31 Sep={jpl['earth_mars_dist_mkm']}Mkm ({jpl['light_delay_min']}m LT) | sha384={rep['sha384'][:16]}"
+            )
+        return 0 if rep.get("ok") else 1
+
     if getattr(args, "cpm_pack", False):
         _tex, rcpt = build_or_load_cpm_flight_cartridge(force_rebuild=True, target_cpu=3)
         if getattr(args, "json", False):
@@ -10061,9 +10108,10 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         return 0 if ok_all else 1
 
     return launch_gem_flight_simulator(
-        mode=str(getattr(args, "mode", "cockpit") or "cockpit"),
+        mode=str(getattr(args, "mode", "solar_flight") or "solar_flight"),
         quality=str(getattr(args, "quality", "high") or "high"),
         time_preset=str(getattr(args, "time", "twilight") or "twilight"),
+        solar_target=str(getattr(args, "solar_target", "earth") or "earth"),
         width=int(getattr(args, "width", 1600) or 1600),
         height=int(getattr(args, "height", 940) or 940),
         fullscreen=bool(getattr(args, "fullscreen", False)),

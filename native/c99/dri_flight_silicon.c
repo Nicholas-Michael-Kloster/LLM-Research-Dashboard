@@ -794,6 +794,141 @@ int dri_flight_bake_earth_atlas(uint8_t *rgba_out, uint32_t width, uint32_t heig
     return 0;
 }
 
+static inline float flt_sphere_dist(float sx, float sy, float sz, float lat_deg, float lon_deg) {
+    const float d2r = 0.01745329252f;
+    float la = lat_deg * d2r;
+    float lo = lon_deg * d2r;
+    float cla = cosf(la);
+    float lx = cla * sinf(lo);
+    float ly = sinf(la);
+    float lz = cla * cosf(lo);
+    float dx = sx - lx;
+    float dy = sy - ly;
+    float dz = sz - lz;
+    return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+
+int dri_flight_bake_mars_atlas(uint8_t *rgba_out, uint32_t width, uint32_t height, int target_cpu) {
+    if (!rgba_out || width < 128u || height < 64u || width > 2048u || height > 1024u) {
+        return -1;
+    }
+    cpu_set_t prev;
+    int had_prev = 0;
+    flt_pin_core(target_cpu, &prev, &had_prev);
+
+    const float pi = 3.14159265359f;
+    const float inv_w = 1.0f / (float)width;
+    const float inv_h = 1.0f / (float)height;
+
+    for (uint32_t y = 0u; y < height; ++y) {
+        float lat = (0.5f - ((float)y + 0.5f) * inv_h) * pi;
+        float lat_deg = lat * (180.0f / pi);
+        float clat = cosf(lat);
+        float slat = sinf(lat);
+        float abs_lat = fabsf(slat);
+
+        for (uint32_t x = 0u; x < width; ++x) {
+            float lon = (((float)x + 0.5f) * inv_w - 0.5f) * (2.0f * pi);
+            float lon_deg = lon * (180.0f / pi);
+            float sx = clat * sinf(lon);
+            float sy = slat;
+            float sz = clat * cosf(lon);
+
+            /* 1. Martian Crustal Dichotomy: smooth Northern Lowlands vs Cratered Southern Highlands */
+            float dich_warp = (flt_fbm3f(sx * 2.2f + 1.5f, sy * 2.2f - 0.8f, sz * 2.2f + 2.1f, 3, 0xA101u) - 0.5f) * 0.28f;
+            float north_lowland = flt_smoothstep(-0.08f, 0.34f, sy + dich_warp);
+            float base_elev = 0.54f - 0.24f * north_lowland;
+
+            /* 2. Multi-scale 3D planetary relief & ridged craters */
+            float wx = flt_fbm3f(sx * 3.1f + 4.1f, sy * 3.1f + 1.2f, sz * 3.1f + 6.3f, 4, 0xA202u) - 0.5f;
+            float wy = flt_fbm3f(sx * 3.1f + 7.2f, sy * 3.1f + 5.1f, sz * 3.1f + 2.4f, 4, 0xA303u) - 0.5f;
+            float wz = flt_fbm3f(sx * 3.1f + 2.7f, sy * 3.1f + 8.4f, sz * 3.1f + 9.1f, 4, 0xA404u) - 0.5f;
+            float fine = flt_fbm3f(sx * 7.5f + wx * 1.4f, sy * 7.5f + wy * 1.4f, sz * 7.5f + wz * 1.4f, 5, 0xA505u) - 0.5f;
+            float elev = base_elev + fine * (0.14f + 0.10f * (1.0f - north_lowland));
+
+            /* Procedural impact crater field (stronger in southern highlands) */
+            float cr_hi = 1.0f - fabsf(2.0f * flt_fbm3f(sx * 16.0f, sy * 16.0f, sz * 16.0f, 3, 0xA606u) - 1.0f);
+            float cr_rim = powf(flt_clampf(cr_hi, 0.0f, 1.0f), 3.2f) * (0.35f + 0.65f * (1.0f - north_lowland));
+
+            /* 3. Real NASA MOLA Megastructures */
+            /* Tharsis Bulge (+6 km broad dome) */
+            float d_tharsis = flt_sphere_dist(sx, sy, sz, -2.0f, -108.0f);
+            elev += 0.22f * expf(-d_tharsis * d_tharsis * 4.8f);
+
+            /* Olympus Mons (18.65 N, -133.80 W, +21.3 km shield + summit caldera) */
+            float d_oly = flt_sphere_dist(sx, sy, sz, 18.65f, -133.80f);
+            float oly_cone = 0.44f * expf(-d_oly * d_oly * 95.0f);
+            float oly_cald = 0.08f * expf(-d_oly * d_oly * 1800.0f);
+            elev += oly_cone - oly_cald;
+            cr_rim = fmaxf(cr_rim, flt_smoothstep(0.16f, 0.05f, d_oly) * 0.85f);
+
+            /* Tharsis Montes Chain: Ascraeus, Pavonis, Arsia Mons */
+            float d_asc = flt_sphere_dist(sx, sy, sz, 11.9f, -104.1f);
+            float d_pav = flt_sphere_dist(sx, sy, sz, 1.5f, -112.9f);
+            float d_ars = flt_sphere_dist(sx, sy, sz, -8.3f, -120.1f);
+            elev += 0.26f * (expf(-d_asc * d_asc * 190.0f) + expf(-d_pav * d_pav * 210.0f) + expf(-d_ars * d_ars * 185.0f));
+
+            /* Elysium Mons (25.0 N, 147.2 E) */
+            float d_ely = flt_sphere_dist(sx, sy, sz, 25.0f, 147.2f);
+            elev += 0.20f * expf(-d_ely * d_ely * 110.0f);
+
+            /* Valles Marineris (4,000 km equatorial rift canyon, -14 S, -96..-34 W) */
+            float vm_lon_t = flt_clampf((lon_deg + 96.0f) / 62.0f, 0.0f, 1.0f);
+            float vm_center_lat = -7.5f - 8.5f * vm_lon_t + sinf(vm_lon_t * 12.0f) * 1.4f;
+            float vm_in_lon = flt_smoothstep(-99.0f, -92.0f, lon_deg) * flt_smoothstep(-28.0f, -38.0f, lon_deg);
+            float vm_dlat = fabsf(lat_deg - vm_center_lat);
+            float vm_trench = vm_in_lon * expf(-powf(vm_dlat / 3.1f, 2.0f));
+            elev -= 0.34f * vm_trench;
+            cr_rim = fmaxf(cr_rim, vm_in_lon * expf(-powf((vm_dlat - 3.6f) / 1.5f, 2.0f)) * 0.92f);
+
+            /* Hellas Planitia (-42.4 S, 70.5 E, -7.2 km giant impact basin + raised rim) */
+            float d_hel = flt_sphere_dist(sx, sy, sz, -42.4f, 70.5f);
+            elev -= 0.34f * expf(-d_hel * d_hel * 16.0f);
+            elev += 0.08f * expf(-powf((d_hel - 0.31f) / 0.07f, 2.0f));
+
+            /* Argyre Planitia (-49.7 S, -43.9 W) & Isidis Planitia (12.9 N, 87.0 E) */
+            float d_arg = flt_sphere_dist(sx, sy, sz, -49.7f, -43.9f);
+            float d_isi = flt_sphere_dist(sx, sy, sz, 12.9f, 87.0f);
+            elev -= 0.22f * expf(-d_arg * d_arg * 42.0f);
+            elev -= 0.16f * expf(-d_isi * d_isi * 48.0f);
+
+            /* Jezero Crater (18.38 N, 77.58 E), Gale Crater (-5.4 S, 137.8 E), Korolev Crater (72.77 N, 164.58 E) */
+            float d_jez = flt_sphere_dist(sx, sy, sz, 18.38f, 77.58f);
+            float d_gal = flt_sphere_dist(sx, sy, sz, -5.40f, 137.80f);
+            float d_kor = flt_sphere_dist(sx, sy, sz, 72.77f, 164.58f);
+            elev -= 0.07f * expf(-d_jez * d_jez * 2600.0f);
+            elev -= 0.09f * expf(-d_gal * d_gal * 1400.0f) - 0.04f * expf(-d_gal * d_gal * 9000.0f);
+
+            /* 4. Dark Basaltic Maria vs Bright Ferric Oxide Dust Albedo (Syrtis Major, Acidalia, Solis, Arabia) */
+            float d_syr = flt_sphere_dist(sx, sy, sz, 8.4f, 69.5f);
+            float d_aci = flt_sphere_dist(sx, sy, sz, 48.0f, -22.0f);
+            float d_sol = flt_sphere_dist(sx, sy, sz, -26.0f, -86.0f);
+            float dark_maria = 0.68f * expf(-d_syr * d_syr * 24.0f)
+                             + 0.56f * expf(-d_aci * d_aci * 12.0f)
+                             + 0.44f * expf(-d_sol * d_sol * 28.0f)
+                             + 0.42f * vm_trench;
+            float dust_n = flt_fbm3f(sx * 5.4f + 2.2f, sy * 5.4f - 1.7f, sz * 5.4f + 3.8f, 4, 0xA707u);
+            float dust_albedo = flt_clampf(0.62f + (dust_n - 0.5f) * 0.48f - dark_maria * 0.65f, 0.04f, 1.0f);
+
+            /* 5. Polar CO2 / Water-Ice Caps (spiral Chasma Boreale texture) + Korolev Crater Ice Dome */
+            float spiral = sinf(lon * 3.0f + abs_lat * 28.0f) * 0.018f;
+            float cap_n = flt_smoothstep(0.972f, 0.990f, sy + spiral + fine * 0.03f);
+            float cap_s = flt_smoothstep(0.980f, 0.994f, -sy - spiral + fine * 0.025f);
+            float kor_ice = flt_smoothstep(0.030f, 0.012f, d_kor);
+            float ice = flt_clampf(fmaxf(fmaxf(cap_n, cap_s), kor_ice), 0.0f, 1.0f);
+
+            uint32_t idx = (y * width + x) * 4u;
+            rgba_out[idx + 0u] = flt_u8_clamp(elev * 255.0f);
+            rgba_out[idx + 1u] = flt_u8_clamp(cr_rim * 255.0f);
+            rgba_out[idx + 2u] = flt_u8_clamp(dust_albedo * 255.0f);
+            rgba_out[idx + 3u] = flt_u8_clamp(ice * 255.0f);
+        }
+    }
+
+    flt_unpin_core(&prev, had_prev);
+    return 0;
+}
+
 static inline float flt_worley2_tile(float x, float y, int32_t cells, uint32_t seed) {
     float gx = x * (float)cells;
     float gy = y * (float)cells;

@@ -548,3 +548,316 @@ def test_vtg_phone_usb_adb_bridge_fail_closed_and_success(monkeypatch: pytest.Mo
     cmd_res = send_vtg_bridge_command("pair_usb_phone", {"launch": True}, cmd_path=Path("/tmp/test_vtg_usb_cmd.json"))
     assert cmd_res["ok"] is True
     Path("/tmp/test_vtg_usb_cmd.json").unlink(missing_ok=True)
+
+
+def test_mars_propulsion_sympy_proofs_and_delaval_tsiolkovsky() -> None:
+    import sympy as sp
+    from caustic.gem_mars_propulsion import (
+        MARS_PROPULSION_CONTRACT,
+        compute_aerothermal_heating,
+        compute_earth_mars_hohmann,
+        compute_starship_mission_budget,
+        modified_newtonian_aero,
+        nasa_glenn_mars_atmosphere,
+        solve_curtis_optimal_staging,
+        solve_delaval_nozzle,
+        us_standard_atmosphere_1976,
+    )
+
+    prop_src = Path(__file__).resolve().parents[1] / "src" / "caustic" / "gem_mars_propulsion.py"
+    assert "\u2014" not in prop_src.read_text(encoding="utf-8")
+
+    # 1. SymPy symbolic theorem verification (Sutton-Graves T_eq scaling + Hover-Slam + Oberth)
+    Rn, rho, V, k_sg, eps_t, sig = sp.symbols("R_n rho V k_sg eps sigma", positive=True)
+    q_c = k_sg * sp.sqrt(rho / Rn) * V**3
+    T_eq = (q_c / (eps_t * sig)) ** sp.Rational(1, 4)
+    assert sp.simplify(Rn * sp.diff(sp.log(T_eq), Rn)) == sp.Rational(-1, 8)
+
+    v_d, a_net = sp.symbols("v_d a_net", positive=True)
+    h_ign = v_d**2 / (2 * a_net)
+    assert sp.simplify(sp.diff(h_ign, v_d) * a_net - v_d) == 0
+
+    # 2. De Laval FFSC Raptor 3 nozzle + Summerfield flow separation check
+    noz_sl = solve_delaval_nozzle(
+        pc_pa=35.0e6, tc_k=3660.0, m_mol=20.45, gamma=1.195, eps=34.0, pa_pa=101325.0, thrust_sl_ref_n=2.75e6
+    )
+    assert 325.0 <= noz_sl["isp_sl_s"] <= 338.0
+    assert 344.0 <= noz_sl["isp_vac_s"] <= 356.0
+    assert noz_sl["summerfield_separation_safe"] is True
+    assert abs(noz_sl["thrust_amb_n"] - 2.75e6) < 2000.0
+
+    # 3. Curtis Lagrange optimal staging & Hohmann Earth->Mars verification
+    curtis = solve_curtis_optimal_staging(9300.0, [3300.0, 3680.0], [0.072, 0.065], 100_000.0)
+    assert abs(curtis["achieved_dv_m_s"] - 9300.0) < 2.0
+    assert curtis["gross_liftoff_mass_kg"] > 1_000_000.0
+
+    hoh = compute_earth_mars_hohmann()
+    assert 258.0 <= hoh["tof_days"] <= 260.0
+    assert 44.0 <= hoh["departure_phase_deg"] <= 45.0
+    assert 8.5 <= hoh["c3_km2_s2"] <= 8.9
+    assert 3.55 <= hoh["dv_tmi_leo_km_s"] <= 3.68
+    assert hoh["oberth_saving_km_s"] > 2.0
+
+    # 4. US Standard Atmosphere 1976 + NASA Glenn Mars + Modified Newtonian + Sutton-Graves
+    atm_e = us_standard_atmosphere_1976(0.0)
+    assert abs(atm_e["p_pa"] - 101325.0) < 1.0
+    atm_m0 = nasa_glenn_mars_atmosphere(0.0)
+    assert 690.0 <= atm_m0["p_pa"] <= 710.0
+    assert atm_m0["flow_regime"] == "CONTINUUM"
+    atm_m125 = nasa_glenn_mars_atmosphere(125_000.0)
+    assert atm_m125["t_k"] >= 130.0
+    assert atm_m125["flow_regime"] == "FREE_MOLECULAR"
+
+    aero = modified_newtonian_aero(1.1868, 22.0)  # 68 deg belly-flop
+    assert 0.30 <= aero["l_over_d"] <= 0.50
+    ht = compute_aerothermal_heating(6.18e-4, 6000.0, 4.5, planet="mars")
+    assert 1650.0 <= ht["t_eq_k"] <= 1900.0
+
+    # 5. Sealed Starship Block 3 Mission Budget + 7 constitutional invariants
+    rep = compute_starship_mission_budget("starship_b3")
+    assert rep["ok"] is True
+    assert rep["contract"] == MARS_PROPULSION_CONTRACT
+    assert rep["mars_mission_dv_margin_m_s"] > 2000.0
+    assert len(rep["sha384"]) == 96
+    assert rep["advisory_only"] is True
+    assert rep["clinical_action_authorized"] is False
+    assert rep["cure_claim"] is False
+    assert rep["wet_lab_validation_required"] is True
+    assert rep["sentience_claimed"] is False
+    assert rep["zoe_clone_claimed"] is False
+    assert rep["l5_agi_qualified"] is False
+
+
+def test_spacex_mars_archive_jpl_lambert_and_rk4_launch_edl() -> None:
+    from caustic.gem_mars_propulsion import (
+        MarsMissionSimulator,
+        SPACEX_TRACK_ORDER,
+        compute_live_jpl_transfer,
+        get_mars_mola_beacons,
+        load_spacex_mars_archive,
+        sample_spacex_track,
+    )
+
+    arc = load_spacex_mars_archive(verify_sha384=True)
+    assert len(arc["sha384"]) == 96
+    for tid in SPACEX_TRACK_ORDER:
+        assert tid in arc["tracks"]
+        pt = sample_spacex_track(tid, 120.0)
+        assert pt["vel_m_s"] > 0.0
+    beacons = get_mars_mola_beacons("zoe")
+    assert len(beacons) == 9
+    assert beacons[0]["name"] == "Arcadia Planitia" and beacons[0]["focused"] is True
+
+    # Live 2026-12-31 NASA JPL Horizons Lambert solver converges cleanly
+    jpl = compute_live_jpl_transfer(tof_days=210.0)
+    assert jpl["lambert_converged"] is True
+    assert 50.0 < jpl["earth_mars_dist_mkm"] < 400.0
+    assert jpl["light_delay_min"] > 3.0
+
+    # End-to-end RK4 Starbase Launch reaches 200 km LEO cleanly
+    sim = MarsMissionSimulator()
+    sim.reset_phase("mars_launch")
+    sim.time_warp = 10.0
+    for _ in range(1400):
+        s = sim.step(0.05)
+        if s["subphase"] == "LEO 200KM INSERTED":
+            break
+    assert s["subphase"] == "LEO 200KM INSERTED"
+    assert 170.0 <= s["alt_km"] <= 230.0
+    assert s["vel_m_s"] >= 7100.0
+
+    # End-to-end Mars EDL executes 3-Raptor Flip-and-Burn to soft vertical touchdown
+    sim.reset_phase("mars_edl")
+    sim.time_warp = 4.0
+    for _ in range(2500):
+        s2 = sim.step(0.05)
+        if s2["landed"]:
+            break
+    assert s2["landed"] is True
+    assert s2["flip_started"] is True
+    assert s2["touchdown_v_m_s"] < 5.0
+    assert s2["prop_frac"] > 0.05
+
+
+def test_cpm22_mars_cartridge_hud_audio_phone_and_cli(tmp_path: Path) -> None:
+    import numpy as np
+    from caustic.gem_flight_sim import (
+        FLIGHT_CPM_MARS_CARTRIDGE_CONTRACT,
+        build_or_load_cpm_mars_cartridge,
+        project_vtg_beacons_to_screen,
+    )
+    from caustic.gem_mars_propulsion import MarsMissionSimulator, get_mars_mola_beacons
+    from caustic.gem_vtg_audio import VtgAudioSynthesizer
+    from caustic.gem_vtg_phone import render_phone_controller_html
+
+    # 1. CP/M 2.2 Haar3+CSPC NASA MOLA Mars cartridge round-trip + cache hit
+    m_file = tmp_path / "test_mars.cpm"
+    rgba, rcpt = build_or_load_cpm_mars_cartridge(cache_path=m_file, force_rebuild=True, target_cpu=3)
+    assert rcpt["ok"] is True, rcpt
+    assert rcpt["contract"] == FLIGHT_CPM_MARS_CARTRIDGE_CONTRACT
+    assert rcpt["fcb"] == "A:MARS.CSP"
+    assert rcpt["crc32c_verified_chunks"] == 4
+    assert rcpt["compression_ratio"] > 2.0
+    assert rcpt["psnr_db"] >= 37.0
+    assert rgba.shape == (512, 1024, 4)
+    rgba2, rcpt2 = build_or_load_cpm_mars_cartridge(cache_path=m_file, force_rebuild=False, target_cpu=3)
+    assert rcpt2["cache_hit"] is True
+    assert int(rgba2[256, 512, 0]) == int(rgba[256, 512, 0])
+
+    # 2. All 4 Mars HUD modes render cleanly + Mars MOLA beacon projection works
+    sim = MarsMissionSimulator()
+    for mode_key, mode_code in (("mars_launch", 4), ("mars_transfer", 5), ("mars_orbit", 6), ("mars_edl", 7)):
+        sim.reset_phase(mode_key)
+        ms = sim.step(0.04)
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+        cr = cairo.Context(surf)
+        draw_glass_cockpit_hud(
+            cr,
+            1600,
+            900,
+            state={"pitch": 0.0, "roll": 0.0, "yaw": 0.2, "pos_y": ms["alt_km"], "sim_time": 2.0},
+            gpu_info={"renderer": "Mesa Intel Iris Xe", "draw_w": 1472, "draw_h": 828, "fps": 45.0, "frame_ms": 22.0},
+            host_info={"cpu_pct": 20.0, "mem_used_mb": 10000, "mem_total_mb": 31332, "temp_c": 58.0, "core3_mhz": 3400},
+            silicon_info={"ok": True, "core3_mhz": 3400, "ns_per_op": 0.30, "mops_per_sec": 3300.0},
+            vtx_info={"ok": True, "pinned_cores": "3,7", "bist_passed": 13, "bist_total": 13},
+            cam_mode=mode_code,
+            quality_key="high",
+            time_key="twilight",
+            show_hud=True,
+            mars_info=ms,
+            mars_cpm_info=rcpt,
+        )
+        assert any(b != 0 for b in bytes(surf.get_data()))
+
+    m_proj = project_vtg_beacons_to_screen(
+        1600, 900, state={"yaw": 0.0, "pitch": -0.2, "sim_time": 1.0}, beacons=get_mars_mola_beacons("zoe"), cam_mode=6
+    )
+    assert len(m_proj) >= 1
+
+    # 3. Mars reactive audio (33-Raptor Launch + Mars EDL Plasma) + Phone HTML Mars Deck + CLI
+    synth = VtgAudioSynthesizer(sample_rate=44100, master_gain=0.30)
+    synth.update_telemetry(cam_mode=4, throttle=1.0, mars_alt_km=5.0, mars_engines=33)
+    synth.trigger_event("mars_stage_flip")
+    pcm_m = synth.render_chunk_int16(1024)
+    assert int(np.max(np.abs(np.frombuffer(pcm_m, dtype=np.int16)))) > 100
+    synth.update_telemetry(cam_mode=7, throttle=0.0, mars_plasma=0.92, mars_engines=0)
+    pcm_e = synth.render_chunk_int16(1024)
+    assert int(np.max(np.abs(np.frombuffer(pcm_e, dtype=np.int16)))) > 100
+
+    html = render_phone_controller_html("testtok123")
+    assert "mars_launch" in html and "mars_edl" in html and "mars_stage_flip" in html
+    assert "\u2014" not in html
+
+    p = build_parser()
+    ns = p.parse_args(["flight-sim", "--mode", "mars_launch", "--mars-report", "--json"])
+    assert ns.mode == "mars_launch"
+    assert ns.mars_report is True
+
+
+def test_real_solar_system_cern_ams02_bsc5_sympy_and_hud() -> None:
+    import numpy as np
+    import sympy as sp
+    from caustic.gem_solar_cern_engine import (
+        SOLAR_CERN_CONTRACT,
+        SolarSpaceTravelEngine,
+        bake_bsc5_celestial_skybox,
+        bethe_bloch_stopping_power,
+        build_solar_cern_report,
+        compute_cern_space_radiation,
+        integrate_ams02_flux_above_rigidity,
+        load_solar_cern_nasa_archive,
+    )
+    from caustic.gem_vtg_audio import VtgAudioSynthesizer
+    from caustic.gem_vtg_phone import render_phone_controller_html
+
+    # 1. Zero U+2014 em-dash check on new Solar/CERN engine
+    sol_src = Path(__file__).resolve().parents[1] / "src" / "caustic" / "gem_solar_cern_engine.py"
+    assert "\u2014" not in sol_src.read_text(encoding="utf-8")
+
+    # 2. SymPy symbolic verification:
+    #    (a) Stormer cutoff rigidity scales as R_c ~ M * cos^4(lat) / r^2 -> r * d(ln R_c)/dr = -2
+    #    (b) Bethe-Bloch stopping power scales quadratically with projectile charge Z^2 -> Z * d(ln S)/dZ = 2
+    M_dip, r_rad, lam, Z_p, K_b = sp.symbols("M_dip r lam Z_p K_b", positive=True)
+    R_c = M_dip * sp.cos(lam) ** 4 / r_rad**2
+    assert sp.simplify(r_rad * sp.diff(sp.log(R_c), r_rad)) == -2
+    S_bb = K_b * Z_p**2
+    assert sp.simplify(Z_p * sp.diff(sp.log(S_bb), Z_p)) == 2
+
+    # 3. SHA-384 verified real NASA JPL DE441 + CERN AMS-02 + CERN Open Data + Yale BSC5 archive
+    arc = load_solar_cern_nasa_archive(verify_sha384=True)
+    assert len(arc["bodies"]) == 17
+    assert len(arc["cern_ams02_spectra"]["H"]["bins"]) >= 60
+    assert len(arc["cern_ams02_spectra"]["He"]["bins"]) >= 60
+    assert len(arc["cern_ams02_spectra"]["Fe"]["bins"]) >= 40
+    assert len(arc["cern_opendata_records"]) >= 3
+    assert arc["star_catalog"]["count"] >= 2500
+    assert arc["constitutional"]["advisory_only"] is True
+    assert arc["constitutional"]["clinical_action_authorized"] is False
+
+    # 4. Real CERN AMS-02 rigidity flux decreases strictly with Stormer cutoff & Bethe-Bloch Z^2 law holds
+    f_0 = integrate_ams02_flux_above_rigidity("H", 0.0, helio_au=1.0)
+    f_10 = integrate_ams02_flux_above_rigidity("H", 10.0, helio_au=1.0)
+    assert f_0 > f_10 > 0.0
+    dedx_p = bethe_bloch_stopping_power(0.875, 1)
+    dedx_fe = bethe_bloch_stopping_power(0.875, 26)
+    assert abs((dedx_fe / dedx_p) - (26.0 * 26.0)) < 1e-6
+
+    # 5. Real 64-bit Solar System navigation, Jovian radiation belt alert, Storm Shelter attenuation & Super-Cruise
+    rep = build_solar_cern_report()
+    assert rep["contract"] == SOLAR_CERN_CONTRACT
+    assert rep["jpl_bodies"] == 17
+    assert rep["bsc5_stars"] >= 2500
+    assert rep["waypoints"]["jupiter_radiation_belt"]["gate"] == "C2_STORM_SHELTER"
+    assert rep["waypoints"]["jupiter_radiation_belt"]["dose_msv_day"] > 1000.0
+    assert rep["waypoints"]["saturn_cassini_rings"]["dose_shelter_msv_day"] < rep["waypoints"]["saturn_cassini_rings"]["dose_unshielded_msv_day"]
+
+    eng = SolarSpaceTravelEngine(start_target="earth")
+    eng.engage_autopilot_to("saturn")
+    for _ in range(260):
+        eng.step(0.05)
+    assert eng.last_snapshot["dominant_id"] == "saturn"
+    pkt = eng.build_gpu_scene_packet()
+    assert pkt["body_count"] == 12
+    markers = eng.project_hud_markers(1600, 900)
+    assert len(markers["bodies"]) >= 1
+
+    # 6. Real Yale BSC5 2K Celestial Skybox + Mode 8 CERN CCC HUD + Space Audio + Phone + CLI
+    sky = bake_bsc5_celestial_skybox(2048, 1024)
+    assert sky.shape == (1024, 2048, 4)
+    assert int(sky[:, :, :3].max()) >= 200
+
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+    cr = cairo.Context(surf)
+    draw_glass_cockpit_hud(
+        cr,
+        1600,
+        900,
+        state={"pitch": 0.0, "roll": 0.0, "yaw": 0.0, "pos_y": eng.last_snapshot["dominant_alt_km"], "sim_time": 4.0},
+        gpu_info={"renderer": "Mesa Intel Iris Xe", "draw_w": 1840, "draw_h": 938, "fps": 42.0, "frame_ms": 23.8},
+        host_info={"cpu_pct": 20.0, "mem_used_mb": 10000, "mem_total_mb": 31332, "temp_c": 60.0, "core3_mhz": 3400},
+        silicon_info={"ok": True, "core3_mhz": 3400, "ns_per_op": 0.55, "mops_per_sec": 1800.0},
+        vtx_info={"ok": True, "pinned_cores": "3,7", "bist_passed": 13, "bist_total": 13},
+        cam_mode=8,
+        quality_key="ultra",
+        time_key="twilight",
+        show_hud=True,
+        solar_info=eng.last_snapshot,
+        solar_markers=markers,
+    )
+    assert any(b != 0 for b in bytes(surf.get_data()))
+
+    synth = VtgAudioSynthesizer(sample_rate=44100, master_gain=0.30)
+    synth.update_telemetry(cam_mode=8, cern_dose_msv_day=12000.0, solar_warp=0.6)
+    pcm = synth.render_chunk_int16(1024)
+    assert int(np.max(np.abs(np.frombuffer(pcm, dtype=np.int16)))) > 80
+
+    html = render_phone_controller_html("testtok123")
+    assert "solar_flight" in html and "solar_next" in html and "solar_cruise" in html and "solar_toggle_cern" in html
+    assert "\u2014" not in html
+
+    p2 = build_parser()
+    ns2 = p2.parse_args(["flight-sim", "--mode", "solar_flight", "--solar-target", "saturn", "--solar-report", "--json"])
+    assert ns2.mode == "solar_flight"
+    assert ns2.solar_target == "saturn"
+    assert ns2.solar_report is True
+

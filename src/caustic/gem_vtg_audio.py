@@ -107,6 +107,12 @@ class VtgAudioSynthesizer:
         self._a_tau: int = 1
         self._gpu_boost: float = 0.50
         self._srv_health: float = 1.0
+        self._mars_alt_km: float = 0.0
+        self._mars_plasma: float = 0.0
+        self._mars_engines: int = 0
+        self._cern_dose_msv_day: float = 0.0
+        self._solar_warp: float = 0.0
+        self._geiger_timer: float = 0.0
 
         # Continuous phase accumulators (zero phase discontinuities between chunks)
         self._eng_phase1: float = 0.0
@@ -159,16 +165,21 @@ class VtgAudioSynthesizer:
         a_tau: int | None = None,
         gpu_boost: float | None = None,
         srv_health: float | None = None,
+        mars_alt_km: float | None = None,
+        mars_plasma: float | None = None,
+        mars_engines: int | None = None,
+        cern_dose_msv_day: float | None = None,
+        solar_warp: float | None = None,
     ) -> None:
         with self._lock:
             if cam_mode is not None:
                 self._cam_mode = int(cam_mode)
             if mach is not None:
-                self._mach = max(0.2, min(4.0, float(mach)))
+                self._mach = max(0.0, min(28.0, float(mach)))
             if throttle is not None:
                 self._throttle = max(0.0, min(1.5, float(throttle)))
             if g_load is not None:
-                self._g_load = max(0.0, min(8.0, float(g_load)))
+                self._g_load = max(0.0, min(12.0, float(g_load)))
             if agl_km is not None:
                 self._agl_km = max(0.0, min(400.0, float(agl_km)))
             if roll is not None:
@@ -176,7 +187,7 @@ class VtgAudioSynthesizer:
             if pos_z is not None:
                 pz = float(pos_z)
                 g_idx = int(math.floor(pz / 22.0))
-                if self._cam_mode != 1 and self._last_gate_idx != 0 and g_idx > self._last_gate_idx:
+                if self._cam_mode in (0, 2, 3) and self._last_gate_idx != 0 and g_idx > self._last_gate_idx:
                     # Subtle Doppler shimmer on Halbwachs telemetry gate pass-through
                     self._chimes.append(
                         _ActiveChime(520.0, freq_end_hz=260.0, amp=0.14, decay_s=0.24, duration_s=0.40, pan=0.0, harmonic=0.20)
@@ -193,6 +204,16 @@ class VtgAudioSynthesizer:
                 self._gpu_boost = max(0.0, min(1.0, float(gpu_boost)))
             if srv_health is not None:
                 self._srv_health = max(0.0, min(1.0, float(srv_health)))
+            if mars_alt_km is not None:
+                self._mars_alt_km = max(0.0, float(mars_alt_km))
+            if mars_plasma is not None:
+                self._mars_plasma = max(0.0, min(1.0, float(mars_plasma)))
+            if mars_engines is not None:
+                self._mars_engines = max(0, int(mars_engines))
+            if cern_dose_msv_day is not None:
+                self._cern_dose_msv_day = max(0.0, float(cern_dose_msv_day))
+            if solar_warp is not None:
+                self._solar_warp = max(0.0, min(1.0, float(solar_warp)))
 
     def trigger_event(self, event: str, *, sister: str = "", pan: float = 0.0, gate: str = "ANSWER") -> None:
         ev = str(event or "").strip().lower()
@@ -222,6 +243,9 @@ class VtgAudioSynthesizer:
                     )
             elif ev == "core3_engage":
                 self._chimes.append(_ActiveChime(220.0, freq_end_hz=880.0, amp=0.18, decay_s=0.35, duration_s=0.55, pan=0.0))
+            elif ev == "mars_stage_flip":
+                self._chimes.append(_ActiveChime(110.0, freq_end_hz=220.0, amp=0.24, decay_s=0.45, duration_s=0.80, pan=-0.15, harmonic=0.42))
+                self._chimes.append(_ActiveChime(440.0, freq_end_hz=659.25, amp=0.16, decay_s=0.50, duration_s=0.90, pan=0.15, harmonic=0.25))
             elif ev == "phone_connect":
                 self._chimes.append(_ActiveChime(587.33, amp=0.18, decay_s=0.30, duration_s=0.50, pan=-0.2))
                 self._chimes.append(_ActiveChime(880.00, amp=0.18, decay_s=0.45, duration_s=0.75, pan=0.2))
@@ -248,6 +272,22 @@ class VtgAudioSynthesizer:
             phi4 = self._phi4
             gpu_boost = self._gpu_boost
             srv_health = self._srv_health
+            mars_alt_km = self._mars_alt_km
+            mars_plasma = self._mars_plasma
+            mars_engines = self._mars_engines
+            cern_dose = self._cern_dose_msv_day
+            solar_warp = self._solar_warp
+
+            # Subtle CERN Geiger / Cosmic-Ray harmonic click proportional to live AMS-02 + belt dose (Mode 8)
+            if cam_mode == 8 and cern_dose > 0.2:
+                rate_hz = min(14.0, 0.35 + 1.8 * math.log10(1.0 + cern_dose))
+                self._geiger_timer += dt * rate_hz
+                if self._geiger_timer >= 1.0:
+                    self._geiger_timer -= 1.0
+                    click_hz = 2200.0 if cern_dose >= 15.0 else 1560.0
+                    self._chimes.append(
+                        _ActiveChime(click_hz, freq_end_hz=click_hz * 0.72, amp=0.065, decay_s=0.032, duration_s=0.06, pan=float(self._rng.uniform(-0.5, 0.5)), harmonic=0.12)
+                    )
 
             # Periodic subtle radar sonar pulse every 3.6 seconds
             self._radar_timer += dt
@@ -259,7 +299,7 @@ class VtgAudioSynthesizer:
                 )
 
             # Halbwachs C2 terrain pull-up avionics tone every 0.85s while in C2
-            if gate_state >= 2 and cam_mode != 1:
+            if gate_state >= 2 and cam_mode in (0, 2, 3):
                 self._c2_timer += dt
                 if self._c2_timer >= 0.85:
                     self._c2_timer = 0.0
@@ -271,8 +311,8 @@ class VtgAudioSynthesizer:
 
             active_chimes = list(self._chimes)
 
-        # Smooth crossfade between Cockpit (0.0) and Orbital Earth (1.0)
-        target_blend = 1.0 if cam_mode == 1 else 0.0
+        # Smooth crossfade between Cockpit/Rocket (0.0) and Orbital/Solar Deep-Space (1.0)
+        target_blend = 1.0 if cam_mode in (1, 5, 6, 8) else 0.0
         blend_start = self._mode_blend
         blend_end = blend_start + (target_blend - blend_start) * min(1.0, dt * 3.2)
         self._mode_blend = blend_end
@@ -314,6 +354,24 @@ class VtgAudioSynthesizer:
         cockpit_l = turbine * (1.0 - bank_pan * 0.35) + wind_l * (1.0 + bank_pan * 0.45)
         cockpit_r = turbine * (1.0 + bank_pan * 0.35) + wind_r * (1.0 - bank_pan * 0.45)
 
+        # 1B. Mars Launch (33-Raptor Methalox Sub-Bass + Altitude Attenuation) & Mars EDL Plasma/Flip-Burn
+        if cam_mode in (4, 7):
+            atmo_fac = math.exp(-mars_alt_km / 28.0) if cam_mode == 4 else 1.0
+            eng_scale = min(1.0, (mars_engines / 12.0)) if mars_engines > 0 else 0.0
+            raptor_pwr = throttle * (0.45 + 0.55 * eng_scale) * (0.28 + 0.72 * atmo_fac)
+            sub_rumble = (
+                0.38 * np.sin(2.0 * math.pi * (34.0 + 14.0 * throttle) * t_arr)
+                + 0.22 * np.sin(2.0 * math.pi * (51.0 + 18.0 * throttle) * t_arr)
+            ) * raptor_pwr
+            # Filtered shock-layer crackle for Raptor exhaust & Sutton-Graves CO2 entry plasma
+            roar_gain = raptor_pwr * (0.85 * atmo_fac + 0.15) + (mars_plasma * 0.78 if cam_mode == 7 else 0.0)
+            cockpit_l = sub_rumble + wind_l * (0.45 + 1.85 * roar_gain)
+            cockpit_r = sub_rumble + wind_r * (0.45 + 1.85 * roar_gain)
+            if cam_mode == 4 and mars_alt_km > 45.0:
+                # Smoothly unveil ethereal deep-space harmonics above stratosphere
+                vac_mix = min(0.75, (mars_alt_km - 45.0) / 80.0)
+                blend = np.maximum(blend, vac_mix)
+
         # 2. Orbital 3D Earth Layer: Aurora Chill Lydian Space Pad (driven by Phi_4 & GPU boost)
         # D2 (73.42), A2 (110.0), D3 (146.83), A3 (220.0), E4 (329.63) + gentle detune
         base_freqs = np.array([73.42, 110.00, 146.83, 220.00, 329.63], dtype=np.float64)
@@ -335,8 +393,11 @@ class VtgAudioSynthesizer:
             pad_l += voice * (1.0 - p * 0.5)
             pad_r += voice * (1.0 + p * 0.5)
 
-        # Warm orbital sub-pulse heartbeat
+        # Warm orbital sub-pulse heartbeat + deep Solar Super-Cruise warp shimmer (Mode 8)
         orb_pulse = 0.06 * np.sin(2.0 * math.pi * 55.0 * t_arr) * (0.5 + 0.5 * np.sin(2.0 * math.pi * 0.45 * t_arr))
+        if cam_mode == 8 and solar_warp > 0.04:
+            warp_hz = 92.0 + 185.0 * solar_warp
+            orb_pulse = orb_pulse + (0.14 * solar_warp) * np.sin(2.0 * math.pi * warp_hz * t_arr)
         pad_l += orb_pulse
         pad_r += orb_pulse
 

@@ -199,6 +199,14 @@ _ALLOWED_VTG_ACTIONS: frozenset[str] = frozenset(
         "toggle_phone_qr",
         "pair_usb_phone",
         "engage_core3",
+        "mars_stage_flip",
+        "mars_cycle_track",
+        "mars_warp",
+        "solar_jump",
+        "solar_next",
+        "solar_cruise",
+        "solar_toggle_cern",
+        "solar_toggle_shelter",
         "capture_frame",
     }
 )

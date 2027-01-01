@@ -62,6 +62,9 @@ _ALLOWED_PHONE_ACTIONS: frozenset[str] = frozenset(
         "toggle_drs",
         "engage_core3",
         "level_wings",
+        "mars_stage_flip",
+        "mars_cycle_track",
+        "mars_warp",
     }
 )
 
@@ -701,6 +704,8 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
 .btn:active,.btn.on{{background:linear-gradient(135deg,rgba(56,189,248,.38),rgba(45,212,191,.30));border-color:#38BDF8;color:#FFFFFF}}
 .btn.mint{{border-color:rgba(45,212,191,.55);color:#5EEAD4}}
 .btn.lav{{border-color:rgba(167,139,250,.50);color:#DDD6FE}}
+.btn.mars{{border-color:rgba(250,124,65,.55);color:#FDBA74;background:rgba(46,22,16,.84)}}
+.btn.mars.on,.btn.mars:active{{background:linear-gradient(135deg,rgba(234,88,12,.58),rgba(236,72,153,.42));border-color:#FB923C;color:#FFFFFF}}
 .deck{{flex:1;display:grid;grid-template-columns:1.35fr 1fr;gap:10px;min-height:0;align-items:stretch}}
 .pad-box{{position:relative;background:rgba(8,16,30,.72);border:1px solid rgba(56,189,248,.32);border-radius:18px;display:flex;align-items:center;justify-content:center;overflow:hidden}}
 .pad-lbl{{position:absolute;top:8px;left:11px;font-size:10px;font-weight:700;color:#38BDF8;letter-spacing:.7px;opacity:.88;pointer-events:none}}
@@ -746,10 +751,17 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   </div>
 
   <div class="modes">
+    <button class="btn mint" data-mode="solar_flight">Solar Space</button>
     <button class="btn" data-mode="cockpit">Flight Deck</button>
     <button class="btn" data-mode="orbit">Orbital Earth</button>
     <button class="btn" data-mode="dive">Cloud Dive</button>
-    <button class="btn" data-mode="autopilot">Autopilot</button>
+  </div>
+
+  <div class="modes">
+    <button class="btn mars" data-mode="mars_launch">Mars Launch</button>
+    <button class="btn mars" data-mode="mars_transfer">Transfer</button>
+    <button class="btn mars" data-mode="mars_orbit">Orbital Mars</button>
+    <button class="btn mars" data-mode="mars_edl">Mars EDL</button>
   </div>
 
   <div class="deck">
@@ -781,12 +793,12 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   </div>
 
   <div class="actions">
-    <button class="btn lav" data-act="cycle_beacon">Sister</button>
-    <button class="btn" data-act="probe_ai">AI Probe</button>
-    <button class="btn" data-act="cycle_time">Sky</button>
-    <button class="btn" data-act="toggle_audio">Audio</button>
+    <button class="btn mint" data-act="solar_next">Next Planet</button>
+    <button class="btn lav" data-act="solar_cruise">Auto-Cruise</button>
+    <button class="btn" data-act="solar_toggle_cern">CERN Field</button>
+    <button class="btn mars" data-act="mars_stage_flip">Stage / Flip</button>
     <button id="btnTilt" class="btn mint">Tilt: Off</button>
-    <button id="btnInv" class="btn">Inv-Y: Off</button>
+    <button class="btn" data-act="toggle_audio">Audio</button>
   </div>
 </div>
 
@@ -812,7 +824,7 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
   const thrLbl = document.getElementById('thrLbl');
   const thrVal = document.getElementById('thrVal');
   const btnTilt = document.getElementById('btnTilt');
-  const btnInv = document.getElementById('btnInv');
+  const btnInv = document.getElementById('btnInv') || {{addEventListener:function(){{}},textContent:'',classList:{{toggle:function(){{}}}}}};
 
   const st = {{pitch:0, roll:0, yaw:0, throttle:0, level:0, invertY:false, active:false, mode:'orbit'}};
   let ws = null;
@@ -856,12 +868,34 @@ html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:
     if(!m || typeof m !== 'object') return;
     if(m.mode){{
       st.mode = m.mode;
-      const isOrb = (m.mode === 'orbit');
-      stickLbl.textContent = isOrb ? 'ORBITAL GLOBE · PAN / TILT' : 'FLIGHT STICK · PITCH / ROLL';
-      thrLbl.textContent = isOrb ? 'ORBIT ZOOM' : 'THROTTLE';
+      const isOrb = (m.mode === 'orbit' || m.mode === 'mars_orbit' || m.mode === 'mars_transfer');
+      stickLbl.textContent = (m.mode === 'solar_flight') ? '6-DOF SPACECRAFT · PITCH / ROLL' : (isOrb ? 'ORBITAL CAMERA · PAN / TILT' : ((m.mode === 'mars_launch' || m.mode === 'mars_edl') ? 'STARSHIP GNC · PITCH / BANK' : 'FLIGHT STICK · PITCH / ROLL'));
+      thrLbl.textContent = (m.mode === 'solar_flight') ? 'WARP DRIVE' : (isOrb ? 'ORBIT ZOOM' : 'RAPTOR THR');
       document.querySelectorAll('[data-mode]').forEach(function(b){{
         b.classList.toggle('on', b.getAttribute('data-mode') === m.mode);
       }});
+    }}
+    if(m.solar_active){{
+      kHdg.textContent = String(m.dominant_name || 'EARTH').toUpperCase();
+      kAlt.textContent = ((m.speed_kms || 0) >= 1000 ? ((m.speed_kms/1000).toFixed(1) + 'Mm/s') : ((m.speed_kms || 0).toFixed(1) + 'km/s'));
+      const d = Number(m.dose_rate_msv_day || 0);
+      kOm.textContent = (d >= 100 ? Math.round(d) : d.toFixed(2)) + 'mSv/d';
+      kSrv.textContent = (m.light_delay_min || 0).toFixed(1) + 'm LT';
+      return;
+    }}
+    if(m.mars_active){{
+      if(m.mode === 'mars_transfer'){{
+        kHdg.textContent = 'DAY ' + Math.round(m.transit_days || 0) + '/' + Math.round(m.tof_days || 259);
+        kAlt.textContent = (m.light_delay_min || 0).toFixed(1) + 'm LT';
+        kOm.textContent = (m.time_warp || 1).toFixed(1) + 'x WARP';
+        kSrv.textContent = 'JPL ORRERY';
+      }}else{{
+        kHdg.textContent = 'T+' + Math.round(m.met_s || 0) + 's S' + (m.stage || 1);
+        kAlt.textContent = Math.round(m.vel_m_s || 0) + 'm/s ' + (m.alt_km || 0).toFixed(1) + 'k';
+        kOm.textContent = (m.mode === 'mars_edl') ? (Math.round(m.t_tile_k || 0) + 'K TPS') : ((m.q_kpa || 0).toFixed(1) + 'kPa Q');
+        kSrv.textContent = 'PROP ' + Math.round(m.prop_pct || 0) + '%';
+      }}
+      return;
     }}
     if(typeof m.hdg_deg === 'number') kHdg.textContent = String(Math.round(m.hdg_deg)).padStart(3,'0') + '° ' + (m.mode || '').slice(0,3).toUpperCase();
     if(typeof m.mach === 'number' && typeof m.alt_km === 'number'){{
