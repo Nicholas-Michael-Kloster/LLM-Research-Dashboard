@@ -2608,6 +2608,40 @@ def _draw_presentation_glyph(
         cr.line_to(p + w * 0.84, p + w * 0.42)
         cr.stroke()
 
+    elif app_id == "all_religious_texts":
+        # All Religious Texts: universal open sacred codex + radiant star/arc crest
+        cr.set_line_width(max(1.5, s * 0.048))
+        cr.set_source_rgb(*ink)
+        # Left open page
+        cr.move_to(cx, p + w * 0.42)
+        cr.curve_to(cx - w * 0.14, p + w * 0.35, p + w * 0.24, p + w * 0.36, p + w * 0.14, p + w * 0.42)
+        cr.line_to(p + w * 0.14, p + w * 0.82)
+        cr.curve_to(p + w * 0.26, p + w * 0.76, cx - w * 0.14, p + w * 0.76, cx, p + w * 0.84)
+        # Right open page
+        cr.curve_to(cx + w * 0.14, p + w * 0.76, p + w * 0.74, p + w * 0.76, p + w * 0.86, p + w * 0.82)
+        cr.line_to(p + w * 0.86, p + w * 0.42)
+        cr.curve_to(p + w * 0.76, p + w * 0.36, cx + w * 0.14, p + w * 0.35, cx, p + w * 0.42)
+        cr.stroke()
+        # Center spine
+        cr.move_to(cx, p + w * 0.42)
+        cr.line_to(cx, p + w * 0.84)
+        cr.stroke()
+        # Subtle text ruling lines on both pages
+        cr.set_line_width(max(1.0, s * 0.028))
+        for ry in (0.54, 0.65):
+            cr.move_to(p + w * 0.22, p + w * ry)
+            cr.line_to(cx - w * 0.08, p + w * (ry - 0.02))
+            cr.move_to(cx + w * 0.08, p + w * (ry - 0.02))
+            cr.line_to(p + w * 0.78, p + w * ry)
+        cr.stroke()
+        # Radiant universal arc + central star above open spine
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.arc(cx, p + w * 0.30, w * 0.16, math.pi * 1.12, math.pi * 1.88)
+        cr.stroke()
+        cr.arc(cx, p + w * 0.24, max(1.6, w * 0.055), 0, math.tau)
+        cr.fill()
+
     elif app_id in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab", "cisco_talos", "cisco_devnet", "cisco_meraki", "cisco_duo", "cisco_umbrella", "cisco_thousandeyes", "cisco_u", "fortiguard_labs", "fortinet_docs"):
         cr.set_source_rgb(*rim)
         cr.move_to(cx, p + w * 0.12)
@@ -3468,6 +3502,23 @@ def _draw_optical_glyph(
         cr.line_to(cx, p + w * 0.34)
         cr.line_to(p + w * 0.22, p + w * 0.22)
         cr.close_path()
+        cr.fill()
+    elif app_id == "all_religious_texts":
+        cr.set_source_rgb(*fg)
+        cr.move_to(cx, p + w * 0.42)
+        cr.line_to(p + w * 0.16, p + w * 0.38)
+        cr.line_to(p + w * 0.16, p + w * 0.80)
+        cr.line_to(cx, p + w * 0.84)
+        cr.line_to(p + w * 0.84, p + w * 0.80)
+        cr.line_to(p + w * 0.84, p + w * 0.38)
+        cr.line_to(cx, p + w * 0.42)
+        cr.move_to(cx, p + w * 0.42)
+        cr.line_to(cx, p + w * 0.84)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(cx, p + w * 0.28, w * 0.15, math.pi * 1.15, math.pi * 1.85)
+        cr.stroke()
+        cr.arc(cx, p + w * 0.24, max(1.5, w * 0.055), 0, math.tau)
         cr.fill()
     elif app_id in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab", "cisco_talos", "cisco_devnet", "cisco_meraki", "cisco_duo", "cisco_umbrella", "cisco_thousandeyes", "cisco_u", "fortiguard_labs", "fortinet_docs"):
         cr.set_source_rgb(*rim)

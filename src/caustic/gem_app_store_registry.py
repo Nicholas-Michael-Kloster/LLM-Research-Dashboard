@@ -74,6 +74,7 @@ STORE_CATEGORIES: tuple[str, ...] = (
     "AI & Web",
     "Social & Shop",
     "Science & Bio",
+    "Books & Texts",
     "System & Privacy",
 )
 

@@ -1,8 +1,8 @@
 {
   "contract": "gem-app-store-catalog/v1.0",
-  "epoch": 5,
+  "epoch": 6,
   "publisher": "Nuclide Research",
-  "updated_at": "2027-01-01T00:51:55Z",
+  "updated_at": "2027-01-01T15:08:05Z",
   "constitutional": {
     "advisory_only": true,
     "clinical_action_authorized": false,
@@ -13,6 +13,45 @@
     "l5_agi_qualified": false
   },
   "apps": [
+    {
+      "app_id": "all_religious_texts",
+      "title": "All Religious Texts",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "World sacred & religious scriptures library: 24 canonical corpora across 6 global families, 69 public-domain passages, 0-token offline search, comparative themes & 15 open archives.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "religion",
+        "religious",
+        "scripture",
+        "sacred",
+        "texts",
+        "bible",
+        "quran",
+        "torah",
+        "tanakh",
+        "vedas",
+        "gita",
+        "dhammapada",
+        "buddhism",
+        "tao",
+        "guru",
+        "books"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://sacred-texts.com/",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_religious_texts",
+        "catalog"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
     {
       "app_id": "arxiv_reader",
       "title": "arXiv Papers",
@@ -530,5 +569,5 @@
       "default_on_canvas": false
     }
   ],
-  "catalog_sha384": "6857237af60b8e71b328dc34b1ff6b4851dc80e09a661ee760022bbf250dccaa2324e134a8b6c18d106e04805f1deb5b"
+  "catalog_sha384": "2cd17885533b5efaab5d68bbb420c5f476fdc14442afeffcf4a3b5f7e01ee18fa5343d8ed86f2cf6d86838dbb981c99f"
 }

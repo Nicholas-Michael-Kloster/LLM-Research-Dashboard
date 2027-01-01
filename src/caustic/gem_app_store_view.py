@@ -310,6 +310,7 @@ class GemAppStoreView:
         ("AI & Web", "AI & Web", "web-browser-symbolic"),
         ("Social & Shop", "Social & Shop", "applications-internet-symbolic"),
         ("Science & Bio", "Science & Bio", "applications-science-symbolic"),
+        ("Books & Texts", "Books & Texts", "accessories-dictionary-symbolic"),
         ("System & Privacy", "System & Privacy", "security-high-symbolic"),
         ("manage", "Installed", "emblem-ok-symbolic"),
         ("offloaded", "Offloaded", "folder-download-symbolic"),
