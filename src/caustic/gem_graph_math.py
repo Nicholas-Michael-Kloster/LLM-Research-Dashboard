@@ -1,8 +1,9 @@
 """Zero-Dependency Formal Mathematics & Statistical Precision Engine for GEM Native Graphs.
 
-Provides machine-checked (SymPy `UGM-1..UGM-12`), pure-stdlib mathematical
+Provides machine-checked (SymPy `UGM-1..UGM-20`), pure-stdlib mathematical
 estimators and exact Operational Metacognition functionals wired uniformly across
-GEM's Native Graphs collectors, renderers, and SHA-384 bundles:
+GEM's Native Graphs collectors, Tomography Observatory, Wordchart Studio,
+Presentation Decks, and SHA-384 bundles:
 
   1. Exact Normal Distribution Quantiles (`norm_cdf`, `ndtri`, < 1e-14 error)
   2. Kloster Superlevel Calculus & Sorted-Knot Lebesgue-Stieltjes Quadrature:
@@ -14,20 +15,29 @@ GEM's Native Graphs collectors, renderers, and SHA-384 bundles:
        (exact shift-invariant box-constrained KKT water-filling solver)
      - `kloster_jensen_disagreement(distributions, weights, tau)` (Theorem 15 exact
        Brier disagreement identity `D_K = mean(M_2) - M_2(p_bar) = sum w_k ||p_k - p_bar||_2^2`)
-  3. Exact Uncertainty, Calibration & Paired Hypothesis Testing:
+     - `jensen_shannon_divergence(p, q)` (exact symmetric divergence in [0, ln 2] & metric root)
+  3. Exact Uncertainty, Calibration, AUROC & Paired Hypothesis Testing:
      - `wilson_score_ci(k, n, z=1.959963984540054)` (exact quadratic roots in [0, 1])
      - `bca_bootstrap_ci(values, stat_fn, n_boot, alpha, seed)` (deterministic BCa CI)
      - `murphy_brier_decomposition(confidences, outcomes, n_bins)` (exact Murphy 3-way
        `Reliability - Resolution + Uncertainty`, ECE, MCE, OCI, and per-bin Wilson CIs)
+     - `ece_with_bca_ci(confidences, outcomes, n_bins, n_boot, alpha, seed)`
      - `mcnemar_exact_test(b, c)` (log-space exact two-sided binomial `p`)
      - `holm_bonferroni_adjust(p_values)` (step-down FWER preservation)
      - `pairwise_mcnemar_matrix(model_outcomes)` (cross-family discordance significance)
-  4. Robust Regression, Exact OLS Confidence/Prediction Bands & Anytime-Valid Drift:
+     - `delong_auroc_ci(scores, labels, z)` & `delong_paired_auroc_test(scores_a, scores_b, labels, z)`
+       (exact Sun & Xu O(N log N) structural components DeLong variance & paired covariance)
+  4. Robust Regression, Conformal Risk Control & Anytime-Valid Confidence Sequences:
      - `ols_with_confidence_band(xs, ys, z, n_grid)` (exact Welford/Chan OLS + SST=SSR+SSE)
      - `theil_sen_regression(xs, ys)` (29.3% breakdown median slope) & `spearman_rank_correlation`
      - `hoeffding_ville_drift_martingale(series, mu0, lower, upper, alpha, lam)`
-       (anytime-valid two-sided Hoeffding-Ville supermartingale `e`-process with
-       Ville maximal inequality `P(exists t: M_t >= 1/alpha) <= alpha`)
+     - `empirical_bernstein_confidence_sequence(series, lower, upper, alpha)`
+       (predictable plug-in Empirical Bernstein anytime-valid CS, tighter than Hoeffding under low variance)
+     - `split_conformal_prediction(cal_scores, alpha, test_scores)`
+       (exact finite-sample exchangeability coverage sandwich [1 - alpha, 1 - alpha + 1/(n+1)])
+  5. Freestanding C99 Q0.15 / Q16.16 Hardware Parity & SHA-384 Proof Certificate:
+     - `c99_uniform_graph_math_parity(probs, k, n, tau, bandpass_lo, bandpass_hi)`
+     - `build_math_proof_certificate(events, session_id)`
 
 Constitutional Axiom:
   measurement != evidence != belief update != action
@@ -1137,3 +1147,658 @@ def hoeffding_ville_drift_martingale(
         "drift_detected": res["drift_detected"],
     })
     return res
+
+
+# ---------------------------------------------------------------------------
+# 6. Jensen-Shannon Divergence, DeLong AUROC, Empirical Bernstein & Conformal
+# ---------------------------------------------------------------------------
+
+
+def jensen_shannon_divergence(p_raw: Sequence[float], q_raw: Sequence[float]) -> dict[str, float]:
+    """Exact symmetric Jensen-Shannon divergence D_JS(p || q) in nats and bits, plus metric root."""
+    k = max(len(p_raw), len(q_raw), 1)
+    p = normalize_simplex([float(p_raw[i]) if i < len(p_raw) else 0.0 for i in range(k)])
+    q = normalize_simplex([float(q_raw[i]) if i < len(q_raw) else 0.0 for i in range(k)])
+    m = [0.5 * (a + b) for a, b in zip(p, q)]
+    kl_pm = math.fsum(a * math.log(a / c) for a, c in zip(p, m) if a > 0.0 and c > 0.0)
+    kl_qm = math.fsum(b * math.log(b / c) for b, c in zip(q, m) if b > 0.0 and c > 0.0)
+    d_nats = max(0.0, min(math.log(2.0), 0.5 * (kl_pm + kl_qm)))
+    d_bits = d_nats / math.log(2.0)
+    return {
+        "d_js_nats": d_nats,
+        "d_js_bits": d_bits,
+        "js_distance_nats": math.sqrt(d_nats),
+        "js_distance_bits": math.sqrt(d_bits),
+    }
+
+
+def _delong_structural_components(
+    scores: Sequence[float],
+    labels: Sequence[bool | int],
+) -> tuple[float, list[float], list[float], float, float]:
+    """Exact Sun & Xu (2014) O(N log N) DeLong midrank structural components (V_10, V_01).
+
+    Returns (auroc, v10_pos, v01_neg, s10, s01).
+    """
+    pos_scores: list[float] = []
+    neg_scores: list[float] = []
+    for s, y in zip(scores, labels):
+        fs = float(s)
+        if not math.isfinite(fs):
+            continue
+        if bool(y):
+            pos_scores.append(fs)
+        else:
+            neg_scores.append(fs)
+    m = len(pos_scores)
+    n = len(neg_scores)
+    if m == 0 or n == 0:
+        return 0.5, [], [], 0.0, 0.0
+
+    # Combined sample midranks T_Z (1-indexed via _midranks)
+    combined = pos_scores + neg_scores
+    tz = _midranks(combined)
+    tx = _midranks(pos_scores)
+    ty = _midranks(neg_scores)
+
+    v10 = [(tz[i] - tx[i]) / float(n) for i in range(m)]
+    v01 = [1.0 - (tz[m + j] - ty[j]) / float(m) for j in range(n)]
+    auroc_pos = math.fsum(v10) / float(m)
+    auroc_neg = math.fsum(v01) / float(n)
+    auroc = max(0.0, min(1.0, 0.5 * (auroc_pos + auroc_neg)))
+    s10 = (math.fsum((v - auroc) ** 2 for v in v10) / float(m - 1)) if m > 1 else 0.0
+    s01 = (math.fsum((v - auroc) ** 2 for v in v01) / float(n - 1)) if n > 1 else 0.0
+    return auroc, v10, v01, s10, s01
+
+
+def delong_auroc_ci(
+    scores: Sequence[float],
+    labels: Sequence[bool | int],
+    *,
+    z: float = Z_95,
+) -> dict[str, Any]:
+    """Exact non-parametric DeLong AUROC, asymptotic variance, and normal 95% CI in [0, 1]."""
+    pos_n = sum(1 for s, y in zip(scores, labels) if math.isfinite(float(s)) and bool(y))
+    neg_n = sum(1 for s, y in zip(scores, labels) if math.isfinite(float(s)) and not bool(y))
+    if pos_n == 0 or neg_n == 0:
+        return {
+            "n_pos": pos_n,
+            "n_neg": neg_n,
+            "auroc": 0.5,
+            "variance": 0.0,
+            "se": 0.0,
+            "ci_lo": 0.0,
+            "ci_hi": 1.0,
+            "s10": 0.0,
+            "s01": 0.0,
+            "valid": False,
+        }
+    auroc, v10, v01, s10, s01 = _delong_structural_components(scores, labels)
+    auroc_from_neg = math.fsum(v01) / float(neg_n)
+    auroc_from_pos = math.fsum(v10) / float(pos_n)
+    var = max(0.0, (s10 / float(pos_n)) + (s01 / float(neg_n)))
+    se = math.sqrt(var)
+    zf = abs(float(z))
+    ci_lo = max(0.0, auroc - zf * se)
+    ci_hi = min(1.0, auroc + zf * se)
+    return {
+        "n_pos": pos_n,
+        "n_neg": neg_n,
+        "auroc": auroc,
+        "auroc_identity_residual": abs(auroc_from_pos - auroc_from_neg),
+        "variance": var,
+        "se": se,
+        "ci_lo": ci_lo,
+        "ci_hi": ci_hi,
+        "s10": s10,
+        "s01": s01,
+        "valid": True,
+    }
+
+
+def delong_paired_auroc_test(
+    scores_a: Sequence[float],
+    scores_b: Sequence[float],
+    labels: Sequence[bool | int],
+    *,
+    z: float = Z_95,
+) -> dict[str, Any]:
+    """Exact paired two-model DeLong test accounting for shared-item structural covariance."""
+    sa: list[float] = []
+    sb: list[float] = []
+    ys: list[bool] = []
+    for a, b, y in zip(scores_a, scores_b, labels):
+        fa, fb = float(a), float(b)
+        if math.isfinite(fa) and math.isfinite(fb):
+            sa.append(fa)
+            sb.append(fb)
+            ys.append(bool(y))
+    m = sum(1 for y in ys if y)
+    n = len(ys) - m
+    if m < 2 or n < 2:
+        return {
+            "n_pos": m,
+            "n_neg": n,
+            "auroc_a": 0.5,
+            "auroc_b": 0.5,
+            "diff": 0.0,
+            "var_a": 0.0,
+            "var_b": 0.0,
+            "cov_ab": 0.0,
+            "var_diff": 0.0,
+            "se_diff": 0.0,
+            "z_stat": 0.0,
+            "p_value": 1.0,
+            "ci_diff_lo": 0.0,
+            "ci_diff_hi": 0.0,
+            "valid": False,
+        }
+    au_a, v10_a, v01_a, s10_a, s01_a = _delong_structural_components(sa, ys)
+    au_b, v10_b, v01_b, s10_b, s01_b = _delong_structural_components(sb, ys)
+    var_a = max(0.0, s10_a / float(m) + s01_a / float(n))
+    var_b = max(0.0, s10_b / float(m) + s01_b / float(n))
+    cov10 = math.fsum((x - au_a) * (y - au_b) for x, y in zip(v10_a, v10_b)) / float(m - 1)
+    cov01 = math.fsum((x - au_a) * (y - au_b) for x, y in zip(v01_a, v01_b)) / float(n - 1)
+    cov_ab = cov10 / float(m) + cov01 / float(n)
+    var_diff = max(0.0, var_a + var_b - 2.0 * cov_ab)
+    se_diff = math.sqrt(var_diff)
+    diff = au_a - au_b
+    if se_diff <= 1e-15:
+        z_stat = 0.0
+        p_val = 1.0 if abs(diff) <= 1e-12 else 0.0
+    else:
+        z_stat = diff / se_diff
+        p_val = max(0.0, min(1.0, 2.0 * (1.0 - norm_cdf(abs(z_stat)))))
+    zf = abs(float(z))
+    return {
+        "n_pos": m,
+        "n_neg": n,
+        "auroc_a": au_a,
+        "auroc_b": au_b,
+        "diff": diff,
+        "var_a": var_a,
+        "var_b": var_b,
+        "cov_ab": cov_ab,
+        "var_diff": var_diff,
+        "se_diff": se_diff,
+        "z_stat": z_stat,
+        "p_value": p_val,
+        "ci_diff_lo": diff - zf * se_diff,
+        "ci_diff_hi": diff + zf * se_diff,
+        "valid": True,
+    }
+
+
+def empirical_bernstein_confidence_sequence(
+    series: Sequence[float],
+    *,
+    lower: float = 0.0,
+    upper: float = 1.0,
+    alpha: float = 0.05,
+    lam_cap: float = 0.5,
+) -> dict[str, Any]:
+    """Predictable plug-in Empirical Bernstein anytime-valid confidence sequence (Waudby-Smith & Ramdas).
+
+    For X_t in [lower, upper] (rescaled to Y_t in [0, 1]), maintains predictable
+    running mean mu_hat_{t-1}, variance sigma_hat_{t-1}^2, and betting parameter
+    lam_t in (0, lam_cap], using exact sub-exponential variance penalty
+    psi_E(lam) = -log(1 - lam) - lam. Provably tighter than Hoeffding CS when
+    empirical variance is small while preserving simultaneous (1 - alpha) coverage
+    across ALL stopping times t >= 1.
+    """
+    lo = float(lower)
+    hi = max(lo + 1e-6, float(upper))
+    width = hi - lo
+    a = max(1e-6, min(0.5, float(alpha)))
+    cap = max(0.05, min(0.85, float(lam_cap)))
+    log_term = math.log(2.0 / a)
+
+    xs = [max(lo, min(hi, float(v))) for v in series if math.isfinite(float(v))]
+    n = len(xs)
+    if n == 0:
+        return {
+            "n": 0,
+            "lower": lo,
+            "upper": hi,
+            "alpha": a,
+            "means": [],
+            "eb_low": [],
+            "eb_high": [],
+            "hoeffding_low": [],
+            "hoeffding_high": [],
+            "final_mean": 0.5 * (lo + hi),
+            "final_eb_ci": (lo, hi),
+            "final_hoeffding_ci": (lo, hi),
+            "width_ratio_eb_vs_hoeffding": 1.0,
+            "receipt_sha384": canonical_sha384({"contract": UNIFORM_GRAPH_MATH_CONTRACT, "kind": "eb_cs", "n": 0}),
+        }
+
+    # Predictable running mean & variance (initialized with prior mu_0 = 0.5, var_0 = 0.25)
+    sum_y = 0.0
+    sum_sq_dev = 0.0
+    sum_lam = 0.0
+    sum_lam_y = 0.0
+    sum_pen_eb = 0.0
+    sum_lam_h = 0.0
+    sum_lam_h_y = 0.0
+    sum_pen_h = 0.0
+
+    cur_eb_lo = 0.0
+    cur_eb_hi = 1.0
+    cur_h_lo = 0.0
+    cur_h_hi = 1.0
+
+    means_out: list[float] = []
+    eb_lo_out: list[float] = []
+    eb_hi_out: list[float] = []
+    h_lo_out: list[float] = []
+    h_hi_out: list[float] = []
+
+    for t, x in enumerate(xs, start=1):
+        y = (x - lo) / width
+        # Predictable estimates using ONLY observations 1..(t-1)
+        mu_prev = (0.5 + sum_y) / float(t)
+        var_prev = (0.25 + sum_sq_dev) / float(t)
+        lam_eb = min(cap, math.sqrt(2.0 * log_term / max(1e-12, var_prev * float(t) * math.log(1.0 + float(t)))))
+        psi_e = -math.log(1.0 - lam_eb) - lam_eb
+        # Hoeffding predictable betting parameter for exact side-by-side comparison
+        lam_h = min(1.0, math.sqrt(8.0 * log_term / max(1e-12, float(t) * math.log(1.0 + float(t)))))
+
+        # Update supermartingale accumulators with Y_t
+        sum_lam += lam_eb
+        sum_lam_y += lam_eb * y
+        sum_pen_eb += psi_e * ((y - mu_prev) ** 2)
+
+        sum_lam_h += lam_h
+        sum_lam_h_y += lam_h * y
+        sum_pen_h += 0.125 * (lam_h ** 2)
+
+        # Update sample moments for step t+1
+        sum_y += y
+        mu_cur = sum_y / float(t)
+        sum_sq_dev += (y - mu_cur) ** 2
+
+        eb_center = sum_lam_y / sum_lam
+        eb_rad = (log_term + sum_pen_eb) / sum_lam
+        cur_eb_lo = max(cur_eb_lo, max(0.0, eb_center - eb_rad))
+        cur_eb_hi = min(cur_eb_hi, min(1.0, eb_center + eb_rad))
+        if cur_eb_lo > cur_eb_hi:
+            mid = max(0.0, min(1.0, mu_cur))
+            cur_eb_lo = mid
+            cur_eb_hi = mid
+
+        h_center = sum_lam_h_y / sum_lam_h
+        h_rad = (log_term + sum_pen_h) / sum_lam_h
+        cur_h_lo = max(cur_h_lo, max(0.0, h_center - h_rad))
+        cur_h_hi = min(cur_h_hi, min(1.0, h_center + h_rad))
+        if cur_h_lo > cur_h_hi:
+            mid = max(0.0, min(1.0, mu_cur))
+            cur_h_lo = mid
+            cur_h_hi = mid
+
+        means_out.append(lo + width * mu_cur)
+        eb_lo_out.append(lo + width * cur_eb_lo)
+        eb_hi_out.append(lo + width * cur_eb_hi)
+        h_lo_out.append(lo + width * cur_h_lo)
+        h_hi_out.append(lo + width * cur_h_hi)
+
+    eb_w = max(0.0, eb_hi_out[-1] - eb_lo_out[-1])
+    h_w = max(1e-12, h_hi_out[-1] - h_lo_out[-1])
+    res = {
+        "n": n,
+        "lower": lo,
+        "upper": hi,
+        "alpha": a,
+        "means": means_out,
+        "eb_low": eb_lo_out,
+        "eb_high": eb_hi_out,
+        "hoeffding_low": h_lo_out,
+        "hoeffding_high": h_hi_out,
+        "final_mean": means_out[-1],
+        "final_eb_ci": (eb_lo_out[-1], eb_hi_out[-1]),
+        "final_hoeffding_ci": (h_lo_out[-1], h_hi_out[-1]),
+        "final_eb_width": eb_w,
+        "final_hoeffding_width": h_w,
+        "width_ratio_eb_vs_hoeffding": eb_w / h_w,
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+    res["receipt_sha384"] = canonical_sha384({
+        "contract": UNIFORM_GRAPH_MATH_CONTRACT,
+        "kind": "eb_cs",
+        "n": n,
+        "final_mean": round(means_out[-1], 8),
+        "eb_lo": round(eb_lo_out[-1], 8),
+        "eb_hi": round(eb_hi_out[-1], 8),
+    })
+    return res
+
+
+def split_conformal_prediction(
+    cal_scores: Sequence[float],
+    *,
+    alpha: float = 0.10,
+    test_scores: Sequence[float] | None = None,
+) -> dict[str, Any]:
+    """Exact finite-sample split conformal quantile q_hat = s_{(ceil((n+1)*(1-alpha)))}.
+
+    Guarantees distribution-free marginal coverage under exchangeability:
+      1 - alpha <= ceil((n + 1) * (1 - alpha)) / (n + 1) <= P(S_test <= q_hat) < 1 - alpha + 1/(n + 1).
+    """
+    a = max(1e-6, min(0.5, float(alpha)))
+    scores = sorted(float(v) for v in cal_scores if math.isfinite(float(v)))
+    n = len(scores)
+    if n == 0:
+        return {
+            "n_cal": 0,
+            "alpha": a,
+            "target_coverage": 1.0 - a,
+            "order_index_k": 1,
+            "q_hat": float("inf"),
+            "infinite_set": True,
+            "theoretical_lo": 1.0 - a,
+            "theoretical_hi": 1.0,
+            "test_n": 0,
+            "test_covered": 0,
+            "empirical_coverage": None,
+            "coverage_wilson_ci": None,
+        }
+    k = int(math.ceil((n + 1) * (1.0 - a)))
+    k = max(1, k)
+    inf_set = k > n
+    q_hat = float("inf") if inf_set else scores[k - 1]
+    theo_lo = float(k) / float(n + 1)
+    theo_hi = min(1.0, (1.0 - a) + 1.0 / float(n + 1))
+
+    test_n = 0
+    test_cov = 0
+    emp_cov: float | None = None
+    cov_ci: tuple[float, float] | None = None
+    if test_scores is not None:
+        ts = [float(v) for v in test_scores if math.isfinite(float(v))]
+        test_n = len(ts)
+        if test_n > 0:
+            test_cov = sum(1 for v in ts if v <= q_hat)
+            emp_cov = float(test_cov) / float(test_n)
+            w = wilson_score_ci(test_cov, test_n)
+            cov_ci = (w["lo"], w["hi"])
+
+    return {
+        "n_cal": n,
+        "alpha": a,
+        "target_coverage": 1.0 - a,
+        "order_index_k": k,
+        "q_hat": q_hat,
+        "infinite_set": inf_set,
+        "theoretical_lo": theo_lo,
+        "theoretical_hi": theo_hi,
+        "test_n": test_n,
+        "test_covered": test_cov,
+        "empirical_coverage": emp_cov,
+        "coverage_wilson_ci": cov_ci,
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+
+
+def ece_with_bca_ci(
+    confidences: Sequence[float],
+    outcomes: Sequence[bool | int],
+    *,
+    n_bins: int = 10,
+    n_boot: int = 240,
+    alpha: float = 0.05,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Murphy 3-way Brier + ECE with deterministic paired BCa 95% confidence intervals."""
+    pairs = [
+        (max(0.0, min(1.0, float(c))), 1 if bool(y) else 0)
+        for c, y in zip(confidences, outcomes)
+        if math.isfinite(float(c))
+    ]
+    base = murphy_brier_decomposition([p[0] for p in pairs], [bool(p[1]) for p in pairs], n_bins=n_bins)
+    n = len(pairs)
+    if n < 4:
+        return {
+            **base,
+            "ece_bca_ci": (base["ece"], base["ece"]),
+            "brier_bca_ci": (base["brier_raw"], base["brier_raw"]),
+        }
+
+    def _ece_stat(idxs: Sequence[float]) -> float:
+        cs = [pairs[int(i)][0] for i in idxs]
+        ys = [bool(pairs[int(i)][1]) for i in idxs]
+        return float(murphy_brier_decomposition(cs, ys, n_bins=n_bins)["ece"])
+
+    def _brier_stat(idxs: Sequence[float]) -> float:
+        return math.fsum((pairs[int(i)][0] - pairs[int(i)][1]) ** 2 for i in idxs) / float(len(idxs))
+
+    idx_seq = [float(i) for i in range(n)]
+    ece_ci = bca_bootstrap_ci(idx_seq, _ece_stat, n_boot=n_boot, alpha=alpha, seed=seed)
+    brier_ci = bca_bootstrap_ci(idx_seq, _brier_stat, n_boot=n_boot, alpha=alpha, seed=seed + 1)
+    return {
+        **base,
+        "ece_bca_ci": (max(0.0, ece_ci["lo"]), min(1.0, ece_ci["hi"])),
+        "brier_bca_ci": (max(0.0, brier_ci["lo"]), min(1.0, brier_ci["hi"])),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 7. Freestanding C99 Q0.15 / Q16.16 Parity Bridge & SHA-384 Proof Certificate
+# ---------------------------------------------------------------------------
+
+_C99_UGM_LIB: Any = None
+_C99_UGM_SEARCHED: bool = False
+
+
+def load_c99_uniform_graph_math_lib() -> Any | None:
+    """Load freestanding zero-FPU zero-libc `libdri_uniform_graph_math.so` if present."""
+    global _C99_UGM_LIB, _C99_UGM_SEARCHED
+    if _C99_UGM_SEARCHED:
+        return _C99_UGM_LIB
+    _C99_UGM_SEARCHED = True
+    import ctypes
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    candidates = [
+        root / "native" / "c99" / "libdri_uniform_graph_math.so",
+        Path("/home/cowboy/research/LLM-Research-Dashboard/native/c99/libdri_uniform_graph_math.so"),
+    ]
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            lib = ctypes.CDLL(str(path))
+            lib.dri_ugm_abi_version.restype = ctypes.c_uint32
+            lib.dri_ugm_constitutional_mask.restype = ctypes.c_uint32
+            lib.dri_ugm_kloster_a_tau_q15.argtypes = [ctypes.POINTER(ctypes.c_uint16), ctypes.c_uint32, ctypes.c_uint16]
+            lib.dri_ugm_kloster_a_tau_q15.restype = ctypes.c_uint32
+            lib.dri_ugm_moment_m2_q15.argtypes = [ctypes.POINTER(ctypes.c_uint16), ctypes.c_uint32]
+            lib.dri_ugm_moment_m2_q15.restype = ctypes.c_uint32
+            lib.dri_ugm_moment_m4_q15.argtypes = [ctypes.POINTER(ctypes.c_uint16), ctypes.c_uint32]
+            lib.dri_ugm_moment_m4_q15.restype = ctypes.c_uint32
+            lib.dri_ugm_phi4_q15.argtypes = [ctypes.POINTER(ctypes.c_uint16), ctypes.c_uint32]
+            lib.dri_ugm_phi4_q15.restype = ctypes.c_uint32
+            lib.dri_ugm_k_band_q15.argtypes = [
+                ctypes.POINTER(ctypes.c_uint16),
+                ctypes.c_uint32,
+                ctypes.c_uint16,
+                ctypes.c_uint16,
+            ]
+            lib.dri_ugm_k_band_q15.restype = ctypes.c_uint32
+            lib.dri_ugm_wilson_ci95_q16.argtypes = [
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+                ctypes.POINTER(ctypes.c_uint32),
+                ctypes.POINTER(ctypes.c_uint32),
+                ctypes.POINTER(ctypes.c_uint32),
+            ]
+            lib.dri_ugm_wilson_ci95_q16.restype = ctypes.c_int32
+            _C99_UGM_LIB = lib
+            return lib
+        except OSError:
+            continue
+    return None
+
+
+def c99_uniform_graph_math_parity(
+    probs: Sequence[float],
+    *,
+    k: int = 34,
+    n: int = 40,
+    tau: float = 0.12,
+    bandpass_lo: float = 0.05,
+    bandpass_hi: float = 0.35,
+) -> dict[str, Any]:
+    """Compare Python float64 math core against freestanding zero-FPU C99 Q0.15/Q16.16 kernel."""
+    lib = load_c99_uniform_graph_math_lib()
+    p = normalize_simplex(probs)
+    py_a_tau = kloster_a_tau(p, tau=tau)
+    py_k = lebesgue_stieltjes_k_phi_suite(p, bandpass_lo=bandpass_lo, bandpass_hi=bandpass_hi)
+    py_w = wilson_score_ci(k, n)
+    if lib is None:
+        return {
+            "c99_available": False,
+            "parity_ok": False,
+            "python": {
+                "a_tau": py_a_tau,
+                "m2": py_k["m2"],
+                "phi4": py_k["phi4"],
+                "k_band": py_k["k_band"],
+                "wilson_lo": py_w["lo"],
+                "wilson_hi": py_w["hi"],
+            },
+        }
+    import ctypes
+
+    q15_vals = [max(0, min(32768, int(round(v * 32768.0)))) for v in p]
+    arr = (ctypes.c_uint16 * len(q15_vals))(*q15_vals)
+    tau_q15 = max(0, min(32768, int(round(tau * 32768.0))))
+    lo_q15 = max(0, min(32768, int(round(bandpass_lo * 32768.0))))
+    hi_q15 = max(0, min(32768, int(round(bandpass_hi * 32768.0))))
+
+    c_a_tau = int(lib.dri_ugm_kloster_a_tau_q15(arr, len(q15_vals), tau_q15))
+    c_m2 = float(lib.dri_ugm_moment_m2_q15(arr, len(q15_vals))) / 32768.0
+    c_phi4 = float(lib.dri_ugm_phi4_q15(arr, len(q15_vals))) / 32768.0
+    c_k_band = float(lib.dri_ugm_k_band_q15(arr, len(q15_vals), lo_q15, hi_q15)) / 32768.0
+    c_lo_u = ctypes.c_uint32(0)
+    c_mid_u = ctypes.c_uint32(0)
+    c_hi_u = ctypes.c_uint32(0)
+    lib.dri_ugm_wilson_ci95_q16(int(k), int(n), ctypes.byref(c_lo_u), ctypes.byref(c_mid_u), ctypes.byref(c_hi_u))
+    c_w_lo = float(c_lo_u.value) / 65536.0
+    c_w_hi = float(c_hi_u.value) / 65536.0
+
+    deltas = {
+        "a_tau_diff": abs(c_a_tau - py_a_tau),
+        "m2_err": abs(c_m2 - py_k["m2"]),
+        "phi4_err": abs(c_phi4 - py_k["phi4"]),
+        "k_band_err": abs(c_k_band - py_k["k_band"]),
+        "wilson_lo_err": abs(c_w_lo - py_w["lo"]),
+        "wilson_hi_err": abs(c_w_hi - py_w["hi"]),
+    }
+    max_cont_err = max(deltas["m2_err"], deltas["phi4_err"], deltas["k_band_err"], deltas["wilson_lo_err"], deltas["wilson_hi_err"])
+    return {
+        "c99_available": True,
+        "abi_version": int(lib.dri_ugm_abi_version()),
+        "constitutional_mask": int(lib.dri_ugm_constitutional_mask()),
+        "parity_ok": bool(deltas["a_tau_diff"] == 0 and max_cont_err <= 2.5e-3),
+        "max_continuous_error": max_cont_err,
+        "deltas": deltas,
+        "c99": {
+            "a_tau": c_a_tau,
+            "m2": c_m2,
+            "phi4": c_phi4,
+            "k_band": c_k_band,
+            "wilson_lo": c_w_lo,
+            "wilson_hi": c_w_hi,
+        },
+        "python": {
+            "a_tau": py_a_tau,
+            "m2": py_k["m2"],
+            "phi4": py_k["phi4"],
+            "k_band": py_k["k_band"],
+            "wilson_lo": py_w["lo"],
+            "wilson_hi": py_w["hi"],
+        },
+    }
+
+
+_CACHED_SYMPY_CERT: dict[str, Any] | None = None
+
+
+def build_math_proof_certificate(
+    events: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    session_id: str = "live",
+    run_sympy: bool = True,
+) -> dict[str, Any]:
+    """Build a deterministic SHA-384 sealed Math Proof Certificate (SymPy UGM-1..UGM-20 + C99 parity)."""
+    global _CACHED_SYMPY_CERT
+    sympy_report: dict[str, Any] | None = None
+    if run_sympy:
+        if _CACHED_SYMPY_CERT is None:
+            try:
+                import importlib.util
+                from pathlib import Path
+
+                proof_path = Path(__file__).resolve().parents[2] / "proofs" / "verify_uniform_graph_math_theorems.py"
+                if proof_path.is_file():
+                    spec = importlib.util.spec_from_file_location("_ugm_sympy_proofs", proof_path)
+                    if spec and spec.loader:
+                        mod = importlib.util.module_from_spec(spec)
+                        spec.loader.exec_module(mod)
+                        _CACHED_SYMPY_CERT = mod.run_all_proofs()
+            except Exception as exc:
+                sympy_report = {"all_proved": False, "n_theorems": 0, "n_proved": 0, "error": str(exc)}
+        if sympy_report is None:
+            sympy_report = _CACHED_SYMPY_CERT or {"all_proved": False, "n_theorems": 0, "n_proved": 0}
+
+    c99_parity = c99_uniform_graph_math_parity([0.54, 0.24, 0.13, 0.06, 0.03], k=34, n=40)
+
+    confs: list[float] = []
+    outs: list[bool] = []
+    for ev in (events or ()):
+        if not isinstance(ev, Mapping) or not isinstance(ev.get("correct"), bool):
+            continue
+        p4 = ev.get("phi4") if ev.get("phi4") is not None else ev.get("phi_4")
+        if isinstance(p4, (int, float)) and math.isfinite(float(p4)):
+            v = float(p4)
+            if v > 1.0:
+                v /= 100.0
+            confs.append(max(0.0, min(1.0, v)))
+            outs.append(bool(ev["correct"]))
+
+    live_stats: dict[str, Any] = {"n_graded": len(confs)}
+    if len(confs) >= 4:
+        mb = murphy_brier_decomposition(confs, outs, n_bins=8)
+        dl = delong_auroc_ci(confs, outs)
+        res_scores = [abs((1.0 if y else 0.0) - c) for c, y in zip(confs, outs)]
+        sc = split_conformal_prediction(res_scores, alpha=0.10)
+        eb = empirical_bernstein_confidence_sequence([1.0 if y else 0.0 for y in outs], lower=0.0, upper=1.0, alpha=0.05)
+        live_stats.update({
+            "ece": round(mb["ece"], 6),
+            "brier_raw": round(mb["brier_raw"], 6),
+            "murphy_binned_residual": mb["murphy_binned_residual"],
+            "delong_auroc": round(dl["auroc"], 6) if dl["valid"] else None,
+            "delong_ci95": [round(dl["ci_lo"], 4), round(dl["ci_hi"], 4)] if dl["valid"] else None,
+            "conformal_q90": round(sc["q_hat"], 6) if not sc["infinite_set"] else None,
+            "eb_acc_ci95": [round(eb["final_eb_ci"][0], 4), round(eb["final_eb_ci"][1], 4)],
+            "eb_vs_hoeffding_ratio": round(eb["width_ratio_eb_vs_hoeffding"], 4),
+        })
+
+    cert: dict[str, Any] = {
+        "contract": UNIFORM_GRAPH_MATH_CONTRACT,
+        "session_id": str(session_id or "live"),
+        "sympy": {
+            "all_proved": bool((sympy_report or {}).get("all_proved", False)),
+            "n_theorems": int((sympy_report or {}).get("n_theorems", 0)),
+            "n_proved": int((sympy_report or {}).get("n_proved", 0)),
+            "sympy_version": str((sympy_report or {}).get("sympy_version") or "unavailable"),
+            "receipt_sha384": str((sympy_report or {}).get("receipt_sha384") or ""),
+            "theorems": list((sympy_report or {}).get("theorems") or ()),
+        },
+        "c99_fixed_point_parity": c99_parity,
+        "live_session_math": live_stats,
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+    cert["certificate_sha384"] = canonical_sha384(cert)
+    return cert

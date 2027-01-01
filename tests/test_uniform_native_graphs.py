@@ -306,8 +306,8 @@ def test_dashboard_uniform_collectors_and_bundle_export_and_optics_canvases(tmp_
     ring.record(tick=2, propose=True, allow=False, taint=True, rod_busy=True, dt_us=31.0, auto_freeze_on_fault=False)
 
     assert len(UNIFORM_DASHBOARD_SPECS) == 5
-    assert len(UNIFORM_MATH_SPECS) == 3
-    assert len(UNIFORM_GRAPH_CATALOG) == 17
+    assert len(UNIFORM_MATH_SPECS) == 5
+    assert len(UNIFORM_GRAPH_CATALOG) == 19
 
     dash_datasets = [
         collect_optics_simplex_graph(evs, session_id="dash-test"),
@@ -333,9 +333,10 @@ def test_dashboard_uniform_collectors_and_bundle_export_and_optics_canvases(tmp_
         scale=1,
     )
     assert manifest["contract"] == UNIFORM_GRAPH_CONTRACT
-    assert manifest["count"] == 21
+    assert manifest["count"] == 23
     assert len(manifest["manifest_sha384"]) == 96
     assert (tmp_path / "uniform_bundle" / "MANIFEST.json").exists()
+    assert (tmp_path / "uniform_bundle" / "MATH_PROOF_CERTIFICATE.json").exists()
     for ent in manifest["entries"]:
         f = tmp_path / "uniform_bundle" / ent["file"]
         assert f.exists() and f.stat().st_size == ent["bytes"]
@@ -392,5 +393,25 @@ def test_tomography_server_serves_all_uniform_native_graphs_endpoints() -> None:
             assert meta["contract"] == UNIFORM_GRAPH_CONTRACT
             assert len(meta["hits"]) > 0
             assert all("cx" in h and "cy" in h and "seq" in h for h in meta["hits"])
+
+        with urllib.request.urlopen(f"{url}/api/math?tau=0.12&alpha=0.05", timeout=5) as resp:
+            math_manifest = json.loads(resp.read().decode("utf-8"))
+            assert math_manifest["ok"] is True
+            assert math_manifest["contract"] == UNIFORM_GRAPH_CONTRACT
+            assert len(math_manifest["plates"]) == 5
+
+        for item in math_manifest["plates"]:
+            with urllib.request.urlopen(f"{url}{item['image_url']}", timeout=8) as resp:
+                raw = resp.read()
+                assert raw[:8] == b"\x89PNG\r\n\x1a\n"
+                assert len(raw) > 15_000
+                assert resp.headers.get("X-Uniform-Graph-Contract") == UNIFORM_GRAPH_CONTRACT
+
+        with urllib.request.urlopen(f"{url}/api/math/certificate.json", timeout=8) as resp:
+            cert = json.loads(resp.read().decode("utf-8"))
+            assert cert["ok"] is True
+            assert cert["sympy"]["all_proved"] is True
+            assert cert["sympy"]["n_theorems"] == 20
+            assert len(cert["certificate_sha384"]) == 96
     finally:
         srv.stop()

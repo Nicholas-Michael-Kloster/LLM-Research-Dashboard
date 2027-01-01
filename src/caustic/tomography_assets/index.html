@@ -449,6 +449,7 @@
     <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="askzoe">Ask Zoe</button>
     <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="replays">Replays</button>
     <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="plates">Plates</button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="math">Math</button>
     <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="atlas">Atlas</button>
     <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="vault">GGUF Vault</button>
   </nav>
@@ -816,6 +817,22 @@
         <p>Six 2x Retina Obsidian Optical Studio plates collected and rendered uniformly through GEM's <strong>Native Graphs</strong> engine (<code>nuclide-native-graphs-uniform/v1.0</code>, SHA-384 sealed, zero ad-hoc canvas drawings). Click any plate to inspect full-screen or open directly in Native Graphs.</p>
       </div>
       <div id="diagnosticPlatesGrid" class="plates-grid"></div>
+    </div>
+  </section>
+
+  <!-- TAB 5B: FORMAL MATH DIAGNOSTIC PLATES & SYMPY/C99 CERTIFICATE -->
+  <section id="panel-math" class="tab-panel" role="tabpanel">
+    <div class="page-wrap">
+      <div class="page-head">
+        <h2>Formal Mathematics &amp; Anytime-Valid Statistical Diagnostics</h2>
+        <p>Five 2x Retina Obsidian Optical Studio mathematical plates backed by <strong>20/20 SymPy machine-checked theorems</strong> (<code>UGM-1..UGM-20</code>) and freestanding zero-FPU C99 Q0.15/Q16.16 hardware parity: Murphy 3-way Brier, exact McNemar + Holm-Bonferroni FWER, Hoeffding-Ville drift e-process, Sun &amp; Xu DeLong AUROC, and Empirical Bernstein anytime CS + Split Conformal coverage.</p>
+      </div>
+      <div class="toolbar">
+        <div id="mathCertBanner" class="honesty-box" style="flex:1;margin:0;font-family:ui-monospace,monospace;font-size:0.75rem;">Loading SymPy 20/20 + C99 Fixed-Point Proof Certificate...</div>
+        <button type="button" class="btn-sm" id="btnRefreshMath">Refresh Math Plates</button>
+        <a class="btn-sm" id="btnDownloadMathCert" href="/api/math/certificate.json" download="gem_math_proof_certificate.json" style="text-decoration:none;">Download Proof Cert (JSON)</a>
+      </div>
+      <div id="mathPlatesGrid" class="plates-grid"></div>
     </div>
   </section>
 

@@ -61,11 +61,11 @@ from caustic.gem_uniform_graphs import (
 from caustic.telemetry_stats import HoeffdingMartingaleMonitor, OnlineTheilSenRegression
 
 
-def test_all_12_sympy_theorems_proved_zero_residual() -> None:
+def test_all_20_sympy_theorems_proved_zero_residual() -> None:
     res = run_all_proofs()
     assert res["all_proved"] is True
-    assert res["n_theorems"] == 12
-    assert res["n_proved"] == 12
+    assert res["n_theorems"] == 20
+    assert res["n_proved"] == 20
     assert len(res["receipt_sha384"]) == 96
     for thm in res["theorems"]:
         assert thm["proved"] is True
@@ -217,8 +217,14 @@ def test_ols_theil_sen_spearman_and_hoeffding_ville_martingale() -> None:
 
 
 def test_math_plates_and_wilson_overlays_render_under_uniform_contract() -> None:
+    from caustic.gem_uniform_graphs import (
+        collect_math_auroc_delong_plate,
+        collect_math_conformal_eb_plate,
+        collect_math_plate,
+    )
+
     assert UNIFORM_GRAPH_MATH_CONTRACT == "nuclide-native-graphs-math/v1.0"
-    assert len(UNIFORM_MATH_SPECS) == 3
+    assert len(UNIFORM_MATH_SPECS) == 5
 
     events: list[dict] = []
     models_cfg = [
@@ -237,7 +243,7 @@ def test_math_plates_and_wilson_overlays_render_under_uniform_contract() -> None
                 "model": m_name,
                 "item_id": f"ITEM-{i:02d}",
                 "correct": (i / 25.0) < acc_rate,
-                "phi4": p4,
+                "phi4": p4 - (0.01 * i if (i / 25.0) >= acc_rate else 0.0),
                 "a_tau": a_t if i < 12 else (a_t + 3),
                 "simplex": {"A": 0.54, "B": 0.24, "C": 0.13, "D": 0.06, "E": 0.03},
                 "action": "COMMIT",
@@ -257,11 +263,13 @@ def test_math_plates_and_wilson_overlays_render_under_uniform_contract() -> None
         assert png[:8] == b"\x89PNG\r\n\x1a\n"
         assert len(hits) > 0
 
-    # All 3 canonical Math Diagnostic Plates validate & render cleanly
+    # All 5 canonical Math Diagnostic Plates validate & render cleanly
     plates = [
         (collect_math_reliability_plate(events, session_id="math-test"), "line_bar"),
         (collect_math_mcnemar_plate(events, session_id="math-test"), "hbar"),
         (collect_math_kloster_martingale_plate(events, session_id="math-test"), "line"),
+        (collect_math_auroc_delong_plate(events, session_id="math-test"), "hbar"),
+        (collect_math_conformal_eb_plate(events, session_id="math-test"), "line"),
     ]
     for ds, expected_gt in plates:
         ver = validate_uniform_graph_dataset(ds)
@@ -271,3 +279,130 @@ def test_math_plates_and_wilson_overlays_render_under_uniform_contract() -> None
         assert png[:8] == b"\x89PNG\r\n\x1a\n"
         assert len(png) > 15_000
         assert len(hits) > 0
+
+    # Uniform dispatcher parity check
+    for mspec in UNIFORM_MATH_SPECS:
+        ds_m = collect_math_plate(mspec.id, events=events, session_id="math-test")
+        assert ds_m["dataset_id"] == mspec.id
+        assert validate_uniform_graph_dataset(ds_m)["ok"]
+
+
+def test_delong_empirical_bernstein_conformal_jsd_and_c99_parity() -> None:
+    import cairo
+    from caustic.gem_graph_math import (
+        build_math_proof_certificate,
+        c99_uniform_graph_math_parity,
+        delong_auroc_ci,
+        delong_paired_auroc_test,
+        ece_with_bca_ci,
+        empirical_bernstein_confidence_sequence,
+        jensen_shannon_divergence,
+        split_conformal_prediction,
+    )
+    from caustic.gem_presentation_deck import build_math_audit_research_deck, render_deck_slide
+    from caustic.gem_wordchart_studio import build_handout_markdown, build_wordchart_from_telemetry
+    from caustic.telemetry_stats import EmpiricalBernsteinConfidenceMonitor
+
+    # 1. Exact DeLong AUROC vs brute-force Mann-Whitney U + paired covariance contraction
+    scores_a = [0.94, 0.89, 0.82, 0.78, 0.78, 0.62, 0.56, 0.41, 0.29, 0.20]
+    scores_b = [0.85, 0.80, 0.75, 0.70, 0.73, 0.58, 0.60, 0.44, 0.34, 0.24]
+    labels = [1, 1, 1, 1, 0, 1, 0, 0, 0, 0]
+    dl = delong_auroc_ci(scores_a, labels)
+    pos = [s for s, y in zip(scores_a, labels) if y]
+    neg = [s for s, y in zip(scores_a, labels) if not y]
+    mw = sum((1.0 if x > y else (0.5 if x == y else 0.0)) for x in pos for y in neg) / (len(pos) * len(neg))
+    assert abs(dl["auroc"] - mw) < 1e-14
+    assert dl["auroc_identity_residual"] < 1e-14
+    assert 0.0 <= dl["ci_lo"] <= dl["auroc"] <= dl["ci_hi"] <= 1.0
+
+    dp = delong_paired_auroc_test(scores_a, scores_b, labels)
+    assert dp["valid"] is True
+    assert dp["cov_ab"] > 0.0
+    assert dp["var_diff"] < dp["var_a"] + dp["var_b"]
+    assert 0.0 <= dp["p_value"] <= 1.0
+
+    # 2. Empirical Bernstein anytime-valid CS: simultaneous Type-I <= 0.05 & strictly tighter than Hoeffding
+    rng = random.Random(2027)
+    miscov = 0
+    ratios: list[float] = []
+    for _ in range(200):
+        seq = [0.76 if rng.random() < 0.5 else 0.84 for _ in range(100)]
+        eb = empirical_bernstein_confidence_sequence(seq, lower=0.0, upper=1.0, alpha=0.05)
+        ratios.append(eb["width_ratio_eb_vs_hoeffding"])
+        if any(lo > 0.80 + 1e-12 or hi < 0.80 - 1e-12 for lo, hi in zip(eb["eb_low"], eb["eb_high"])):
+            miscov += 1
+    assert miscov / 200.0 <= 0.05
+    assert (sum(ratios) / len(ratios)) < 0.55
+
+    mon = EmpiricalBernsteinConfidenceMonitor(lower=0.0, upper=1.0, alpha=0.05)
+    for v in [0.82, 0.85, 0.79, 0.84, 0.81, 0.83]:
+        snap_m = mon.update(v)
+    assert snap_m["n"] == 6 and snap_m["eb_low"] <= snap_m["mean"] <= snap_m["eb_high"]
+
+    # 3. Split Conformal finite-sample coverage sandwich & ECE BCa CI & JSD
+    sc = split_conformal_prediction([0.04, 0.09, 0.12, 0.18, 0.24, 0.29, 0.35, 0.41, 0.49], alpha=0.10, test_scores=[0.05, 0.21, 0.44, 0.62])
+    assert sc["order_index_k"] == 9
+    assert abs(sc["q_hat"] - 0.49) < 1e-12
+    assert sc["theoretical_lo"] >= 0.90 - 1e-12
+    assert sc["empirical_coverage"] == 0.75
+
+    ece_res = ece_with_bca_ci(scores_a, labels, n_bins=5, n_boot=120, seed=7)
+    assert 0.0 <= ece_res["ece_bca_ci"][0] <= ece_res["ece_bca_ci"][1] <= 1.0
+    assert 0.0 <= ece_res["brier_bca_ci"][0] <= ece_res["brier_bca_ci"][1] <= 1.0
+
+    js1 = jensen_shannon_divergence([0.6, 0.3, 0.1], [0.2, 0.5, 0.3])
+    js2 = jensen_shannon_divergence([0.2, 0.5, 0.3], [0.6, 0.3, 0.1])
+    assert abs(js1["d_js_nats"] - js2["d_js_nats"]) < 1e-15
+    assert 0.0 < js1["d_js_bits"] <= 1.0
+
+    # 4. Freestanding C99 Q0.15/Q16.16 hardware parity & SHA-384 Proof Certificate
+    import shutil
+    import subprocess
+    import caustic.gem_graph_math as _gm
+
+    c99_dir = ROOT_DIR / "native" / "c99"
+    so_path = c99_dir / "libdri_uniform_graph_math.so"
+    if not so_path.is_file() and shutil.which("gcc") and (c99_dir / "dri_uniform_graph_math.c").is_file():
+        obj_tmp = c99_dir / ".test_dri_ugm.o"
+        subprocess.run(
+            ["gcc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-fno-builtin", "-fPIC", "-c", str(c99_dir / "dri_uniform_graph_math.c"), "-o", str(obj_tmp)],
+            check=True,
+        )
+        nm_out = subprocess.check_output(["nm", "-u", str(obj_tmp)], text=True).strip()
+        assert nm_out == "", f"Expected zero libc imports, got: {nm_out}"
+        subprocess.run(["gcc", "-shared", "-nostdlib", "-o", str(so_path), str(obj_tmp)], check=True)
+        obj_tmp.unlink(missing_ok=True)
+        _gm._C99_UGM_SEARCHED = False
+        _gm._C99_UGM_LIB = None
+
+    par = c99_uniform_graph_math_parity([0.54, 0.24, 0.13, 0.06, 0.03], k=34, n=40)
+    assert par["c99_available"] is True
+    assert par["parity_ok"] is True
+    assert par["constitutional_mask"] == 0x09
+    assert par["deltas"]["a_tau_diff"] == 0
+    assert par["max_continuous_error"] < 2e-4
+
+    cert = build_math_proof_certificate([], session_id="cert-test", run_sympy=True)
+    assert cert["sympy"]["all_proved"] is True
+    assert cert["sympy"]["n_theorems"] == 20
+    assert cert["c99_fixed_point_parity"]["parity_ok"] is True
+    assert len(cert["certificate_sha384"]) == 96
+
+    # 5. Wordchart formal math auto-embedding & Presentation Deck 6-slide Math Audit Deck
+    evs = [
+        {"model": "ollama/gemma4:e4b", "item_id": f"Q{i}", "correct": (i < 8), "phi4": 0.90 if i < 8 else 0.40, "a_tau": 1}
+        for i in range(10)
+    ]
+    wdoc = build_wordchart_from_telemetry(evs, None, session_id="wc-math")
+    fm = wdoc.summary_kpis.get("formal_math") or {}
+    assert "cohort_wilson_95_pct" in fm and "brier_binned" in fm and "delong_auroc_pct" in fm
+    md = build_handout_markdown(wdoc)
+    assert "Wilson 95% CI" in md and "Murphy 3-Way Brier" in md and "DeLong Exact AUROC" in md
+
+    deck = build_math_audit_research_deck(evs, None, session_id="deck-math")
+    assert len(deck.slides) == 6
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 960, 540)
+    cr = cairo.Context(surf)
+    for idx in range(len(deck.slides)):
+        info = render_deck_slide(cr, 960, 540, deck, idx, events=evs, hud=None)
+        assert info["slide_index"] == idx

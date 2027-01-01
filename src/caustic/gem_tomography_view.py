@@ -44,6 +44,9 @@ from .gem_uniform_graphs import (
     TOMOGRAPHY_PLATE_SPECS,
     TOMOGRAPHY_SWEEP_BY_ID,
     UNIFORM_GRAPH_CONTRACT,
+    UNIFORM_MATH_BY_ID,
+    UNIFORM_MATH_SPECS,
+    collect_math_plate,
     collect_tomography_plate,
     collect_tomography_sweep_graph,
     render_uniform_graph_png_bytes,
@@ -384,6 +387,84 @@ class GemTomographyServer:
                                 "logical_height": h_req,
                                 "hits": pt_hits,
                             })
+                        return
+
+                    if path == "/api/math":
+                        tau = float((qs.get("tau") or ["0.12"])[0]) if qs.get("tau") else 0.12
+                        alpha = float((qs.get("alpha") or ["0.05"])[0]) if qs.get("alpha") else 0.05
+                        st = dict(outer._get_live_state() or {})
+                        evs = st.get("events") or ()
+                        sid = str(st.get("session_id") or "live")
+                        items = []
+                        for mspec in UNIFORM_MATH_SPECS:
+                            ds = collect_math_plate(mspec.id, events=evs, session_id=sid, tau=tau, alpha=alpha)
+                            q_parts = [f"tau={tau:.3f}", f"alpha={alpha:.3f}", f"v={ds['receipt_sha384'][:12]}"]
+                            items.append({
+                                "id": mspec.id,
+                                "category": mspec.category,
+                                "title": mspec.title,
+                                "headline": ds["title"],
+                                "description": mspec.description,
+                                "graph_type": mspec.graph_type,
+                                "width": mspec.default_width,
+                                "height": mspec.default_height,
+                                "contract": ds["contract"],
+                                "receipt_sha384": ds["receipt_sha384"],
+                                "source_provenance": ds["source_provenance"],
+                                "math_summary": ds.get("math_summary") or {},
+                                "image_url": f"/api/math/{mspec.id}.png?{'&'.join(q_parts)}",
+                            })
+                        self._send_json({
+                            "ok": True,
+                            "contract": UNIFORM_GRAPH_CONTRACT,
+                            "engine": "gem_graph_gallery",
+                            "plates": items,
+                            "certificate_url": "/api/math/certificate.json",
+                            "constitutional": constitutional_metadata(),
+                        })
+                        return
+
+                    if path == "/api/math/certificate.json":
+                        from .gem_graph_math import build_math_proof_certificate
+
+                        st = dict(outer._get_live_state() or {})
+                        evs = st.get("events") or ()
+                        sid = str(st.get("session_id") or "live")
+                        cert = build_math_proof_certificate(evs, session_id=sid, run_sympy=True)
+                        self._send_json({"ok": True, **cert})
+                        return
+
+                    if path.startswith("/api/math/") and path.endswith(".png"):
+                        mid = path[len("/api/math/"):-len(".png")].strip().lower()
+                        if mid not in UNIFORM_MATH_BY_ID:
+                            self._send_json({"ok": False, "error": f"Unknown math plate {mid!r}"}, status=404)
+                            return
+                        mspec = UNIFORM_MATH_BY_ID[mid]
+                        tau = float((qs.get("tau") or ["0.12"])[0]) if qs.get("tau") else 0.12
+                        alpha = float((qs.get("alpha") or ["0.05"])[0]) if qs.get("alpha") else 0.05
+                        w_req = int((qs.get("w") or [str(mspec.default_width)])[0]) if str((qs.get("w") or [""])[0]).isdigit() else mspec.default_width
+                        h_req = int((qs.get("h") or [str(mspec.default_height)])[0]) if str((qs.get("h") or [""])[0]).isdigit() else mspec.default_height
+                        w_req = max(480, min(1920, w_req))
+                        h_req = max(270, min(1080, h_req))
+                        st = dict(outer._get_live_state() or {})
+                        evs = st.get("events") or ()
+                        sid = str(st.get("session_id") or "live")
+                        ds = collect_math_plate(mid, events=evs, session_id=sid, tau=tau, alpha=alpha)
+                        png_bytes, _, sealed = render_uniform_graph_png_bytes(
+                            ds,
+                            {"graph_type": mspec.graph_type},
+                            width=w_req,
+                            height=h_req,
+                            scale=2,
+                        )
+                        self._send_bytes(
+                            png_bytes,
+                            "image/png",
+                            extra_headers={
+                                "X-Uniform-Graph-Contract": UNIFORM_GRAPH_CONTRACT,
+                                "X-Receipt-SHA384": str(sealed.get("receipt_sha384") or ""),
+                            },
+                        )
                         return
 
                     if path == "/api/gguf-vault":

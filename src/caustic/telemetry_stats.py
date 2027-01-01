@@ -332,3 +332,42 @@ class HoeffdingMartingaleMonitor:
             "first_crossing_idx": res["first_crossing_idx"],
         }
 
+
+class EmpiricalBernsteinConfidenceMonitor:
+    """Streaming anytime-valid Empirical Bernstein confidence sequence monitor."""
+
+    def __init__(
+        self,
+        *,
+        lower: float = 0.0,
+        upper: float = 1.0,
+        alpha: float = 0.05,
+        lam_cap: float = 0.5,
+    ) -> None:
+        self.lower = float(lower)
+        self.upper = max(self.lower + 1e-6, float(upper))
+        self.alpha = max(1e-6, min(0.5, float(alpha)))
+        self.lam_cap = max(0.05, min(0.85, float(lam_cap)))
+        self._series: list[float] = []
+
+    def update(self, value: float) -> dict[str, Any]:
+        from .gem_graph_math import empirical_bernstein_confidence_sequence
+
+        self._series.append(float(value))
+        res = empirical_bernstein_confidence_sequence(
+            self._series,
+            lower=self.lower,
+            upper=self.upper,
+            alpha=self.alpha,
+            lam_cap=self.lam_cap,
+        )
+        return {
+            "n": res["n"],
+            "mean": res["final_mean"],
+            "eb_low": res["final_eb_ci"][0],
+            "eb_high": res["final_eb_ci"][1],
+            "hoeffding_low": res["final_hoeffding_ci"][0],
+            "hoeffding_high": res["final_hoeffding_ci"][1],
+            "width_ratio_eb_vs_hoeffding": res["width_ratio_eb_vs_hoeffding"],
+        }
+

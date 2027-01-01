@@ -1524,6 +1524,77 @@
     }
   }
 
+  let lastMathKey = '';
+
+  async function renderMathTab(force = false) {
+    const grid = $('mathPlatesGrid');
+    if (!grid) return;
+    const key = `${state.tau.toFixed(3)}|${(snapshot && snapshot.receipt_sha384) ? String(snapshot.receipt_sha384).slice(0, 12) : 'init'}`;
+    if (!force && lastMathKey === key && grid.children.length > 0) return;
+    lastMathKey = key;
+
+    const q = `tau=${encodeURIComponent(state.tau.toFixed(3))}&alpha=0.05`;
+    try {
+      const [data, cert] = await Promise.all([
+        apiGet(`/api/math?${q}`),
+        apiGet('/api/math/certificate.json').catch(() => null),
+      ]);
+      const banner = $('mathCertBanner');
+      if (banner && cert && cert.ok) {
+        const sym = cert.sympy || {};
+        const c99 = cert.c99_fixed_point_parity || {};
+        const c99Txt = c99.c99_available
+          ? `C99 Q0.15/Q16.16 Parity: ${c99.parity_ok ? 'PASS' : 'CHECK'} (max err ${Number(c99.max_continuous_error || 0).toExponential(1)}, mask 0x${Number(c99.constitutional_mask || 0).toString(16)})`
+          : 'C99 Parity: Python-stdlib fallback';
+        banner.innerHTML = `<strong>SymPy Proof Cert:</strong> <code>${esc(sym.n_proved || 0)}/${esc(sym.n_theorems || 0)} PROVED</code> (SymPy ${esc(sym.sympy_version || '?')}) · <code>${esc(c99Txt)}</code> · <code>SHA-384 ${esc(String(cert.certificate_sha384 || '').slice(0, 18))}</code>`;
+      }
+      const plates = (data && data.plates) || [];
+      grid.innerHTML = plates.map((p) => `
+        <article class="plate-card" data-math-id="${esc(p.id)}">
+          <div class="plate-canvas-wrap" data-math-zoom="${esc(p.id)}">
+            <img src="${esc(p.image_url)}" alt="${esc(p.title)}" loading="eager"/>
+          </div>
+          <div class="plate-meta">
+            <div class="plate-meta-head">
+              <span class="pill-cat">${esc(p.category)}</span>
+              <span class="pill-sha">Native Graphs Math · SHA-384 ${esc(String(p.receipt_sha384 || '').slice(0, 10))}</span>
+            </div>
+            <h3>${esc(p.title)}</h3>
+            <p>${esc(p.description)}</p>
+            <div class="plate-actions">
+              <button type="button" class="btn-sm" data-math-zoom-btn="${esc(p.id)}">Inspect 2x</button>
+              <button type="button" class="btn-sm" data-math-open-graphs="${esc(p.id)}">Open in Native Graphs -&gt;</button>
+              <a class="btn-sm" href="${esc(p.image_url)}" download="gem_${esc(p.id)}.png" style="text-decoration:none;">Save PNG</a>
+            </div>
+          </div>
+        </article>
+      `).join('');
+
+      plates.forEach((p) => {
+        const zoomFn = () => openLightbox(p.image_url, p.title, `${p.description} (${p.source_provenance})`);
+        const wrap = grid.querySelector(`[data-math-zoom="${p.id}"]`);
+        const zbtn = grid.querySelector(`[data-math-zoom-btn="${p.id}"]`);
+        const gbtn = grid.querySelector(`[data-math-open-graphs="${p.id}"]`);
+        if (wrap) wrap.addEventListener('click', zoomFn);
+        if (zbtn) zbtn.addEventListener('click', zoomFn);
+        if (gbtn) {
+          gbtn.addEventListener('click', async () => {
+            try {
+              await apiPost('/api/ui-action', {
+                action: 'open_in_graphs',
+                math_id: p.id,
+                tau: state.tau,
+                model: state.selectedModelId || '',
+              });
+            } catch (_e) {}
+          });
+        }
+      });
+    } catch (err) {
+      grid.innerHTML = `<div class="honesty-box">Native Graphs math plate render error: ${esc(err.message)}</div>`;
+    }
+  }
+
   function renderAtlasTab() {
     if (snapshot) {
       $('tblActiveModels').innerHTML = (snapshot.models || []).map((m) => `
@@ -1640,6 +1711,7 @@
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tabId));
     if (tabId === 'sweeps') renderSweepsTab();
     if (tabId === 'plates') renderDiagnosticPlates();
+    if (tabId === 'math') renderMathTab();
     if (tabId === 'atlas') renderAtlasTab();
     if (tabId === 'replays') renderReplaysTab();
     if (tabId === 'vault' && !ggufData) refreshGgufVault();
@@ -2246,7 +2318,9 @@
       });
     }
 
-    // Vault actions
+    // Vault & Math actions
+    const btnRefreshMath = $('btnRefreshMath');
+    if (btnRefreshMath) btnRefreshMath.addEventListener('click', () => renderMathTab(true));
     $('btnRefreshGguf').addEventListener('click', refreshGgufVault);
     $('btnDownloadObj').addEventListener('click', () => {
       const qs = state.selectedModelId ? ('?model=' + encodeURIComponent(state.selectedModelId)) : '';

@@ -1890,6 +1890,14 @@ def _collect_telemetry_summary(
     graded_arms = [a for a in raw_arms if int(a.get("graded") or 0) > 0]
     active_arms = graded_arms if graded_arms else [a for a in raw_arms if int(a.get("n") or 0) > 0]
 
+    from .gem_graph_math import (
+        delong_auroc_ci,
+        empirical_bernstein_confidence_sequence,
+        murphy_brier_decomposition,
+        split_conformal_prediction,
+        wilson_score_ci,
+    )
+
     ols = OnlineLinearRegression()
     total_graded = 0
     total_correct = 0
@@ -1906,6 +1914,7 @@ def _collect_telemetry_summary(
         cor = int(a.get("correct") or 0)
         abst = int(a.get("abstained") or 0)
         acc = (100.0 * cor / g) if g > 0 else None
+        wilson = wilson_score_ci(cor, g) if g > 0 else None
         phi4 = float(a["mean_phi4"]) if isinstance(a.get("mean_phi4"), (int, float)) else None
         a_tau = float(a["mean_a_tau"]) if isinstance(a.get("mean_a_tau"), (int, float)) else None
         total_graded += g
@@ -1929,20 +1938,30 @@ def _collect_telemetry_summary(
                 "correct": cor,
                 "abstained": abst,
                 "acc_pct": round(acc, 1) if acc is not None else None,
+                "ci_lo_pct": round(wilson["lo"] * 100.0, 1) if wilson is not None else None,
+                "ci_hi_pct": round(wilson["hi"] * 100.0, 1) if wilson is not None else None,
                 "phi4": round(phi4, 3) if phi4 is not None else None,
                 "a_tau": round(a_tau, 2) if a_tau is not None else None,
                 "is_outlier": is_outlier,
             }
         )
 
-    # Scan events for SHA-384 receipts & overconfident errors (Phi_4 >= 0.80 and correct == False)
+    # Scan events for SHA-384 receipts, overconfident errors, & formal calibration vectors
+    ev_confs: list[float] = []
+    ev_outs: list[bool] = []
     for ev in events:
         h = str(ev.get("sha384") or ev.get("chain_hash") or ev.get("receipt_sha384") or "").strip()
         if h and len(h) >= 16 and h not in receipt_hashes:
             receipt_hashes.append(h)
         ok_val = ev.get("correct") if isinstance(ev.get("correct"), bool) else ev.get("ok")
+        p4 = ev.get("phi4") if ev.get("phi4") is not None else ev.get("phi_4")
+        if isinstance(ok_val, bool) and isinstance(p4, (int, float)) and math.isfinite(float(p4)):
+            p4f = float(p4)
+            if p4f > 1.0:
+                p4f /= 100.0
+            ev_confs.append(max(0.0, min(1.0, p4f)))
+            ev_outs.append(bool(ok_val))
         if ok_val is False:
-            p4 = ev.get("phi4") if ev.get("phi4") is not None else ev.get("phi_4")
             if isinstance(p4, (int, float)) and float(p4) >= 0.80:
                 overconfident_errors += 1
 
@@ -1967,10 +1986,32 @@ def _collect_telemetry_summary(
 
     ols_fit = ols.fit()
     cohort_acc = round(100.0 * total_correct / total_graded, 1) if total_graded > 0 else None
+    cohort_wilson = wilson_score_ci(total_correct, total_graded) if total_graded > 0 else None
     ece_pct = round(100.0 * ece_weighted_err / ece_weight, 1) if ece_weight > 0 else None
     r2_val = round(float(ols_fit["r_squared"]), 2) if float(ols_fit["n"]) >= 2.0 else None
     latest_sha = receipt_hashes[-1][:16] if receipt_hashes else "unsealed-live"
     arm_rows.sort(key=lambda r: (-(r["acc_pct"] if r["acc_pct"] is not None else -1.0), -(r["graded"] or 0), r["arm"]))
+
+    # Formal statistical audit metrics (Murphy 3-way Brier, DeLong AUROC, Split Conformal, EB CS)
+    formal_math: dict[str, Any] = {}
+    if cohort_wilson is not None:
+        formal_math["cohort_wilson_95_pct"] = [round(cohort_wilson["lo"] * 100.0, 1), round(cohort_wilson["hi"] * 100.0, 1)]
+    if len(ev_confs) >= 4:
+        mb = murphy_brier_decomposition(ev_confs, ev_outs, n_bins=8)
+        formal_math["brier_binned"] = round(mb["brier_binned"], 4)
+        formal_math["murphy_rel"] = round(mb["reliability"], 4)
+        formal_math["murphy_res"] = round(mb["resolution"], 4)
+        formal_math["murphy_unc"] = round(mb["uncertainty"], 4)
+        dl = delong_auroc_ci(ev_confs, ev_outs)
+        if dl["valid"]:
+            formal_math["delong_auroc_pct"] = round(dl["auroc"] * 100.0, 1)
+            formal_math["delong_ci95_pct"] = [round(dl["ci_lo"] * 100.0, 1), round(dl["ci_hi"] * 100.0, 1)]
+        residuals = [abs((1.0 if y else 0.0) - c) for c, y in zip(ev_confs, ev_outs)]
+        sc = split_conformal_prediction(residuals, alpha=0.10)
+        if not sc["infinite_set"]:
+            formal_math["conformal_q90"] = round(sc["q_hat"], 3)
+        eb = empirical_bernstein_confidence_sequence([1.0 - r for r in residuals], lower=0.0, upper=1.0, alpha=0.05)
+        formal_math["eb_cal_ci95_pct"] = [round(eb["final_eb_ci"][0] * 100.0, 1), round(eb["final_eb_ci"][1] * 100.0, 1)]
 
     return {
         "session_id": session_id or "active-session",
@@ -1989,6 +2030,7 @@ def _collect_telemetry_summary(
         "receipt_count": len(receipt_hashes),
         "latest_sha": latest_sha,
         "arms": arm_rows,
+        "formal_math": formal_math,
     }
 
 
@@ -2027,6 +2069,7 @@ def build_wordchart_from_telemetry(
             "r2": summary["r2"],
             "overconfident_errors": summary["overconfident_errors"],
             "discordant_count": summary["discordant_count"],
+            "formal_math": dict(summary.get("formal_math") or {}),
         },
         sha384_footer=sha_line,
         embedded_graph_type=embedded_graph_type,
@@ -2365,16 +2408,42 @@ def build_handout_markdown(doc: WordchartDocument) -> str:
         lines.append("")
     if doc.full_model_rows:
         lines.append("## 4. Full Grounded Telemetry Table (Reference Copy)")
-        lines.append("| Model | Family | Graded | Accuracy | Phi_4 | A_tau | Abstain | Flag |")
+        lines.append("| Model | Family | Graded | Accuracy (95% Wilson CI) | Phi_4 | A_tau | Abstain | Flag |")
         lines.append("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |")
         for r in doc.full_model_rows:
-            acc = f"{r['acc_pct']:.1f}%" if r.get("acc_pct") is not None else "n/a"
+            if r.get("acc_pct") is not None:
+                if r.get("ci_lo_pct") is not None and r.get("ci_hi_pct") is not None:
+                    acc = f"{r['acc_pct']:.1f}% [{r['ci_lo_pct']:.1f}-{r['ci_hi_pct']:.1f}%]"
+                else:
+                    acc = f"{r['acc_pct']:.1f}%"
+            else:
+                acc = "n/a"
             p4 = f"{r['phi4']:.3f}" if r.get("phi4") is not None else "n/a"
             at = f"{r['a_tau']:.2f}" if r.get("a_tau") is not None else "n/a"
             flg = "Outlier" if r.get("is_outlier") else "OK"
             lines.append(
                 f"| `{r['arm']}` | {r['family']} | {r['graded']} | {acc} | {p4} | {at} | {r['abstained']} | {flg} |"
             )
+        lines.append("")
+    fm = doc.summary_kpis.get("formal_math") if isinstance(doc.summary_kpis, Mapping) else None
+    if isinstance(fm, Mapping) and fm:
+        lines.append("## 4b. Formal Statistical Audit (SymPy UGM-1..UGM-20)")
+        if fm.get("cohort_wilson_95_pct"):
+            lo_w, hi_w = fm["cohort_wilson_95_pct"]
+            lines.append(f"- **Cohort Wilson 95% CI:** `[{lo_w:.1f}%, {hi_w:.1f}%]`")
+        if "brier_binned" in fm:
+            lines.append(
+                f"- **Murphy 3-Way Brier:** `Brier = {fm['brier_binned']:.4f}` "
+                f"(`Rel {fm['murphy_rel']:.4f} - Res {fm['murphy_res']:.4f} + Unc {fm['murphy_unc']:.4f}`)"
+            )
+        if "delong_auroc_pct" in fm:
+            dl_lo, dl_hi = fm["delong_ci95_pct"]
+            lines.append(f"- **DeLong Exact AUROC:** `{fm['delong_auroc_pct']:.1f}%` (95% CI `[{dl_lo:.1f}%, {dl_hi:.1f}%]`)")
+        if "conformal_q90" in fm:
+            lines.append(f"- **Split Conformal 90% Quantile:** `q_90 = {fm['conformal_q90']:.3f}`")
+        if fm.get("eb_cal_ci95_pct"):
+            eb_lo, eb_hi = fm["eb_cal_ci95_pct"]
+            lines.append(f"- **Empirical Bernstein Anytime 95% CS:** `[{eb_lo:.1f}%, {eb_hi:.1f}%]`")
         lines.append("")
     lines.append("## 5. Constitutional & Epistemic Notice")
     lines.append(

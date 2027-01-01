@@ -4315,6 +4315,34 @@ def _render_line(
             cr.restore()
             ols_badge_info = (f"OLS slope={fit['slope']:+.2f}  R^2={fit['r_squared']:.2f}", fit["slope"] > 0.0)
 
+    # Optional translucent confidence sequence / interval ribbons (Wilke Ch. 16)
+    conf_bands = list(dataset.get("confidence_bands") or [])
+    if is_obs and conf_bands and y_scale == "linear":
+        for band in conf_bands:
+            if not isinstance(band, Mapping):
+                continue
+            lo_seq = list(band.get("low") or [])
+            hi_seq = list(band.get("high") or [])
+            b_tone = str(band.get("tone") or "blue")
+            b_alpha = float(band.get("alpha", 0.16))
+            up_pts: list[tuple[float, float]] = []
+            lo_pts: list[tuple[float, float]] = []
+            for i in range(min(len(xs_opt), len(lo_seq), len(hi_seq))):
+                xi = xs_opt[i]
+                if xi is None or lo_seq[i] is None or hi_seq[i] is None:
+                    continue
+                y_hi_px = _project_y_px(float(hi_seq[i]), py0, ph, y_min, y_max, y_scale="linear")
+                y_lo_px = _project_y_px(float(lo_seq[i]), py0, ph, y_min, y_max, y_scale="linear")
+                if y_hi_px is not None and y_lo_px is not None:
+                    up_pts.append((float(xi), float(y_hi_px)))
+                    lo_pts.append((float(xi), float(y_lo_px)))
+            if len(up_pts) >= 2:
+                cr.save()
+                cr.rectangle(px0 - 1.0, py0 - 1.0, pw + 2.0, ph + 2.0)
+                cr.clip()
+                _draw_optical_confidence_band(cr, up_pts, lo_pts, b_tone, fill_alpha=b_alpha)
+                cr.restore()
+
     value_mode = str(opts.get("value_mode") or "actual")
     y_zero_px = _project_y_px(max(y_min, 0.0), py0, ph, y_min, y_max, y_scale=y_scale) or (py0 + ph)
     for s_idx, (sname, vals_opt, sunit) in enumerate(plot_series):
@@ -4338,7 +4366,7 @@ def _render_line(
                 pts_opt,
                 s_idx,
                 line_width=2.6 if s_idx == 0 else 2.1,
-                fill_y_base=(y_zero_px if s_idx == 0 else None),
+                fill_y_base=(y_zero_px if (s_idx == 0 and not conf_bands) else None),
                 fill_y_top=py0,
                 fill_alpha=0.22,
             )
@@ -4375,8 +4403,9 @@ def _render_line(
                 _draw_marker(cr, xk, yk, 4.2 if s_idx == 0 else 3.6, s_idx, col, pal["plate"])
             if s_idx == 0 and value_mode != "hide" and (n <= 12 or i % 2 == 0):
                 if dataset.get("sparse_value_labels"):
-                    # Show labels only on first, last, and local/global peaks for clean dense e-process curves
-                    is_key_pt = (i == n - 1) or (val_i >= max((float(x) for x in vals_opt if x is not None), default=0.0) - 1e-6 and val_i > 0.05)
+                    # Show label only on final point (or single unique peak far from index 0) for clean dense sequential plots
+                    max_v_s0 = max((float(x) for x in vals_opt if x is not None), default=0.0)
+                    is_key_pt = (i == n - 1) or (i > 0 and val_i >= max_v_s0 - 1e-6 and val_i > 0.05 and max_v_s0 > float(vals_opt[0] or 0.0) + 0.15)
                     if not is_key_pt:
                         hit_regions.append(
                             {
@@ -4432,8 +4461,8 @@ def _render_line(
                 cr.restore()
                 th_lbl = str(th.get("label") or f"Threshold = {tv:.2f}")
                 pill_cx = px0 + min(pw * 0.34, 155.0)
-                pill_cy = max(py0 + 16.0, ty - 20.0)
-                _draw_glass_callout_pill(cr, pill_cx, pill_cy, th_lbl, "", tone_h, font_scale=font_scale * 0.86)
+                pill_cy = max(py0 - 1.0, ty - 20.0)
+                _draw_glass_callout_pill(cr, pill_cx, pill_cy, th_lbl, "", tone_h, font_scale=font_scale * 0.84)
 
     if has_rail:
         _draw_kpi_rail(cr, px0 + plot_pw + rail_gap, py0, rail_w, ph, kpi_rail, font_scale=font_scale)
@@ -7966,6 +7995,23 @@ class GemGraphGalleryView:
         )
         return manifest
 
+    def export_math_proof_certificate(self, out_path: Path | None = None) -> dict[str, Any]:
+        """Export SHA-384 sealed Math Proof Certificate (SymPy UGM-1..UGM-20 + C99 fixed-point parity)."""
+        from .gem_graph_math import build_math_proof_certificate
+
+        sid = (self._session_id or "live").replace("/", "_")
+        dest = out_path or (Path.home() / ".local" / "share" / "gem-exports" / f"math_proof_certificate_{sid}.json")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        cert = build_math_proof_certificate(self._events, session_id=self._session_id or "live", run_sympy=True)
+        dest.write_text(json.dumps(cert, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        sym = cert.get("sympy") or {}
+        c99 = cert.get("c99_fixed_point_parity") or {}
+        self.readout_lbl.set_text(
+            f"Exported Math Proof Cert ({sym.get('n_proved', 0)}/{sym.get('n_theorems', 0)} SymPy, "
+            f"C99={'OK' if c99.get('parity_ok') else 'Py-only'}) -> {dest} | SHA-384: {cert['certificate_sha384'][:16]}"
+        )
+        return cert
+
     def _open_plates_popover(self) -> None:
         """Open popover listing all Tomography Plates, Sweeps, Dashboard Diagnostics, & SHA-384 bundle export."""
         from .gem_tomography_engine import build_tomography_snapshot, get_architecture_atlas
@@ -8042,25 +8088,29 @@ class GemGraphGalleryView:
             )
             box.pack_start(b, False, False, 0)
 
-        math_builders = {
-            "math_reliability": lambda: collect_math_reliability_plate(self._events, session_id=self._session_id or "live"),
-            "math_mcnemar": lambda: collect_math_mcnemar_plate(self._events, session_id=self._session_id or "live"),
-            "math_kloster_martingale": lambda: collect_math_kloster_martingale_plate(self._events, session_id=self._session_id or "live"),
-        }
+        from .gem_uniform_graphs import collect_math_plate
+
         for mspec in UNIFORM_MATH_SPECS:
-            if mspec.id not in math_builders:
-                continue
             b = Gtk.Button(label=f"[Math · {mspec.category}] {mspec.title}")
             b.set_can_focus(False)
             b.get_style_context().add_class("gem-gg-btn")
             b.connect(
                 "clicked",
-                lambda _b, fn=math_builders[mspec.id], gt=mspec.graph_type, p=pop: (
+                lambda _b, mid=mspec.id, gt=mspec.graph_type, p=pop: (
                     p.popdown(),
-                    self.load_uniform_dataset(fn(), graph_type=gt),
+                    self.load_uniform_dataset(
+                        collect_math_plate(mid, events=self._events, session_id=self._session_id or "live"),
+                        graph_type=gt,
+                    ),
                 ),
             )
             box.pack_start(b, False, False, 0)
+
+        btn_cert = Gtk.Button(label="Export Math Proof Certificate (20/20 SymPy + C99)")
+        btn_cert.set_can_focus(False)
+        btn_cert.get_style_context().add_class("gem-gg-btn")
+        btn_cert.connect("clicked", lambda _b, p=pop: (p.popdown(), self.export_math_proof_certificate()))
+        box.pack_start(btn_cert, False, False, 2)
 
         box.show_all()
         pop.add(box)

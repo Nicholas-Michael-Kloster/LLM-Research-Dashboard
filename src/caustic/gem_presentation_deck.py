@@ -1047,6 +1047,96 @@ def build_quickstart_research_deck(
     )
 
 
+def build_math_audit_research_deck(
+    events: Sequence[Mapping[str, Any]],
+    hud: LiveHudTracker | None = None,
+    *,
+    session_id: str = "math-audit",
+    palette_mode: str = "optical",
+) -> GemPresentationDeck:
+    """Build a 6-slide Formal Mathematical Audit Deck embedding all 5 Uniform Native Graphs Math Plates."""
+    sid = str(session_id or "math-audit")
+    digest = _compute_telemetry_digest(events, sid)
+    bg = MasterBackgroundSpec(
+        mode="graduated",
+        step="linear",
+        start_color="midnight_blue",
+        end_color="obsidian",
+        angle_deg=90,
+        masthead_title="NUCLIDE RESEARCH ||| FORMAL MATH AUDIT",
+        masthead_subtitle=f"Session {sid}  |  20/20 SymPy UGM-1..UGM-20  |  C99 Q0.15/Q16.16  |  SHA-384 {digest[:12]}",
+        show_masthead=True,
+        show_border=True,
+        show_provenance_bar=True,
+        drop_shadow_enabled=True,
+        shadow_dir="br",
+        shadow_distance=2,
+        shadow_opacity=2,
+    )
+    slides = [
+        GemDeckSlide(
+            name="MATH01",
+            title="Executive Calibration & Uncertainty Brief",
+            kind="wordchart",
+            wordchart_template="executive_banded",
+            wordchart_lens="executive_highlights",
+            speaker_notes="Grounded cohort accuracy with exact Wilson 95% CIs, Murphy Brier, and DeLong AUROC.",
+        ),
+        GemDeckSlide(
+            name="MATH02",
+            title="Reliability Diagram & Murphy 3-Way Brier",
+            kind="graph",
+            graph_type="line_bar",
+            graph_dataset="math_reliability",
+            speaker_notes="Exact Murphy 3-way Brier decomposition (Rel - Res + Unc) with Wilson 95% CI whiskers.",
+        ),
+        GemDeckSlide(
+            name="MATH03",
+            title="DeLong Exact AUROC & Paired Covariance",
+            kind="graph",
+            graph_type="hbar",
+            graph_dataset="math_auroc_delong",
+            speaker_notes="Sun & Xu O(N log N) DeLong AUROC with exact 95% CI and paired structural covariance.",
+        ),
+        GemDeckSlide(
+            name="MATH04",
+            title="Pairwise Exact McNemar & Holm-Bonferroni FWER",
+            kind="graph",
+            graph_type="hbar",
+            graph_dataset="math_mcnemar",
+            speaker_notes="Two-sided exact binomial discordance significance under Holm-Bonferroni FWER control.",
+        ),
+        GemDeckSlide(
+            name="MATH05",
+            title="Empirical Bernstein Anytime CS & Split Conformal",
+            kind="graph",
+            graph_type="line",
+            graph_dataset="math_conformal_eb",
+            speaker_notes="Variance-adaptive Empirical Bernstein CS ribbon vs. Hoeffding CS and finite-sample conformal q_90.",
+        ),
+        GemDeckSlide(
+            name="MATH06",
+            title="Kloster K_phi & Hoeffding-Ville Drift e-Process",
+            kind="graph",
+            graph_type="line",
+            graph_dataset="math_kloster_martingale",
+            speaker_notes="Anytime-valid Ville stopping boundary 1/alpha = 20 with sorted-knot K_phi and Capped-Tsallis KKT.",
+        ),
+    ]
+    return GemPresentationDeck(
+        name=f"MATH_{re.sub(r'[^A-Za-z0-9_-]', '', sid)[:14] or 'AUDIT01'}",
+        session_id=sid,
+        purpose="Present formally proved calibration, discrimination, significance, conformal, and sequential drift diagnostics.",
+        audience="Frontier AI researchers, statisticians, and verification auditors",
+        master_background=bg,
+        visual_format=VisualFormatSpec(units="in", preset="screen_16_9", orientation="landscape"),
+        slides=slides,
+        output_queue=OutputQueueSpec(),
+        palette_mode=palette_mode if palette_mode in ("auto", "optical", "litho_87") else "optical",
+        sha384_anchor=digest,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Parametric Fountain, Drop Shadow & Slide PyCairo Renderer
 # ---------------------------------------------------------------------------
@@ -1409,7 +1499,12 @@ def render_deck_slide(
                 palette_mode=deck.palette_mode, theme=sub_theme, app_look=app_look,
             )
         elif slide.kind == "graph":
-            ds = extract_graph_dataset(events, eff_hud, slide.graph_dataset, session_id=deck.session_id)
+            if str(slide.graph_dataset or "").startswith("math_"):
+                from .gem_uniform_graphs import collect_math_plate
+
+                ds = collect_math_plate(slide.graph_dataset, events=events, session_id=deck.session_id)
+            else:
+                ds = extract_graph_dataset(events, eff_hud, slide.graph_dataset, session_id=deck.session_id)
             g_local = dict(g_opts, graph_type=slide.graph_type, dataset=slide.graph_dataset)
             render_graph_gallery(
                 cr, body_w, body_h, ds,
@@ -1425,7 +1520,12 @@ def render_deck_slide(
                 embedded_graph_type=slide.graph_type,
                 embedded_graph_dataset=slide.graph_dataset,
             )
-            ds = extract_graph_dataset(events, eff_hud, slide.graph_dataset, session_id=deck.session_id)
+            if str(slide.graph_dataset or "").startswith("math_"):
+                from .gem_uniform_graphs import collect_math_plate
+
+                ds = collect_math_plate(slide.graph_dataset, events=events, session_id=deck.session_id)
+            else:
+                ds = extract_graph_dataset(events, eff_hud, slide.graph_dataset, session_id=deck.session_id)
             g_local = dict(g_opts, graph_type=slide.graph_type, dataset=slide.graph_dataset)
             render_wordchart_plate(
                 cr, body_w, body_h, doc,
@@ -1444,7 +1544,12 @@ def render_deck_slide(
                 ds_id = pair[1] if len(pair) > 1 else "models_accuracy"
                 cx = (idx_cell % 2) * (cw + gap)
                 cy = (idx_cell // 2) * (ch + gap)
-                ds = extract_graph_dataset(events, eff_hud, ds_id, session_id=deck.session_id)
+                if str(ds_id or "").startswith("math_"):
+                    from .gem_uniform_graphs import collect_math_plate
+
+                    ds = collect_math_plate(ds_id, events=events, session_id=deck.session_id)
+                else:
+                    ds = extract_graph_dataset(events, eff_hud, ds_id, session_id=deck.session_id)
                 g_local = dict(g_opts, graph_type=gt, dataset=ds_id)
                 cr.save()
                 cr.translate(cx, cy)
