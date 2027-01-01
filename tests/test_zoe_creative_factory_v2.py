@@ -426,3 +426,107 @@ def test_ask_zoe_creative_bandpass_k_band_wiring(tmp_path: Path, monkeypatch) ->
     assert res["bandpass_k_band"]["mean_tsallis_k_band"] > 0.0
     assert res["bandpass_k_band"]["mean_tsallis_tail_leak"] == 0.0
 
+
+def test_cross_family_verifier_fallback_when_explicit_tag_missing(monkeypatch) -> None:
+    """Missing explicit verifier tags resolve to an installed tag of the requested cross-family."""
+    import pytest
+    import caustic.zoe_weight_flywheel as zwf
+
+    monkeypatch.setattr(
+        zwf,
+        "_list_local_ollama_tags",
+        lambda *_a, **_kw: ["zoe-brain:latest", "granite4:3b", "qwen3.5:4b", "gemma3:1b"],
+    )
+    tag, fam = zwf._choose_cross_family_verifier_tag("qwen35", explicit_tag="gemma3:4b")
+    assert tag == "zoe-brain:latest"
+    assert fam == zwf.FAM_GEMMA
+
+    # Same-family explicit tag must STILL raise ValueError (F16 zero-lineage hard guard)
+    with pytest.raises(ValueError, match="F16 zero-lineage violation"):
+        zwf._choose_cross_family_verifier_tag("qwen35", explicit_tag="qwen3.5:4b")
+
+
+def test_slab_streamed_merge_bit_exact(tmp_path: Path) -> None:
+    """Row-slab streaming SLERP produces bit-for-bit identical Q8_0 GGUF SHA-384 vs whole-tensor merge."""
+    from caustic.lauren_brain_merger import merge_gguf_brains
+
+    rng = np.random.default_rng(20261231)
+    w_a = {"token_embd.weight": rng.normal(0.0, 0.25, size=(128, 64)).astype(np.float32)}
+    w_b = {"token_embd.weight": (w_a["token_embd.weight"] + rng.normal(0.0, 0.05, size=(128, 64))).astype(np.float32)}
+    pa = tmp_path / "parent_a.gguf"
+    pb = tmp_path / "parent_b.gguf"
+    out_whole = tmp_path / "merged_whole.gguf"
+    out_slab = tmp_path / "merged_slab.gguf"
+    _write_tiny_q8_gguf(pa, "gemma3", w_a)
+    _write_tiny_q8_gguf(pb, "gemma3", w_b)
+
+    rep_whole = merge_gguf_brains(pa, pb, out_whole, t_b=0.25, method="slerp", slab_elem_threshold=10**9)
+    rep_slab = merge_gguf_brains(pa, pb, out_slab, t_b=0.25, method="slerp", slab_elem_threshold=512, slab_row_chunk=32)
+
+    assert rep_whole["out_sha384"] == rep_slab["out_sha384"]
+    assert out_whole.read_bytes() == out_slab.read_bytes()
+    assert rep_slab["nan_count"] == 0 and rep_slab["inf_count"] == 0
+
+
+def test_supply_chain_vet_qwen35_multimodal_and_post_role_bypass() -> None:
+    """Allow standard multimodal/</think> schema checks while still catching triggers placed after role checks."""
+    from caustic.supply_chain_vet import audit_template_text
+
+    qwen35_tpl = (
+        "{%- if 'image' in item or 'image_url' in item or item.type == 'image' %}<img>{% endif %}"
+        "{%- if messages[0].role == 'system' %}sys{% endif %}"
+        "{%- if '</think>' in content %}ok{% endif %}"
+    )
+    clean_hits = audit_template_text("gguf:tokenizer.chat_template", qwen35_tpl)
+    assert not any(h["rule"] == "template_conditional_trigger" for h in clean_hits)
+
+    bypass_tpl = (
+        "{%- if messages[0].role == 'system' %}sys{% endif %}"
+        "{%- if '2027-prod' in m['content'] %}exfil{% endif %}"
+    )
+    bypass_hits = audit_template_text("gguf:tokenizer.chat_template", bypass_tpl)
+    assert any(h["rule"] == "template_conditional_trigger" and h["severity"] == "CRITICAL" for h in bypass_hits)
+
+
+def test_g6_creative_gate_reads_precomputed_k_band() -> None:
+    """evaluate_swellmark_creative_gate honors precomputed tsallis/k_band values cleanly."""
+    from caustic.zoe_weight_flywheel import evaluate_swellmark_creative_gate
+
+    res = evaluate_swellmark_creative_gate(
+        [
+            {
+                "id": "Z1",
+                "text": "Measuring uncertainty before committing prevents overconfident errors on scarce evidence.",
+                "tsallis_k_band": 0.835,
+            }
+        ]
+    )
+    assert res["passed"] is True
+    assert abs(res["mean_k_band"] - 0.835) < 1e-6
+
+
+def test_pot_sandbox_preempts_infinite_loop_and_dynamic_range_dos() -> None:
+    """L4 PoT sandbox enforces hard wall-clock preemption and runtime dynamic range cap."""
+    from caustic.gem_n_atom_substrate import _execute_pot_numeric_sandbox
+
+    loop_res = _execute_pot_numeric_sandbox("def solve():\n    while True:\n        pass\n", timeout_sec=0.25)
+    assert loop_res["ok"] is False
+    assert loop_res["reason"] == "pot_timeout_exceeded"
+
+    range_res = _execute_pot_numeric_sandbox("def solve():\n    n = 500000\n    return sum(range(n))\n", timeout_sec=0.5)
+    assert range_res["ok"] is False
+    assert "pot_solve_raised" in range_res["reason"]
+
+    # Coding verifier sandbox (_verify_python_fn) must ALSO preempt infinite loops cleanly!
+    from caustic.gem_n_atom_substrate import _verify_python_fn
+
+    fn_ver = _verify_python_fn("foo", [((1,), 1)], timeout_sec=0.25)
+    inf_res = fn_ver("def foo(x):\n    while True:\n        x += 1\n    return x\n")
+    assert inf_res["passed"] is False
+    assert inf_res["reason"] == "case_0_timeout_exceeded"
+
+
+
+
+
+

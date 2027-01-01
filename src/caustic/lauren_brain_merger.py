@@ -519,6 +519,8 @@ def merge_gguf_brains(
     method: str = "slerp",
     layer_t_fn: Optional[Callable[[str, float], float]] = None,
     progress_cb: Optional[Callable[[int, int, str], None]] = None,
+    slab_elem_threshold: int = 16_777_216,
+    slab_row_chunk: int = 4096,
 ) -> Dict[str, Any]:
     """Stream-merge two same-backbone GGUF models (A and B) into one unified GGUF brain.
 
@@ -581,61 +583,145 @@ def merge_gguf_brains(
     inf_count = 0
 
     total = len(new_meta)
+    slab_elem_threshold = int(slab_elem_threshold)
+    slab_row_chunk = max(16, int(slab_row_chunk))
     with pa.open("rb") as fa, pb.open("rb") as fb, pout.open("wb") as fout:
         fout.write(header)
         for idx, (name, dims_a, gt_a, _new_off) in enumerate(new_meta, 1):
             _da, _gta, off_a = tens_a[name]
             nb_a = ggml_tensor_nbytes(dims_a, gt_a)
             fa.seek(data_off_a + off_a)
-            raw_a = fa.read(nb_a)
 
             if name in tens_b:
                 dims_b, gt_b, off_b = tens_b[name]
                 nb_b = ggml_tensor_nbytes(dims_b, gt_b)
                 fb.seek(data_off_b + off_b)
-                raw_b = fb.read(nb_b)
-
-                arr_a = _decode_tensor_raw(raw_a, dims_a, gt_a)
-                arr_b = _decode_tensor_raw(raw_b, dims_b, gt_b)
                 t_eff = float(layer_t_fn(name, t_b)) if layer_t_fn is not None else float(t_b)
                 t_eff = max(0.0, min(1.0, t_eff))
 
-                if method == "linear":
-                    arr_m = ((1.0 - t_eff) * arr_a + t_eff * arr_b).astype(np.float32, copy=False)
+                cols_a = int(dims_a[0]) if len(dims_a) == 2 else 0
+                rows_a = int(dims_a[1]) if len(dims_a) == 2 else 0
+                can_row_stream = (
+                    len(dims_a) == 2
+                    and dims_a == dims_b
+                    and gt_a == gt_b
+                    and gt_a in (0, 1, 8)
+                    and (gt_a != 8 or cols_a % 32 == 0)
+                    and (rows_a * cols_a > slab_elem_threshold)
+                )
+
+                if can_row_stream:
+                    bytes_per_row = (cols_a // 32) * 34 if gt_a == 8 else (cols_a * 4 if gt_a == 0 else cols_a * 2)
+                    bytes_written = 0
+                    dot_ma = 0.0
+                    dot_mb = 0.0
+                    dot_ab = 0.0
+                    sq_a = 0.0
+                    sq_b = 0.0
+                    sq_m = 0.0
+                    elem_n = 0
+                    for r0 in range(0, rows_a, slab_row_chunk):
+                        r_cnt = min(slab_row_chunk, rows_a - r0)
+                        slab_nbytes = r_cnt * bytes_per_row
+                        raw_sa = fa.read(slab_nbytes)
+                        raw_sb = fb.read(slab_nbytes)
+                        slab_dims = (cols_a, r_cnt)
+                        arr_a = _decode_tensor_raw(raw_sa, slab_dims, gt_a)
+                        arr_b = _decode_tensor_raw(raw_sb, slab_dims, gt_b)
+                        del raw_sa, raw_sb
+
+                        if method == "linear":
+                            arr_m = ((1.0 - t_eff) * arr_a + t_eff * arr_b).astype(np.float32, copy=False)
+                        else:
+                            arr_m = slerp_tensor(arr_a, arr_b, t_eff, row_chunk=slab_row_chunk)
+
+                        nan_count += int(np.isnan(arr_m).sum())
+                        inf_count += int(np.isinf(arr_m).sum())
+                        if nan_count or inf_count:
+                            raise RuntimeError(
+                                f"Non-finite weights produced in tensor {name}: nan={nan_count} inf={inf_count}"
+                            )
+
+                        # Subsample evenly per slab for exact low-memory cosine & RMS telemetry
+                        fa_flat = arr_a.reshape(-1)
+                        fb_flat = arr_b.reshape(-1)
+                        fm_flat = arr_m.reshape(-1)
+                        stride = max(1, fa_flat.size // 8192)
+                        sa64 = fa_flat[::stride].astype(np.float64)
+                        sb64 = fb_flat[::stride].astype(np.float64)
+                        sm64 = fm_flat[::stride].astype(np.float64)
+                        dot_ma += float(np.dot(sm64, sa64))
+                        dot_mb += float(np.dot(sm64, sb64))
+                        dot_ab += float(np.dot(sa64, sb64))
+                        sq_a += float(np.dot(sa64, sa64))
+                        sq_b += float(np.dot(sb64, sb64))
+                        sq_m += float(np.dot(sm64, sm64))
+                        elem_n += int(sa64.size)
+
+                        raw_out_slab = _encode_tensor_raw(arr_m, gt_a)
+                        fout.write(raw_out_slab)
+                        bytes_written += len(raw_out_slab)
+                        del arr_a, arr_b, arr_m, raw_out_slab
+
+                    na_t = math.sqrt(sq_a)
+                    nb_t = math.sqrt(sq_b)
+                    nm_t = math.sqrt(sq_m)
+                    cos_a_list.append(max(-1.0, min(1.0, dot_ma / (nm_t * na_t))) if (nm_t > 1e-18 and na_t > 1e-18) else 1.0)
+                    cos_b_list.append(max(-1.0, min(1.0, dot_mb / (nm_t * nb_t))) if (nm_t > 1e-18 and nb_t > 1e-18) else 1.0)
+                    cos_ab_list.append(max(-1.0, min(1.0, dot_ab / (na_t * nb_t))) if (na_t > 1e-18 and nb_t > 1e-18) else 1.0)
+                    if elem_n > 0 and na_t > 1e-12:
+                        rms_ratios.append(nm_t / na_t)
+                    rem = _align_up(bytes_written, align) - bytes_written
+                    if rem:
+                        fout.write(b"\x00" * rem)
+                    merged_count += 1
                 else:
-                    arr_m = slerp_tensor(arr_a, arr_b, t_eff)
+                    raw_a = fa.read(nb_a)
+                    raw_b = fb.read(nb_b)
 
-                nan_count += int(np.isnan(arr_m).sum())
-                inf_count += int(np.isinf(arr_m).sum())
-                if nan_count or inf_count:
-                    raise RuntimeError(f"Non-finite weights produced in tensor {name}: nan={nan_count} inf={inf_count}")
+                    arr_a = _decode_tensor_raw(raw_a, dims_a, gt_a)
+                    arr_b = _decode_tensor_raw(raw_b, dims_b, gt_b)
+                    del raw_a, raw_b
 
-                if arr_a.ndim >= 2:
-                    cos_a_list.append(_cosine_sample(arr_m, arr_a))
-                    cos_b_list.append(_cosine_sample(arr_m, arr_b))
-                    cos_ab_list.append(_cosine_sample(arr_a, arr_b))
-                    sa = arr_a.reshape(-1)
-                    sm = arr_m.reshape(-1)
-                    if sa.size > 262144:
-                        st = max(1, sa.size // 262144)
-                        sa = sa[::st]
-                        sm = sm[::st]
-                    rms_a = float(np.sqrt(np.mean(sa.astype(np.float64) ** 2)))
-                    rms_m = float(np.sqrt(np.mean(sm.astype(np.float64) ** 2)))
-                    if rms_a > 1e-12:
-                        rms_ratios.append(rms_m / rms_a)
+                    if method == "linear":
+                        arr_m = ((1.0 - t_eff) * arr_a + t_eff * arr_b).astype(np.float32, copy=False)
+                    else:
+                        arr_m = slerp_tensor(arr_a, arr_b, t_eff)
 
-                raw_out = _encode_tensor_raw(arr_m, gt_a)
-                del arr_a, arr_b, arr_m
-                merged_count += 1
+                    nan_count += int(np.isnan(arr_m).sum())
+                    inf_count += int(np.isinf(arr_m).sum())
+                    if nan_count or inf_count:
+                        raise RuntimeError(f"Non-finite weights produced in tensor {name}: nan={nan_count} inf={inf_count}")
+
+                    if arr_a.ndim >= 2:
+                        cos_a_list.append(_cosine_sample(arr_m, arr_a))
+                        cos_b_list.append(_cosine_sample(arr_m, arr_b))
+                        cos_ab_list.append(_cosine_sample(arr_a, arr_b))
+                        sa = arr_a.reshape(-1)
+                        sm = arr_m.reshape(-1)
+                        if sa.size > 262144:
+                            st = max(1, sa.size // 262144)
+                            sa = sa[::st]
+                            sm = sm[::st]
+                        rms_a = float(np.sqrt(np.mean(sa.astype(np.float64) ** 2)))
+                        rms_m = float(np.sqrt(np.mean(sm.astype(np.float64) ** 2)))
+                        if rms_a > 1e-12:
+                            rms_ratios.append(rms_m / rms_a)
+
+                    raw_out = _encode_tensor_raw(arr_m, gt_a)
+                    del arr_a, arr_b, arr_m
+                    fout.write(raw_out)
+                    rem = _align_up(len(raw_out), align) - len(raw_out)
+                    if rem:
+                        fout.write(b"\x00" * rem)
+                    merged_count += 1
             else:
-                raw_out = raw_a
+                raw_out = fa.read(nb_a)
                 passthrough_count += 1
-
-            fout.write(raw_out)
-            rem = _align_up(len(raw_out), align) - len(raw_out)
-            if rem:
-                fout.write(b"\x00" * rem)
+                fout.write(raw_out)
+                rem = _align_up(len(raw_out), align) - len(raw_out)
+                if rem:
+                    fout.write(b"\x00" * rem)
 
             if progress_cb is not None and (idx == 1 or idx % 40 == 0 or idx == total):
                 progress_cb(idx, total, name)

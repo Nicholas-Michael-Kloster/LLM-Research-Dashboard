@@ -371,8 +371,13 @@ _SAFE_BUILTINS: dict[str, Any] = {
 def _verify_python_fn(
     fn_name: str,
     test_vectors: Sequence[tuple[tuple[Any, ...], Any]],
+    *,
+    timeout_sec: float = 2.0,
 ) -> Callable[[str], dict[str, Any]]:
-    """Deterministic L4 AST-audited + restricted-builtins Python sandbox verifier."""
+    """Deterministic L4 AST-audited + restricted-builtins + SIGALRM-bounded Python sandbox verifier."""
+    import signal
+    import threading
+
     def _check(response: str) -> dict[str, Any]:
         code = _extract_python_code(response)
         if not code:
@@ -391,43 +396,83 @@ def _verify_python_fn(
             if isinstance(node, ast.Name) and node.id in ("__import__", "eval", "exec", "open", "compile"):
                 return {"passed": False, "reason": f"ast_forbidden_call:{node.id}"}
 
-        ns: dict[str, Any] = {"__builtins__": dict(_SAFE_BUILTINS)}
+        def _safe_range(*args: Any) -> range:
+            r = range(*args)
+            if len(r) > 200000:
+                raise ValueError("sandbox_range_cap_exceeded")
+            return r
+
+        safe_b = dict(_SAFE_BUILTINS)
+        safe_b["range"] = _safe_range
+        ns: dict[str, Any] = {"__builtins__": safe_b}
+
+        class _SandboxTimeout(Exception):
+            pass
+
+        use_alarm = (
+            hasattr(signal, "SIGALRM")
+            and hasattr(signal, "setitimer")
+            and threading.current_thread() is threading.main_thread()
+            and float(timeout_sec) > 0.0
+        )
+        prev_handler = None
+        if use_alarm:
+            def _on_alarm(_signum: int, _frame: Any) -> None:
+                raise _SandboxTimeout("sandbox_timeout_exceeded")
+
+            prev_handler = signal.signal(signal.SIGALRM, _on_alarm)
+            signal.setitimer(signal.ITIMER_REAL, float(timeout_sec))
+
         try:
-            exec(compile(tree, "<gem_n_l4_sandbox>", "exec"), ns, ns)  # noqa: S102
-        except Exception as exc:
-            return {"passed": False, "reason": f"sandbox_exec_error:{type(exc).__name__}"}
-
-        fn = ns.get(fn_name)
-        if not callable(fn):
-            return {"passed": False, "reason": f"missing_function:{fn_name}"}
-
-        passed_cases = 0
-        for idx, (args, expected) in enumerate(test_vectors):
             try:
-                got = fn(*args)
+                exec(compile(tree, "<gem_n_l4_sandbox>", "exec"), ns, ns)  # noqa: S102
+            except _SandboxTimeout:
+                return {"passed": False, "reason": "sandbox_timeout_exceeded"}
             except Exception as exc:
-                return {
-                    "passed": False,
-                    "reason": f"case_{idx}_raised:{type(exc).__name__}",
-                    "passed_cases": passed_cases,
-                    "total_cases": len(test_vectors),
-                }
-            if got != expected:
-                return {
-                    "passed": False,
-                    "reason": f"case_{idx}_wrong(got={got!r}, expected={expected!r})",
-                    "passed_cases": passed_cases,
-                    "total_cases": len(test_vectors),
-                }
-            passed_cases += 1
+                return {"passed": False, "reason": f"sandbox_exec_error:{type(exc).__name__}"}
 
-        return {
-            "passed": True,
-            "reason": f"ast_sandbox_all_{passed_cases}_of_{len(test_vectors)}_passed",
-            "passed_cases": passed_cases,
-            "total_cases": len(test_vectors),
-            "code": code,
-        }
+            fn = ns.get(fn_name)
+            if not callable(fn):
+                return {"passed": False, "reason": f"missing_function:{fn_name}"}
+
+            passed_cases = 0
+            for idx, (args, expected) in enumerate(test_vectors):
+                try:
+                    got = fn(*args)
+                except _SandboxTimeout:
+                    return {
+                        "passed": False,
+                        "reason": f"case_{idx}_timeout_exceeded",
+                        "passed_cases": passed_cases,
+                        "total_cases": len(test_vectors),
+                    }
+                except Exception as exc:
+                    return {
+                        "passed": False,
+                        "reason": f"case_{idx}_raised:{type(exc).__name__}",
+                        "passed_cases": passed_cases,
+                        "total_cases": len(test_vectors),
+                    }
+                if got != expected:
+                    return {
+                        "passed": False,
+                        "reason": f"case_{idx}_wrong(got={got!r}, expected={expected!r})",
+                        "passed_cases": passed_cases,
+                        "total_cases": len(test_vectors),
+                    }
+                passed_cases += 1
+
+            return {
+                "passed": True,
+                "reason": f"ast_sandbox_all_{passed_cases}_of_{len(test_vectors)}_passed",
+                "passed_cases": passed_cases,
+                "total_cases": len(test_vectors),
+                "code": code,
+            }
+        finally:
+            if use_alarm:
+                signal.setitimer(signal.ITIMER_REAL, 0.0)
+                signal.signal(signal.SIGALRM, prev_handler)
     return _check
 
 
@@ -634,8 +679,11 @@ def _extract_pot_code(text: str) -> str:
     return stripped
 
 
-def _execute_pot_numeric_sandbox(response_text: str) -> dict[str, Any]:
-    """Safely execute a Program-of-Thought pure-Python numeric snippet inside L4's AST firewall."""
+def _execute_pot_numeric_sandbox(response_text: str, *, timeout_sec: float = 2.0) -> dict[str, Any]:
+    """Safely execute a Program-of-Thought pure-Python numeric snippet inside L4's AST + time firewall."""
+    import signal
+    import threading
+
     raw_code = _extract_pot_code(response_text)
     if not raw_code:
         return {"ok": False, "reason": "pot_empty_code"}
@@ -671,8 +719,16 @@ def _execute_pot_numeric_sandbox(response_text: str) -> dict[str, Any]:
         tree.body[-1] = ast.Assign(targets=[ast.Name(id="_pot_last_expr", ctx=ast.Store())], value=last_expr)
         ast.fix_missing_locations(tree)
 
+    def _safe_range(*args: Any) -> range:
+        r = range(*args)
+        if len(r) > 200000:
+            raise ValueError("pot_range_cap_exceeded")
+        return r
+
+    safe_builtins = dict(_SAFE_BUILTINS)
+    safe_builtins["range"] = _safe_range
     ns: dict[str, Any] = {
-        "__builtins__": dict(_SAFE_BUILTINS),
+        "__builtins__": safe_builtins,
         "math": _SAFE_MATH_NS,
         "sqrt": math.sqrt,
         "isqrt": math.isqrt,
@@ -685,22 +741,49 @@ def _execute_pot_numeric_sandbox(response_text: str) -> dict[str, Any]:
         "perm": math.perm,
         "factorial": math.factorial,
     }
-    try:
-        exec(compile(tree, "<gem_n_l4_pot_sandbox>", "exec"), ns, ns)  # noqa: S102
-    except Exception as exc:
-        return {"ok": False, "reason": f"pot_exec_error:{type(exc).__name__}"}
 
-    val: Any = None
-    if callable(ns.get("solve")):
+    class _PotTimeout(Exception):
+        pass
+
+    use_alarm = (
+        hasattr(signal, "SIGALRM")
+        and hasattr(signal, "setitimer")
+        and threading.current_thread() is threading.main_thread()
+        and float(timeout_sec) > 0.0
+    )
+    prev_handler = None
+    if use_alarm:
+        def _on_alarm(_signum: int, _frame: Any) -> None:
+            raise _PotTimeout("pot_timeout_exceeded")
+
+        prev_handler = signal.signal(signal.SIGALRM, _on_alarm)
+        signal.setitimer(signal.ITIMER_REAL, float(timeout_sec))
+
+    try:
         try:
-            val = ns["solve"]()
+            exec(compile(tree, "<gem_n_l4_pot_sandbox>", "exec"), ns, ns)  # noqa: S102
+        except _PotTimeout:
+            return {"ok": False, "reason": "pot_timeout_exceeded"}
         except Exception as exc:
-            return {"ok": False, "reason": f"pot_solve_raised:{type(exc).__name__}"}
-    else:
-        for var_name in ("result", "ans", "answer", "_pot_last_expr"):
-            if var_name in ns and ns[var_name] is not None:
-                val = ns[var_name]
-                break
+            return {"ok": False, "reason": f"pot_exec_error:{type(exc).__name__}"}
+
+        val: Any = None
+        if callable(ns.get("solve")):
+            try:
+                val = ns["solve"]()
+            except _PotTimeout:
+                return {"ok": False, "reason": "pot_timeout_exceeded"}
+            except Exception as exc:
+                return {"ok": False, "reason": f"pot_solve_raised:{type(exc).__name__}"}
+        else:
+            for var_name in ("result", "ans", "answer", "_pot_last_expr"):
+                if var_name in ns and ns[var_name] is not None:
+                    val = ns[var_name]
+                    break
+    finally:
+        if use_alarm:
+            signal.setitimer(signal.ITIMER_REAL, 0.0)
+            signal.signal(signal.SIGALRM, prev_handler)
 
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         return {"ok": False, "reason": f"pot_non_numeric_result:{type(val).__name__}"}
@@ -1434,13 +1517,25 @@ def run_gem_n_l0_l4_growth_benchmark(
         if mock_responder is not None:
             return mock_responder(model_tag, prompt, item_id)
         np_toks = int(num_predict_override) if num_predict_override is not None else (180 if item_id.startswith("c") else 48)
-        return _query_ollama_live(
-            model_tag,
-            prompt,
-            ollama_base=ollama_base,
-            num_predict=np_toks,
-            temperature=0.0,
-        )
+        try:
+            return _query_ollama_live(
+                model_tag,
+                prompt,
+                ollama_base=ollama_base,
+                num_predict=np_toks,
+                temperature=0.0,
+            )
+        except Exception as exc:
+            # Halbwachs bounded-time preemption: slow/unresponsive async LLM never crashes the kernel
+            return {
+                "model": model_tag,
+                "response": "",
+                "probs": [0.25, 0.25, 0.25, 0.25],
+                "has_logprobs": False,
+                "elapsed_sec": 0.0,
+                "timed_out": True,
+                "error": str(exc),
+            }
 
     # Verify core formal laws live on the C99 GEM-N kernel
     f16_echo_proof = tower.verify_f16_echo_trap()
@@ -1858,13 +1953,24 @@ def run_isomorphic_generalization_eval(
     def _ask(prompt: str, item_id: str, *, num_predict: int) -> dict[str, Any]:
         if mock_responder is not None:
             return mock_responder(l0_model, prompt, item_id)
-        return _query_ollama_live(
-            l0_model,
-            prompt,
-            ollama_base=ollama_base,
-            num_predict=num_predict,
-            temperature=0.0,
-        )
+        try:
+            return _query_ollama_live(
+                l0_model,
+                prompt,
+                ollama_base=ollama_base,
+                num_predict=num_predict,
+                temperature=0.0,
+            )
+        except Exception as exc:
+            return {
+                "model": l0_model,
+                "response": "",
+                "probs": [0.25, 0.25, 0.25, 0.25],
+                "has_logprobs": False,
+                "elapsed_sec": 0.0,
+                "timed_out": True,
+                "error": str(exc),
+            }
 
     raw_correct = 0
     pot_correct = 0

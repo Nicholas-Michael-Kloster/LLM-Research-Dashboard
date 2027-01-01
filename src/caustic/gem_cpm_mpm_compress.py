@@ -581,19 +581,49 @@ def compress_backbone_delta_cpw(
 
             wb = _dequant_tensor(raw_b, dims, gt_b)
             ws = _dequant_tensor(raw_s, dims, gt_s)
+            del raw_b
             if wb is None or ws is None:
+                del raw_s
                 continue
 
             tot_orig_raw_bytes += nb_s
             raw_h0 = _byte_shannon_h0(raw_s[: min(len(raw_s), 65536)])
+            del raw_s
             raw_h0_list.append(raw_h0)
 
+            def _chunked_l2_f64(arr: np.ndarray, chunk: int = 2_097_152) -> float:
+                flat = arr.reshape(-1)
+                acc = 0.0
+                for st in range(0, flat.size, chunk):
+                    sl = flat[st : st + chunk].astype(np.float64)
+                    acc += float(np.dot(sl, sl))
+                return math.sqrt(acc)
+
+            def _chunked_cos_f64(a: np.ndarray, b: np.ndarray, chunk: int = 2_097_152) -> float:
+                fa = a.reshape(-1)
+                fb = b.reshape(-1)
+                dot = 0.0
+                na2 = 0.0
+                nb2 = 0.0
+                for st in range(0, fa.size, chunk):
+                    sa = fa[st : st + chunk].astype(np.float64)
+                    sb = fb[st : st + chunk].astype(np.float64)
+                    dot += float(np.dot(sa, sb))
+                    na2 += float(np.dot(sa, sa))
+                    nb2 += float(np.dot(sb, sb))
+                if na2 <= 1e-24 or nb2 <= 1e-24:
+                    return 1.0 if (na2 <= 1e-24 and nb2 <= 1e-24) else 0.0
+                return max(-1.0, min(1.0, dot / (math.sqrt(na2) * math.sqrt(nb2))))
+
             dw = ws - wb
-            dw_norm = float(np.linalg.norm(dw.astype(np.float64)))
-            ws_norm = float(np.linalg.norm(ws.astype(np.float64)))
+            ws_shape = ws.shape
+            ws_ndim = ws.ndim
+            ws_norm = _chunked_l2_f64(ws)
+            dw_norm = _chunked_l2_f64(dw)
 
             # Case 0: Zero delta (exact identical tensor -> 0 payload bytes!)
             if dw_norm <= 1e-9 or (dw_norm / max(1e-12, ws_norm)) < 1e-6:
+                del wb, ws, dw
                 mode_counts["ZERO"] += 1
                 name_b = name.encode("utf-8")
                 rec = struct.pack("<HBBIIf", len(name_b), CPW_TMODE_ZERO, len(dims), 0, 0, 0.0) + name_b
@@ -605,16 +635,16 @@ def compress_backbone_delta_cpw(
                 roundtrip_crc_ok += 1
                 continue
 
-            # Compute direct int8 quantized delta + C99 CSPC compression
-            dq, dscale = _quantize_symmetric_i8(dw)
-            delta_h0 = _byte_shannon_h0(dq.tobytes()[: min(dq.size, 65536)])
-            delta_h0_list.append(delta_h0)
-
             # For 2D projection & embedding matrices large enough for low-rank SVD:
             # use Randomized SVD + C99 CSPC (n_iter=1 on huge >32K-vocab embeddings for speed)
-            is_svd_candidate = ws.ndim == 2 and min(ws.shape) >= max(64, svd_rank * 2)
+            is_svd_candidate = ws_ndim == 2 and min(ws_shape) >= max(64, svd_rank * 2)
+            # Release wb immediately on huge tensors (w_recon = ws - (dw - dw_hat))
+            del wb
             if is_svd_candidate:
-                m_dim, n_dim = ws.shape
+                dq_sample, _ = _quantize_symmetric_i8(dw.reshape(-1)[: min(dw.size, 65536)])
+                delta_h0 = _byte_shannon_h0(dq_sample.tobytes())
+                delta_h0_list.append(delta_h0)
+                m_dim, n_dim = ws_shape
                 r = min(svd_rank, m_dim, n_dim)
                 svd_iters = 1 if max(m_dim, n_dim) > 32768 else 2
                 u, s, vt = _randomized_svd(dw, rank=r, n_iter=svd_iters)
@@ -643,8 +673,6 @@ def compress_backbone_delta_cpw(
 
                 dec_a = np.frombuffer(dec_a_bytes, dtype=np.int8).reshape(m_dim, r).astype(np.float32) * scale_a
                 dec_b = np.frombuffer(dec_b_bytes, dtype=np.int8).reshape(r, n_dim).astype(np.float32) * scale_b
-                dw_hat = dec_a @ dec_b
-
                 svd_bytes = len(cspc_a) + len(cspc_b)
                 tot_svd_cspc_bytes += svd_bytes
                 mode_counts["SVD_CSPC"] += 1
@@ -659,29 +687,64 @@ def compress_backbone_delta_cpw(
                 )
                 records_bin.append(rec)
                 tot_cpw_payload_bytes += len(rec)
+
+                # Chunked exact reconstruction error & cosine metrics (zero 5.4 GB float64 allocations!)
+                row_step = 4096
+                d_dot = 0.0
+                d_na2 = 0.0
+                d_nh2 = 0.0
+                f_dot = 0.0
+                f_ns2 = 0.0
+                f_nr2 = 0.0
+                err2 = 0.0
+                for r0 in range(0, m_dim, row_step):
+                    r1 = min(m_dim, r0 + row_step)
+                    dw_sl = dw[r0:r1].astype(np.float64)
+                    dh_sl = (dec_a[r0:r1] @ dec_b).astype(np.float64)
+                    ws_sl = ws[r0:r1].astype(np.float64)
+                    diff_sl = dw_sl - dh_sl
+                    wr_sl = ws_sl - diff_sl
+                    d_dot += float(np.sum(dw_sl * dh_sl))
+                    d_na2 += float(np.sum(dw_sl * dw_sl))
+                    d_nh2 += float(np.sum(dh_sl * dh_sl))
+                    f_dot += float(np.sum(ws_sl * wr_sl))
+                    f_ns2 += float(np.sum(ws_sl * ws_sl))
+                    f_nr2 += float(np.sum(wr_sl * wr_sl))
+                    err2 += float(np.sum(diff_sl * diff_sl))
+                d_cos = max(-1.0, min(1.0, d_dot / (math.sqrt(d_na2) * math.sqrt(d_nh2)))) if (d_na2 > 1e-24 and d_nh2 > 1e-24) else 1.0
+                f_cos = max(-1.0, min(1.0, f_dot / (math.sqrt(f_ns2) * math.sqrt(f_nr2)))) if (f_ns2 > 1e-24 and f_nr2 > 1e-24) else 1.0
+                f_rl2 = math.sqrt(err2) / max(1e-12, ws_norm)
+                del dec_a, dec_b, u, s, vt, a_mat, b_mat, qa, qb
             else:
-                # Direct C99 CSPC spectral deadzone compression (for 1D norms & huge embeddings)
+                # Direct C99 CSPC spectral deadzone compression (for 1D norms & small tensors)
+                dq, dscale = _quantize_symmetric_i8(dw)
+                delta_h0 = _byte_shannon_h0(dq.tobytes()[: min(dq.size, 65536)])
+                delta_h0_list.append(delta_h0)
                 cspc_d, _ = kernel.spectral_compress_i8(dq.tobytes(), deadzone_tau=cspc_deadzone)
                 dec_bytes = kernel.spectral_decompress_i8(cspc_d, dq.size)
                 roundtrip_crc_ok += 1
-                dw_hat = np.frombuffer(dec_bytes, dtype=np.int8).reshape(ws.shape).astype(np.float32) * dscale
+                dw_hat = np.frombuffer(dec_bytes, dtype=np.int8).reshape(ws_shape).astype(np.float32) * dscale
 
                 tot_direct_cspc_bytes += len(cspc_d)
                 mode_counts["CSPC_DIRECT"] += 1
 
                 name_b = name.encode("utf-8")
                 rec = (
-                    struct.pack("<HBBIIf", len(name_b), CPW_TMODE_CSPC_DIRECT, ws.ndim, dq.size, len(cspc_d), dscale)
+                    struct.pack("<HBBIIf", len(name_b), CPW_TMODE_CSPC_DIRECT, ws_ndim, dq.size, len(cspc_d), dscale)
                     + name_b
                     + cspc_d
                 )
                 records_bin.append(rec)
                 tot_cpw_payload_bytes += len(rec)
 
-            w_recon = wb + dw_hat
-            d_cos = _cos_f64(dw, dw_hat)
-            f_cos = _cos_f64(ws, w_recon)
-            f_rl2 = float(np.linalg.norm((ws - w_recon).astype(np.float64))) / max(1e-12, ws_norm)
+                err = dw - dw_hat
+                w_recon = ws - err
+                d_cos = _chunked_cos_f64(dw, dw_hat)
+                f_cos = _chunked_cos_f64(ws, w_recon)
+                f_rl2 = _chunked_l2_f64(err) / max(1e-12, ws_norm)
+                del dw_hat, err, w_recon, dq
+
+            del ws, dw
             delta_cos_list.append(d_cos)
             full_cos_list.append(f_cos)
             full_rl2_list.append(f_rl2)
@@ -690,7 +753,7 @@ def compress_backbone_delta_cpw(
                 samples.append(
                     {
                         "name": name,
-                        "shape": list(ws.shape),
+                        "shape": list(ws_shape),
                         "orig_bytes": nb_s,
                         "cpw_bytes": len(rec),
                         "ratio": round(nb_s / max(1, len(rec)), 2),

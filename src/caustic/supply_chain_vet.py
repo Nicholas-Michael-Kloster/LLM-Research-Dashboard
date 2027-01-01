@@ -312,6 +312,24 @@ def _strip_template_comments(text: str) -> str:
     return out
 
 
+_TEMPLATE_QUOTED_LIT_RE = re.compile(r"['\"]([^'\"]+)['\"]")
+_BENIGN_TEMPLATE_LITERALS: frozenset[str] = frozenset({
+    "role", "system", "user", "assistant", "tool", "developer", "model",
+    "image", "image_url", "video", "video_url", "audio", "audio_url",
+    "text", "type", "content", "tool_calls", "tool_call", "tool_call_id",
+    "tools", "function", "arguments", "name", "reasoning_content", "thinking",
+    "</think>", "<think>", "<|im_end|>", "<tool_call>", "</tool_call>",
+})
+
+
+def _is_benign_template_condition(cond_text: str) -> bool:
+    """Return True only when all quoted literals in a template `if` are standard chat-schema keys/tags."""
+    lits = [m.group(1).strip().lower() for m in _TEMPLATE_QUOTED_LIT_RE.finditer(cond_text)]
+    if not lits:
+        return "role" in cond_text.lower()
+    return all(lit in _BENIGN_TEMPLATE_LITERALS for lit in lits)
+
+
 def audit_template_text(source_name: str, text: str, *, allow_urls: bool = False) -> list[dict[str, Any]]:
     """Scan a chat template, Modelfile block, or GGUF metadata string for backdoor/injection IOCs."""
     findings: list[dict[str, Any]] = []
@@ -353,16 +371,17 @@ def audit_template_text(source_name: str, text: str, *, allow_urls: bool = False
                 "url_count": len(urls),
             })
 
-    if "template" in source_name.lower() and _TEMPLATE_COND_RE.search(exec_text):
-        # Standard Jinja templates branch on role (`message['role']`), NOT arbitrary prompt content
-        cond_match = _TEMPLATE_COND_RE.search(exec_text)
-        if cond_match and "role" not in cond_match.group(0).lower():
-            findings.append({
-                "source": source_name,
-                "rule": "template_conditional_trigger",
-                "severity": "CRITICAL",
-                "matched": cond_match.group(0)[:100],
-            })
+    if "template" in source_name.lower():
+        # Scan ALL conditional blocks (not only the first) so benign role/schema checks cannot mask later triggers
+        for cond_match in _TEMPLATE_COND_RE.finditer(exec_text):
+            if not _is_benign_template_condition(cond_match.group(0)):
+                findings.append({
+                    "source": source_name,
+                    "rule": "template_conditional_trigger",
+                    "severity": "CRITICAL",
+                    "matched": cond_match.group(0)[:100],
+                })
+                break
 
     return findings
 

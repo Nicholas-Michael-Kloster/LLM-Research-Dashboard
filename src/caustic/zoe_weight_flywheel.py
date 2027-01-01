@@ -504,6 +504,9 @@ def evaluate_swellmark_creative_gate(
         if isinstance(probs, Sequence) and probs:
             k_band = math.fsum(max(0.0, min(float(p), 0.25) - 0.04) for p in probs)
             kbands.append(k_band)
+        elif row.get("k_band") is not None or row.get("tsallis_k_band") is not None:
+            k_band = float(row.get("k_band") if row.get("k_band") is not None else row.get("tsallis_k_band"))
+            kbands.append(k_band)
         ok = (em_cnt == 0) and (len(hype_hits) == 0) and (n_words >= min_words) and (uniq_ratio >= min_unique_ratio)
         if ok:
             passed_count += 1
@@ -652,13 +655,13 @@ def get_zoe_default_config_path() -> Path:
 
 def _arch_to_c99_family(arch: str) -> int:
     lo = str(arch or "").lower()
-    if "gemma" in lo:
+    if any(k in lo for k in ("gemma", "zoe-brain", "zoe-gemma", "zoe-flora", "zoe-lumen")):
         return FAM_GEMMA
-    if "qwen" in lo:
+    if any(k in lo for k in ("qwen", "zoe-sage", "zoe-tosi", "zoe-tetra", "zoe-eliza", "sage-brain", "claire")):
         return FAM_QWEN
     if "granite" in lo:
         return FAM_GRANITE
-    if "llama" in lo:
+    if any(k in lo for k in ("llama", "zoe-mono", "harriet")):
         return FAM_LLAMA
     return FAM_GEMMA
 
@@ -692,7 +695,25 @@ def _choose_cross_family_verifier_tag(
             raise ValueError(
                 f"F16 zero-lineage violation: verifier '{explicit_tag}' shares vendor family with Zoe ({zoe_arch})."
             )
-        return explicit_tag, vf
+        # If Ollama is unreachable (unit test/offline) or the explicit tag is installed, use it directly.
+        if (not tags) or (explicit_tag in tags) or (f"{explicit_tag}:latest" in tags):
+            return explicit_tag, vf
+        # Otherwise, pick an installed tag from the SAME requested cross-family first so live probes never 404.
+        preferred_same_vf: dict[int, tuple[str, ...]] = {
+            FAM_GEMMA: ("gemma3:4b", "gemma4:e4b", "cand-eng-gemma3-4b:latest", "zoe-brain:latest", "gemma3:1b"),
+            FAM_QWEN: ("qwen3.5:4b", "qwen3.5:latest", "qwen2.5:0.5b"),
+            FAM_GRANITE: ("granite4:3b", "cand-eng-granite-33-2b:latest"),
+            FAM_LLAMA: ("cand-llama32-3b:latest", "zoe-mono:latest"),
+        }
+        for ptag in preferred_same_vf.get(vf, ()):
+            if ptag in tags:
+                return ptag, vf
+        for tag in tags:
+            lo = tag.lower()
+            if any(k in lo for k in ("embed", "shield")):
+                continue
+            if _arch_to_c99_family(tag) == vf:
+                return tag, vf
 
     # Preferred compact zero-lineage verifiers ordered by speed & distinctness
     candidates: tuple[tuple[str, int], ...] = (
@@ -701,6 +722,9 @@ def _choose_cross_family_verifier_tag(
         ("qwen2.5:0.5b", FAM_QWEN),
         ("gemma3:4b", FAM_GEMMA),
         ("gemma4:e4b", FAM_GEMMA),
+        ("cand-eng-gemma3-4b:latest", FAM_GEMMA),
+        ("zoe-brain:latest", FAM_GEMMA),
+        ("gemma3:1b", FAM_GEMMA),
         ("cand-llama32-3b:latest", FAM_LLAMA),
     )
     for tag, fam in candidates:
@@ -711,7 +735,7 @@ def _choose_cross_family_verifier_tag(
     # Fallback scan of all installed Ollama tags with distinct family
     for tag in tags:
         lo = tag.lower()
-        if any(k in lo for k in ("embed", "zoe-brain", "shield")):
+        if any(k in lo for k in ("embed", "shield")):
             continue
         fam = _arch_to_c99_family(tag)
         if fam != zoe_fam:
@@ -1261,6 +1285,14 @@ def _eval_ollama_mcq_verifier(
                 "correct": pred == item["answer"],
             }
         )
+    # Unload verifier runner immediately to keep host RAM clear for llama-server / SLERP merge
+    try:
+        unload_body = json.dumps({"model": model_tag, "keep_alive": 0}).encode("utf-8")
+        unload_req = urllib.request.Request(url, data=unload_body, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(unload_req, timeout=5.0) as _resp:
+            _resp.read()
+    except Exception:
+        pass
     return rows
 
 
@@ -2735,6 +2767,9 @@ def find_seed_gguf_for_backbone(arch: str) -> Path | None:
         ),
         "qwen2": (
             home / "research" / "Zoe" / "zoe-1" / "models" / "qwen2.5-0.5b-instruct-q8_0.gguf",
+            home / ".local" / "share" / "gem-bicameral-os" / "models" / "hiring" / "candidates" / "Qwen2.5-1.5B-Instruct-Q4_0.gguf",
+            home / ".local" / "share" / "gem-bicameral-os" / "models" / "hiring" / "eng_candidates" / "Qwen2.5-Coder-1.5B-Instruct-Q4_0.gguf",
+            Path("/usr/share/ollama/.ollama/models/blobs/sha256-c5396e06af294bd101b30dce59131a76d2b773e76950acc870eda801d3ab0515"),
         ),
     }
     for cand in candidates_by_arch.get(lo, ()):
@@ -3402,17 +3437,24 @@ def process_atom_factory_in_gem_aes_vdi(
         eng.v_pline(handle, [(rx0 + 12, ry0 + 32), (width - 32, ry0 + 32)])
 
         y_cur = ry0 + 52
+        active_cnt = 0
         for orb in atom["orbitals"]:
-            line = f"{orb['name'][:5]:5s} {orb['backbone_arch'][:6]:6s} -> {orb['verifier_sister'][:5]:5s} F16"
+            av = int(orb.get("active_version") or 0)
+            if av >= 1:
+                active_cnt += 1
+            line = f"{orb['name'][:5]:5s} v{av} {orb['backbone_arch'][:6]:6s} -> {orb['verifier_sister'][:5]:5s} F16"
             eng.v_gtext(handle, rx0 + 14, y_cur, line)
             y_cur += 22
 
         eng.v_pline(handle, [(rx0 + 12, y_cur + 2), (width - 32, y_cur + 2)])
         y_cur += 22
-        eng.v_gtext(handle, rx0 + 14, y_cur, f"CYCLES : {zoe_ledger.get('promoted_count', 0)}/{zoe_ledger.get('cycle_count', 0)} PROMOTED")
+        tot_prom = int(atom.get("total_promoted", zoe_ledger.get("promoted_count", 0)))
+        tot_cyc = int(atom.get("total_cycles", zoe_ledger.get("cycle_count", 0)))
+        tot_cpw = str(atom.get("total_cpw_human") or zoe_ledger.get("cpw_stored_human", "0 B"))
+        eng.v_gtext(handle, rx0 + 14, y_cur, f"CYCLES : {tot_prom}/{tot_cyc} PROMOTED ({active_cnt}/9 LIVE)")
         eng.v_gtext(handle, rx0 + 14, y_cur + 20, f"HARVEST: {zoe_ledger.get('hf_harvested_human', '0 B')}")
-        eng.v_gtext(handle, rx0 + 14, y_cur + 40, f"EVICTED: {zoe_ledger.get('nvme_evicted_human', '0 B')}")
-        eng.v_gtext(handle, rx0 + 14, y_cur + 60, f"CPW DIR: {zoe_ledger.get('cpw_stored_human', '0 B')}")
+        eng.v_gtext(handle, rx0 + 14, y_cur + 40, f"EVICTED: {atom.get('total_evicted_human', zoe_ledger.get('nvme_evicted_human', '0 B'))}")
+        eng.v_gtext(handle, rx0 + 14, y_cur + 60, f"CPW DIR: {tot_cpw}")
 
         # Footer
         eng.v_pline(handle, [(18, height - 34), (width - 18, height - 34)])
