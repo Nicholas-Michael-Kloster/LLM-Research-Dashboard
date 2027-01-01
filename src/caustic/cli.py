@@ -1066,6 +1066,8 @@ def cmd_ibm(args: argparse.Namespace) -> int:
                 print(payload.get("briefing", ""))
             elif act == "export":
                 print(f"Exported IBM SHA-384 receipt ({payload['bytes']} B) -> {payload['path']}")
+            elif act == "drive":
+                print(json.dumps(payload, indent=2))
         return 0 if payload.get("ok", True) else 1
 
     if act == "app":
@@ -1109,6 +1111,38 @@ def cmd_ibm(args: argparse.Namespace) -> int:
     if act == "export":
         out = getattr(args, "out", "") or None
         return _emit(eng.export_receipt(out_path=out, check_live_ollama=not offline))
+    if act == "drive":
+        targs = list(getattr(args, "targets", []) or [])
+        sub_act = (targs[0].lower() if targs else "status")
+        rest = " ".join(targs[1:]).strip()
+        if sub_act == "status":
+            st = eng.gdrive.check_status()
+            idx = eng.gdrive.load_index()
+            return _emit({
+                **st,
+                "indexed_items": idx.get("total_items", 0),
+                "indexed_human": idx.get("total_human", "0 B"),
+                "roots": idx.get("roots", []),
+            })
+        if sub_act == "discover":
+            return _emit(eng.gdrive.discover_ibm_roots())
+        if sub_act == "sync":
+            depth = int(getattr(args, "depth", 2) or 2)
+            return _emit(eng.gdrive.sync_index(max_depth=depth))
+        if sub_act == "ls":
+            depth = int(getattr(args, "depth", 1) or 1)
+            return _emit(eng.gdrive.list_dir(rest, max_depth=depth))
+        if sub_act == "search":
+            lim = int(getattr(args, "limit", 40) or 40)
+            cat = str(getattr(args, "category", "all") or "all")
+            return _emit(eng.gdrive.search_index(rest, category=cat, limit=lim))
+        if sub_act == "preview":
+            return _emit(eng.gdrive.preview_text_file(rest))
+        if sub_act == "stage":
+            return _emit(eng.gdrive.stage_file(rest))
+        if sub_act == "add-root":
+            return _emit(eng.gdrive.add_root(rest))
+        return _emit({"ok": False, "error": f"Unknown drive sub-action: {sub_act!r}"})
     return _emit({"ok": False, "error": f"Unsupported ibm action: {act!r}"})
 
 
@@ -3771,16 +3805,18 @@ def build_parser() -> argparse.ArgumentParser:
     gut.add_argument("--json", action="store_true")
 
     iw = sub.add_parser("ibm-window", help="Open standalone GEM IBM unified hub window.")
-    iw.add_argument("--tab", default="overview", choices=["overview", "models", "benchmarks", "ablation", "lab"], help="Initial IBM tab.")
+    iw.add_argument("--tab", default="overview", choices=["overview", "gdrive", "models", "benchmarks", "ablation", "lab"], help="Initial IBM tab.")
 
-    ibmp = sub.add_parser("ibm", help="GEM IBM Hub: Granite models, OMR benchmarks, Ablation multi-ISA, OS Spine, live probe & Zoe briefing.")
+    ibmp = sub.add_parser("ibm", help="GEM IBM Hub: Google Drive IBM vault, Granite models, OMR benchmarks, Ablation multi-ISA, OS Spine, live probe & Zoe briefing.")
     ibmp.add_argument(
         "ibm_action",
-        choices=["app", "status", "search", "models", "benchmarks", "ablation", "probe", "ask", "briefing", "export"],
+        choices=["app", "status", "search", "models", "benchmarks", "ablation", "probe", "ask", "briefing", "export", "drive"],
         help="IBM Hub action.",
     )
-    ibmp.add_argument("targets", nargs="*", help="Search query, Granite probe prompt, or Zoe question.")
-    ibmp.add_argument("--domain", default="all", help="Search domain filter (all, models, benchmarks, ablation, sessions, spine, papers).")
+    ibmp.add_argument("targets", nargs="*", help="Search query, Granite probe prompt, Zoe question, or drive subcommand (status|discover|sync|ls|search|preview|stage|add-root).")
+    ibmp.add_argument("--domain", default="all", help="Search domain filter (all, gdrive, models, benchmarks, ablation, sessions, spine, papers).")
+    ibmp.add_argument("--category", default="all", help="Google Drive IBM category filter for `drive search`.")
+    ibmp.add_argument("--depth", type=int, default=2, help="Directory depth for `drive sync` / `drive ls`.")
     ibmp.add_argument("--model", default="granite4:3b", help="Local IBM Granite Ollama model for `probe`.")
     ibmp.add_argument("--tab", default="overview", help="Initial tab for `app`.")
     ibmp.add_argument("--limit", type=int, default=40, help="Max search matches.")

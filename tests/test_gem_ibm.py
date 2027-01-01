@@ -14,6 +14,7 @@ from caustic.cli import main as cli_main
 from caustic.desktop_install import IBM_APP_ID, ibm_desktop_entry_text, install_desktop_integration
 from caustic.gem_ibm import (
     ABLATION_IBM_PACKAGES,
+    GDriveIbmBridge,
     IBM_CONTRACT,
     IBM_MODEL_CATALOG,
     IBM_PAPERS_AND_PQC,
@@ -21,7 +22,9 @@ from caustic.gem_ibm import (
     IBM_SPINE_AND_HERITAGE,
     IbmHubEngine,
     OMR_IBM_BENCHMARKS,
+    classify_gdrive_ibm_category,
     compute_token_optics,
+    format_human_bytes,
     ibm_hub_status,
     render_gem_ibm_icon_png,
     render_gem_ibm_icon_svg,
@@ -205,7 +208,7 @@ def test_ibm_icons_desktop_shell_cli_and_mcp(tmp_path: Path, capsys: pytest.Capt
 
     # MCP tools
     names = {t["name"] for t in list_mcp_tools()}
-    assert {"gem_ibm_status", "gem_ibm_search", "gem_ibm_probe"} <= names
+    assert {"gem_ibm_status", "gem_ibm_search", "gem_ibm_probe", "gem_ibm_drive"} <= names
     m_st_env = call_mcp_tool("gem_ibm_status", {"check_live_ollama": False})
     assert m_st_env["isError"] is False
     m_st = json.loads(m_st_env["content"][0]["text"])
@@ -236,7 +239,7 @@ def test_ibm_gtk3_compartment_and_caustic_window(tmp_path: Path) -> None:
 
     view = GemIbmAppView(engine=IbmHubEngine(data_dir=tmp_path / "ibm_gui"))
     assert view.widget is view.root
-    for tab in ("overview", "models", "benchmarks", "ablation", "lab"):
+    for tab in ("overview", "gdrive", "models", "benchmarks", "ablation", "lab"):
         view.switch_tab(tab)
         assert view.stack.get_visible_child_name() == tab
 
@@ -269,3 +272,63 @@ def test_ibm_gtk3_compartment_and_caustic_window(tmp_path: Path) -> None:
             os.environ.pop("CAUSTIC_CONFIG_DIR", None)
         else:
             os.environ["CAUSTIC_CONFIG_DIR"] = old_cfg
+
+
+def test_gdrive_ibm_bridge_classification_security_and_local_cache(tmp_path: Path) -> None:
+    assert classify_gdrive_ibm_category("IBM-RE/eserver/zseries/db2") == "zseries"
+    assert classify_gdrive_ibm_category("IBM-RE/eserver/iseries/toolbox") == "iseries"
+    assert classify_gdrive_ibm_category("IBM-RE/eserver/pseries/firmware") == "pseries"
+    assert classify_gdrive_ibm_category("IBM-UrbanCode-Velocity/1.1.14") == "urbancode"
+    assert classify_gdrive_ibm_category("public.dhe.ibm.com/mqseries") == "middleware"
+    assert classify_gdrive_ibm_category("public.dhe.ibm.com/lotus/domino") == "lotus_rational"
+    assert classify_gdrive_ibm_category("IBM-RE/commserver/downloads") == "comm_hod"
+    assert classify_gdrive_ibm_category("Books/GSX/GSX-86_IBM_PC.pdf") == "linux_cell_pc"
+    assert format_human_bytes(1536) == "1.5 KiB"
+
+    gd = GDriveIbmBridge(remote="gdrive", data_dir=tmp_path / "gd_ibm", rclone_bin="/nonexistent/rclone")
+    # Strict traversal and remote-name guards
+    with pytest.raises(ValueError):
+        GDriveIbmBridge(remote="bad remote;rm -rf /", data_dir=tmp_path)
+    bad = gd.list_dir("../etc/passwd")
+    assert bad["ok"] is False and "Unsafe" in bad["error"]
+    bad_prev = gd.preview_text_file("../../secret.txt")
+    assert bad_prev["ok"] is False and "Unsafe" in bad_prev["error"]
+    bin_skip = gd.preview_text_file("IBM-RE/eserver/zseries/sample.bin")
+    assert bin_skip["ok"] is False and bin_skip.get("binary_skipped") is True
+
+    # Pin roots & verify 0600 permissions + instant 0-token search over local cache
+    added = gd.add_root("IBM-RE/eserver", label="IBM eServer")
+    assert added["ok"] is True and added["count"] == 1
+    assert (gd.roots_file.stat().st_mode & 0o777) == 0o600
+
+    # Write synthetic cached index and verify engine unified search + gdrive search
+    sample_idx = {
+        "contract": IBM_CONTRACT,
+        "remote": "gdrive:",
+        "synced_utc": "2027-01-01T10:00:00+00:00",
+        "roots": added["roots"],
+        "root_summaries": [{"path": "IBM-RE/eserver", "label": "IBM eServer", "files": 2, "dirs": 1, "bytes": 4096}],
+        "total_items": 3,
+        "total_dirs": 1,
+        "total_files": 2,
+        "total_bytes": 4096,
+        "total_human": "4.0 KiB",
+        "category_counts": {"zseries": 2, "iseries": 1},
+        "receipt_sha384": "0" * 96,
+        "items": [
+            {"path": "IBM-RE/eserver/zseries", "name": "zseries", "is_dir": True, "size_bytes": 0, "size_human": "DIR", "mime_type": "inode/directory", "mod_time": "", "category": "zseries", "root": "IBM-RE/eserver", "root_label": "IBM eServer"},
+            {"path": "IBM-RE/eserver/zseries/mvs_readme.txt", "name": "mvs_readme.txt", "is_dir": False, "size_bytes": 2048, "size_human": "2.0 KiB", "mime_type": "text/plain", "mod_time": "", "category": "zseries", "root": "IBM-RE/eserver", "root_label": "IBM eServer"},
+            {"path": "IBM-RE/eserver/iseries/iSeriesAccess.rpm", "name": "iSeriesAccess.rpm", "is_dir": False, "size_bytes": 2048, "size_human": "2.0 KiB", "mime_type": "application/x-rpm", "mod_time": "", "category": "iseries", "root": "IBM-RE/eserver", "root_label": "IBM eServer"},
+        ],
+    }
+    gd.index_file.write_text(json.dumps(sample_idx), encoding="utf-8")
+    sr = gd.search_index("mvs", category="zseries")
+    assert sr["ok"] is True and sr["total_matches"] == 1 and sr["tokens_used"] == 0
+
+    eng = IbmHubEngine(data_dir=tmp_path / "gd_ibm")
+    inv = eng.build_inventory(check_live_ollama=False)
+    assert inv["counts"]["gdrive_synced"] is True
+    assert inv["counts"]["gdrive_indexed_items"] == 3
+    u_sr = eng.search("iSeriesAccess", domain="gdrive", check_live_ollama=False)
+    assert u_sr["ok"] is True and u_sr["total_matches"] == 1
+

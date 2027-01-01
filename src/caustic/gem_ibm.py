@@ -40,11 +40,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import re
+import shutil
 import struct
+import subprocess
 import time
 from typing import Any, Mapping, Sequence
 import urllib.error
@@ -65,19 +69,34 @@ from .ccpm_kernel import canonical_sha384, constitutional_metadata
 from .lume_accessibility import DEFAULT_LUME_VOICE_ID, LumeAccessibilityEngine
 from .zoe_bridge import detect_zoe_llm, query_zoe_llm, route_nine_sisters
 
-IBM_CONTRACT: str = "gem-ibm-hub/v1.0"
+IBM_CONTRACT: str = "gem-ibm-hub/v1.1"
 IBM_APP_ID: str = "com.nuclide.gem.ibm"
 DEFAULT_OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
 DEFAULT_IBM_DATA_DIR: Path = Path.home() / ".local" / "share" / "gem-ibm-hub"
+DEFAULT_GDRIVE_REMOTE: str = "gdrive"
 
 IBM_DOMAINS: tuple[tuple[str, str], ...] = (
     ("all", "All Holdings"),
+    ("gdrive", "Google Drive IBM"),
     ("models", "Granite & AI"),
     ("benchmarks", "OMR Benchmarks"),
     ("ablation", "Ablation Multi-ISA"),
     ("sessions", "RE Sessions"),
     ("spine", "OS Spine & Heritage"),
     ("papers", "Papers & PQC"),
+)
+
+GDRIVE_IBM_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("all", "All Drive IBM"),
+    ("zseries", "zSeries / OS390 / Mainframe"),
+    ("iseries", "iSeries / AS400 / TIMI"),
+    ("pseries", "pSeries / AIX / POWER"),
+    ("urbancode", "UrbanCode Deploy & Velocity"),
+    ("middleware", "DB2 / MQ / IMS / DataStage"),
+    ("lotus_rational", "Lotus / Rational / Java / OS/2"),
+    ("comm_hod", "CommServer / HostOnDemand"),
+    ("linux_cell_pc", "Linux / Cell / IBM PC / GSX"),
+    ("general", "Other IBM Archives"),
 )
 
 # Grounded registry of IBM foundation models & scientific encoders used in GEM & OMR
@@ -1012,6 +1031,659 @@ def probe_local_ibm_granite(
     return result
 
 
+_SAFE_REMOTE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_GDRIVE_IBM_PATH_RE = re.compile(
+    r"(^|/)(ibm[^/]*|public\.dhe\.ibm\.com|eserver|commserver|hostondemand|"
+    r"urbancode|granite[^/]*|cell-processor|gsx|flexos[^/]*|aix[^/]*|"
+    r"zseries|iseries|pseries|xseries|os2|os390|mqseries|lotus[^/]*|db2[^/]*)(/|$)",
+    re.I,
+)
+_GDRIVE_DISCOVERY_TOP_RE = re.compile(
+    r"(ibm|security|re\b|disclos|ablation|research|nuclide|books|archive|model|vault)",
+    re.I,
+)
+_TEXT_PREVIEW_EXTS: frozenset[str] = frozenset({
+    ".txt", ".md", ".json", ".jsonl", ".xml", ".html", ".htm", ".csv", ".tsv",
+    ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".log", ".sh", ".py",
+    ".c", ".h", ".cpp", ".java", ".js", ".css", ".sql", ".rexx", ".jcl", ".lst",
+    ".readme", ".asc", ".sha256", ".sha384",
+})
+
+
+def format_human_bytes(num_bytes: int | float) -> str:
+    """Format byte counts cleanly into human-readable IEC units."""
+    val = float(max(0, num_bytes or 0))
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if val < 1024.0 or unit == "TiB":
+            return f"{val:.1f} {unit}" if unit != "B" else f"{int(val)} B"
+        val /= 1024.0
+    return f"{val:.1f} TiB"
+
+
+def classify_gdrive_ibm_category(remote_path: str) -> str:
+    """Categorize any Google Drive IBM path into a canonical IBM platform bucket."""
+    low = str(remote_path or "").lower()
+    if any(k in low for k in ("zseries", "os390", "ondemand390", "perf-model-zos", "z/os", "zos", "mvs", "cics", "ispf", "s390", "sclmsuite")):
+        return "zseries"
+    if any(k in low for k in ("iseries", "ibmi", "wmiseries", "as400", "as/400", "timi", "qsys")):
+        return "iseries"
+    if any(k in low for k in ("pseries", "ppc", "power", "aix", "wpar", "hmc", "openpower")):
+        return "pseries"
+    if "urbancode" in low or "velocity" in low or "udeploy" in low or "anthillpro" in low:
+        return "urbancode"
+    if any(k in low for k in ("db2", "mqseries", "/ims", "datastage", "informix", "commonstore", "datajoiner", "omnifind", "ecm")):
+        return "middleware"
+    if any(k in low for k in ("lotus", "domino", "rational", "rose", "java_os2", "/java", "os2", "os/2", "workplaceforms", "portlet", "rad/", "sde", "sdp", "lum")):
+        return "lotus_rational"
+    if any(k in low for k in ("commserver", "hostondemand", "accessconnections", "accon", "net.data")):
+        return "comm_hod"
+    if any(k in low for k in ("/linux", "xseries", "cell-processor", "gsx", "ibm_pc", "ibm-pc", "flexos", "4690", "ccpm")):
+        return "linux_cell_pc"
+    return "general"
+
+
+def _sanitize_gdrive_path(raw_path: str) -> str:
+    clean = str(raw_path or "").strip().strip("/")
+    if not clean:
+        return ""
+    parts = [p for p in clean.split("/") if p]
+    if any(p in (".", "..") or "\x00" in p for p in parts):
+        raise ValueError(f"Unsafe Google Drive path rejected: {raw_path!r}")
+    return "/".join(parts)
+
+
+def _write_private_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    raw = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    tmp.write_text(raw, encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    tmp.replace(path)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+class GDriveIbmBridge:
+    """User-authenticated, read-only local `rclone` Google Drive IBM vault bridge.
+
+    Stores zero private paths or credentials in source code; discovers and caches
+    the user's own Google Drive IBM collections in owner-only (`0600`) files inside
+    `~/.local/share/gem-ibm-hub/`.
+    """
+
+    def __init__(
+        self,
+        *,
+        remote: str | None = None,
+        data_dir: Path | None = None,
+        rclone_bin: str | None = None,
+    ) -> None:
+        raw_remote = (remote or os.environ.get("GEM_IBM_GDRIVE_REMOTE") or DEFAULT_GDRIVE_REMOTE).strip().rstrip(":")
+        if not _SAFE_REMOTE_RE.match(raw_remote):
+            raise ValueError(f"Invalid rclone remote name: {raw_remote!r}")
+        self.remote = raw_remote
+        self.data_dir = Path(data_dir) if data_dir is not None else DEFAULT_IBM_DATA_DIR
+        self.roots_file = self.data_dir / "gdrive_roots.json"
+        self.index_file = self.data_dir / "gdrive_ibm_index.json"
+        self.staging_dir = self.data_dir / "staging"
+        self._rclone_bin = rclone_bin
+
+    def rclone_path(self) -> str | None:
+        if self._rclone_bin:
+            return self._rclone_bin
+        return shutil.which("rclone")
+
+    def _run_rclone(self, args: Sequence[str], *, timeout: float = 30.0) -> tuple[bool, str, str]:
+        rc = self.rclone_path()
+        if not rc:
+            return False, "", "rclone binary not found on PATH"
+        try:
+            proc = subprocess.run(
+                [rc, *args],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            return proc.returncode == 0, proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired:
+            return False, "", f"rclone timed out after {timeout:.0f}s"
+        except OSError as exc:
+            return False, "", str(exc)
+
+    def check_status(self, *, timeout: float = 12.0) -> dict[str, Any]:
+        """Verify authenticated Google Drive connectivity and quota via `rclone about`."""
+        rc = self.rclone_path()
+        if not rc:
+            return {
+                "ok": False,
+                "authenticated": False,
+                "rclone_available": False,
+                "remote": f"{self.remote}:",
+                "error": "rclone is not installed; install rclone and configure `gdrive:` to browse Google Drive IBM archives.",
+                "constitutional": constitutional_metadata(),
+            }
+        ok, out, err = self._run_rclone(["about", f"{self.remote}:", "--json"], timeout=timeout)
+        if not ok:
+            return {
+                "ok": False,
+                "authenticated": False,
+                "rclone_available": True,
+                "remote": f"{self.remote}:",
+                "error": err.strip()[:240] or "rclone remote unavailable",
+                "constitutional": constitutional_metadata(),
+            }
+        try:
+            quota = json.loads(out or "{}")
+        except ValueError:
+            quota = {}
+        used = int(quota.get("used") or 0)
+        free = int(quota.get("free") or 0)
+        total = int(quota.get("total") or 0)
+        return {
+            "ok": True,
+            "authenticated": True,
+            "rclone_available": True,
+            "remote": f"{self.remote}:",
+            "used_bytes": used,
+            "free_bytes": free,
+            "total_bytes": total,
+            "used_human": format_human_bytes(used),
+            "free_human": format_human_bytes(free),
+            "total_human": format_human_bytes(total),
+            "constitutional": constitutional_metadata(),
+        }
+
+    def load_roots(self) -> list[dict[str, Any]]:
+        if not self.roots_file.is_file():
+            return []
+        try:
+            data = json.loads(self.roots_file.read_text(encoding="utf-8"))
+            roots = data.get("roots") if isinstance(data, dict) else data
+            if isinstance(roots, list):
+                return [dict(r) for r in roots if isinstance(r, Mapping) and r.get("path")]
+        except (OSError, ValueError):
+            pass
+        return []
+
+    def save_roots(self, roots: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        dedup: dict[str, dict[str, Any]] = {}
+        for r in roots:
+            p = _sanitize_gdrive_path(str(r.get("path") or ""))
+            if not p:
+                continue
+            label = str(r.get("label") or p.rsplit("/", 1)[-1]).strip()
+            dedup[p] = {
+                "path": p,
+                "label": label,
+                "category": str(r.get("category") or classify_gdrive_ibm_category(p)),
+                "added_utc": str(r.get("added_utc") or datetime.now(timezone.utc).isoformat()),
+            }
+        ordered = sorted(dedup.values(), key=lambda x: x["path"].lower())
+        _write_private_json(
+            self.roots_file,
+            {
+                "contract": IBM_CONTRACT,
+                "remote": f"{self.remote}:",
+                "updated_utc": datetime.now(timezone.utc).isoformat(),
+                "roots": ordered,
+            },
+        )
+        return ordered
+
+    def add_root(self, remote_path: str, *, label: str = "") -> dict[str, Any]:
+        clean = _sanitize_gdrive_path(remote_path)
+        if not clean:
+            return {"ok": False, "error": "Google Drive folder path must be non-empty"}
+        roots = self.load_roots()
+        roots.append({
+            "path": clean,
+            "label": label.strip() or clean.rsplit("/", 1)[-1],
+            "category": classify_gdrive_ibm_category(clean),
+            "added_utc": datetime.now(timezone.utc).isoformat(),
+        })
+        saved = self.save_roots(roots)
+        return {"ok": True, "roots": saved, "count": len(saved)}
+
+    def remove_root(self, remote_path: str) -> dict[str, Any]:
+        clean = _sanitize_gdrive_path(remote_path)
+        roots = [r for r in self.load_roots() if r.get("path") != clean]
+        saved = self.save_roots(roots)
+        return {"ok": True, "roots": saved, "count": len(saved)}
+
+    def list_dir(
+        self,
+        remote_path: str = "",
+        *,
+        max_depth: int = 1,
+        dirs_only: bool = False,
+        timeout: float = 30.0,
+    ) -> dict[str, Any]:
+        """Live list one folder inside the user's authenticated Google Drive."""
+        try:
+            clean = _sanitize_gdrive_path(remote_path)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "items": []}
+        target = f"{self.remote}:{clean}" if clean else f"{self.remote}:"
+        args = ["lsjson", target, "--max-depth", str(max(1, min(4, int(max_depth))))]
+        if dirs_only:
+            args.append("--dirs-only")
+        ok, out, err = self._run_rclone(args, timeout=timeout)
+        if not ok:
+            return {
+                "ok": False,
+                "remote": f"{self.remote}:",
+                "path": clean,
+                "error": err.strip()[:260] or "rclone lsjson failed",
+                "items": [],
+                "constitutional": constitutional_metadata(),
+            }
+        try:
+            raw_items = json.loads(out or "[]")
+        except ValueError:
+            raw_items = []
+        items: list[dict[str, Any]] = []
+        total_bytes = 0
+        for row in raw_items:
+            if not isinstance(row, Mapping):
+                continue
+            rel = str(row.get("Path") or row.get("Name") or "").strip("/")
+            full_path = f"{clean}/{rel}" if clean and rel else (rel or clean)
+            is_dir = bool(row.get("IsDir"))
+            size_b = max(0, int(row.get("Size") or 0)) if not is_dir else 0
+            total_bytes += size_b
+            items.append({
+                "path": full_path,
+                "rel_path": rel,
+                "name": str(row.get("Name") or rel.rsplit("/", 1)[-1]),
+                "is_dir": is_dir,
+                "size_bytes": size_b,
+                "size_human": "DIR" if is_dir else format_human_bytes(size_b),
+                "mime_type": str(row.get("MimeType") or ("inode/directory" if is_dir else "")),
+                "mod_time": str(row.get("ModTime") or ""),
+                "id": str(row.get("ID") or ""),
+                "category": classify_gdrive_ibm_category(full_path),
+            })
+        items.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
+        return {
+            "ok": True,
+            "remote": f"{self.remote}:",
+            "path": clean,
+            "dir_count": sum(1 for x in items if x["is_dir"]),
+            "file_count": sum(1 for x in items if not x["is_dir"]),
+            "total_bytes": total_bytes,
+            "total_human": format_human_bytes(total_bytes),
+            "items": items,
+            "constitutional": constitutional_metadata(),
+        }
+
+    def discover_ibm_roots(self, *, timeout_per_step: float = 25.0) -> dict[str, Any]:
+        """Auto-discover IBM collections inside the user's Google Drive dynamically."""
+        top = self.list_dir("", max_depth=1, dirs_only=True, timeout=timeout_per_step)
+        if not top.get("ok"):
+            return top
+        discovered: dict[str, dict[str, Any]] = {}
+        candidate_parents: list[str] = []
+
+        for item in top["items"]:
+            p = item["path"]
+            if _GDRIVE_IBM_PATH_RE.search(p):
+                discovered[p] = {"path": p, "label": item["name"], "category": classify_gdrive_ibm_category(p)}
+            elif _GDRIVE_DISCOVERY_TOP_RE.search(item["name"]):
+                candidate_parents.append(p)
+
+        # Walk up to depth 3 inside likely research/security/books parent folders
+        for parent in candidate_parents[:14]:
+            sub = self.list_dir(parent, max_depth=3, dirs_only=True, timeout=timeout_per_step)
+            if not sub.get("ok"):
+                continue
+            for item in sub["items"]:
+                p = item["path"]
+                if _GDRIVE_IBM_PATH_RE.search(p):
+                    # Avoid flooding with deep child subdirs when a parent IBM root is already discovered
+                    if any(p.startswith(existing + "/") for existing in discovered):
+                        continue
+                    # Remove any deeper children if a higher IBM root was found
+                    for ex in [k for k in discovered if k.startswith(p + "/")]:
+                        del discovered[ex]
+                    discovered[p] = {
+                        "path": p,
+                        "label": item["name"],
+                        "category": classify_gdrive_ibm_category(p),
+                    }
+
+        # Expand an `IBM-RE` container root into its immediate IBM sub-collections for 1-click jumps
+        expanded: list[dict[str, Any]] = list(discovered.values())
+        for root_path in list(discovered.keys()):
+            if root_path.lower().endswith("/ibm-re") or root_path.lower() == "ibm-re":
+                kids = self.list_dir(root_path, max_depth=1, dirs_only=True, timeout=timeout_per_step)
+                if kids.get("ok"):
+                    for k in kids["items"]:
+                        expanded.append({
+                            "path": k["path"],
+                            "label": f"IBM-RE / {k['name']}",
+                            "category": classify_gdrive_ibm_category(k["path"]),
+                        })
+
+        merged = self.load_roots() + expanded
+        saved = self.save_roots(merged)
+        return {
+            "ok": True,
+            "remote": f"{self.remote}:",
+            "discovered_count": len(expanded),
+            "roots": saved,
+            "constitutional": constitutional_metadata(),
+        }
+
+    def sync_index(
+        self,
+        *,
+        max_depth: int = 2,
+        max_items_per_root: int = 1200,
+        timeout_per_root: float = 35.0,
+        auto_discover_if_empty: bool = True,
+    ) -> dict[str, Any]:
+        """Index all discovered Google Drive IBM roots into local `0600` cache for <10ms search."""
+        roots = self.load_roots()
+        if not roots and auto_discover_if_empty:
+            dres = self.discover_ibm_roots()
+            if not dres.get("ok"):
+                return dres
+            roots = dres.get("roots") or []
+        if not roots:
+            return {
+                "ok": False,
+                "error": "No Google Drive IBM roots configured or discovered yet.",
+                "roots": [],
+                "items_indexed": 0,
+                "constitutional": constitutional_metadata(),
+            }
+
+        # Avoid double-indexing a container root if its children are also pinned as dedicated roots
+        all_paths = {r["path"] for r in roots}
+        leaf_roots = [
+            r for r in roots
+            if not any(other.startswith(r["path"] + "/") for other in all_paths if other != r["path"])
+        ]
+
+        all_items: list[dict[str, Any]] = []
+        root_summaries: list[dict[str, Any]] = []
+        seen_paths: set[str] = set()
+        total_files = 0
+        total_dirs = 0
+        total_bytes = 0
+
+        for r in leaf_roots:
+            rp = r["path"]
+            # Bounded depth listing so massive trees stay fast and reliable
+            depth = min(max(1, int(max_depth)), 2 if "public.dhe.ibm.com" in rp.lower() or "oracle" in rp.lower() else 3)
+            res = self.list_dir(rp, max_depth=depth, timeout=timeout_per_root)
+            if not res.get("ok") and depth > 1:
+                res = self.list_dir(rp, max_depth=1, timeout=timeout_per_root)
+            items = (res.get("items") or [])[:max_items_per_root]
+            rc_files = 0
+            rc_dirs = 0
+            rc_bytes = 0
+            for it in items:
+                fp = it["path"]
+                if fp in seen_paths:
+                    continue
+                seen_paths.add(fp)
+                rec = {**it, "root": rp, "root_label": r.get("label") or rp.rsplit("/", 1)[-1]}
+                all_items.append(rec)
+                if rec["is_dir"]:
+                    rc_dirs += 1
+                    total_dirs += 1
+                else:
+                    rc_files += 1
+                    total_files += 1
+                    rc_bytes += int(rec["size_bytes"])
+                    total_bytes += int(rec["size_bytes"])
+            root_summaries.append({
+                "path": rp,
+                "label": r.get("label") or rp.rsplit("/", 1)[-1],
+                "category": r.get("category") or classify_gdrive_ibm_category(rp),
+                "ok": bool(res.get("ok")),
+                "error": str(res.get("error") or ""),
+                "depth_indexed": depth,
+                "dirs": rc_dirs,
+                "files": rc_files,
+                "bytes": rc_bytes,
+                "size_human": format_human_bytes(rc_bytes),
+            })
+
+        # Category counts
+        cat_counts: dict[str, int] = {}
+        for it in all_items:
+            cat = it.get("category") or "general"
+            cat_counts[cat] = cat_counts.get(cat, 0) + 1
+
+        index_payload: dict[str, Any] = {
+            "contract": IBM_CONTRACT,
+            "remote": f"{self.remote}:",
+            "synced_utc": datetime.now(timezone.utc).isoformat(),
+            "roots": roots,
+            "root_summaries": root_summaries,
+            "total_items": len(all_items),
+            "total_dirs": total_dirs,
+            "total_files": total_files,
+            "total_bytes": total_bytes,
+            "total_human": format_human_bytes(total_bytes),
+            "category_counts": cat_counts,
+            "items": all_items,
+            "constitutional": constitutional_metadata(),
+        }
+        index_payload["receipt_sha384"] = canonical_sha384({
+            "remote": f"{self.remote}:",
+            "total_items": len(all_items),
+            "total_bytes": total_bytes,
+            "roots": [r["path"] for r in root_summaries],
+        })
+        _write_private_json(self.index_file, index_payload)
+        return {
+            "ok": True,
+            "remote": f"{self.remote}:",
+            "synced_utc": index_payload["synced_utc"],
+            "roots_indexed": len(root_summaries),
+            "total_items": len(all_items),
+            "total_dirs": total_dirs,
+            "total_files": total_files,
+            "total_bytes": total_bytes,
+            "total_human": index_payload["total_human"],
+            "category_counts": cat_counts,
+            "root_summaries": root_summaries,
+            "receipt_sha384": index_payload["receipt_sha384"],
+            "index_path": str(self.index_file),
+            "constitutional": constitutional_metadata(),
+        }
+
+    def load_index(self) -> dict[str, Any]:
+        """Instant 0-token read of the local Google Drive IBM cache."""
+        if not self.index_file.is_file():
+            return {
+                "synced": False,
+                "remote": f"{self.remote}:",
+                "synced_utc": "",
+                "roots": self.load_roots(),
+                "root_summaries": [],
+                "total_items": 0,
+                "total_dirs": 0,
+                "total_files": 0,
+                "total_bytes": 0,
+                "total_human": "0 B",
+                "category_counts": {},
+                "items": [],
+                "receipt_sha384": "",
+            }
+        try:
+            data = json.loads(self.index_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data["synced"] = True
+                return data
+        except (OSError, ValueError):
+            pass
+        return {
+            "synced": False,
+            "remote": f"{self.remote}:",
+            "synced_utc": "",
+            "roots": self.load_roots(),
+            "root_summaries": [],
+            "total_items": 0,
+            "total_dirs": 0,
+            "total_files": 0,
+            "total_bytes": 0,
+            "total_human": "0 B",
+            "category_counts": {},
+            "items": [],
+            "receipt_sha384": "",
+        }
+
+    def search_index(
+        self,
+        query: str = "",
+        *,
+        category: str = "all",
+        root_prefix: str = "",
+        limit: int = 80,
+    ) -> dict[str, Any]:
+        """Instant 0-token search across all locally indexed Google Drive IBM items."""
+        idx = self.load_index()
+        clean_q = str(query or "").strip()
+        terms = [t.lower() for t in clean_q.split() if t.strip()]
+        cat = str(category or "all").strip().lower()
+        rpref = str(root_prefix or "").strip().strip("/")
+        lim = max(1, min(300, int(limit or 80)))
+
+        matches: list[dict[str, Any]] = []
+        for it in idx.get("items") or []:
+            if cat != "all" and str(it.get("category") or "") != cat:
+                continue
+            p = str(it.get("path") or "")
+            if rpref and not (p == rpref or p.startswith(rpref + "/")):
+                continue
+            if terms:
+                blob = f"{p} {it.get('name', '')} {it.get('mime_type', '')} {it.get('root_label', '')} {it.get('category', '')}".lower()
+                if not all(t in blob for t in terms):
+                    continue
+            matches.append(it)
+
+        return {
+            "ok": True,
+            "synced": bool(idx.get("synced")),
+            "remote": f"{self.remote}:",
+            "query": clean_q,
+            "category": cat,
+            "root_prefix": rpref,
+            "total_indexed": int(idx.get("total_items") or 0),
+            "total_matches": len(matches),
+            "results": matches[:lim],
+            "tokens_used": 0,
+            "constitutional": constitutional_metadata(),
+        }
+
+    def preview_text_file(
+        self,
+        remote_path: str,
+        *,
+        max_bytes: int = 65536,
+        timeout: float = 25.0,
+    ) -> dict[str, Any]:
+        """Safely read a capped UTF-8 text preview from Google Drive via `rclone cat` (0 execution)."""
+        try:
+            clean = _sanitize_gdrive_path(remote_path)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        if not clean:
+            return {"ok": False, "error": "remote_path is required"}
+        cap = max(256, min(131072, int(max_bytes or 65536)))
+        ext = Path(clean).suffix.lower()
+        name_low = Path(clean).name.lower()
+        if ext and ext not in _TEXT_PREVIEW_EXTS and "readme" not in name_low and "license" not in name_low:
+            return {
+                "ok": False,
+                "path": clean,
+                "binary_skipped": True,
+                "error": f"Preview skipped for non-text extension '{ext}'. Use Stage File Locally to download & inspect safely.",
+            }
+        rc = self.rclone_path()
+        if not rc:
+            return {"ok": False, "error": "rclone not installed"}
+        try:
+            proc = subprocess.run(
+                [rc, "cat", "--count", str(cap), f"{self.remote}:{clean}"],
+                capture_output=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "path": clean, "error": f"rclone cat timed out after {timeout:.0f}s"}
+        except OSError as exc:
+            return {"ok": False, "path": clean, "error": str(exc)}
+        if proc.returncode != 0:
+            return {"ok": False, "path": clean, "error": proc.stderr.decode("utf-8", errors="replace").strip()[:240]}
+        raw = proc.stdout[:cap]
+        if b"\x00" in raw[:1024]:
+            return {
+                "ok": False,
+                "path": clean,
+                "binary_skipped": True,
+                "error": "Binary NUL bytes detected; preview withheld. Stage file locally for static Ablation analysis.",
+            }
+        text = raw.decode("utf-8", errors="replace").replace("\u2014", " - ")
+        return {
+            "ok": True,
+            "path": clean,
+            "bytes_read": len(raw),
+            "truncated": len(proc.stdout) >= cap,
+            "sha384": hashlib.sha384(raw).hexdigest(),
+            "text": text,
+            "constitutional": constitutional_metadata(),
+        }
+
+    def stage_file(
+        self,
+        remote_path: str,
+        *,
+        dest_dir: Path | str | None = None,
+        timeout: float = 120.0,
+    ) -> dict[str, Any]:
+        """Download a single Drive file read-only into local staging and compute SHA-384 (0 execution)."""
+        try:
+            clean = _sanitize_gdrive_path(remote_path)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        if not clean:
+            return {"ok": False, "error": "remote_path is required"}
+        base = Path(dest_dir) if dest_dir is not None else self.staging_dir
+        base.mkdir(parents=True, exist_ok=True)
+        dest = (base / clean).resolve()
+        if not str(dest).startswith(str(base.resolve()) + os.sep):
+            return {"ok": False, "error": "Staging destination escapes staging root"}
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        ok, _out, err = self._run_rclone(["copyto", f"{self.remote}:{clean}", str(dest)], timeout=timeout)
+        if not ok:
+            return {"ok": False, "path": clean, "error": err.strip()[:260] or "rclone copyto failed"}
+        h = hashlib.sha384()
+        size = 0
+        with dest.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+                size += len(chunk)
+        return {
+            "ok": True,
+            "remote_path": clean,
+            "local_path": str(dest),
+            "size_bytes": size,
+            "size_human": format_human_bytes(size),
+            "sha384": h.hexdigest(),
+            "binaries_executed": 0,
+            "constitutional": constitutional_metadata(),
+        }
+
+
 class IbmHubEngine:
     """Unified stateful controller for the GEM IBM app (headless, 0-GTK)."""
 
@@ -1027,6 +1699,7 @@ class IbmHubEngine:
         self.ollama_base_url = ollama_base_url
         self.ibm_re_research_dir = ibm_re_research_dir
         self.data_dir = Path(data_dir) if data_dir is not None else DEFAULT_IBM_DATA_DIR
+        self.gdrive = GDriveIbmBridge(data_dir=self.data_dir)
 
         # Clean-room IBM AS/400 TIMI + AIX HACMP sandbox instances
         self.timi_store = TimiObjectStore()
@@ -1124,6 +1797,7 @@ class IbmHubEngine:
 
         total_ablation_modules = sum(int(p["module_count"]) for p in ablation_pkgs)
         installed_live_count = sum(1 for m in merged_models if m["installed_live"])
+        gdrive_idx = self.gdrive.load_index()
 
         summary_counts = {
             "catalog_models": len(merged_models),
@@ -1138,6 +1812,13 @@ class IbmHubEngine:
             "archival_dri_ibm_pc_files": local_artifacts["archival_dri_ibm_pc_count"],
             "ibm_re_drive_mounted": bool(ibm_re_archive.get("drive_mounted")),
             "ibm_re_target_monographs": int(ibm_re_archive.get("target_monographs") or 0),
+            "gdrive_synced": bool(gdrive_idx.get("synced")),
+            "gdrive_roots": len(gdrive_idx.get("roots") or []),
+            "gdrive_indexed_items": int(gdrive_idx.get("total_items") or 0),
+            "gdrive_indexed_files": int(gdrive_idx.get("total_files") or 0),
+            "gdrive_indexed_dirs": int(gdrive_idx.get("total_dirs") or 0),
+            "gdrive_indexed_bytes": int(gdrive_idx.get("total_bytes") or 0),
+            "gdrive_indexed_human": str(gdrive_idx.get("total_human") or "0 B"),
         }
 
         inventory: dict[str, Any] = {
@@ -1155,6 +1836,20 @@ class IbmHubEngine:
             "papers_and_pqc": local_artifacts["papers"],
             "archival_dri_ibm_pc_files": local_artifacts["archival_dri_ibm_pc_files"],
             "ibm_re_archive": ibm_re_archive,
+            "gdrive_summary": {
+                "synced": bool(gdrive_idx.get("synced")),
+                "remote": gdrive_idx.get("remote") or f"{self.gdrive.remote}:",
+                "synced_utc": gdrive_idx.get("synced_utc") or "",
+                "roots": gdrive_idx.get("roots") or [],
+                "root_summaries": gdrive_idx.get("root_summaries") or [],
+                "category_counts": gdrive_idx.get("category_counts") or {},
+                "total_items": int(gdrive_idx.get("total_items") or 0),
+                "total_files": int(gdrive_idx.get("total_files") or 0),
+                "total_dirs": int(gdrive_idx.get("total_dirs") or 0),
+                "total_bytes": int(gdrive_idx.get("total_bytes") or 0),
+                "total_human": str(gdrive_idx.get("total_human") or "0 B"),
+                "receipt_sha384": str(gdrive_idx.get("receipt_sha384") or ""),
+            },
             "timi_objects": self.timi_store.list_objects(),
             "hacmp_quorum": self.hacmp_quorum.status(),
             "ibm4690_parity": parity_4690,
@@ -1258,6 +1953,20 @@ class IbmHubEngine:
                 source=pp["repo_rel"],
             )
 
+        # Include locally indexed Google Drive IBM collections in unified 0-token search
+        if dom in ("all", "gdrive"):
+            gd_limit = lim if dom == "gdrive" else min(25, lim)
+            gd_hits = self.gdrive.search_index(clean_q, limit=gd_limit)
+            for g in gd_hits.get("results") or []:
+                _add(
+                    "gdrive",
+                    f"{g['name']} ({g['size_human']})",
+                    f"{g.get('root_label', 'Google Drive')} | {g['path']}",
+                    f"Category: {g.get('category', 'general')} | MIME: {g.get('mime_type', '')} | Modified: {g.get('mod_time', '')[:19]}",
+                    badge="GDRIVE DIR" if g.get("is_dir") else "GDRIVE FILE",
+                    source=g["path"],
+                )
+
         archive_hits: list[dict[str, Any]] = []
         if include_mounted_archive and clean_q and inv["ibm_re_archive"].get("drive_mounted"):
             ares = query_ibm_re_corpus(clean_q, limit=10, research_dir=self.ibm_re_research_dir)
@@ -1310,6 +2019,12 @@ class IbmHubEngine:
         """Build a concise, grounded plain-English IBM briefing suitable for Lume narration."""
         inv = self.build_inventory(check_live_ollama=check_live_ollama)
         c = inv["counts"]
+        gd_clause = (
+            f" In Google Drive, {c['gdrive_indexed_items']} IBM folders and files across "
+            f"{c['gdrive_roots']} collections totaling {c['gdrive_indexed_human']} are indexed for instant search and live browsing."
+            if c.get("gdrive_indexed_items")
+            else ""
+        )
         return (
             f"IBM Hub Executive Briefing from Zoe and the 9 Sisters. "
             f"We currently catalog {c['catalog_models']} IBM models and science encoders, with "
@@ -1320,7 +2035,7 @@ class IbmHubEngine:
             f"and 0.780 AUROC on the Zero-Execution Bug Radar. "
             f"In Ablation, {c['ablation_packages']} pure-stdlib multi-ISA packages spanning {c['ablation_modules']} "
             f"modules cover IBM z/OS mainframe, IBM i AS/400 TIMI, AIX XCOFF and installp, IBM POWER firmware, "
-            f"OS/2 NE and LX, IBM 4690 FlexOS, and Concurrent CP/M-86 on the 1982 IBM PC. "
+            f"OS/2 NE and LX, IBM 4690 FlexOS, and Concurrent CP/M-86 on the 1982 IBM PC.{gd_clause} "
             f"GEM's AI OS Spine also runs clean-room AS/400 TIMI capability objects and AIX HACMP quorum fencing. "
             f"All research results remain advisory and strictly non-clinical."
         )
@@ -1612,8 +2327,11 @@ def ibm_hub_status(*, check_live_ollama: bool = True) -> dict[str, Any]:
 
 __all__ = [
     "ABLATION_IBM_PACKAGES",
+    "DEFAULT_GDRIVE_REMOTE",
     "DEFAULT_IBM_DATA_DIR",
     "DEFAULT_OLLAMA_BASE_URL",
+    "GDRIVE_IBM_CATEGORIES",
+    "GDriveIbmBridge",
     "IBM_APP_ID",
     "IBM_CONTRACT",
     "IBM_DOMAINS",
@@ -1624,8 +2342,10 @@ __all__ = [
     "IBM_SPINE_AND_HERITAGE",
     "IbmHubEngine",
     "OMR_IBM_BENCHMARKS",
+    "classify_gdrive_ibm_category",
     "compute_token_optics",
     "discover_live_ollama_ibm_models",
+    "format_human_bytes",
     "ibm_hub_status",
     "inspect_ollama_model_details",
     "probe_local_ibm_granite",

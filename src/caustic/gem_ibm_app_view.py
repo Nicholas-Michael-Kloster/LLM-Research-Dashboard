@@ -29,6 +29,7 @@ from typing import Any, Callable
 
 from .ccpm_kernel import constitutional_metadata
 from .gem_ibm import (
+    GDRIVE_IBM_CATEGORIES,
     IBM_CONTRACT,
     IBM_DOMAINS,
     IBM_QUICK_PROMPTS,
@@ -193,6 +194,9 @@ class GemIbmAppView:
         self._lume = LumeAccessibilityEngine()
         self._active_tab = "overview"
         self._search_domain = "all"
+        self._gdrive_category = "all"
+        self._gdrive_current_path = ""
+        self._gdrive_selected_item: dict[str, Any] | None = None
         self._inventory: dict[str, Any] = self.engine.build_inventory(check_live_ollama=False)
         self._destroyed = False
 
@@ -214,8 +218,9 @@ class GemIbmAppView:
         self.stack.set_vexpand(True)
         self.root.pack_start(self.stack, True, True, 0)
 
-        # Build all 5 views
+        # Build all 6 views
         self._build_overview_tab()
+        self._build_gdrive_tab()
         self._build_models_tab()
         self._build_benchmarks_tab()
         self._build_ablation_tab()
@@ -271,6 +276,7 @@ class GemIbmAppView:
 
         tabs = [
             ("overview", "Overview & Search"),
+            ("gdrive", "Google Drive IBM"),
             ("models", "Granite & AI"),
             ("benchmarks", "OMR Benchmarks"),
             ("ablation", "Ablation & RE"),
@@ -406,6 +412,424 @@ class GemIbmAppView:
         outer.pack_start(self._search_results_box, False, False, 0)
 
         self.stack.add_named(scr, "overview")
+
+    # ------------------------------------------------------------------
+    # Tab 2: Live Google Drive IBM Vault Explorer & Indexer
+    # ------------------------------------------------------------------
+    def _build_gdrive_tab(self) -> None:
+        Gtk = self._Gtk
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        outer.set_border_width(12)
+
+        # Header & live Drive action bar
+        top_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        top_card.get_style_context().add_class("gem-ibm-card")
+
+        hrow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        hlbl = Gtk.Label()
+        hlbl.set_xalign(0.0)
+        hlbl.set_markup("<b>Google Drive IBM Vault (Live Authenticated rclone Explorer + 0-Token Index)</b>")
+        hrow.pack_start(hlbl, True, True, 0)
+
+        self._gdrive_discover_btn = Gtk.Button(label="Auto-Discover IBM")
+        self._gdrive_discover_btn.get_style_context().add_class("gem-ibm-pill")
+        _set_a11y(self._gdrive_discover_btn, "gem-ibm:gdrive-discover", "Auto-discover IBM folders in Google Drive")
+        self._gdrive_discover_btn.connect("clicked", lambda _b: self._gdrive_discover_async())
+        hrow.pack_end(self._gdrive_discover_btn, False, False, 0)
+
+        self._gdrive_sync_btn = Gtk.Button(label="Sync / Re-Index Drive")
+        self._gdrive_sync_btn.get_style_context().add_class("gem-ibm-pill")
+        self._gdrive_sync_btn.get_style_context().add_class("gem-ibm-pill-active")
+        _set_a11y(self._gdrive_sync_btn, "gem-ibm:gdrive-sync", "Sync Google Drive IBM folders into local 0-token index")
+        self._gdrive_sync_btn.connect("clicked", lambda _b: self._gdrive_sync_async())
+        hrow.pack_end(self._gdrive_sync_btn, False, False, 0)
+        top_card.pack_start(hrow, False, False, 0)
+
+        self._gdrive_status_lbl = Gtk.Label(label="Checking local rclone Google Drive remote...")
+        self._gdrive_status_lbl.set_xalign(0.0)
+        self._gdrive_status_lbl.set_ellipsize(self._Pango.EllipsizeMode.END)
+        self._gdrive_status_lbl.get_style_context().add_class("gem-ibm-mono")
+        top_card.pack_start(self._gdrive_status_lbl, False, False, 0)
+
+        # Collection quick-jump pills (populated dynamically from discovered Drive IBM roots)
+        self._gdrive_roots_flow = Gtk.FlowBox()
+        self._gdrive_roots_flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        self._gdrive_roots_flow.set_column_spacing(6)
+        self._gdrive_roots_flow.set_row_spacing(6)
+        top_card.pack_start(self._gdrive_roots_flow, False, False, 2)
+
+        # Breadcrumb + Pin Custom Path + Instant Search row
+        brow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        btn_up = Gtk.Button(label="Up")
+        btn_up.get_style_context().add_class("gem-ibm-pill")
+        btn_up.connect("clicked", lambda _b: self._gdrive_go_up())
+        brow.pack_start(btn_up, False, False, 0)
+
+        self._gdrive_path_entry = Gtk.Entry()
+        self._gdrive_path_entry.set_placeholder_text("Google Drive path (leave empty for indexed IBM search, or enter path & click Browse)")
+        self._gdrive_path_entry.set_hexpand(True)
+        _set_a11y(self._gdrive_path_entry, "gem-ibm:gdrive-path", "Google Drive path")
+        self._gdrive_path_entry.connect("activate", lambda _e: self._gdrive_browse_async(self._gdrive_path_entry.get_text()))
+        brow.pack_start(self._gdrive_path_entry, True, True, 0)
+
+        btn_go = Gtk.Button(label="Browse Live")
+        btn_go.get_style_context().add_class("gem-ibm-pill")
+        btn_go.connect("clicked", lambda _b: self._gdrive_browse_async(self._gdrive_path_entry.get_text()))
+        brow.pack_start(btn_go, False, False, 0)
+
+        btn_pin = Gtk.Button(label="Pin Folder")
+        btn_pin.get_style_context().add_class("gem-ibm-pill")
+        btn_pin.connect("clicked", lambda _b: self._gdrive_pin_current())
+        brow.pack_end(btn_pin, False, False, 0)
+        top_card.pack_start(brow, False, False, 0)
+
+        # Instant 0-token index search + category filter row
+        srow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._gdrive_search_entry = Gtk.SearchEntry()
+        self._gdrive_search_entry.set_placeholder_text(
+            "Instant search across indexed Google Drive IBM files (zseries, iseries, pseries, mqseries, lotus, db2, urbancode, pdf, rpm)..."
+        )
+        self._gdrive_search_entry.set_hexpand(True)
+        _set_a11y(self._gdrive_search_entry, "gem-ibm:gdrive-search", "Search indexed Google Drive IBM items")
+        self._gdrive_search_entry.connect("search-changed", lambda _e: self._render_gdrive_index_results())
+        self._gdrive_search_entry.connect("activate", lambda _e: self._render_gdrive_index_results())
+        srow.pack_start(self._gdrive_search_entry, True, True, 0)
+
+        self._gdrive_cat_combo = Gtk.ComboBoxText()
+        for cid, clbl in GDRIVE_IBM_CATEGORIES:
+            self._gdrive_cat_combo.append(cid, clbl)
+        self._gdrive_cat_combo.set_active_id("all")
+        self._gdrive_cat_combo.connect("changed", lambda _c: self._on_gdrive_cat_changed())
+        srow.pack_end(self._gdrive_cat_combo, False, False, 0)
+        top_card.pack_start(srow, False, False, 0)
+
+        outer.pack_start(top_card, False, False, 0)
+
+        # Main split pane: Left = Indexed/Live Drive Browser list, Right = Safe Preview & Stage Inspector
+        paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        paned.set_wide_handle(True)
+
+        left_scr = Gtk.ScrolledWindow()
+        left_scr.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self._gdrive_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        left_scr.add(self._gdrive_list_box)
+        paned.pack1(left_scr, True, False)
+
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        right.set_border_width(6)
+        rhdr = Gtk.Label()
+        rhdr.set_xalign(0.0)
+        rhdr.set_markup("<b>Drive Item Inspector (Read-Only Preview &amp; SHA-384 Staging)</b>")
+        right.pack_start(rhdr, False, False, 0)
+
+        rbtns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        btn_prev = Gtk.Button(label="Preview Text (64 KiB)")
+        btn_prev.get_style_context().add_class("gem-ibm-pill")
+        btn_prev.connect("clicked", lambda _b: self._gdrive_preview_selected())
+        rbtns.pack_start(btn_prev, False, False, 0)
+
+        btn_stage = Gtk.Button(label="Stage Locally (SHA-384)")
+        btn_stage.get_style_context().add_class("gem-ibm-pill")
+        btn_stage.connect("clicked", lambda _b: self._gdrive_stage_selected())
+        rbtns.pack_start(btn_stage, False, False, 0)
+
+        btn_speak_gd = Gtk.Button(label="Read via Lume")
+        btn_speak_gd.get_style_context().add_class("gem-ibm-pill")
+        btn_speak_gd.connect("clicked", lambda _b: self._speak_buffer(self._gdrive_inspector_buf))
+        rbtns.pack_end(btn_speak_gd, False, False, 0)
+        right.pack_start(rbtns, False, False, 0)
+
+        iscr = Gtk.ScrolledWindow()
+        iscr.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self._gdrive_inspector_view = Gtk.TextView()
+        self._gdrive_inspector_view.set_editable(False)
+        self._gdrive_inspector_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self._gdrive_inspector_view.get_style_context().add_class("gem-ibm-mono")
+        self._gdrive_inspector_buf = self._gdrive_inspector_view.get_buffer()
+        self._gdrive_inspector_buf.set_text(
+            "Select any Google Drive IBM folder or file on the left.\n"
+            "- Click 'Open' on a folder to browse live inside Google Drive (rclone lsjson).\n"
+            "- Click 'Preview Text (64 KiB)' on text/markdown/XML/JSON/README files to inspect safely.\n"
+            "- Click 'Stage Locally (SHA-384)' to copy a file read-only into ~/.local/share/gem-ibm-hub/staging/ "
+            "for zero-execution static analysis."
+        )
+        iscr.add(self._gdrive_inspector_view)
+        right.pack_start(iscr, True, True, 0)
+
+        paned.pack2(right, True, False)
+        paned.set_position(640)
+        outer.pack_start(paned, True, True, 0)
+
+        self.stack.add_named(outer, "gdrive")
+
+    def _on_gdrive_cat_changed(self) -> None:
+        self._gdrive_category = self._gdrive_cat_combo.get_active_id() or "all"
+        self._render_gdrive_index_results()
+
+    def _gdrive_go_up(self) -> None:
+        cur = self._gdrive_current_path.strip("/")
+        if not cur:
+            self._render_gdrive_index_results()
+            return
+        parent = cur.rsplit("/", 1)[0] if "/" in cur else ""
+        self._gdrive_path_entry.set_text(parent)
+        if parent:
+            self._gdrive_browse_async(parent)
+        else:
+            self._gdrive_current_path = ""
+            self._render_gdrive_index_results()
+
+    def _gdrive_pin_current(self) -> None:
+        path = self._gdrive_path_entry.get_text().strip()
+        if not path:
+            self._set_status("Enter a Google Drive folder path before clicking Pin Folder.")
+            return
+        res = self.engine.gdrive.add_root(path)
+        if res.get("ok"):
+            self._set_status(f"Pinned Google Drive IBM root: {path} ({res['count']} roots)")
+            self._populate_gdrive_roots()
+        else:
+            self._set_status(str(res.get("error") or "Could not pin folder."))
+
+    def _gdrive_discover_async(self) -> None:
+        self._gdrive_discover_btn.set_sensitive(False)
+        self._set_status("Auto-discovering IBM folders across your authenticated Google Drive...")
+
+        def _worker() -> None:
+            res = self.engine.gdrive.discover_ibm_roots()
+
+            def _apply() -> bool:
+                if self._destroyed:
+                    return False
+                self._gdrive_discover_btn.set_sensitive(True)
+                if res.get("ok"):
+                    self._set_status(
+                        f"Discovered {res.get('discovered_count', 0)} IBM folders in Google Drive ({len(res.get('roots') or [])} total pinned)."
+                    )
+                    self._populate_gdrive_roots()
+                else:
+                    self._set_status(f"Drive discovery error: {res.get('error', '')}")
+                return False
+
+            self._GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _gdrive_sync_async(self) -> None:
+        self._gdrive_sync_btn.set_sensitive(False)
+        self._set_status("Syncing Google Drive IBM collections into local 0-token index...")
+
+        def _worker() -> None:
+            res = self.engine.gdrive.sync_index(max_depth=2)
+
+            def _apply() -> bool:
+                if self._destroyed:
+                    return False
+                self._gdrive_sync_btn.set_sensitive(True)
+                if res.get("ok"):
+                    self._inventory = self.engine.build_inventory(check_live_ollama=False)
+                    self._populate_all_views()
+                    self._set_status(
+                        f"Synced {res['total_items']} Google Drive IBM items ({res['total_human']}) across {res['roots_indexed']} roots."
+                    )
+                else:
+                    self._set_status(f"Drive sync error: {res.get('error', '')}")
+                return False
+
+            self._GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _gdrive_browse_async(self, remote_path: str) -> None:
+        clean = str(remote_path or "").strip().strip("/")
+        self._gdrive_current_path = clean
+        self._gdrive_path_entry.set_text(clean)
+        self._set_status(f"Browsing live Google Drive: {self.engine.gdrive.remote}:{clean or '/'} ...")
+
+        def _worker() -> None:
+            res = self.engine.gdrive.list_dir(clean, max_depth=1, timeout=30.0)
+
+            def _apply() -> bool:
+                if self._destroyed:
+                    return False
+                if not res.get("ok"):
+                    self._set_status(f"Drive browse failed: {res.get('error', '')}")
+                    return False
+                self._render_gdrive_items(
+                    res.get("items") or [],
+                    header_note=(
+                        f"LIVE FOLDER: {res['remote']}{res['path'] or '/'} "
+                        f"({res['dir_count']} dirs, {res['file_count']} files, {res['total_human']})"
+                    ),
+                )
+                self._set_status(f"Loaded {len(res.get('items') or [])} live items from {res['remote']}{res['path'] or '/'}")
+                return False
+
+            self._GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _select_gdrive_item(self, item: dict[str, Any]) -> None:
+        self._gdrive_selected_item = item
+        lines = [
+            f"Name:       {item.get('name', '')}",
+            f"Remote:     {self.engine.gdrive.remote}:{item.get('path', '')}",
+            f"Type:       {'Directory' if item.get('is_dir') else 'File'} ({item.get('mime_type', '')})",
+            f"Size:       {item.get('size_human', '')} ({item.get('size_bytes', 0)} bytes)",
+            f"Category:   {item.get('category', 'general')}",
+            f"Modified:   {item.get('mod_time', '')}",
+        ]
+        if item.get("root_label"):
+            lines.append(f"Collection: {item.get('root_label')}")
+        self._gdrive_inspector_buf.set_text("\n".join(lines))
+
+    def _gdrive_preview_selected(self) -> None:
+        item = self._gdrive_selected_item
+        if not item or item.get("is_dir"):
+            self._set_status("Select a Google Drive file (not a directory) to preview.")
+            return
+        rpath = str(item.get("path") or "")
+        self._gdrive_inspector_buf.set_text(f"Loading safe read-only preview for {rpath}...")
+        self._set_status(f"Previewing {rpath}...")
+
+        def _worker() -> None:
+            res = self.engine.gdrive.preview_text_file(rpath)
+
+            def _apply() -> bool:
+                if self._destroyed:
+                    return False
+                if res.get("ok"):
+                    hdr = (
+                        f"=== {rpath} ({res['bytes_read']} B, SHA-384 {res['sha384'][:16]}..."
+                        f"{', TRUNCATED' if res.get('truncated') else ''}) ===\n\n"
+                    )
+                    self._gdrive_inspector_buf.set_text(hdr + str(res.get("text") or ""))
+                    self._set_status(f"Previewed {rpath}")
+                else:
+                    self._gdrive_inspector_buf.set_text(str(res.get("error") or "Preview unavailable."))
+                    self._set_status(str(res.get("error") or "Preview unavailable."))
+                return False
+
+            self._GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _gdrive_stage_selected(self) -> None:
+        item = self._gdrive_selected_item
+        if not item or item.get("is_dir"):
+            self._set_status("Select a Google Drive file to stage locally.")
+            return
+        rpath = str(item.get("path") or "")
+        self._gdrive_inspector_buf.set_text(f"Staging {rpath} read-only into local staging directory...")
+        self._set_status(f"Staging {rpath}...")
+
+        def _worker() -> None:
+            res = self.engine.gdrive.stage_file(rpath)
+
+            def _apply() -> bool:
+                if self._destroyed:
+                    return False
+                if res.get("ok"):
+                    self._gdrive_inspector_buf.set_text(
+                        f"STAGED READ-ONLY (binaries_executed=0)\n"
+                        f"Remote: {res['remote_path']}\n"
+                        f"Local:  {res['local_path']}\n"
+                        f"Size:   {res['size_human']} ({res['size_bytes']} B)\n"
+                        f"SHA-384: {res['sha384']}"
+                    )
+                    self._set_status(f"Staged {res['local_path']} ({res['size_human']})")
+                else:
+                    self._gdrive_inspector_buf.set_text(f"Stage failed: {res.get('error', '')}")
+                    self._set_status(f"Stage failed: {res.get('error', '')}")
+                return False
+
+            self._GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _populate_gdrive_roots(self) -> None:
+        Gtk = self._Gtk
+        for child in list(self._gdrive_roots_flow.get_children()):
+            self._gdrive_roots_flow.remove(child)
+        roots = self.engine.gdrive.load_roots()
+        all_btn = Gtk.Button(label="All Indexed")
+        all_btn.get_style_context().add_class("gem-ibm-pill")
+        all_btn.connect("clicked", lambda _b: self._reset_gdrive_to_index())
+        self._gdrive_roots_flow.add(all_btn)
+        for r in roots[:18]:
+            lbl = str(r.get("label") or r.get("path", "").rsplit("/", 1)[-1])[:28]
+            rb = Gtk.Button(label=lbl)
+            rb.get_style_context().add_class("gem-ibm-pill")
+            rb.set_tooltip_text(str(r.get("path") or ""))
+            rb.connect("clicked", lambda _b, p=r["path"]: self._gdrive_browse_async(p))
+            self._gdrive_roots_flow.add(rb)
+        self._gdrive_roots_flow.show_all()
+
+    def _reset_gdrive_to_index(self) -> None:
+        self._gdrive_current_path = ""
+        self._gdrive_path_entry.set_text("")
+        self._render_gdrive_index_results()
+
+    def _render_gdrive_index_results(self) -> None:
+        q = self._gdrive_search_entry.get_text().strip()
+        res = self.engine.gdrive.search_index(q, category=self._gdrive_category, limit=120)
+        items = res.get("results") or []
+        if not res.get("synced") and not items:
+            self._render_gdrive_items(
+                [],
+                header_note="Google Drive IBM index not synced yet. Click 'Auto-Discover IBM' then 'Sync / Re-Index Drive'.",
+            )
+            return
+        self._render_gdrive_items(
+            items,
+            header_note=f"INDEXED GOOGLE DRIVE IBM: showing {len(items)} / {res['total_matches']} matches (of {res['total_indexed']} cached, 0 cloud tokens)",
+        )
+
+    def _render_gdrive_items(self, items: list[dict[str, Any]], *, header_note: str) -> None:
+        Gtk = self._Gtk
+        _clear_box(self._gdrive_list_box)
+        note = Gtk.Label()
+        note.set_xalign(0.0)
+        note.set_ellipsize(self._Pango.EllipsizeMode.END)
+        note.get_style_context().add_class("gem-ibm-mono")
+        note.set_text(header_note)
+        self._gdrive_list_box.pack_start(note, False, False, 2)
+
+        for it in items[:120]:
+            card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            card.get_style_context().add_class("gem-ibm-card")
+
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t = Gtk.Label()
+            t.set_xalign(0.0)
+            t.set_ellipsize(self._Pango.EllipsizeMode.END)
+            prefix = "[DIR]" if it.get("is_dir") else "[FILE]"
+            t.set_markup(f"<b>{prefix} {_esc(it.get('name', ''))}</b>")
+            col.pack_start(t, False, False, 0)
+
+            sub = Gtk.Label()
+            sub.set_xalign(0.0)
+            sub.set_ellipsize(self._Pango.EllipsizeMode.END)
+            sub.set_markup(
+                f"<span size='small' alpha='72%'>{_esc(it.get('path', ''))} | "
+                f"{_esc(it.get('size_human', ''))} | {_esc(it.get('category', 'general'))}</span>"
+            )
+            col.pack_start(sub, False, False, 0)
+            card.pack_start(col, True, True, 0)
+
+            if it.get("is_dir"):
+                b_open = Gtk.Button(label="Open")
+                b_open.get_style_context().add_class("gem-ibm-pill")
+                b_open.connect("clicked", lambda _b, p=it["path"], item=it: (self._select_gdrive_item(item), self._gdrive_browse_async(p)))
+                card.pack_end(b_open, False, False, 0)
+            else:
+                b_insp = Gtk.Button(label="Inspect")
+                b_insp.get_style_context().add_class("gem-ibm-pill")
+                b_insp.connect("clicked", lambda _b, item=it: self._select_gdrive_item(item))
+                card.pack_end(b_insp, False, False, 0)
+
+            self._gdrive_list_box.pack_start(card, False, False, 0)
+        self._gdrive_list_box.show_all()
 
     def _select_search_domain(self, domain_id: str) -> None:
         self._search_domain = domain_id
@@ -1091,9 +1515,9 @@ class GemIbmAppView:
             ("OMR IBM Studies", f"{c['omr_benchmarks']} sealed entries", "Entries 001 to 046 (Dense + SSM + NASA-IBM)"),
             ("Ablation Multi-ISA", f"{c['ablation_packages']} pkgs / {c['ablation_modules']} mods",
              "z/OS, IBM i TIMI, AIX, POWER, OS/2, 4690, CP/M-86"),
-            ("IBM-RE Sessions", f"{c['re_sessions']} verified blocks",
-             "Mounted archive live" if c["ibm_re_drive_mounted"] else "Sessions 83-128 (0-exec static)"),
-            ("OS Spine & Heritage", f"{c['spine_and_heritage']} subsystems",
+            ("Google Drive IBM", f"{c['gdrive_indexed_items']} items / {c['gdrive_indexed_human']}" if c["gdrive_indexed_items"] else "Ready to Sync",
+             f"{c['gdrive_roots']} Drive collections indexed" if c["gdrive_roots"] else "Open Google Drive IBM tab to sync"),
+            ("OS Spine & Sessions", f"{c['re_sessions']} RE blocks / {c['spine_and_heritage']} spine",
              f"TIMI + HACMP + 4690 + {c['archival_dri_ibm_pc_files']} DRI PC files"),
             ("Papers & PQC", f"{c['papers_and_pqc']} monographs", "LaTeX papers + IBM Zurich ML-KEM / ML-DSA"),
         ]
@@ -1116,8 +1540,22 @@ class GemIbmAppView:
             self._kpi_grid.attach(card, idx % 3, idx // 3, 1, 1)
         self._kpi_grid.show_all()
 
-        # Overview search list
+        # Overview search list & Google Drive IBM tab
         self._select_search_domain(self._search_domain)
+        gd_sum = inv.get("gdrive_summary") or {}
+        if gd_sum.get("synced"):
+            self._gdrive_status_lbl.set_text(
+                f"Remote: {gd_sum.get('remote', 'gdrive:')} | Indexed: {gd_sum.get('total_items', 0)} items "
+                f"({gd_sum.get('total_dirs', 0)} dirs, {gd_sum.get('total_files', 0)} files, {gd_sum.get('total_human', '0 B')}) | "
+                f"Synced: {str(gd_sum.get('synced_utc', ''))[:19]} | SHA-384 {str(gd_sum.get('receipt_sha384', ''))[:14]}..."
+            )
+        else:
+            self._gdrive_status_lbl.set_text(
+                f"Remote: {gd_sum.get('remote', 'gdrive:')} | Not indexed yet. Click 'Auto-Discover IBM' then 'Sync / Re-Index Drive'."
+            )
+        self._populate_gdrive_roots()
+        if not self._gdrive_current_path:
+            self._render_gdrive_index_results()
 
         # Tab 2: Models list + probe dropdown
         _clear_box(self._models_list_box)

@@ -774,6 +774,32 @@ def _tool_gem_ibm_probe(args: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+def _tool_gem_ibm_drive(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_ibm import IbmHubEngine
+
+    eng = IbmHubEngine()
+    act = str(args.get("action") or "status").strip().lower()
+    if act == "status":
+        st = eng.gdrive.check_status()
+        idx = eng.gdrive.load_index()
+        return {**st, "indexed_items": idx.get("total_items", 0), "indexed_human": idx.get("total_human", "0 B"), "roots": idx.get("roots", [])}
+    if act == "discover":
+        return eng.gdrive.discover_ibm_roots()
+    if act == "sync":
+        return eng.gdrive.sync_index(max_depth=int(args.get("max_depth") or 2))
+    if act == "ls":
+        return eng.gdrive.list_dir(str(args.get("path") or ""), max_depth=int(args.get("max_depth") or 1))
+    if act == "search":
+        return eng.gdrive.search_index(
+            str(args.get("query") or ""),
+            category=str(args.get("category") or "all"),
+            limit=int(args.get("limit") or 40),
+        )
+    if act == "preview":
+        return eng.gdrive.preview_text_file(str(args.get("path") or ""))
+    return {"ok": False, "error": f"Unknown gem_ibm_drive action: {act!r}"}
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -1275,7 +1301,7 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
                 "query": {"type": "string", "default": ""},
                 "domain": {
                     "type": "string",
-                    "enum": ["all", "models", "benchmarks", "ablation", "sessions", "spine", "papers"],
+                    "enum": ["all", "gdrive", "models", "benchmarks", "ablation", "sessions", "spine", "papers"],
                     "default": "all",
                 },
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 40},
@@ -1306,6 +1332,27 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_ibm_probe,
+    },
+    {
+        "name": "gem_ibm_drive",
+        "description": "Explore, auto-discover, sync, search, and read-only preview the user's authenticated Google Drive IBM archive collections via local rclone (`gdrive:`) with zero private paths stored in git.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "discover", "sync", "ls", "search", "preview"],
+                    "default": "status",
+                },
+                "path": {"type": "string", "default": ""},
+                "query": {"type": "string", "default": ""},
+                "category": {"type": "string", "default": "all"},
+                "max_depth": {"type": "integer", "minimum": 1, "maximum": 3, "default": 2},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 40},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_ibm_drive,
     },
 ]
 
