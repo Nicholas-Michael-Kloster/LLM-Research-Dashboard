@@ -36,6 +36,18 @@ import re
 from typing import Any, Mapping, Sequence
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
+from .gem_tomography_math import (
+    TOMOGRAPHY_MATH_CONTRACT,
+    analyze_gguf_quantization_distortion,
+    compute_conformal_abstention_gate,
+    compute_cross_model_diff,
+    compute_layer_trajectory,
+    compute_radon_fbp,
+    compute_spectral_tomography,
+    export_tomography_stl_bytes,
+    simulate_counterfactual_knockout,
+    verify_sympy_tomography_proofs,
+)
 from .gem_tomography_variants import (
     DEFAULT_VARIANT_ID,
     TOMOGRAPHY_VARIANTS,
@@ -126,29 +138,56 @@ def _safe_int(val: Any, default: int = 0) -> int:
 
 
 def compute_simplex_metrics(simplex: Mapping[str, Any] | Sequence[Any] | None, tau: float = 0.12) -> dict[str, Any]:
-    """Compute exact Kloster A_tau(p), smooth surrogate, Phi_4 = M_4^(1/4), entropy H, and top-k list."""
+    """Compute exact Kloster A_tau(p), smooth surrogate, Phi_4 = M_4^(1/4), entropy H, and top-k list.
+
+    Handles both direct probabilities (> 0) and raw log-probabilities (<= 0, e.g. Ollama /
+    vLLM / OpenAI top_logprobs dicts or lists) using numerically stable log-sum-exp.
+    """
     tau_c = max(0.01, min(0.99, _safe_float(tau, 0.12)))
-    pairs: list[tuple[str, float]] = []
+    raw_pairs: list[tuple[str, float, bool]] = []  # (token, value, explicit_logprob)
     if isinstance(simplex, Mapping):
         for k, v in simplex.items():
-            p = _safe_float(v, 0.0)
-            if p > 0.0:
-                pairs.append((str(k), p))
+            if isinstance(v, Mapping):
+                if "logprob" in v:
+                    raw_pairs.append((str(k), _safe_float(v.get("logprob"), -99.0), True))
+                else:
+                    raw_pairs.append((str(k), _safe_float(v.get("prob", v.get("p", 0.0)), 0.0), False))
+            else:
+                fv = _safe_float(v, 0.0)
+                if math.isfinite(fv) and fv != 0.0:
+                    raw_pairs.append((str(k), fv, fv < 0.0))
     elif isinstance(simplex, Sequence) and not isinstance(simplex, (str, bytes)):
         for idx, item in enumerate(simplex):
             if isinstance(item, Mapping):
                 tok = str(item.get("token") or item.get("label") or f"t{idx}")
-                p = _safe_float(item.get("prob", item.get("p", 0.0)), 0.0)
-                if p > 0.0:
-                    pairs.append((tok, p))
+                if "logprob" in item and "prob" not in item and "p" not in item:
+                    raw_pairs.append((tok, _safe_float(item.get("logprob"), -99.0), True))
+                else:
+                    fv = _safe_float(item.get("prob", item.get("p", 0.0)), 0.0)
+                    if math.isfinite(fv) and fv != 0.0:
+                        raw_pairs.append((tok, fv, fv < 0.0))
             elif isinstance(item, (list, tuple)) and len(item) >= 2:
-                p = _safe_float(item[1], 0.0)
-                if p > 0.0:
-                    pairs.append((str(item[0]), p))
+                fv = _safe_float(item[1], 0.0)
+                if math.isfinite(fv) and fv != 0.0:
+                    raw_pairs.append((str(item[0]), fv, fv < 0.0))
             else:
-                p = _safe_float(item, 0.0)
-                if p > 0.0:
-                    pairs.append((f"c{idx}", p))
+                fv = _safe_float(item, 0.0)
+                if math.isfinite(fv) and fv != 0.0:
+                    raw_pairs.append((f"c{idx}", fv, fv < 0.0))
+
+    pairs: list[tuple[str, float]] = []
+    if raw_pairs:
+        all_logprobs = all(is_lp or val <= 0.0 for _, val, is_lp in raw_pairs) and any(is_lp for _, _, is_lp in raw_pairs)
+        if all_logprobs:
+            max_lp = max(val for _, val, _ in raw_pairs)
+            for tok, val, _ in raw_pairs:
+                pairs.append((tok, math.exp(max(-60.0, val - max_lp))))
+        else:
+            for tok, val, is_lp in raw_pairs:
+                if is_lp:
+                    pairs.append((tok, math.exp(max(-60.0, val))))
+                elif val > 0.0:
+                    pairs.append((tok, val))
 
     if not pairs:
         return {
@@ -338,13 +377,13 @@ def _extract_event_model(ev: Mapping[str, Any]) -> str:
 
 
 def _extract_event_simplex(ev: Mapping[str, Any]) -> Mapping[str, Any] | Sequence[Any] | None:
-    for key in ("simplex", "top_probs", "probs", "distribution", "candidate_probs", "token_probs"):
+    for key in ("simplex", "top_probs", "probs", "distribution", "candidate_probs", "token_probs", "top_logprobs", "logprobs"):
         val = ev.get(key)
         if val:
             return val
     prop = ev.get("proprioception") or ev.get("proprioception_sealed")
     if isinstance(prop, Mapping):
-        for key in ("simplex", "top_probs", "probs"):
+        for key in ("simplex", "top_probs", "probs", "top_logprobs", "logprobs"):
             if prop.get(key):
                 return prop[key]
     return None
@@ -988,9 +1027,33 @@ def build_tomography_snapshot(
                     active_simplex = sm_sel
                 break
 
+    # V2.0 Exact Mathematical Tomography Suite (Radon/FBP, Spectral Rank, Layer Trajectory, Conformal, GGUF Bennett)
+    ax_grid = slices.get("axial", {}).get("grid") or []
+    radon_v2 = compute_radon_fbp(
+        ax_grid,
+        n_angles=24,
+        filter_name="auto",
+        gamma_id_weights=int(active_model.get("gamma_id_weights", 0)),
+    )
+    spectral_v2 = compute_spectral_tomography(ax_grid)
+    trajectory_v2 = compute_layer_trajectory(
+        active_simplex,
+        ax_grid,
+        num_layers=int(active_model.get("num_layers", 24)),
+        tau=tau_c,
+        gamma_id_weights=int(active_model.get("gamma_id_weights", 0)),
+    )
+    conformal_v2 = compute_conformal_abstention_gate(
+        [max(0.0, 1.0 - _safe_float(p.get("phi4"), 0.5)) for p in sweep_points],
+        active_simplex,
+        alpha=0.10,
+    )
+    quant_v2 = analyze_gguf_quantization_distortion(str(active_model.get("quant") or "Q4_K_M"))
+
     payload: dict[str, Any] = {
         "ok": True,
         "contract": TOMOGRAPHY_CONTRACT,
+        "math_v2_contract": TOMOGRAPHY_MATH_CONTRACT,
         "variant_count": len(TOMOGRAPHY_VARIANTS),
         "default_variant_id": DEFAULT_VARIANT_ID,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -1013,6 +1076,13 @@ def build_tomography_snapshot(
         "slices": slices,
         "logit_lens_curve": logit_lens_curve,
         "kloster_curve": kloster_curve,
+        "math_v2": {
+            "radon": radon_v2,
+            "spectral": spectral_v2,
+            "trajectory": trajectory_v2,
+            "conformal": conformal_v2,
+            "quant_distortion": quant_v2,
+        },
         "whitebox": wb_summary,
         "selected_event": selected_event,
         "hud": hud_info,

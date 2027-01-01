@@ -307,7 +307,7 @@
   .slice-strip.collapsed { display: none; }
   .slice-card { display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .slice-card canvas {
-    width: 132px; height: 132px; border: 1px solid var(--border); border-radius: 6px; cursor: crosshair; background: #040508;
+    width: 118px; height: 118px; border: 1px solid var(--border); border-radius: 6px; cursor: crosshair; background: #040508;
   }
   .slice-lbl { font-size: 0.64rem; color: var(--gold); font-family: ui-monospace, monospace; letter-spacing: 0.02em; }
   .slice-info { max-width: 185px; font-size: 0.7rem; color: var(--muted); }
@@ -428,6 +428,18 @@
   #lb-img { max-width: 90vw; max-height: 76vh; border-radius: 8px; border: 1px solid var(--border-strong); background: #0A0C12; }
   #lb-caption { max-width: 840px; text-align: center; margin-top: 10px; font-size: 0.84rem; color: var(--muted); }
 
+  .brand-bars { display: inline-flex; gap: 2px; margin-left: 4px; font-weight: 900; letter-spacing: 0; }
+  .brand-bars .b1 { color: #60A5FA; }
+  .brand-bars .b2 { color: #F8F9FA; }
+  .brand-bars .b3 { color: #F472B6; }
+  .proof-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .proof-card { background: linear-gradient(180deg, #141722 0%, #0D1018 100%); border: 1px solid rgba(96,165,250,0.22); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
+  .proof-card .pc-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 0.72rem; }
+  .proof-card .pc-id { font-family: ui-monospace, monospace; font-weight: 800; color: #60A5FA; }
+  .proof-card .pc-ok { font-family: ui-monospace, monospace; font-size: 0.65rem; padding: 2px 6px; border-radius: 999px; background: rgba(52,211,153,0.14); color: #6EE7B7; border: 1px solid rgba(52,211,153,0.35); }
+  .proof-card .pc-name { font-size: 0.78rem; font-weight: 700; color: #F8F9FA; }
+  .proof-card .pc-res { font-family: ui-monospace, monospace; font-size: 0.66rem; color: var(--muted); word-break: break-word; }
+
   @media (max-width: 1120px) {
     #panel-tomography3d.active { grid-template-columns: 236px 1fr; overflow-y: auto; }
     .dock-right { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); }
@@ -439,8 +451,8 @@
   <div class="brand">
     <span class="brand-dot" aria-hidden="true"></span>
     <div>
-      <h1>Model Tomography Observatory</h1>
-      <small id="brandSub">3D Neural Internals · PyTorch :8080 · A_tau(p) · Homage to Dorothy McEwen Kildall</small>
+      <h1>Nuclide Research <span class="brand-bars" aria-label="|||"><span class="b1">|</span><span class="b2">|</span><span class="b3">|</span></span> &middot; Model Tomography Observatory v2.0</h1>
+      <small id="brandSub">Obsidian Optical 3D Neural Internals · Radon/FBP · T1-T12 SymPy · PyTorch :8080 · Homage to Dorothy McEwen Kildall</small>
     </div>
   </div>
   <nav class="tabs" role="tablist" aria-label="Model Tomography Workspaces">
@@ -546,6 +558,24 @@
         <button type="button" class="ctl-btn pink" data-quant="q4_0">Q4_0 F14 Cliff</button>
       </div>
 
+      <div class="sec-title">Surgical Knockout &amp; 3D Diff (T5/T9)</div>
+      <div class="tau-box" style="border-color:rgba(236,72,153,0.34);">
+        <div class="slider-row" style="margin:0 0 4px;">
+          <label for="koLayerSlider"><span>Target Layer</span><b id="lblKoLayer">L12</b></label>
+          <input id="koLayerSlider" type="range" min="0" max="33" value="12"/>
+        </div>
+        <div class="slider-row" style="margin:0 0 6px;">
+          <label for="koHeadSlider"><span>Target Head / Scale</span><b id="lblKoHead">H0 · 0.0x</b></label>
+          <input id="koHeadSlider" type="range" min="0" max="15" value="0"/>
+        </div>
+        <div class="btn-grid">
+          <button type="button" class="ctl-btn pink" id="btnRunKnockout">Knockout Layer</button>
+          <button type="button" class="ctl-btn" id="btnRunModelDiff">3D Model Diff</button>
+          <button type="button" class="ctl-btn" id="btnResetIntervention" style="grid-column:1/-1;">Clear Intervention</button>
+        </div>
+        <div id="koReadout" class="tau-readout" style="color:var(--muted);margin-top:5px;">T5 1/2-Osc Cert standby · Click Knockout</div>
+      </div>
+
       <div class="sec-title">3D Slice Planes (Synced to Strip)</div>
       <div class="btn-grid" style="margin-bottom:5px;">
         <button type="button" class="ctl-btn" data-slice="sag">Mid-Sagittal</button>
@@ -604,6 +634,8 @@
           <button type="button" class="ctl-btn" id="btnLabels3D">3D Labels</button>
           <button type="button" class="ctl-btn" id="btnOpenGraphsStage" title="Open live session directly in GEM Native Graphs (Obsidian Optical Studio)">Native Graphs &rarr;</button>
           <button type="button" class="ctl-btn" id="btnSnapshot">Save PNG</button>
+          <a class="ctl-btn" id="btnExportStl" href="/api/export/stl" download="gem_model_tomography_v2.stl" style="text-decoration:none;">STL</a>
+          <a class="ctl-btn" id="btnExportPacket" href="/api/export/packet.json" download="gem_tomography_packet_sha384.json" style="text-decoration:none;">SHA-384</a>
           <button type="button" class="ctl-btn" id="btnToggleStrip">Hide Slice Strip</button>
           <button type="button" class="ctl-btn pink" id="btnRawDrawer">Raw Rows Drawer</button>
         </div>
@@ -628,7 +660,7 @@
         <div id="hoverTip"></div>
       </div>
 
-      <section id="sliceStrip" class="slice-strip" aria-label="Synchronized 3-plane orthogonal tomography slices">
+      <section id="sliceStrip" class="slice-strip" aria-label="Synchronized 4-plane orthogonal tomography and Radon slices">
         <div class="slice-card">
           <div id="lblAxial" class="slice-lbl">AXIAL Z: LAYER x HEAD</div>
           <canvas id="sliceAxial" width="160" height="160" title="Click Axial slice to move 3D layer crosshair"></canvas>
@@ -641,14 +673,19 @@
           <div id="lblSagittal" class="slice-lbl">SAGITTAL X: MODEL x CASE</div>
           <canvas id="sliceSagittal" width="160" height="160" title="Click Sagittal slice to jump to model/case"></canvas>
         </div>
+        <div class="slice-card">
+          <div id="lblRadon" class="slice-lbl">RADON T1: SINOGRAM</div>
+          <canvas id="sliceRadon" width="160" height="160" title="Click to toggle Radon Sinogram vs FBP Reconstruction"></canvas>
+        </div>
         <div class="slice-info">
-          <strong>Live 3-Plane Tomography</strong>
-          Synchronized orthogonal slices projected onto live 3D textured cutting planes &amp; stereotaxic reticle.
-          <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">
-            <button type="button" class="ctl-btn active" data-cmap="gray" style="padding:3px 6px;font-size:0.66rem;">T1 Gray</button>
-            <button type="button" class="ctl-btn" data-cmap="inv" style="padding:3px 6px;font-size:0.66rem;">T2 Invert</button>
-            <button type="button" class="ctl-btn" data-cmap="hot" style="padding:3px 6px;font-size:0.66rem;">Thermal</button>
-            <button type="button" class="ctl-btn" data-cmap="viridis" style="padding:3px 6px;font-size:0.66rem;">Viridis</button>
+          <strong>Live 4-Plane &amp; Radon Tomography</strong>
+          <div id="radonMetaReadout" style="font-family:ui-monospace,monospace;font-size:0.67rem;color:#93C5FD;margin-top:2px;">R_eff=-- · Fiedler=-- · FBP PSNR=-- dB</div>
+          <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;">
+            <button type="button" class="ctl-btn active" data-cmap="obsidian" style="padding:3px 6px;font-size:0.65rem;">Obsidian</button>
+            <button type="button" class="ctl-btn" data-cmap="gray" style="padding:3px 6px;font-size:0.65rem;">T1 Gray</button>
+            <button type="button" class="ctl-btn" data-cmap="hot" style="padding:3px 6px;font-size:0.65rem;">Thermal</button>
+            <button type="button" class="ctl-btn" data-cmap="viridis" style="padding:3px 6px;font-size:0.65rem;">Viridis</button>
+            <button type="button" class="ctl-btn pink" id="btnToggleRadonView" style="padding:3px 6px;font-size:0.65rem;">Sinogram/FBP</button>
           </div>
         </div>
       </section>
@@ -828,10 +865,12 @@
         <p>Five 2x Retina Obsidian Optical Studio mathematical plates backed by <strong>20/20 SymPy machine-checked theorems</strong> (<code>UGM-1..UGM-20</code>) and freestanding zero-FPU C99 Q0.15/Q16.16 hardware parity: Murphy 3-way Brier, exact McNemar + Holm-Bonferroni FWER, Hoeffding-Ville drift e-process, Sun &amp; Xu DeLong AUROC, and Empirical Bernstein anytime CS + Split Conformal coverage.</p>
       </div>
       <div class="toolbar">
-        <div id="mathCertBanner" class="honesty-box" style="flex:1;margin:0;font-family:ui-monospace,monospace;font-size:0.75rem;">Loading SymPy 20/20 + C99 Fixed-Point Proof Certificate...</div>
+        <div id="mathCertBanner" class="honesty-box" style="flex:1;margin:0;font-family:ui-monospace,monospace;font-size:0.75rem;">Loading SymPy T1-T12 + UGM-1..20 Proof Certificates...</div>
         <button type="button" class="btn-sm" id="btnRefreshMath">Refresh Math Plates</button>
-        <a class="btn-sm" id="btnDownloadMathCert" href="/api/math/certificate.json" download="gem_math_proof_certificate.json" style="text-decoration:none;">Download Proof Cert (JSON)</a>
+        <a class="btn-sm" id="btnDownloadTomoProofs" href="/api/tomography/proofs" download="gem_tomography_t1_t12_proofs.json" style="text-decoration:none;">T1-T12 Cert (JSON)</a>
+        <a class="btn-sm" id="btnDownloadMathCert" href="/api/math/certificate.json" download="gem_math_proof_certificate.json" style="text-decoration:none;">UGM-20 Cert (JSON)</a>
       </div>
+      <div id="tomoProofLedger" class="proof-grid"></div>
       <div id="mathPlatesGrid" class="plates-grid"></div>
     </div>
   </section>

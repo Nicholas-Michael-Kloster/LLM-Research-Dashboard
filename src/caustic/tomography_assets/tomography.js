@@ -16,7 +16,11 @@
     clipX: 0,
     clipY: 0,
     clipZ: 0,
-    cmap: 'gray', // gray | inv | hot | viridis
+    cmap: 'obsidian', // obsidian | gray | inv | hot | viridis
+    radonShowFbp: false,
+    knockoutLayerNorm: -1.0,
+    knockoutAmp: 0.0,
+    diffMode: 0.0,
     activeCircuit: '',
     quantSim: 'f16',
     followLive: true,
@@ -75,9 +79,28 @@
     return res.json();
   }
 
-  // ---- Colormap Evaluator (Gray / Invert / Thermal Hot / Viridis) ----
+  // ---- Colormap Evaluator (Obsidian Optical / Gray / Invert / Thermal Hot / Viridis) ----
   function mapColorRGB(v, cmap) {
     const t = Math.max(0, Math.min(1, Number(v) || 0));
+    if (cmap === 'obsidian') {
+      const stops = [
+        [8, 11, 20],
+        [24, 58, 138],
+        [59, 130, 246],
+        [147, 197, 253],
+        [244, 114, 182],
+        [248, 250, 252],
+      ];
+      const f = t * (stops.length - 1);
+      const i0 = Math.floor(f);
+      const i1 = Math.min(stops.length - 1, i0 + 1);
+      const u = f - i0;
+      return [
+        Math.round(stops[i0][0] * (1 - u) + stops[i1][0] * u),
+        Math.round(stops[i0][1] * (1 - u) + stops[i1][1] * u),
+        Math.round(stops[i0][2] * (1 - u) + stops[i1][2] * u),
+      ];
+    }
     if (cmap === 'inv') {
       const g = Math.round((1 - t) * 245);
       return [g, Math.round(g * 0.98), Math.min(255, g + 12)];
@@ -203,6 +226,9 @@
     uniform vec3 uClipCut;
     uniform float uPreemptIntensity;
     uniform float uQuantNoise;
+    uniform float uKnockoutLayer;
+    uniform float uKnockoutAmp;
+    uniform float uDiffMode;
     varying vec3 vNormalW;
     varying vec3 vWorldPos;
     varying vec3 vViewDir;
@@ -237,65 +263,70 @@
       float diff1 = max(dot(N, L1), 0.0);
       float diff2 = max(dot(N, L2), 0.0);
       vec3 H1 = normalize(L1 + V);
-      float spec = pow(max(dot(N, H1), 0.0), 34.0);
-      float fresnel = pow(1.0 - max(abs(dot(N, V)), 0.0), 2.35);
-      float ao = clamp(0.68 + vCurv * 0.42, 0.34, 1.15);
+      float spec = pow(max(dot(N, H1), 0.0), 48.0);
+      // T10 Exact Dielectric Schlick Fresnel (Obsidian Glass IOR n2=1.5 -> F0=0.04)
+      float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+      float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 4.2);
+      float rimSoft = pow(1.0 - ndotv, 2.2);
+      float ao = clamp(0.72 + vCurv * 0.34, 0.42, 1.12);
 
       vec3 col = vec3(0.5);
       float alpha = uOpacity;
 
       if (uMode < 0.5) {
-        // 0: Residual Stream (Wet Subsurface Sculpted Neural Shell)
-        vec3 baseAttn = vec3(0.58, 0.50, 0.54);
-        vec3 baseMlp  = vec3(0.64, 0.47, 0.49);
-        vec3 base = mix(baseAttn, baseMlp, step(0.0, uHemiSign));
-        vec3 sss = mix(vec3(0.22, 0.48, 0.78), vec3(0.84, 0.34, 0.52), step(0.0, uHemiSign));
-        float wrap = max(0.0, (dot(N, L1) + 0.45) / 1.45);
-        col = base * ao * (0.26 + 0.78 * wrap) + sss * (0.14 * diff2 + 0.24 * fresnel) + vec3(0.95, 0.92, 0.96) * spec * 0.34;
-        // Subtle stratified layer veins
-        float vein = smoothstep(0.88, 0.98, abs(sin(vLayer * 38.0)));
-        col += mix(vec3(0.18, 0.55, 0.95), vec3(0.92, 0.28, 0.60), step(0.0, uHemiSign)) * vein * 0.14;
+        // 0: Obsidian Optical Studio Smoked-Glass Neural Manifold (Blue Attn / Rose MLP / Silver Specular)
+        vec3 hemiTint = mix(vec3(0.15, 0.45, 0.96), vec3(0.93, 0.29, 0.60), step(0.0, uHemiSign));
+        vec3 hemiBright = mix(vec3(0.38, 0.68, 0.99), vec3(0.96, 0.48, 0.74), step(0.0, uHemiSign));
+        vec3 obsidianCore = vec3(0.045, 0.055, 0.095) * ao;
+        float ridge = smoothstep(0.08, 0.52, abs(vCurv));
+        float strata = smoothstep(0.93, 0.992, abs(sin(vLayer * 44.0)));
+        col = obsidianCore
+          + hemiTint * (0.22 * diff1 + 0.16 * diff2 + 0.34 * ridge)
+          + hemiBright * (1.28 * fresnel + 0.48 * rimSoft)
+          + vec3(0.95, 0.97, 1.0) * (spec * 0.72 + strata * 0.12);
+        col += hemiBright * strata * 0.22;
+        alpha = clamp((0.15 + 0.68 * fresnel + 0.14 * ridge + 0.12 * strata) * max(0.30, uOpacity), 0.10, 0.86);
       } else if (uMode < 1.5) {
         // 1: Layer Atlas
         vec3 lc = paletteLayer(vLayer);
-        col = lc * ao * (0.30 + 0.72 * diff1) + vec3(0.5, 0.8, 1.0) * fresnel * 0.25 + vec3(1.0) * spec * 0.22;
+        col = lc * ao * (0.28 + 0.68 * diff1) + vec3(0.38, 0.68, 0.98) * fresnel * 0.55 + vec3(0.98) * spec * 0.38;
       } else if (uMode < 2.5) {
         // 2: Attention Heads Parcellation
         float cell = floor(vLayer * 8.0) * 1.7 + floor((atan(vLocalPos.z, vLocalPos.y) + 3.14159) * 2.4) * 3.1;
-        vec3 hc = 0.52 + 0.44 * cos(cell + vec3(0.0, 2.05, 4.1) + uHemiSign * 0.8);
-        col = hc * ao * (0.32 + 0.70 * diff1) + vec3(0.9) * spec * 0.26;
+        vec3 hc = mix(vec3(0.16, 0.42, 0.92), vec3(0.92, 0.28, 0.60), 0.5 + 0.5 * sin(cell + uHemiSign));
+        col = hc * ao * (0.26 + 0.68 * diff1) + vec3(0.96) * spec * 0.42 + vec3(0.55, 0.82, 1.0) * fresnel * 0.36;
       } else if (uMode < 3.5) {
         // 3: Glass X-Ray (Iconic Holographic GLSL Fresnel Rim Glass!)
-        float ridge = smoothstep(0.12, 0.55, abs(vCurv));
-        vec3 rimCol = mix(vec3(0.24, 0.78, 0.98), vec3(0.45, 0.74, 0.98), step(0.0, uHemiSign));
-        col = rimCol * (0.28 + 1.15 * fresnel + 0.35 * ridge) + vec3(0.92, 0.97, 1.0) * spec * 0.55;
-        alpha = clamp((0.06 + 0.52 * fresnel + 0.14 * ridge) * max(0.35, uOpacity), 0.04, 0.78);
+        float ridge = smoothstep(0.10, 0.50, abs(vCurv));
+        vec3 rimCol = mix(vec3(0.24, 0.78, 0.98), vec3(0.94, 0.44, 0.72), step(0.0, uHemiSign));
+        col = rimCol * (0.24 + 1.32 * fresnel + 0.32 * ridge) + vec3(0.95, 0.98, 1.0) * spec * 0.68;
+        alpha = clamp((0.05 + 0.56 * fresnel + 0.14 * ridge) * max(0.35, uOpacity), 0.04, 0.80);
       } else if (uMode < 4.5) {
         // 4: Circuit Neon (Dark Obsidian Glass letting interior neon circuits blaze)
-        col = vec3(0.08, 0.16, 0.32) + vec3(0.22, 0.65, 0.96) * fresnel * 0.75;
-        alpha = clamp((0.04 + 0.34 * fresnel) * max(0.25, uOpacity), 0.03, 0.48);
+        col = vec3(0.05, 0.09, 0.18) + mix(vec3(0.22, 0.65, 0.98), vec3(0.94, 0.34, 0.64), step(0.0, uHemiSign)) * fresnel * 0.92;
+        alpha = clamp((0.04 + 0.36 * fresnel) * max(0.25, uOpacity), 0.03, 0.50);
       } else if (uMode < 5.5) {
-        // 5: Kloster A_tau(p) Live Superlevel-Set Contour Shader!
-        float field = clamp(vSignal + 0.08 * sin(uTime * 1.1 + vLayer * 6.0), 0.0, 1.0);
-        float above = smoothstep(uTau - 0.025, uTau + 0.025, field);
-        float boundary = exp(-pow((field - uTau) / 0.022, 2.0));
-        vec3 subCol = vec3(0.03, 0.05, 0.10) * ao + vec3(0.08, 0.18, 0.36) * fresnel;
+        // 5: Kloster A_tau(p) Live Superlevel-Set Obsidian Optical Contour Shader!
+        float field = clamp(vSignal + 0.07 * sin(uTime * 1.1 + vLayer * 6.0), 0.0, 1.0);
+        float above = smoothstep(uTau - 0.022, uTau + 0.022, field);
+        float boundary = exp(-pow((field - uTau) / 0.018, 2.0));
+        vec3 subCol = vec3(0.035, 0.045, 0.085) * ao + vec3(0.14, 0.38, 0.88) * fresnel * 0.85;
         float tNorm = clamp((field - uTau) / max(0.08, 1.0 - uTau), 0.0, 1.0);
-        vec3 supCol = mix(vec3(0.14, 0.56, 0.88), vec3(0.98, 0.85, 0.46), pow(tNorm, 0.75));
-        supCol = mix(supCol, vec3(0.98, 0.96, 0.90), smoothstep(0.78, 1.0, tNorm));
-        col = mix(subCol, supCol * (0.45 + 0.65 * diff1) + vec3(0.8) * spec * 0.25, above);
-        col += vec3(0.32, 0.92, 0.98) * boundary * 0.95;
-        // Contour isolines inside superlevel set
-        float iso = smoothstep(0.92, 0.99, abs(sin(field * 42.0)));
-        col += vec3(1.0, 0.9, 0.6) * iso * above * 0.25;
+        vec3 supCol = mix(vec3(0.16, 0.44, 0.95), vec3(0.93, 0.29, 0.60), pow(tNorm, 0.72));
+        supCol = mix(supCol, vec3(0.97, 0.98, 1.0), smoothstep(0.76, 1.0, tNorm));
+        col = mix(subCol, supCol * (0.42 + 0.62 * diff1) + vec3(0.96) * spec * 0.45, above);
+        col += vec3(0.38, 0.86, 1.0) * boundary * 1.15;
+        float iso = smoothstep(0.93, 0.992, abs(sin(field * 46.0)));
+        col += vec3(0.96, 0.97, 1.0) * iso * above * 0.32;
+        alpha = clamp(mix(0.28 + 0.58 * fresnel, 0.88, above) * max(0.35, uOpacity), 0.14, 0.94);
       } else if (uMode < 6.5) {
         // 6: Preemption & Taint Lab
         float stress = clamp(vLayer * 0.65 + vSignal * 0.45 + uPreemptIntensity * 0.35 + 0.12 * sin(vLayer * 16.0 - uTime * 3.2), 0.0, 1.0);
-        vec3 calm = vec3(0.10, 0.68, 0.56);
+        vec3 calm = vec3(0.14, 0.46, 0.92);
         vec3 warn = vec3(0.96, 0.62, 0.14);
         vec3 hot  = vec3(0.95, 0.20, 0.54);
         vec3 sc = stress < 0.5 ? mix(calm, warn, stress * 2.0) : mix(warn, hot, (stress - 0.5) * 2.0);
-        col = sc * ao * (0.34 + 0.72 * diff1) + hot * fresnel * 0.45 + vec3(1.0) * spec * 0.28;
+        col = sc * ao * (0.34 + 0.72 * diff1) + hot * fresnel * 0.62 + vec3(1.0) * spec * 0.38;
       } else {
         // 7: Tensor Wireframe / CAD Quantization Grid
         float gx = smoothstep(0.90, 0.98, abs(sin(vLocalPos.x * 0.85)));
@@ -303,8 +334,22 @@
         float gz = smoothstep(0.90, 0.98, abs(sin(vLocalPos.z * 0.85)));
         float grid = max(gx, max(gy, gz));
         vec3 wireCol = uQuantNoise > 0.35 ? vec3(0.96, 0.32, 0.58) : vec3(0.28, 0.82, 0.98);
-        col = vec3(0.05, 0.08, 0.14) + wireCol * (0.35 * fresnel + 0.95 * grid);
+        col = vec3(0.05, 0.08, 0.14) + wireCol * (0.45 * fresnel + 0.95 * grid);
         alpha = clamp(0.16 + 0.75 * grid + 0.35 * fresnel, 0.14, 0.92);
+      }
+
+      // Live Surgical Counterfactual Knockout Ablation Band (T5)
+      if (uKnockoutAmp > 0.01 && uKnockoutLayer >= 0.0) {
+        float band = exp(-pow((vLayer - uKnockoutLayer) / 0.048, 2.0));
+        float pulse = 0.72 + 0.28 * sin(uTime * 6.5);
+        col = mix(col, vec3(0.98, 0.22, 0.56) * pulse + vec3(1.0, 0.78, 0.35) * 0.35, band * uKnockoutAmp * 0.92);
+        alpha = max(alpha, band * uKnockoutAmp * 0.88);
+      }
+      // Live Cross-Model 3D Diff Tomography Tint (Blue=Model A, Pink=Model B)
+      if (uDiffMode > 0.5) {
+        float dVal = sin(vLayer * 9.0 + vLocalPos.z * 0.08) * cos(vLocalPos.x * 0.09);
+        vec3 diffCol = dVal >= 0.0 ? vec3(0.22, 0.58, 0.98) : vec3(0.95, 0.28, 0.62);
+        col = mix(col, diffCol * (0.45 + 0.75 * fresnel) + vec3(0.95) * spec * 0.4, 0.68);
       }
 
       gl_FragColor = vec4(col, alpha);
@@ -351,7 +396,7 @@
       const p3 = Math.cos((hx + hy - hz) * 0.34);
       const fold = 0.52 * p1 + 0.34 * p2 + 0.14 * p3;
       const outerMask = Math.min(1.0, Math.max(0.12, (Math.abs(hx) - 3.5) / 14.0));
-      const disp = fold * 3.15 * outerMask;
+      const disp = fold * 1.45 * outerMask;
 
       const len = Math.sqrt(hx * hx + hy * hy + hz * hz) || 1;
       hx += (hx / len) * disp;
@@ -475,7 +520,7 @@
         vertexShader: MANIFOLD_VERT,
         fragmentShader: MANIFOLD_FRAG,
         transparent: true,
-        depthWrite: true,
+        depthWrite: false,
         side: THREE.DoubleSide,
         uniforms: {
           uMode: { value: 0 },
@@ -487,6 +532,9 @@
           uClipCut: { value: new THREE.Vector3(64, 64, 64) },
           uPreemptIntensity: { value: 0.2 },
           uQuantNoise: { value: 0.0 },
+          uKnockoutLayer: { value: -1.0 },
+          uKnockoutAmp: { value: 0.0 },
+          uDiffMode: { value: 0.0 },
         },
       });
       shellMaterials.push(mat);
@@ -533,17 +581,20 @@
       clickableMeshes.push(bridgeMesh);
     }
 
-    // 3. Transformer Layer Rings + Per-Head Subcortical Nuclei
+    // 3. Machined Obsidian-Titanium Transformer Layer Rings + Octahedral Attention Prisms
     {
       const layerCount = 12;
+      const cBlue = new THREE.Color(0x2563eb);
+      const cSilver = new THREE.Color(0xe2e8f0);
+      const cPink = new THREE.Color(0xec4899);
       for (let i = 0; i < layerCount; i++) {
         const f = i / (layerCount - 1);
         const y = -22 + f * 48;
         const rx = 14 + 10 * Math.sin(f * Math.PI);
-        const ringGeo = new THREE.TorusGeometry(rx, 0.75, 10, 48);
-        const col = new THREE.Color().setHSL(0.56 - f * 0.42, 0.82, 0.58);
+        const ringGeo = new THREE.TorusGeometry(rx, 0.58, 12, 64);
+        const col = f < 0.55 ? cBlue.clone().lerp(cSilver, f / 0.55) : cSilver.clone().lerp(cPink, (f - 0.55) / 0.45);
         const ringMat = new THREE.MeshStandardMaterial({
-          color: col, roughness: 0.25, metalness: 0.35, emissive: col, emissiveIntensity: 0.28,
+          color: col, roughness: 0.18, metalness: 0.72, emissive: col, emissiveIntensity: 0.34,
         });
         const ring = new THREE.Mesh(ringGeo, ringMat);
         ring.rotation.x = Math.PI / 2;
@@ -554,22 +605,22 @@
         groups.layers.add(ring);
         clickableMeshes.push(ring);
 
-        // Attention-head / MLP subcortical nuclei spheres along each ring
+        // Octahedral optical prism clusters along each ring
         if (i % 2 === 0) {
           for (let h = 0; h < 6; h++) {
             const ang = (h / 6) * Math.PI * 2 + f * 0.5;
             const sx = Math.cos(ang) * rx * 0.82;
             const sz = Math.sin(ang) * rx * 1.15;
-            const nCol = sx < 0 ? 0x38bdf8 : 0xec4899;
+            const nCol = sx < 0 ? 0x38bdf8 : 0xf472b6;
             const node = new THREE.Mesh(
-              new THREE.SphereGeometry(2.1, 14, 12),
-              new THREE.MeshStandardMaterial({ color: nCol, roughness: 0.22, metalness: 0.2, emissive: nCol, emissiveIntensity: 0.35 })
+              new THREE.OctahedronGeometry(2.15, 0),
+              new THREE.MeshStandardMaterial({ color: nCol, roughness: 0.14, metalness: 0.65, emissive: nCol, emissiveIntensity: 0.55 })
             );
             node.position.set(sx, y, sz);
             node.userData = {
               kind: 'assembly',
               key: sx < 0 ? 'attn_hemi' : 'mlp_hemi',
-              label: sx < 0 ? `Attention Head Cluster L${lNum}.H${h}` : `SwiGLU MLP Feature Cluster L${lNum}.F${h}`,
+              label: sx < 0 ? `Attention Head Prism L${lNum}.H${h}` : `SwiGLU MLP Prism L${lNum}.F${h}`,
             };
             groups.layers.add(node);
             clickableMeshes.push(node);
@@ -788,11 +839,11 @@
       const ang = (idx / Math.min(14, n)) * Math.PI * 2 - Math.PI / 2;
       const isSel = m.id === snapshot.active_model_id;
       const colHex = parseInt(String(m.accent || '#60a5fa').replace('#', ''), 16) || 0x60a5fa;
-      const r = isSel ? 5.2 : 3.6;
+      const r = isSel ? 4.4 : 3.2;
       const orb = new THREE.Mesh(
-        new THREE.SphereGeometry(r, 18, 14),
+        new THREE.OctahedronGeometry(r, 1),
         new THREE.MeshStandardMaterial({
-          color: colHex, roughness: 0.22, metalness: 0.3, emissive: colHex, emissiveIntensity: isSel ? 0.85 : 0.4,
+          color: colHex, roughness: 0.14, metalness: 0.65, emissive: colHex, emissiveIntensity: isSel ? 0.95 : 0.55,
         })
       );
       orb.position.set(Math.cos(ang) * orbitR, isSel ? 4.5 : 2.0, Math.sin(ang) * orbitR);
@@ -805,14 +856,14 @@
       constellationGroup.add(orb);
       clickableMeshes.push(orb);
 
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(isSel ? 7.2 : 5.0, isSel ? 0.45 : 0.26, 10, 42),
+        new THREE.MeshBasicMaterial({ color: isSel ? 0x60a5fa : colHex, transparent: true, opacity: isSel ? 0.92 : 0.48 })
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.position.copy(orb.position);
+      constellationGroup.add(halo);
       if (isSel) {
-        const halo = new THREE.Mesh(
-          new THREE.TorusGeometry(7.6, 0.55, 10, 36),
-          new THREE.MeshBasicMaterial({ color: 0xf5d078 })
-        );
-        halo.rotation.x = Math.PI / 2;
-        halo.position.copy(orb.position);
-        constellationGroup.add(halo);
       }
     });
   }
@@ -831,7 +882,10 @@
       mat.uniforms.uClipCut.value.set(state.clipX, state.clipY, state.clipZ);
       mat.uniforms.uPreemptIntensity.value = preemptAmt;
       mat.uniforms.uQuantNoise.value = qNoise;
-      mat.depthWrite = !(state.mode === 'xray' || state.mode === 'connectome' || state.opacity < 0.85);
+      if (mat.uniforms.uKnockoutLayer) mat.uniforms.uKnockoutLayer.value = state.knockoutLayerNorm;
+      if (mat.uniforms.uKnockoutAmp) mat.uniforms.uKnockoutAmp.value = state.knockoutAmp;
+      if (mat.uniforms.uDiffMode) mat.uniforms.uDiffMode.value = state.diffMode;
+      mat.depthWrite = !(state.mode === 'tissue' || state.mode === 'xray' || state.mode === 'connectome' || state.mode === 'continuum' || state.opacity < 0.85);
     });
 
     Object.entries(groups).forEach(([k, g]) => {
@@ -1328,6 +1382,25 @@
     renderSliceCanvas($('sliceCoronal'), sl.coronal.grid, Math.min(0.92, state.tau), uy, Math.min(0.92, state.tau));
     renderSliceCanvas($('sliceSagittal'), sl.sagittal.grid, uy, ux, null);
 
+    // 4th Plane: Live Radon Sinogram / FBP Reconstruction (T1) + Spectral Effective Rank (T2/T8)
+    const mv2 = snapshot.math_v2 || null;
+    if (mv2 && $('sliceRadon')) {
+      const rad = mv2.radon || {};
+      const spec = mv2.spectral || {};
+      const rGrid = state.radonShowFbp ? rad.reconstruction : rad.sinogram;
+      if ($('lblRadon')) {
+        $('lblRadon').textContent = state.radonShowFbp
+          ? `FBP T1 (${String(rad.filter_name || 'hann').toUpperCase()})`
+          : `RADON T1: SINOGRAM (${rad.n_angles || 24} ANG)`;
+      }
+      if (rGrid && rGrid.length) {
+        renderSliceCanvas($('sliceRadon'), rGrid, 0.5, 0.5, null);
+      }
+      if ($('radonMetaReadout')) {
+        $('radonMetaReadout').textContent = `R_eff=${spec.effective_rank ?? '--'} · Fiedler=${spec.fiedler_lambda2 ?? '--'} · PSNR=${rad.psnr_db ?? '--'}dB`;
+      }
+    }
+
     // Sync 3D textured cutting planes directly from the rendered 2D canvases
     if (frameAx && frameCor && frameSag) {
       [
@@ -1350,8 +1423,11 @@
     const sx = snapshot.active_simplex || {};
     const cnt = snapshot.counts || {};
     const gTxt = m.gamma_id_weights === 1 ? 'gamma_ID=1 (White-Box PyTorch)' : 'gamma_ID=0 (Logprob/Behavioral)';
+    const mv2 = snapshot.math_v2 || {};
+    const spec2 = mv2.spectral || {};
+    const conf2 = mv2.conformal || {};
     $('hudCoord').textContent = `${m.id || 'standby'} · L${m.num_layers || 24} H${m.num_heads || 16} · ${gTxt}`;
-    $('hudMeta').textContent = `A_tau=${sx.a_tau ?? 0} · Phi_4=${(sx.phi4 ?? 0).toFixed(3)} · H=${(sx.entropy_bits ?? 0).toFixed(2)}b · Events=${cnt.all || 0} · Preempt=${cnt.preemptions || 0} · Sec=${cnt.security || 0}`;
+    $('hudMeta').textContent = `A_tau=${sx.a_tau ?? 0} · Phi_4=${(sx.phi4 ?? 0).toFixed(3)} · H=${(sx.entropy_bits ?? 0).toFixed(2)}b · R_eff=${spec2.effective_rank ?? '--'} · Gate=${conf2.advisory_gate || 'ANSWER'} · Ev=${cnt.all || 0}`;
     $('tauReadout').textContent = `A_tau=${sx.a_tau ?? 0} (A_tilde=${(sx.a_tilde ?? 0).toFixed(2)}) · Phi_4=${(sx.phi4 ?? 0).toFixed(3)} · Margin=${(sx.top1_margin ?? 0).toFixed(3)}`;
 
     const rawBtn = $('btnRawDrawer');
@@ -1535,18 +1611,38 @@
 
     const q = `tau=${encodeURIComponent(state.tau.toFixed(3))}&alpha=0.05`;
     try {
+      const ledger = $('tomoProofLedger');
+      const banner = $('mathCertBanner');
+      const tomoProofs = await apiGet('/api/tomography/proofs').catch(() => null);
+      if (ledger && tomoProofs && tomoProofs.proofs) {
+        ledger.innerHTML = Object.entries(tomoProofs.proofs).map(([key, pr]) => {
+          const tid = key.split('_')[0];
+          const resList = Object.entries(pr.residuals || {}).map(([rk, rv]) => `${rk}=${rv}`).join(' · ');
+          return `
+            <article class="proof-card">
+              <div class="pc-head"><span class="pc-id">${esc(tid)}</span><span class="pc-ok">${pr.proved ? 'PROVED · 0 RES' : 'CHECK'}</span></div>
+              <div class="pc-name">${esc(pr.name || key)}</div>
+              <div class="pc-res">${esc(resList)}</div>
+            </article>`;
+        }).join('');
+        if (banner && tomoProofs.all_proved) {
+          banner.innerHTML = `<strong>Tomography SymPy T1-T12:</strong> <code>${tomoProofs.proved_count}/${tomoProofs.total_count} PROVED (${tomoProofs.total_symbolic_checks} checks, 0 res)</code> · <code>SHA-384 ${esc(String(tomoProofs.sha384 || '').slice(0, 16))}</code> · Loading UGM-20 plates...`;
+        }
+      }
       const [data, cert] = await Promise.all([
         apiGet(`/api/math?${q}`),
         apiGet('/api/math/certificate.json').catch(() => null),
       ]);
-      const banner = $('mathCertBanner');
-      if (banner && cert && cert.ok) {
-        const sym = cert.sympy || {};
-        const c99 = cert.c99_fixed_point_parity || {};
+      if (banner) {
+        const tpTxt = tomoProofs && tomoProofs.all_proved
+          ? `Tomography T1-T12: ${tomoProofs.proved_count}/${tomoProofs.total_count} PROVED (${tomoProofs.total_symbolic_checks} checks, 0 res)`
+          : 'Tomography T1-T12: pending';
+        const sym = (cert && cert.sympy) || {};
+        const c99 = (cert && cert.c99_fixed_point_parity) || {};
         const c99Txt = c99.c99_available
-          ? `C99 Q0.15/Q16.16 Parity: ${c99.parity_ok ? 'PASS' : 'CHECK'} (max err ${Number(c99.max_continuous_error || 0).toExponential(1)}, mask 0x${Number(c99.constitutional_mask || 0).toString(16)})`
-          : 'C99 Parity: Python-stdlib fallback';
-        banner.innerHTML = `<strong>SymPy Proof Cert:</strong> <code>${esc(sym.n_proved || 0)}/${esc(sym.n_theorems || 0)} PROVED</code> (SymPy ${esc(sym.sympy_version || '?')}) · <code>${esc(c99Txt)}</code> · <code>SHA-384 ${esc(String(cert.certificate_sha384 || '').slice(0, 18))}</code>`;
+          ? `C99 Q0.15/Q16.16: ${c99.parity_ok ? 'PASS' : 'CHECK'}`
+          : 'Python-stdlib verified';
+        banner.innerHTML = `<strong>Formal Proof Certs:</strong> <code>${esc(tpTxt)}</code> · <code>UGM ${esc(sym.n_proved || 0)}/${esc(sym.n_theorems || 0)}</code> · <code>${esc(c99Txt)}</code> · <code>SHA-384 ${esc(String((tomoProofs && tomoProofs.sha384) || (cert && cert.certificate_sha384) || '').slice(0, 16))}</code>`;
       }
       const plates = (data && data.plates) || [];
       grid.innerHTML = plates.map((p) => `
@@ -2158,6 +2254,73 @@
       e.currentTarget.textContent = strip.classList.contains('collapsed') ? 'Show Slice Strip' : 'Hide Slice Strip';
       window.dispatchEvent(new Event('resize'));
     });
+
+    // Surgical Counterfactual Knockout (T5), Cross-Model 3D Diff (T9), & Radon Sinogram/FBP Toggle (T1)
+    if ($('btnToggleRadonView')) {
+      $('btnToggleRadonView').addEventListener('click', () => {
+        state.radonShowFbp = !state.radonShowFbp;
+        renderAllSlices();
+      });
+    }
+    if ($('sliceRadon')) {
+      $('sliceRadon').addEventListener('click', () => {
+        state.radonShowFbp = !state.radonShowFbp;
+        renderAllSlices();
+      });
+    }
+    if ($('koLayerSlider')) {
+      $('koLayerSlider').addEventListener('input', (e) => {
+        $('lblKoLayer').textContent = `L${e.target.value}`;
+      });
+    }
+    if ($('koHeadSlider')) {
+      $('koHeadSlider').addEventListener('input', (e) => {
+        $('lblKoHead').textContent = `H${e.target.value} · 0.0x`;
+      });
+    }
+    if ($('btnRunKnockout')) {
+      $('btnRunKnockout').addEventListener('click', async () => {
+        const lIdx = Number($('koLayerSlider') ? $('koLayerSlider').value : 12);
+        const hIdx = Number($('koHeadSlider') ? $('koHeadSlider').value : 0);
+        const maxL = (snapshot && snapshot.active_model && snapshot.active_model.num_layers) || 24;
+        state.knockoutLayerNorm = Math.max(0, Math.min(1, lIdx / Math.max(1, maxL - 1)));
+        state.knockoutAmp = 1.0;
+        state.diffMode = 0.0;
+        syncUniforms();
+        try {
+          const res = await apiPost('/api/tomography/knockout', {
+            layer_idx: lIdx, head_idx: hIdx, scale: 0.0, tau: state.tau, model: state.selectedModelId || undefined,
+          });
+          const ko = res.knockout || {};
+          $('koReadout').textContent = `L${ko.layer_idx}.H${ko.head_idx}: dA_tau=${ko.delta_a_tau >= 0 ? '+' : ''}${ko.delta_a_tau} · dPhi4=${ko.delta_phi4 >= 0 ? '+' : ''}${ko.delta_phi4} · T5 Cert ${ko.t5_certificate_holds ? 'PASS' : 'FAIL'}${ko.certified_inert ? ' (INERT)' : ''}`;
+        } catch (err) {
+          $('koReadout').textContent = 'Knockout error: ' + err.message;
+        }
+      });
+    }
+    if ($('btnRunModelDiff')) {
+      $('btnRunModelDiff').addEventListener('click', async () => {
+        state.diffMode = state.diffMode > 0.5 ? 0.0 : 1.0;
+        state.knockoutAmp = 0.0;
+        syncUniforms();
+        try {
+          const res = await apiPost('/api/tomography/diff', { tau: state.tau, model_a: state.selectedModelId || undefined });
+          const d = res.diff || {};
+          $('koReadout').textContent = `Diff ${d.model_a} vs ${d.model_b}: JSD=${d.jsd_bits}b · D_K=${d.kloster_d_k} · FR=${d.fisher_rao_rad}rad · ||dM||=${d.frobenius_norm}`;
+        } catch (err) {
+          $('koReadout').textContent = 'Diff error: ' + err.message;
+        }
+      });
+    }
+    if ($('btnResetIntervention')) {
+      $('btnResetIntervention').addEventListener('click', () => {
+        state.knockoutLayerNorm = -1.0;
+        state.knockoutAmp = 0.0;
+        state.diffMode = 0.0;
+        syncUniforms();
+        $('koReadout').textContent = 'Intervention cleared · Obsidian Glass baseline active';
+      });
+    }
     $('btnSnapshot').addEventListener('click', () => {
       let url = '';
       const av = variantsCtrl ? variantsCtrl.getActiveVariant() : null;

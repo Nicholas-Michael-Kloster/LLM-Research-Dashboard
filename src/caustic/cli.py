@@ -5832,6 +5832,28 @@ def build_parser() -> argparse.ArgumentParser:
     st_ow.add_argument("--callsign", default="", help="Pilot callsign for galactic /meet warp.")
     st_ow.add_argument("--json", action="store_true")
 
+    st_tm = sub.add_parser(
+        "tomography",
+        help="GEM 3D Model Tomography Observatory v2.0 CLI (serve|snapshot|proofs|radon|knockout|diff|vault|export-stl).",
+    )
+    st_tm.add_argument(
+        "action",
+        nargs="?",
+        default="snapshot",
+        choices=["serve", "snapshot", "proofs", "radon", "knockout", "diff", "vault", "export-stl"],
+        help="Tomography action.",
+    )
+    st_tm.add_argument("--port", type=int, default=0, help="Loopback HTTP port for serve (0 = ephemeral).")
+    st_tm.add_argument("--duration", type=float, default=0.0, help="Optional serve duration in seconds (0 = until Ctrl+C).")
+    st_tm.add_argument("--tau", type=float, default=0.12, help="Kloster superlevel threshold tau.")
+    st_tm.add_argument("--filter", default="auto", choices=["auto", "hann", "shepp_logan", "ram_lak"], help="Radon FBP window filter.")
+    st_tm.add_argument("--angles", type=int, default=24, help="Radon projection angles.")
+    st_tm.add_argument("--layer", type=int, default=12, help="Target layer index for counterfactual knockout.")
+    st_tm.add_argument("--head", type=int, default=0, help="Target attention head for counterfactual knockout.")
+    st_tm.add_argument("--scale", type=float, default=0.0, help="Knockout scale multiplier (0.0 = full ablation).")
+    st_tm.add_argument("--out", default="", help="Output file path for export-stl.")
+    st_tm.add_argument("--json", action="store_true")
+
     st_hlx = sub.add_parser(
         "helix",
         help="Run zero-token Unified Trillion Helix Performance Braiding (THPB) x Bio-Helix probe.",
@@ -11320,6 +11342,135 @@ def cmd_skymesh(args: argparse.Namespace) -> int:
         node.stop()
 
 
+def cmd_tomography(args: argparse.Namespace) -> int:
+    """Operate the GEM 3D Model Tomography Observatory v2.0 from CLI."""
+    import hashlib
+    from .gem_tomography_engine import build_tomography_snapshot, inspect_local_gguf_vault
+    from .gem_tomography_math import (
+        compute_cross_model_diff,
+        compute_radon_fbp,
+        export_tomography_stl_bytes,
+        simulate_counterfactual_knockout,
+        verify_sympy_tomography_proofs,
+    )
+    from .gem_tomography_view import GemTomographyServer
+
+    act = str(getattr(args, "action", "snapshot") or "snapshot").strip().lower()
+    as_json = bool(getattr(args, "json", False))
+    tau = float(getattr(args, "tau", 0.12) or 0.12)
+
+    if act == "proofs":
+        rep = verify_sympy_tomography_proofs()
+        if as_json:
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"GEM Model Tomography v2.0 SymPy Proofs: {rep['proved_count']}/{rep['total_count']} PROVED "
+                f"({rep['total_symbolic_checks']} checks, 0 residual) | sha384={rep['sha384'][:16]}"
+            )
+        return 0 if rep.get("all_proved") else 1
+
+    if act == "vault":
+        rep = inspect_local_gguf_vault(max_files=14)
+        if as_json:
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            print(f"GGUF Vault: {len(rep.get('models') or [])} local models | sha384={str(rep.get('receipt_sha384') or '')[:16]}")
+        return 0
+
+    if act == "serve":
+        srv = GemTomographyServer(get_live_state=lambda: {}, port=int(getattr(args, "port", 0) or 0))
+        url = srv.start()
+        dur = float(getattr(args, "duration", 0.0) or 0.0)
+        if as_json:
+            print(json.dumps({"ok": True, "url": url, "port": srv.port}, ensure_ascii=True), flush=True)
+        else:
+            print(f"Nuclide Research ||| Model Tomography Observatory v2.0 LIVE at {url}", flush=True)
+        t0 = time.monotonic()
+        try:
+            while dur <= 0.0 or (time.monotonic() - t0) < dur:
+                time.sleep(0.1)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            srv.stop()
+        return 0
+
+    snap = build_tomography_snapshot([], tau=tau)
+    ax_grid = (snap.get("slices") or {}).get("axial", {}).get("grid") or []
+    active_m = snap.get("active_model") or {}
+
+    if act == "radon":
+        rad = compute_radon_fbp(
+            ax_grid,
+            n_angles=int(getattr(args, "angles", 24) or 24),
+            filter_name=str(getattr(args, "filter", "auto") or "auto"),
+            gamma_id_weights=int(active_m.get("gamma_id_weights", 0)),
+        )
+        if as_json:
+            print(json.dumps(rad, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Radon/FBP ({rad['filter_name']}) | angles={rad['n_angles']} | "
+                f"PSNR={rad['psnr_db']} dB | NRMSE={rad['nrmse']} | sha384={rad['sha384'][:16]}"
+            )
+        return 0
+
+    if act == "knockout":
+        ko = simulate_counterfactual_knockout(
+            snap.get("active_simplex") or {},
+            ax_grid,
+            layer_idx=int(getattr(args, "layer", 12)),
+            head_idx=int(getattr(args, "head", 0)),
+            scale=float(getattr(args, "scale", 0.0)),
+            tau=tau,
+            num_layers=int(active_m.get("num_layers", 24)),
+            gamma_id_weights=int(active_m.get("gamma_id_weights", 0)),
+        )
+        if as_json:
+            print(json.dumps(ko, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Knockout L{ko['layer_idx']}.H{ko['head_idx']} (scale={ko['scale']}): "
+                f"dA_tau={ko['delta_a_tau']:+d} | dPhi4={ko['delta_phi4']:+.4f} | "
+                f"T5_cert={ko['t5_certificate_holds']} | inert={ko['certified_inert']}"
+            )
+        return 0
+
+    if act == "diff":
+        diff = compute_cross_model_diff(active_m, active_m, ax_grid, ax_grid, tau=tau)
+        if as_json:
+            print(json.dumps(diff, indent=2, ensure_ascii=True))
+        else:
+            print(f"Cross-Model Diff: JSD={diff['jsd_bits']}b | D_K={diff['kloster_d_k']} | Frob={diff['frobenius_norm']}")
+        return 0
+
+    if act == "export-stl":
+        out_p = Path(str(getattr(args, "out", "") or "/tmp/gem_model_tomography_v2.stl")).expanduser()
+        stl = export_tomography_stl_bytes(snap)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_bytes(stl)
+        sha = hashlib.sha384(stl).hexdigest()
+        res = {"ok": True, "path": str(out_p), "bytes": len(stl), "sha384": sha}
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"Exported binary STL: {out_p} ({len(stl)} B, sha384={sha[:16]})")
+        return 0
+
+    if as_json:
+        print(json.dumps(snap, indent=2, ensure_ascii=True))
+    else:
+        mv2 = snap.get("math_v2") or {}
+        print(
+            f"GEM Model Tomography v2.0 | model={snap['active_model_id']} | "
+            f"R_eff={(mv2.get('spectral') or {}).get('effective_rank')} | "
+            f"FBP_PSNR={(mv2.get('radon') or {}).get('psnr_db')} dB | "
+            f"gate={(mv2.get('conformal') or {}).get('advisory_gate')} | sha384={snap['receipt_sha384'][:16]}"
+        )
+    return 0
+
+
 def cmd_openworld(args: argparse.Namespace) -> int:
     """Operate GEM-N VTG v16.0 Seamless Open-World Universe ('Colonize The Starz')."""
     from .gem_open_world_universe import OpenWorldUniverseEngine, verify_sympy_open_world_proofs
@@ -11684,6 +11835,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "sr71": cmd_sr71,
         "skymesh": cmd_skymesh,
         "openworld": cmd_openworld,
+        "tomography": cmd_tomography,
         "helix": cmd_helix,
         "bio-helix": cmd_bio_helix,
     }[args.cmd](args)

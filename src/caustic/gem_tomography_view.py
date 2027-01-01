@@ -35,6 +35,14 @@ from .gem_tomography_engine import (
     inspect_local_gguf_vault,
     probe_whitebox_frame,
 )
+from .gem_tomography_math import (
+    TOMOGRAPHY_MATH_CONTRACT,
+    compute_cross_model_diff,
+    compute_radon_fbp,
+    export_tomography_stl_bytes,
+    simulate_counterfactual_knockout,
+    verify_sympy_tomography_proofs,
+)
 from .gem_tomography_variants import (
     explain_tomography_target,
     get_variants_catalog,
@@ -471,6 +479,28 @@ class GemTomographyServer:
                         self._send_json(inspect_local_gguf_vault(max_files=14))
                         return
 
+                    if path == "/api/tomography/proofs":
+                        with outer._lock:
+                            cached_p = getattr(outer, "_cached_tomo_proofs", None)
+                        if not isinstance(cached_p, dict):
+                            cached_p = verify_sympy_tomography_proofs()
+                            with outer._lock:
+                                outer._cached_tomo_proofs = cached_p  # type: ignore[attr-defined]
+                        self._send_json({"ok": True, **cached_p})
+                        return
+
+                    if path == "/api/tomography/radon":
+                        model = (qs.get("model") or [None])[0]
+                        filt = str((qs.get("filter") or ["auto"])[0])
+                        angles = int(float((qs.get("angles") or ["24"])[0]))
+                        span = float((qs.get("span") or ["180"])[0])
+                        snap = outer._current_snapshot(selected_model=model)
+                        ax_grid = (snap.get("slices") or {}).get("axial", {}).get("grid") or []
+                        gid = int((snap.get("active_model") or {}).get("gamma_id_weights", 0))
+                        rad = compute_radon_fbp(ax_grid, n_angles=angles, filter_name=filt, gamma_id_weights=gid, angular_span_deg=span)
+                        self._send_json({"ok": True, "radon": rad})
+                        return
+
                     if path == "/api/export/obj":
                         model = (qs.get("model") or [None])[0]
                         snap = outer._current_snapshot(selected_model=model)
@@ -480,6 +510,43 @@ class GemTomographyServer:
                             "text/plain; charset=utf-8",
                             extra_headers={"Content-Disposition": 'attachment; filename="gem_model_tomography.obj"'},
                         )
+                        return
+
+                    if path == "/api/export/stl":
+                        model = (qs.get("model") or [None])[0]
+                        snap = outer._current_snapshot(selected_model=model)
+                        stl_bytes = export_tomography_stl_bytes(snap)
+                        self._send_bytes(
+                            stl_bytes,
+                            "model/stl",
+                            extra_headers={"Content-Disposition": 'attachment; filename="gem_model_tomography_v2.stl"'},
+                        )
+                        return
+
+                    if path == "/api/export/packet.json":
+                        model = (qs.get("model") or [None])[0]
+                        tau = float((qs.get("tau") or ["0.12"])[0])
+                        snap = outer._current_snapshot(tau=tau, selected_model=model)
+                        with outer._lock:
+                            cached_p = getattr(outer, "_cached_tomo_proofs", None)
+                        if not isinstance(cached_p, dict):
+                            cached_p = verify_sympy_tomography_proofs()
+                            with outer._lock:
+                                outer._cached_tomo_proofs = cached_p  # type: ignore[attr-defined]
+                        packet = {
+                            "ok": True,
+                            "contract": TOMOGRAPHY_MATH_CONTRACT,
+                            "snapshot": snap,
+                            "tomography_proofs_summary": {
+                                "proved_count": cached_p.get("proved_count"),
+                                "total_count": cached_p.get("total_count"),
+                                "total_symbolic_checks": cached_p.get("total_symbolic_checks"),
+                                "all_proved": cached_p.get("all_proved"),
+                                "sha384": cached_p.get("sha384"),
+                            },
+                            **constitutional_metadata(),
+                        }
+                        self._send_json(packet)
                         return
 
                     self._send_json({"ok": False, "error": f"Unknown endpoint {path}"}, status=int(HTTPStatus.NOT_FOUND))
@@ -521,6 +588,46 @@ class GemTomographyServer:
                         snap = outer._current_snapshot(tau=tau, selected_model=model, selected_seq=seq_val)
                         target = body.get("target") if isinstance(body.get("target"), Mapping) else body
                         self._send_json(explain_tomography_target(target, snapshot=snap))
+                        return
+
+                    if path == "/api/tomography/knockout":
+                        tau = float(body.get("tau", 0.12))
+                        model = body.get("model")
+                        snap = outer._current_snapshot(tau=tau, selected_model=model)
+                        active_m = snap.get("active_model") or {}
+                        ax_grid = (snap.get("slices") or {}).get("axial", {}).get("grid") or []
+                        res_ko = simulate_counterfactual_knockout(
+                            snap.get("active_simplex") or {},
+                            ax_grid,
+                            layer_idx=int(body.get("layer_idx", 12)),
+                            head_idx=int(body.get("head_idx", 0)),
+                            scale=float(body.get("scale", 0.0)),
+                            tau=tau,
+                            num_layers=int(active_m.get("num_layers", 24)),
+                            gamma_id_weights=int(active_m.get("gamma_id_weights", 0)),
+                        )
+                        self._send_json({"ok": True, "knockout": res_ko})
+                        return
+
+                    if path == "/api/tomography/diff":
+                        tau = float(body.get("tau", 0.12))
+                        ma = str(body.get("model_a") or "").strip() or None
+                        mb = str(body.get("model_b") or "").strip() or None
+                        snap_a = outer._current_snapshot(tau=tau, selected_model=ma)
+                        models_list = list(snap_a.get("models") or [])
+                        if not mb and len(models_list) > 1:
+                            mb = str(next((m["id"] for m in models_list if m["id"] != snap_a["active_model_id"]), snap_a["active_model_id"]))
+                        snap_b = outer._current_snapshot(tau=tau, selected_model=mb)
+                        ga = (snap_a.get("slices") or {}).get("axial", {}).get("grid") or []
+                        gb = (snap_b.get("slices") or {}).get("axial", {}).get("grid") or []
+                        diff = compute_cross_model_diff(
+                            snap_a.get("active_model") or {},
+                            snap_b.get("active_model") or {},
+                            ga,
+                            gb,
+                            tau=tau,
+                        )
+                        self._send_json({"ok": True, "diff": diff})
                         return
 
                     if path == "/api/ui-action":
