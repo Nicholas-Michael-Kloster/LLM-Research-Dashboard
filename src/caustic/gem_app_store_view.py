@@ -38,6 +38,7 @@ from .gem_app_store_registry import (
     STORE_CATEGORIES,
     GemAppStoreRegistry,
     StoreAppEntry,
+    _CANONICAL_DEFAULT_STORE_ROOT,
     fuzzy_search_score,
 )
 from .gem_icon_packs import render_packed_app_icon
@@ -198,6 +199,7 @@ _CATEGORY_RULES: tuple[tuple[str, frozenset[str]], ...] = (
 )
 
 FEATURED_APP_IDS: tuple[str, ...] = (
+    "repo_helix",
     "zoe",
     "huggingface",
     "github",
@@ -381,10 +383,15 @@ class GemAppStoreView:
         self._get_icon_pack = get_icon_pack or (lambda: "presentation_obsidian")
         self._get_app_looks = get_app_looks or (lambda: {})
         self._store_path = store_path or OFFLOADED_STORE_PATH
-        self._registry: GemAppStoreRegistry = registry or GemAppStoreRegistry(
-            store_root=DEFAULT_STORE_ROOT,
-            legacy_offloaded_path=self._store_path,
-        )
+        if registry is not None:
+            self._registry: GemAppStoreRegistry = registry
+        elif Path(self._store_path) == (_CANONICAL_DEFAULT_STORE_ROOT.parent / "offloaded_apps.json"):
+            self._registry = GemAppStoreRegistry(legacy_offloaded_path=self._store_path)
+        else:
+            self._registry = GemAppStoreRegistry(
+                store_root=Path(self._store_path).parent / "store",
+                legacy_offloaded_path=self._store_path,
+            )
 
         self._active_section = "explore"
         self._catalog_cat_filter = "All"
@@ -833,14 +840,15 @@ class GemAppStoreView:
             return
 
         if self._active_section == "explore" and not q:
+            total_apps = len(all_items)
             hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             hero.get_style_context().add_class("gem-store-hero")
-            ht = Gtk.Label(label="GEM App Center · 176 Apps, Curated Collections & Cosmos", xalign=0)
+            ht = Gtk.Label(label=f"GEM App Center · {total_apps} Apps, Curated Collections & Cosmos", xalign=0)
             ht.get_style_context().add_class("gem-store-hero-title")
             hs = Gtk.Label(
                 label=(
                     "Optional apps stay strictly inside App Center until you click Install (never filling up your Canvas). "
-                    "Explore curated collections, fuzzy search across all 176 apps, or offload anytime with user data preserved."
+                    f"Explore curated collections, fuzzy search across all {total_apps} apps, or offload anytime with user data preserved."
                 ),
                 xalign=0,
             )
@@ -1025,11 +1033,20 @@ class GemAppStoreView:
                 tl.get_style_context().add_class("gem-os-app-label")
                 if item.is_store_pkg:
                     ek = str(getattr(item.entry, "entry_kind", "web") or "web").lower()
-                    rt_tag = (
-                        "Native GTK3"
-                        if item.id in NATIVE_STORE_PANEL_IDS
-                        else ("Terminal CLI" if ek == "command" else ("Bundle" if ek == "bundle" else "Isolated Web"))
-                    )
+                    lcmd = tuple(getattr(item.entry, "launch_command", ()) or ())
+                    orig = str(getattr(item.entry, "origin", "") or "")
+                    if item.id in NATIVE_STORE_PANEL_IDS:
+                        rt_tag = "Native GTK3"
+                    elif orig == "private_local":
+                        rt_tag = "Local Workbench"
+                    elif "caustic.gem_repo_helix" in lcmd:
+                        rt_tag = "Repo Workbench"
+                    elif ek == "command":
+                        rt_tag = "Terminal CLI"
+                    elif ek == "bundle":
+                        rt_tag = "Bundle"
+                    else:
+                        rt_tag = "Isolated Web"
                     meta = f"{item.category} · {rt_tag} · {item.version}"
                 else:
                     meta = item.category

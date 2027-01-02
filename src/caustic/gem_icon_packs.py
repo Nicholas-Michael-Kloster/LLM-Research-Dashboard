@@ -33,6 +33,8 @@ from typing import Any, Mapping
 
 import cairo
 
+from .gem_repo_helix import REPO_HELIX_ICON_MOTIFS, resolve_repo_helix_motif
+
 # ---------------------------------------------------------------------------
 # Pack & Backdrop Catalogs
 # ---------------------------------------------------------------------------
@@ -988,7 +990,55 @@ def _draw_expansion_store_motif(
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
     cr.set_line_join(cairo.LINE_JOIN_ROUND)
 
-    if motif == "open_reality_crown":
+    if motif == "repo_helix_braid":
+        # Braided 9-strand Kuramoto/Kloster data helix in GEM Blue, Silver-White, and Pink
+        blue_col = (0.23, 0.51, 0.96)
+        pink_col = (0.93, 0.28, 0.60)
+        steps = 12
+        y0 = p + w * 0.08
+        y1 = p + w * 0.92
+        amp = w * 0.29
+
+        # Subtle central spindle axis
+        cr.set_line_width(max(0.8, lw * 0.45))
+        cr.set_source_rgba(mid[0], mid[1], mid[2], 0.55)
+        cr.move_to(cx, y0)
+        cr.line_to(cx, y1)
+        cr.stroke()
+
+        # Cross-braid Kloster rungs
+        cr.set_line_width(max(1.0, lw * 0.65))
+        for k in range(1, steps, 2):
+            t = k / float(steps)
+            yy = y0 + (y1 - y0) * t
+            dx = math.sin(t * math.pi * 2.5) * amp
+            cr.set_source_rgba(ink[0], ink[1], ink[2], 0.72)
+            cr.move_to(cx - dx, yy)
+            cr.line_to(cx + dx, yy)
+            cr.stroke()
+
+        # Strand A (GEM Blue) and Strand B (GEM Pink)
+        cr.set_line_width(lw)
+        for sign, col in ((1.0, blue_col), (-1.0, pink_col)):
+            cr.set_source_rgb(*col)
+            for k in range(steps + 1):
+                t = k / float(steps)
+                yy = y0 + (y1 - y0) * t
+                xx = cx + sign * math.sin(t * math.pi * 2.5) * amp
+                if k == 0:
+                    cr.move_to(xx, yy)
+                else:
+                    cr.line_to(xx, yy)
+            cr.stroke()
+
+        # Phase-lock anchor nodes
+        for t, col in ((0.20, blue_col), (0.50, ink), (0.80, pink_col)):
+            yy = y0 + (y1 - y0) * t
+            dx = math.sin(t * math.pi * 2.5) * amp
+            cr.set_source_rgb(*col)
+            cr.arc(cx + dx, yy, w * 0.068, 0.0, math.tau)
+            cr.fill()
+    elif motif == "open_reality_crown":
         # Sapphire Blue Blood & Crimson Red Blood interlocking orbits + 4-point starlight crown
         blue_col = (0.22, 0.72, 1.00)
         red_col = (0.98, 0.28, 0.52)
@@ -3638,6 +3688,21 @@ def _draw_presentation_glyph(
             optical=False,
         )
 
+    elif app_id in REPO_HELIX_ICON_MOTIFS or app_id.startswith("repo_"):
+        _draw_expansion_store_motif(
+            cr,
+            resolve_repo_helix_motif(app_id),
+            p,
+            w,
+            s,
+            cx,
+            cy,
+            ink,
+            acc,
+            mid,
+            optical=False,
+        )
+
     elif app_id == "action:popout":
         # Notched Window Frame + Bold Solid 1987 Breakout Block Arrow (ARROW07 spirit)
         cr.set_source_rgb(*ink)
@@ -3657,7 +3722,7 @@ def _draw_presentation_glyph(
         cr.close_path()
         _fill_or_stroke(acc)
 
-    else:
+    elif app_id == "action:gemz_os":
         # action:gemz_os - Perspective Horizon Grid (GRID_P spirit) + 3-Bar GEM Monolith
         hy = p + w * 0.58
         cr.set_source_rgba(mid[0], mid[1], mid[2], 0.72)
@@ -3681,6 +3746,21 @@ def _draw_presentation_glyph(
             cr.set_source_rgb(*col)
             cr.rectangle(bx0 + idx * (bw + bgap), by0, bw, bh)
             cr.fill()
+
+    else:
+        _draw_expansion_store_motif(
+            cr,
+            resolve_repo_helix_motif(app_id),
+            p,
+            w,
+            s,
+            cx,
+            cy,
+            ink,
+            acc,
+            mid,
+            optical=False,
+        )
 
     cr.restore()
 
@@ -4665,6 +4745,20 @@ def _draw_optical_glyph(
             fg,
             optical=True,
         )
+    elif app_id in REPO_HELIX_ICON_MOTIFS or app_id.startswith("repo_"):
+        _draw_expansion_store_motif(
+            cr,
+            resolve_repo_helix_motif(app_id),
+            p,
+            w,
+            s,
+            cx,
+            cy,
+            fg,
+            rim,
+            fg,
+            optical=True,
+        )
     elif app_id == "action:popout":
         _rounded_rect(cr, p, p + w * 0.24, w * 0.68, w * 0.68, s * 0.06)
         cr.stroke()
@@ -4674,13 +4768,27 @@ def _draw_optical_glyph(
         cr.line_to(p + w * 0.94, p + w * 0.06)
         cr.line_to(p + w * 0.94, p + w * 0.38)
         cr.stroke()
-    else:
+    elif app_id == "action:gemz_os":
         cr.move_to(cx, p)
         cr.line_to(p + w, cy)
         cr.line_to(cx, p + w)
         cr.line_to(p, cy)
         cr.close_path()
         cr.stroke()
+    else:
+        _draw_expansion_store_motif(
+            cr,
+            resolve_repo_helix_motif(app_id),
+            p,
+            w,
+            s,
+            cx,
+            cy,
+            fg,
+            rim,
+            fg,
+            optical=True,
+        )
 
     cr.restore()
 

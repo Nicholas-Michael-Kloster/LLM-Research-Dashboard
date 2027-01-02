@@ -60,11 +60,11 @@ def test_store_expansion_100_apps_catalog_sealed_zero_overlap_and_all_icons(tmp_
         assert spec.category in STORE_CATEGORIES
         assert "\u2014" not in spec.description
 
-    # Sealed store_catalog.json must have 176 apps and pass SHA-384 verification
+    # Sealed store_catalog.json must have 209 apps and pass SHA-384 verification
     raw = json.loads(BUNDLED_CATALOG_PATH.read_text(encoding="utf-8"))
     ver = verify_catalog_document(raw)
     assert ver["ok"] is True, ver
-    assert len(ver["entries"]) == 176
+    assert len(ver["entries"]) == 209
     assert ver["epoch"] >= 9
 
     # Pull-only contract: default_on_canvas == False on every expansion app

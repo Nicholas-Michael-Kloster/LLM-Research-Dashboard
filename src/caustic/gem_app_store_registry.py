@@ -41,6 +41,7 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import stat
 import tempfile
 from typing import Any, Iterable, Mapping, Sequence
 import urllib.parse
@@ -65,6 +66,8 @@ STORE_CATALOG_CONTRACT: str = "gem-app-store-catalog/v1.0"
 STORE_STATE_CONTRACT: str = "gem-app-store-state/v1.0"
 
 DEFAULT_STORE_ROOT: Path = Path.home() / ".local" / "share" / "caustic" / "store"
+_CANONICAL_DEFAULT_STORE_ROOT: Path = DEFAULT_STORE_ROOT
+DEFAULT_PRIVATE_CATALOG_PATH: Path = Path.home() / ".local" / "share" / "gem-repo-helix" / "private_catalog.json"
 BUNDLED_CATALOG_PATH: Path = Path(__file__).resolve().parent / "data" / "store_catalog.json"
 DEFAULT_REMOTE_CATALOG_URL: str = (
     "https://raw.githubusercontent.com/Nicholas-Michael-Kloster/"
@@ -127,7 +130,7 @@ def fuzzy_search_score(
     category: str = "",
     keywords: Sequence[str] = (),
 ) -> float:
-    """Multi-token deterministic fuzzy relevance score across all 176 GEM Store apps."""
+    """Multi-token deterministic fuzzy relevance score across all GEM Store apps."""
     q = str(query or "").strip().lower()
     if not q:
         return 1.0
@@ -570,12 +573,29 @@ class GemAppStoreRegistry:
         store_root: Path | None = None,
         bundled_catalog_path: Path | None = None,
         legacy_offloaded_path: Path | None = None,
+        private_catalog_path: Path | None = None,
+        include_private: bool | None = None,
     ) -> None:
         self.store_root: Path = Path(store_root or DEFAULT_STORE_ROOT)
         self.bundled_catalog_path: Path = Path(bundled_catalog_path or BUNDLED_CATALOG_PATH)
         self.legacy_offloaded_path: Path = Path(
             legacy_offloaded_path or (self.store_root.parent / "offloaded_apps.json")
         )
+        self.private_catalog_path: Path = (
+            Path(private_catalog_path).expanduser()
+            if private_catalog_path is not None
+            else DEFAULT_PRIVATE_CATALOG_PATH
+        )
+        if include_private is False or os.environ.get("GEM_STORE_DISABLE_PRIVATE") == "1":
+            self._private_catalog_enabled: bool = False
+        elif include_private is True or private_catalog_path is not None:
+            self._private_catalog_enabled = True
+        else:
+            self._private_catalog_enabled = bool(
+                store_root is None
+                and DEFAULT_STORE_ROOT == _CANONICAL_DEFAULT_STORE_ROOT
+                and self.bundled_catalog_path == BUNDLED_CATALOG_PATH
+            )
         self.staging_dir: Path = self.store_root / ".staging"
         self.packages_dir: Path = self.store_root / "packages"
         self.bundles_dir: Path = self.store_root / "bundles"
@@ -690,8 +710,130 @@ class GemAppStoreRegistry:
         ]
         return int(ver["epoch"]), entries
 
+    def _load_private_catalog_entries(self) -> tuple[bool, dict[str, Any], list[StoreAppEntry]]:
+        """Fail-closed loader for owner-only 0700/0600 private_catalog.json."""
+        p = self.private_catalog_path
+        parent = p.parent
+        dir_0700_ok = False
+        if not parent.is_symlink() and parent.exists():
+            try:
+                st_dir = os.lstat(parent)
+                dmode = stat.S_IMODE(st_dir.st_mode)
+                dir_0700_ok = bool(
+                    stat.S_ISDIR(st_dir.st_mode)
+                    and st_dir.st_uid == os.getuid()
+                    and (dmode & 0o077) == 0
+                    and (dmode & ~0o700) == 0
+                )
+            except OSError:
+                dir_0700_ok = False
+
+        present = p.exists() or p.is_symlink()
+        if not present:
+            return (
+                True,
+                {
+                    "enabled": self._private_catalog_enabled,
+                    "present": False,
+                    "dir_0700_ok": dir_0700_ok,
+                    "mode_0600_ok": False,
+                    "ok": True,
+                    "app_count": 0,
+                    "errors": [],
+                },
+                [],
+            )
+
+        from .gem_repo_helix import validate_private_dir_and_file
+
+        perm_ok, perm_errors = validate_private_dir_and_file(p)
+        mode_0600_ok = False
+        if not p.is_symlink() and p.is_file():
+            try:
+                st_file = os.lstat(p)
+                fmode = stat.S_IMODE(st_file.st_mode)
+                mode_0600_ok = bool(
+                    st_file.st_uid == os.getuid()
+                    and (fmode & 0o077) == 0
+                    and (fmode & ~0o600) == 0
+                )
+            except OSError:
+                mode_0600_ok = False
+
+        if not perm_ok:
+            return (
+                False,
+                {
+                    "enabled": self._private_catalog_enabled,
+                    "present": True,
+                    "dir_0700_ok": dir_0700_ok,
+                    "mode_0600_ok": mode_0600_ok,
+                    "ok": False,
+                    "app_count": 0,
+                    "errors": perm_errors,
+                },
+                [],
+            )
+
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+        except Exception as exc:
+            return (
+                False,
+                {
+                    "enabled": self._private_catalog_enabled,
+                    "present": True,
+                    "dir_0700_ok": dir_0700_ok,
+                    "mode_0600_ok": mode_0600_ok,
+                    "ok": False,
+                    "app_count": 0,
+                    "errors": [f"Failed to parse private catalog JSON: {exc}"],
+                },
+                [],
+            )
+
+        ver = verify_catalog_document(raw)
+        if not ver["ok"]:
+            return (
+                False,
+                {
+                    "enabled": self._private_catalog_enabled,
+                    "present": True,
+                    "dir_0700_ok": dir_0700_ok,
+                    "mode_0600_ok": mode_0600_ok,
+                    "ok": False,
+                    "app_count": 0,
+                    "errors": list(ver["errors"]),
+                },
+                [],
+            )
+
+        entries = [
+            StoreAppEntry(
+                **{
+                    **asdict(e),
+                    "origin": "private_local",
+                }
+            )
+            for e in ver["entries"]
+        ]
+        return (
+            True,
+            {
+                "enabled": self._private_catalog_enabled,
+                "present": True,
+                "dir_0700_ok": dir_0700_ok,
+                "mode_0600_ok": mode_0600_ok,
+                "ok": True,
+                "epoch": int(ver["epoch"]),
+                "app_count": len(entries),
+                "errors": [],
+            },
+            entries,
+        )
+
     def load_store_catalog(self) -> dict[str, StoreAppEntry]:
-        """Return merged optional Store apps (bundled -> synced remote -> local publisher)."""
+        """Return merged optional Store apps (bundled -> synced remote -> local publisher -> optional 0600 private)."""
         merged: dict[str, StoreAppEntry] = {}
         for path, origin in (
             (self.bundled_catalog_path, "bundled_catalog"),
@@ -701,6 +843,12 @@ class GemAppStoreRegistry:
             _epoch, entries = self._load_verified_catalog_file(path, origin=origin)
             for e in entries:
                 merged[e.app_id] = e
+        if self._private_catalog_enabled:
+            priv_ok, _priv_meta, priv_entries = self._load_private_catalog_entries()
+            if priv_ok:
+                for e in priv_entries:
+                    if e.app_id not in merged:
+                        merged[e.app_id] = e
         return merged
 
     def get_store_entry(self, app_id: str) -> StoreAppEntry | None:
@@ -1397,6 +1545,7 @@ class GemAppStoreRegistry:
                 }
                 overall_ok = False
         st = self.load_state()
+        _priv_ok, priv_status, _priv_entries = self._load_private_catalog_entries()
         return {
             "ok": overall_ok,
             "store_root": str(self.store_root),
@@ -1408,5 +1557,6 @@ class GemAppStoreRegistry:
                 checks.get("bundled_catalog", {}).get("ed25519_verified", False)
             ),
             "checks": checks,
+            "private_catalog": priv_status,
             "constitutional": dict(CONSTITUTIONAL_FLAGS),
         }

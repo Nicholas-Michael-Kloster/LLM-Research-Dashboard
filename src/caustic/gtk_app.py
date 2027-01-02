@@ -1648,11 +1648,16 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self.get_canvas_wallpaper()
 
     def _get_store_registry(self) -> Any:
-        from .gem_app_store_registry import GemAppStoreRegistry
+        from .gem_app_store_registry import GemAppStoreRegistry, _CANONICAL_DEFAULT_STORE_ROOT
         from .gem_app_store_view import OFFLOADED_STORE_PATH
         reg = getattr(self, "_shared_store_registry", None)
         if reg is None or Path(reg.legacy_offloaded_path) != Path(OFFLOADED_STORE_PATH):
-            store_root = Path(OFFLOADED_STORE_PATH).parent / "store"
+            canonical_offloaded = _CANONICAL_DEFAULT_STORE_ROOT.parent / "offloaded_apps.json"
+            store_root = (
+                None
+                if Path(OFFLOADED_STORE_PATH) == canonical_offloaded
+                else (Path(OFFLOADED_STORE_PATH).parent / "store")
+            )
             reg = GemAppStoreRegistry(
                 store_root=store_root,
                 legacy_offloaded_path=OFFLOADED_STORE_PATH,
@@ -3511,6 +3516,32 @@ class CausticWindow(Gtk.ApplicationWindow):
         except Exception as exc:
             self._set_research_status(f"Unable to launch VTG Cosmos: {exc}")
 
+    def _launch_repo_helix_browser(self, app_id: str = "repo_helix", title: str = "Repo Helix") -> None:
+        """Start or reuse GemRepoHelixServer and open it inside GEM's browser window."""
+        import urllib.parse
+
+        aid = str(app_id or "repo_helix").strip().lower()
+        if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+            self._set_research_status(f"Repo Helix workbench ready: {title} ({aid})")
+            return
+        from .gem_repo_helix import GemRepoHelixServer
+
+        srv = getattr(self, "_repo_helix_server", None)
+        if srv is None or getattr(srv, "_httpd", None) is None:
+            srv = GemRepoHelixServer(port=0)
+            srv.start()
+            self._repo_helix_server = srv
+        url = srv.url
+        if aid != "repo_helix":
+            url = f"{url}&repo={urllib.parse.quote(aid)}"
+        self.open_browser_window(
+            initial_url=url,
+            force_new=False,
+            persistent_profile=False,
+            agent_handoff=False,
+        )
+        self._set_research_status(f"Opened {title} inside Repo Helix Obsidian Workbench.")
+
     def activate_shell_app(self, app_id: str) -> None:
         """Open any dedicated full-panel app or launch Browser directly in its own native window."""
         aid = str(app_id or "canvas").strip()
@@ -3549,6 +3580,13 @@ class CausticWindow(Gtk.ApplicationWindow):
             if hasattr(self, "gem_canvas_view"):
                 self.gem_canvas_view.refresh()
             return
+        if aid.lower() == "repo_helix":
+            if self.is_show_apps_open():
+                self.toggle_show_apps(False)
+            self._launch_repo_helix_browser("repo_helix", "Repo Helix")
+            if hasattr(self, "gem_canvas_view"):
+                self.gem_canvas_view.refresh()
+            return
         store_rec = self._get_store_registry().get_installed_store_apps().get(aid.lower())
         if store_rec is not None and aid.lower() not in (
             "x_academy_xpert",
@@ -3576,8 +3614,17 @@ class CausticWindow(Gtk.ApplicationWindow):
                 import shlex
                 import shutil as _shutil
 
+                if "caustic.gem_repo_helix" in launch_cmd:
+                    self._launch_repo_helix_browser(aid.lower(), str(store_rec.get("title") or aid))
+                    if hasattr(self, "gem_canvas_view"):
+                        self.gem_canvas_view.refresh()
+                    return
+
                 exe_name = launch_cmd[0]
-                resolved_exe = _shutil.which(exe_name)
+                if exe_name in ("python3", "python") and sys.executable:
+                    resolved_exe = sys.executable
+                else:
+                    resolved_exe = _shutil.which(exe_name)
                 if not resolved_exe:
                     home = Path.home()
                     fallback_map = {
@@ -12616,6 +12663,12 @@ class CausticWindow(Gtk.ApplicationWindow):
                 pass
         if hasattr(self, "_ipc_data_dir") and self._tour_ipc_path is None:
             unregister_live_window(data_dir=self._ipc_data_dir)
+        if getattr(self, "_repo_helix_server", None) is not None:
+            try:
+                self._repo_helix_server.stop()
+            except Exception:
+                pass
+            self._repo_helix_server = None
         if self.gateway is not None:
             self.gateway.stop()
         if self.taint_proxy is not None:

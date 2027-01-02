@@ -5929,6 +5929,16 @@ def build_parser() -> argparse.ArgumentParser:
     st_bh.add_argument("--error-corr-rho", type=float, default=0.0, help="Peer error correlation rho (F20 check).")
     st_bh.add_argument("--loop-gain", type=float, default=0.50, help="Feedback loop gain G (F20 chatter check).")
     st_bh.add_argument("--json", action="store_true")
+
+    st_rh = sub.add_parser(
+        "repo-helix",
+        help="Operate Repo Helix 197-repository Kuramoto/Kloster 3D workbench and SpeedStart bundles.",
+    )
+    st_rh.add_argument(
+        "repo_helix_args",
+        nargs=argparse.REMAINDER,
+        help="Arguments forwarded to caustic.gem_repo_helix (launch, workbench, install-local, build-bundles, verify-sympy).",
+    )
     return ap
 
 
@@ -11834,6 +11844,16 @@ def main_gem_wallpaper(argv: Sequence[str] | None = None) -> int:
     return main(["sanctuary", "desktop", "wallpaper-env", *raw])
 
 
+def cmd_repo_helix(args: argparse.Namespace) -> int:
+    """Delegate `gem-dashboard repo-helix ...` to `caustic.gem_repo_helix.main(...)`."""
+    from .gem_repo_helix import main as repo_helix_main
+
+    raw = list(getattr(args, "repo_helix_args", None) or [])
+    if not raw:
+        raw = ["launch"]
+    return int(repo_helix_main(raw))
+
+
 def main_gem_gutenberg(argv: Sequence[str] | None = None) -> int:
     """Direct entrypoint for `gem-gutenberg` (Project Gutenberg Library + Lume Voice + Zoe Reader)."""
     raw = list(argv) if argv is not None else sys.argv[1:]
@@ -12048,6 +12068,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "cosmos": cmd_cosmos,
         "helix": cmd_helix,
         "bio-helix": cmd_bio_helix,
+        "repo-helix": cmd_repo_helix,
     }[args.cmd](args)
 
 

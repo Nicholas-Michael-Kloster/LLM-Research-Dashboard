@@ -1,8 +1,8 @@
 {
   "contract": "gem-app-store-catalog/v1.0",
-  "epoch": 9,
+  "epoch": 10,
   "publisher": "Nuclide Research",
-  "updated_at": "2027-01-02T00:22:10Z",
+  "updated_at": "2027-01-02T04:57:45Z",
   "constitutional": {
     "advisory_only": true,
     "clinical_action_authorized": false,
@@ -32,9 +32,45 @@
         "triage",
         "mobile"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/ablation-edge",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "ablation_edge"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "ablation_tool",
+      "title": "Ablation-Tool Portfolio",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Intelligence and security research portfolio uniting Zoe, 3D Brain tomography, SafeConvert, and Ablation workflows.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "ablation",
+        "portfolio",
+        "security",
+        "research",
+        "zoe",
+        "safeconvert"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/Ablation-Tool",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "ablation_tool"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -448,9 +484,15 @@
         "memory",
         "kernel"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/bicameral-llm-os",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "bicameral_llm_os"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -534,9 +576,15 @@
         "memory",
         "stochastic"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/brain-gem",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "brain_gem"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -655,9 +703,15 @@
         "fpga",
         "metacognition"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/cern-operational-metacognition",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "cern_metacog"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -718,6 +772,35 @@
         "caustic.gem_store_apps_100",
         "run",
         "certaudit_tls"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "chalkboard",
+      "title": "Chalkboard Snapshot",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Archived internal workspace snapshot with deterministic layout metadata and strict privacy boundaries.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "chalkboard",
+        "archive",
+        "workspace",
+        "snapshot",
+        "layout"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/Chalkboard",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "chalkboard"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -1175,6 +1258,37 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "conformal_llm_routing",
+      "title": "Conformal LLM Routing",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Conformal risk control, 0.13 ms dual-pass bandpass routing, and static program-analysis claim graphs with 15 SymPy proofs.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "conformal",
+        "routing",
+        "llm",
+        "bandpass",
+        "sympy",
+        "proofs",
+        "claims"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/conformal-llm-routing",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "conformal_llm_routing"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "container_deck",
       "title": "Container Deck",
       "version": "1.0.0",
@@ -1207,7 +1321,7 @@
     {
       "app_id": "core47_ai",
       "title": "GEM Core-47 AI OS",
-      "version": "2.0.0",
+      "version": "1.0.0",
       "category": "System & Privacy",
       "description": "47.8 KB hardware-isolated x86/ARM64/RV64I/WASM32 bare-metal safety kernel, UEFI OS & FPGA SoC RTL (0 B dynamic heap).",
       "accent": "blue",
@@ -1223,9 +1337,15 @@
         "safety",
         "os"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/nuclide-gem-core47-ai",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "core47_ai"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -1249,9 +1369,15 @@
         "halbwachs",
         "os"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/cpm68k-kernel",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "cpm68k_kernel"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -1661,9 +1787,15 @@
         "kloster",
         "science"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/fieldglass",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "fieldglass"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -1693,6 +1825,37 @@
         "caustic.gem_store_apps_100",
         "run",
         "firewall_matrix"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "flexos_formal_verification",
+      "title": "FlexOS Formal Verify",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Formal verification of bounded asynchronous kernels and hardware isolation in FlexOS: 8 SymPy theorems & 1,000-op C99 lockstep.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "flexos",
+        "formal",
+        "verification",
+        "sympy",
+        "c99",
+        "kernel",
+        "isolation"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/flexos-formal-verification",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "flexos_formal_verification"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -1895,9 +2058,15 @@
         "curves",
         "graphics"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/fsmgdos-nvdi-metacog",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "fsmgdos_vdi"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -2071,9 +2240,15 @@
         "lab",
         "science"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/gem-helen",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "gem_helen"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -2317,6 +2492,37 @@
         "caustic.gem_store_apps_100",
         "run",
         "gpu_thermal_dyno"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "graphics_environment_manager",
+      "title": "GEM Classic Manager",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Graphics Environment Manager clean-room windowing, VDI vector primitives, and classic desktop engineering workspace.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "gem",
+        "graphics",
+        "environment",
+        "manager",
+        "vdi",
+        "desktop",
+        "dri"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/graphics-environment-manager",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "graphics_environment_manager"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -2585,9 +2791,15 @@
         "proof",
         "systems"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/kildall-frontier",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "kildall_frontier"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -2733,9 +2945,15 @@
         "textiles",
         "robotics"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/maison-zoe-hardware",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "maison_zoe_hardware"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -2971,9 +3189,15 @@
         "halbwachs",
         "os"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/mpm-frontier",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "mpm_frontier"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -3010,6 +3234,36 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "multi_llm_semantic_collapse",
+      "title": "Multi-LLM Collapse",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Resolving multi-LLM semantic collapse and hardening self-evolving skill agents via cluster-quotiented bandpass control.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "collapse",
+        "multi-llm",
+        "bandpass",
+        "agents",
+        "bicameral",
+        "metacognition"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/multi-llm-semantic-collapse",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "multi_llm_semantic_collapse"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "newsletter_press",
       "title": "Newsletter Press",
       "version": "1.0.0",
@@ -3032,6 +3286,66 @@
         "caustic.gem_store_apps_100",
         "run",
         "newsletter_press"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "next_token_predictability",
+      "title": "Next-Token Geometry",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Pre-selection geometry of next-token decisions via A_tau(p): formal proofs, 19-model full-vocab distributions, BioBERT & rhythm.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "next-token",
+        "geometry",
+        "a_tau",
+        "kloster",
+        "biobert",
+        "distributions"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/next-token-predictability",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "next_token_predictability"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "nicholas_michael_kloster",
+      "title": "Nuclide GitHub Profile",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Research profile index covering Operational Metacognition, Zoe, Fieldglass Observatory, SafeConvert, and Ablation.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "profile",
+        "nuclide",
+        "metacognition",
+        "zoe",
+        "fieldglass",
+        "ablation"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/Nicholas-Michael-Kloster",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "nicholas_michael_kloster"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -3128,6 +3442,68 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "nuclide_gem_pro",
+      "title": "Nuclide GEM Pro",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Open-source GPL-3.0 GEM Special-Edition Security Models (.gempack) builder and F16 LoRA trainer.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "gempack",
+        "lora",
+        "f16",
+        "security",
+        "models",
+        "trainer",
+        "nuclide"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/nuclide-gem-pro",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "nuclide_gem_pro"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "nuclide_open_training_and_telemetry",
+      "title": "Open Telemetry Corpus",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Open training data and telemetry archive: Zoe/Ablation/Bicameral/GEM corpora, 46,882+ GEM session events, garak & OMR logs.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "telemetry",
+        "corpus",
+        "training",
+        "open",
+        "garak",
+        "omr",
+        "events"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/nuclide-open-training-and-telemetry",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "nuclide_open_training_and_telemetry"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "nuclide_papers",
       "title": "Nuclide Papers Hub",
       "version": "1.0.0",
@@ -3148,6 +3524,36 @@
       "entry_kind": "web",
       "launch_url": "https://papers.nuclide-research.com/",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "nuclide_research_web",
+      "title": "Nuclide Research Web",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Zero-CDN Obsidian Optical Studio research portal source for nuclide-research.com with strict CSP and Google Sites embeds.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "nuclide",
+        "website",
+        "portal",
+        "csp",
+        "obsidian",
+        "research"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://www.nuclide-research.com",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "nuclide_research_web"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -3245,7 +3651,7 @@
     {
       "app_id": "omr_suite",
       "title": "OMR Benchmark Suite",
-      "version": "2.12.0",
+      "version": "1.0.0",
       "category": "Science & Bio",
       "description": "Operational Metacognition Research: 51+ pre-registered empirical entries, conformal routing, behavioral tomography & 160+ SymPy proofs.",
       "accent": "blue",
@@ -3259,9 +3665,15 @@
         "proofs",
         "tomography"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "omr_suite"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -3424,7 +3836,7 @@
     {
       "app_id": "pala",
       "title": "PALA Recovery",
-      "version": "0.3.0",
+      "version": "1.0.0",
       "category": "System & Privacy",
       "description": "Tiny ~1 MiB Rust deleted-file recovery and read-only forensic carver across 85 file signatures and firmware images.",
       "accent": "blue",
@@ -3445,6 +3857,36 @@
       "launch_command": [
         "pala",
         "--help"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "papers_nuclide_research",
+      "title": "Papers Nuclide Archive",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Open-access academic archive for Nuclide Research with Highwire Press citation metadata, ScholarlyArticle JSON-LD & PDFs.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "papers",
+        "archive",
+        "scholarly",
+        "citations",
+        "pdf",
+        "nuclide"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://papers.nuclide-research.com",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "papers_nuclide_research"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -3529,9 +3971,15 @@
         "verify",
         "documents"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/pdf-signature-toolkit",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "pdf_signature_toolkit"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -3644,9 +4092,15 @@
         "books",
         "resonance"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/poetry",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "poetry_geometry"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -3790,6 +4244,37 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "pulse",
+      "title": "Pulse Social Platform",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Open social media platform for humans and AI agents with SHA-384 provenance, Swellmark diversity ranking, ActivityPub & MCP.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "pulse",
+        "social",
+        "activitypub",
+        "swellmark",
+        "sha384",
+        "mcp",
+        "agents"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/pulse",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "pulse"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "quickocr",
       "title": "QuickOCR",
       "version": "1.0.0",
@@ -3850,6 +4335,37 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "reel",
+      "title": "Reel Video Studio",
+      "version": "1.0.0",
+      "category": "Social & Shop",
+      "description": "Open vertical 9:16 short-video platform with FFmpeg transcoding, Original Sounds, Duets & Stitches, SHA-384 receipts & MCP.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "reel",
+        "video",
+        "ffmpeg",
+        "media",
+        "audio",
+        "sha384",
+        "mcp"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/reel",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "reel"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "regex_workbench",
       "title": "Regex Workbench",
       "version": "1.0.0",
@@ -3873,6 +4389,222 @@
         "caustic.gem_store_apps_100",
         "run",
         "regex_workbench"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "repo_ablation",
+      "title": "Ablation AIARE Repo",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "AI-assisted reverse engineering (AIARE) repository workbench, static ELF/PE triage probes & deterministic safety gates.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "ablation",
+        "aiare",
+        "reverse",
+        "engineering",
+        "binary",
+        "security",
+        "repo"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/ablation",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "repo_ablation"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "repo_helix",
+      "title": "Repo Helix",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Obsidian Optical Studio 3D Kuramoto & Kloster braided data helix uniting all repository apps, live probes, SymPy proofs, and SpeedStart bundles.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "repo",
+        "helix",
+        "kuramoto",
+        "kloster",
+        "braid",
+        "workbench",
+        "3d",
+        "sympy",
+        "nuclide"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "launch"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "repo_llm_research_dashboard",
+      "title": "GEM Dashboard Repo",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "LLM-Research-Dashboard repository workbench: Frontier AI Lab GTK3 desktop, SpeedStart bundles & 7-tier C99 braided helix.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "gem",
+        "dashboard",
+        "llm",
+        "gtk3",
+        "c99",
+        "frontier",
+        "repo"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "repo_llm_research_dashboard"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "repo_lume",
+      "title": "Lume TTS Repo",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Natural neural voice TTS repository workbench with C++/Python 5-band EQ, Studio FX & local dictation probes.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "lume",
+        "tts",
+        "voice",
+        "audio",
+        "eq",
+        "accessibility",
+        "repo"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/Lume",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "repo_lume"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "repo_safeconvert",
+      "title": "SafeConvert Repo",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Discreet personal safety companion, SHA-256 proof vault, trauma-informed guide & BLE help beacon repository workbench.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "safeconvert",
+        "safety",
+        "vault",
+        "sha256",
+        "swift",
+        "privacy",
+        "repo"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/SafeConvert",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "repo_safeconvert"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "repo_zoe",
+      "title": "Zoe Research Partner Repo",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Canonical Zoe LLM research partner repository workbench with constitutional invariants, metacognition & 9-Sister routing.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "research",
+        "partner",
+        "metacognition",
+        "sisters",
+        "repo"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/Zoe",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "repo_zoe"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "research_papers",
+      "title": "Research Papers LaTeX",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Technical papers, SymPy formal proofs, and LaTeX sources on Accessible Volume, Operational Metacognition & spectral filtration.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "latex",
+        "papers",
+        "proofs",
+        "sympy",
+        "metacognition",
+        "spectral"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/research-papers",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "research_papers"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -4064,6 +4796,36 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "scyther_protocol_verification",
+      "title": "Scyther Protocol Verify",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Formal grammar repairs, symbolic Dolev-Yao soundness counterexamples, claim-coverage audits & 160-cell protocol re-audit.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "scyther",
+        "protocol",
+        "dolev-yao",
+        "verification",
+        "security",
+        "audit"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/scyther-protocol-verification",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "scyther_protocol_verification"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "seqalign_bench",
       "title": "SeqAlign Bench",
       "version": "1.0.0",
@@ -4217,7 +4979,7 @@
     {
       "app_id": "spectral",
       "title": "Spectral Scanner",
-      "version": "0.9.0",
+      "version": "1.0.0",
       "category": "System & Privacy",
       "description": "Deterministic offline Rust AI/LLM artifact scanner for source trees, logs, env files & git history with 206 bundled YAML signatures.",
       "accent": "pink",
@@ -4656,9 +5418,15 @@
         "webgl2",
         "stars"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/universe-map",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "universe_map"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -4682,9 +5450,15 @@
         "media",
         "sha384"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/upload",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "upload_video"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -5020,9 +5794,69 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "zoe_acoustic_bridge",
+      "title": "Zoe Acoustic Bridge",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Acoustic waveguide and cross-modal hand-eye-brain-vision-mouth transducer research workbench (non-clinical computational).",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "acoustic",
+        "waveguide",
+        "transducer",
+        "bci",
+        "audio"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/zoe-acoustic-bridge",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_acoustic_bridge"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "zoe_autonomy",
+      "title": "Zoe Autonomy Engine",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Self-governing measurement-action architecture uniting Kloster calculus, proposal valuation, and bounded execution.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "autonomy",
+        "kloster",
+        "measurement",
+        "action",
+        "agents"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/Zoe-Autonomy",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_autonomy"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "zoe_aza",
       "title": "Zoe AZA Studio",
-      "version": "2.5.0",
+      "version": "1.0.0",
       "category": "AI & Web",
       "description": "Mobile and desktop Creative Intelligence terminal, Flow Cinema Studio, Silicon Peace Treaty & Operational Metacognition suite.",
       "accent": "pink",
@@ -5036,9 +5870,45 @@
         "mobile",
         "terminal"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/zoe-aza",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_aza"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "zoe_binocular_eye",
+      "title": "Zoe Binocular Eye",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Binocular co-learning eye pair with cross-eye gap filling, bilateral balance, and twin optical pod CAD.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "binocular",
+        "optics",
+        "vision",
+        "cad",
+        "bilateral"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/zoe-binocular-eye",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_binocular_eye"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -5062,9 +5932,15 @@
         "art",
         "studio"
       ],
-      "entry_kind": "web",
+      "entry_kind": "command",
       "launch_url": "https://github.com/Nicholas-Michael-Kloster/zoe-creative-6pack",
-      "launch_command": [],
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_creative_8pack"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -5101,6 +5977,36 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "zoe_frontier_cinema",
+      "title": "Zoe Frontier Cinema",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Zoe Creative Intelligence Frontier 1080p narrated films and interactive engineering showcase decks.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "cinema",
+        "films",
+        "decks",
+        "showcase",
+        "media"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/zoe-frontier-cinema",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_frontier_cinema"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "zoe_frontier_os",
       "title": "Zoe Frontier OS",
       "version": "1.0.0",
@@ -5130,6 +6036,129 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "zoe_gentle_arm",
+      "title": "Zoe Gentle Arm CAD",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Open-source pediatric gentle-touch arm CAD (1.5-3.0 N passive cap, DXF/SCAD/STL) & zero-CDN 3D viewer (preclinical CAD only).",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "gentle",
+        "arm",
+        "cad",
+        "stl",
+        "dxf",
+        "robotics"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/zoe-gentle-arm",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_gentle_arm"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "zoe_gentle_stride",
+      "title": "Zoe Gentle Stride",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Preclinical assistive leg CAD, computational spinal-cord CPG simulator, 36 watertight STLs, and AutoCAD DXFs (non-clinical).",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "stride",
+        "cpg",
+        "cad",
+        "stl",
+        "dxf",
+        "biomechanics"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/zoe-gentle-stride",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_gentle_stride"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "zoe_jewelry_case",
+      "title": "Zoe Jewelry Case CAD",
+      "version": "1.0.0",
+      "category": "Productivity",
+      "description": "Modular 6-piece Body + Brain prototype with zero-bleed isolation, Book Club, and 6 watertight STLs (educational CAD only).",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "jewelry",
+        "case",
+        "modular",
+        "stl",
+        "cad",
+        "isolation"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/zoe-jewelry-case",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_jewelry_case"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "zoe_master",
+      "title": "Zoe-Master Architecture",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Complete technical specification of Zoe: system architecture, math, white-box calibration, 41 papers, and open hardware.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "master",
+        "architecture",
+        "papers",
+        "calibration",
+        "spec"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/Zoe-Master",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_master"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "zoe_metacog_gate",
       "title": "Zoe Metacog Gate",
       "version": "1.0.0",
@@ -5152,6 +6181,96 @@
       "launch_command": [
         "zoe-gate",
         "--help"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "zoe_smart_textiles",
+      "title": "Zoe Smart Textiles",
+      "version": "1.0.0",
+      "category": "Science & Bio",
+      "description": "Biomechanical textiles comfort simulator and 3-tier Standard/Micro/Nano snap-in wearable socket standard (preclinical CAD).",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "textiles",
+        "wearable",
+        "biomechanics",
+        "cad",
+        "sockets"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/zoe-smart-textiles",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_smart_textiles"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "zoe_swellmark_suite",
+      "title": "Zoe Swellmark Suite",
+      "version": "1.0.0",
+      "category": "AI & Web",
+      "description": "Zoe Swellmark & Creative Intelligence verified engineering, Capped-Tsallis bandpass policy, CAD, and workstation suite.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "swellmark",
+        "tsallis",
+        "bandpass",
+        "creative",
+        "resonance"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/Zoe-Swellmark-Suite",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_swellmark_suite"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "zoe_visual_archive",
+      "title": "Zoe Visual Archive",
+      "version": "1.0.0",
+      "category": "Books & Texts",
+      "description": "Complete Zoe visual archive: diagrams, research figures, Halbwachs automata, interfaces, and provenance explanations.",
+      "accent": "slate",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "zoe",
+        "visual",
+        "archive",
+        "figures",
+        "diagrams",
+        "provenance"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/zoe-visual-archive",
+      "launch_command": [
+        "python3",
+        "-m",
+        "caustic.gem_repo_helix",
+        "workbench",
+        "zoe_visual_archive"
       ],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -5189,5 +6308,5 @@
       "default_on_canvas": false
     }
   ],
-  "catalog_sha384": "3ae0a99244efa786ea6330cb3c633edacf37d628906827674e98815efca4e2444b158c0ad86589ee90c94606a4b251a4"
+  "catalog_sha384": "3818009b35914fbcccc4beb51722ff13bffe0e204430af9f7782d718d59addd1a46b550e6a0522f70da79191de27a567"
 }
