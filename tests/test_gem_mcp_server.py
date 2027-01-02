@@ -173,6 +173,12 @@ def test_mcp_optics_eval_and_direct_tool_calls(tmp_path: Path) -> None:
     aurc_d = json.loads(r_aurc["content"][0]["text"])
     assert aurc_d["ok"] is True and aurc_d["e_aurc"] == 0.0
 
+    # Frontier OMR Entry 066 Sovereign GEM Stack MCP tool (#44, Vault #19 -> 43/43)
+    r_sov = call_mcp_tool("gem_sovereign_stack", {"action": "tamper_probe"})
+    assert r_sov["isError"] is False
+    sov_d = json.loads(r_sov["content"][0]["text"])
+    assert sov_d["ok"] is True and sov_d["exact_localized_count"] == 5
+
     # Unknown tool returns structured isError instead of crashing
     r_bad = call_mcp_tool("gem_does_not_exist", {})
     assert r_bad["isError"] is True
@@ -219,7 +225,7 @@ def test_mcp_stdio_framing_newline_and_content_length() -> None:
 def test_mcp_cli_and_live_subprocess_stdio(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["mcp", "list", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
-    assert len(listed) == len(list_mcp_tools()) == 43
+    assert len(listed) == len(list_mcp_tools()) == 44
 
     assert cli_main(["mcp", "print-config"]) == 0
     cfg = json.loads(capsys.readouterr().out)

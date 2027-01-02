@@ -167,19 +167,25 @@ NUCLIDE_GROUND_TRUTH_FACT_SHEET: Dict[str, Any] = {
             ],
         },
         {
-            "id": "omr_entries_062_065_frontier",
-            "plain_title": "Zero-token RAG intrusion sensing, myth-overwrite tomography, voice radar, and selective-risk cascading",
+            "id": "omr_entries_062_066_and_vault_43",
+            "plain_title": "43/43 Idea Vault complete: Sovereign GEM Stack, 22.9x cleaner late-layer myth surgery, RAG IDS, voice radar, and AURC cascading",
             "human_impact": (
-                "Zero-extra-token RAG intrusion sensor reaches 0.9953 AUROC on active compromises and "
-                "0.9648 AUROC on zero-keyword stealth poisoning; Qwen2.5-1.5B overwrites true middle-layer "
-                "facts with myths in late layers on 17/18 errors (94.4%); coupled Moonshine+Wav2Vec2+AST "
-                "voice radar hits 1.0000 AUROC on silence/hum/static traps (20/20 blocked, 0 false alarms) "
-                "where single-model sharpness inverted to 0.0833; Qwen2.5-1.5B hits 0.0016 AURC (0% error "
-                "at 70% coverage) with 0.5B-to-1.5B cascading cutting cost 44.3% (1.74x accuracy per dollar)."
+                "All 43/43 GEM Idea Vault milestones are now complete and SHA-384 sealed. OMR Entry 066 verifies "
+                "the full Sovereign GEM Stack end-to-end: Core-47 AI RTL (10,000-vector lockstep 0 mismatches, "
+                "3,491 ECP5 LUT4, 47,525 Sky130 CMOS2 gates), 20/20 unbounded Z3/Yosys-SMTBMC formal proofs "
+                "(69,760 1-bit wire flips + k-induction), 4-ISA zero-libc freestanding kernels (RV64GC 36,192 B, "
+                "WASM32 42,707 B, ARM64 47,140 B, x86-32 90,516 B, nm -u == 0), live QEMU RV64GC (-bios none) "
+                "and x86-32 MBR boots (13/13 BIST, 9/9 bit-exact register parity), 5/5 1-bit Merkle tamper "
+                "localization, and dual-backend Ed25519 signing. Entry 063b surgical late-layer LoRA on "
+                "Qwen2.5-1.5B (L22..L26, frozen L0..L21, 0.0206% params) lifts holdout 14/24 to 16/24 (+8.3 pp, "
+                "McNemar p=0.6875) with exact 0.0 lower-stack distortion and 22.9x lower unseen-control drift "
+                "(0.00246 vs 0.05644 bits) than iso-budget early layers (L2..L6, 13/24, dh21=42.11). Paired with "
+                "0.9953 AUROC zero-token RAG IDS, 1.0000 AUROC coupled ASR null-input radar (vs 0.0833 solo), "
+                "and 0.0016 AURC selective-risk cascading (44.3% cost savings, 1.74x accuracy per dollar)."
             ),
             "engineering_proof": (
-                "16 new zero-residual SymPy proofs (180+ cumulative), 43 GEM MCP tools, 42/43 Idea Vault "
-                "milestones done, SHA-384 sealed Hugging Face datasets, and honest roadmap to 7B-70B peer review."
+                "184+ zero-residual SymPy proofs, 44 GEM MCP tools (zoe-doc-audit 100.00%, 426/426), 43/43 Idea "
+                "Vault milestones done, F1-F66b honest limits logged, SHA-384 sealed Hugging Face datasets."
             ),
             "cta_cmd": "gem-dashboard mcp list",
             "links": [
@@ -189,15 +195,19 @@ NUCLIDE_GROUND_TRUTH_FACT_SHEET: Dict[str, Any] = {
         },
     ],
     "allowed_numbers": [
-        "0", "0.0", "0.0016", "0.0833", "0.12", "0.15", "0.25", "0.38", "0.385", "0.5", "0.7645",
-        "0.9538", "0.9648", "0.9953", "0.99996", "1", "1.0", "1.0000", "1.25", "1.4", "1.40",
-        "1.44", "1.5", "1.74", "1.8", "2", "2.17", "2.7", "2.7.0", "2.8.0", "2.8.1", "3", "3.5",
-        "4", "4.1", "4.6", "5", "7", "8", "10", "11", "12", "14", "16", "17", "18", "19", "20",
-        "21", "23", "24", "25", "30", "32", "33", "35", "35.7", "36", "38", "41", "42", "43",
-        "44.3", "47", "47.8", "16.2", "28.3", "47.9", "55", "60", "62", "64", "70", "76", "77",
-        "78", "80", "82", "85.7", "85.8", "94.4", "94.7", "96", "96.0", "180",
-        "99.996", "100", "336", "384", "418", "421", "425", "485", "500", "508", "512", "524", "700",
-        "800", "1080", "1,080", "62443", "63766.4", "63,766.4", "8790", "81001", "1983", "1987", "2026",
+        "0", "0.0", "0.0016", "0.00246", "0.00319", "0.0206", "0.05644", "0.0833", "0.12", "0.15",
+        "0.25", "0.3311", "0.38", "0.385", "0.3999", "0.5", "0.6875", "0.7645", "0.9538", "0.9648",
+        "0.9953", "0.9999", "0.99996", "1", "1.0", "1.0000", "1.25", "1.4", "1.40", "1.44", "1.5",
+        "1.74", "1.8", "2", "2.17", "2.40", "2.7", "2.7.0", "2.8.0", "2.8.1", "3", "3.5", "4",
+        "4.1", "4.17", "4.6", "5", "6", "7", "8", "8.3", "9", "10", "11", "12", "13", "14", "15",
+        "16", "17", "18", "19", "20", "21", "22", "22.9", "23", "24", "25", "26", "28", "30", "32",
+        "33", "35", "35.7", "36", "38", "41", "42", "42.11", "43", "44", "44.3", "47", "47.8",
+        "16.2", "28.3", "47.9", "54.2", "55", "58.3", "60", "62", "64", "66", "66.7", "70", "76",
+        "77", "78", "78.6", "80", "82", "85.7", "85.8", "94.4", "94.7", "95.8", "96", "96.0", "180",
+        "184", "99.996", "100", "336", "384", "418", "421", "425", "426", "485", "500", "508",
+        "512", "524", "700", "800", "1080", "1,080", "1,413", "3,491", "10,000", "22,829", "36,192",
+        "42,707", "47,140", "47,525", "62443", "63766.4", "63,766.4", "69,760", "90,516", "317,440",
+        "8790", "81001", "1983", "1987", "2026", "2027",
     ],
     "jargon_to_english_map": {
         "Pillar 7 Draughts 32-Square Zero-Swap Silicon Allocator": "Fixed 512 MiB memory slots that pack 12 live local AI models onto a 16 GB laptop with zero disk swapping",

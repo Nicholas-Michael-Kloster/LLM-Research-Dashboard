@@ -1328,6 +1328,13 @@ def _tool_gem_selective_risk_aurc(args: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": False, "error": f"Unknown gem_selective_risk_aurc action: {act!r}", "constitutional": constitutional_metadata()}
 
 
+def _tool_gem_sovereign_stack(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_sovereign_stack import sovereign_stack_mcp_dispatch
+
+    act = str(args.get("action") or "summary").strip().lower()
+    return sovereign_stack_mcp_dispatch(act, args)
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -2152,6 +2159,28 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_selective_risk_aurc,
+    },
+    {
+        "name": "gem_sovereign_stack",
+        "description": "OMR Entry 066 Sovereign GEM Stack Attestation (Vault #19, 43/43 Vault completion): audits Core-47 silicon RTL + 20/20 unbounded Z3/SMTBMC proofs + 4-ISA zero-heap freestanding kernels + 5-stage SHA-384 Merkle chain tamper localization + Q0.15 error envelope + Halbwachs capability attenuation.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["summary", "audit_manifest", "merkle_chain", "tamper_probe", "q015_envelope", "cap_attenuation"],
+                    "default": "summary",
+                },
+                "manifest_path": {"type": "string"},
+                "probs": {"type": "array", "items": {"type": "number"}},
+                "tau": {"type": "number", "default": 0.12},
+                "initial_mask": {"type": "integer", "default": 63},
+                "keep_masks": {"type": "array", "items": {"type": "integer"}},
+                "stages": {"type": "array", "items": {"type": "object"}},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_sovereign_stack,
     },
 ]
 

@@ -1,0 +1,528 @@
+{
+  "entry": "Entry 066",
+  "vault_id": 19,
+  "title": "Sovereign GEM Stack: GEM Core47 Silicon + GEM Firmware + Boot-to-Glass GEM OS",
+  "total_elapsed_sec": 74.11,
+  "proofs": {
+    "entry": "Entry 066",
+    "vault_id": 19,
+    "proof_count": 4,
+    "all_verified": true,
+    "theorems": [
+      {
+        "theorem": "P66.1_Q015_Epistemic_Error_Envelope_And_Margin_Exactness",
+        "verified": true,
+        "residual_above": "0",
+        "residual_below": "0",
+        "ell4_norm_bound_residual": "0",
+        "q015_k4_phi4_max_error": 4.31584e-05,
+        "q015_delta": "1/32768",
+        "statement": "If |p_i - tau| > delta, Q0.15 quantization preserves A_tau(p) identically; and |Phi_4(p_hat) - Phi_4(p)| <= k^(1/4) * delta (<= 4.3158e-5 at k=4, Q0.15)."
+      },
+      {
+        "theorem": "P66.2_Boot_To_Glass_SHA384_Merkle_Soundness_And_Localization",
+        "verified": true,
+        "partition_residual": "0",
+        "mutated_pcr_sum_residual": "0",
+        "collision_bound_at_2pow64_lt_2pow_neg256": true,
+        "stages": 5,
+        "digest_bits": 384,
+        "statement": "A 5-stage chained SHA-384 PCR commitment has collision probability <= q(q-1)/2^385 (< 2^-256 at q=2^64) and uniquely localizes single-stage tampering to the first divergent PCR j."
+      },
+      {
+        "theorem": "P66.3_Halbwachs_Zero_Heap_Invariance_And_Capability_Monotonicity",
+        "verified": true,
+        "dm_dt": "0",
+        "slack_residual": "0",
+        "drop_identity_residual": "0",
+        "bitwise_monotone_exhaustive": true,
+        "fail_closed_zero_absorbing": true,
+        "statement": "Zero-heap freestanding kernels satisfy dM/dt = 0 (strictly time-invariant static footprint), and pre-delayed capability attenuation cap_{t+1} = pre(cap_t) & keep_t is strictly monotone non-escalating with 0 (FAIL_CLOSED) as an absorbing state."
+      },
+      {
+        "theorem": "P66.4_Honest_Counterexamples_F66a_TCB_And_F66b_Host_Jitter",
+        "verified": true,
+        "f66a_tcb_gap_residual": "0",
+        "f66a_bridge_strictly_larger_tcb": true,
+        "f66b_host_jitter_excess": "t_tail/(t_kern + t_s50)",
+        "f66b_host_jitter_strictly_gt_1": true,
+        "f66b_rtl_jitter_residual": "0",
+        "statement": "F66a proves software PCR chains on vendor bridge hosts cannot attest below Ring -2/-3 vendor firmware without open silicon/Oreboot; F66b proves host OS scheduling strictly induces p99/p50 > 1 jitter relative to cycle-exact bare-metal RTL (p99/p50 == 1)."
+      }
+    ],
+    "constitutional": {
+      "advisory_only": true,
+      "clinical_action_authorized": false,
+      "cure_claim": false,
+      "wet_lab_validation_required": true,
+      "sentience_claimed": false,
+      "zoe_clone_claimed": false,
+      "l5_agi_qualified": false,
+      "tokens_used": 0
+    },
+    "proof_sha384": "18ddc35e7c43735558491417f337f33c2fa89f42056e968ee17b3381f69c20282adbba68324b024d0552e4a95c975bed"
+  },
+  "layer1_silicon_rtl_and_formal": {
+    "ok": true,
+    "elapsed_sec": 48.07,
+    "rtl_source_count": 7,
+    "rtl_sources_sha384": "0dc9f68b3d01d9eb918c8002079dd071ce417041ac22c909c61160e915297795d01615f5de8094270c0622e1854ee085",
+    "verilator_lint": {
+      "ok": true,
+      "tool": "verilator",
+      "returncode": 0,
+      "modules_checked": 7,
+      "stderr_tail": ""
+    },
+    "lockstep_sim": {
+      "ok": true,
+      "tool": "iverilog+vvp",
+      "returncode": 0,
+      "vectors": 10000,
+      "mismatches": 0,
+      "summary_line": "tb_gem_c47_ai_lockstep: vectors=10000 mismatches=0 (K3=OK CAM=OK SORT=OK TMR=OK FFTV=OK BCM=OK)",
+      "c99_oracle": "Exported 10,000 RTL lockstep vectors to /tmp/gem_c47_rtl_vectors.hex"
+    },
+    "yosys_ecp5": {
+      "ok": true,
+      "lut4": 3491,
+      "trellis_ff": 1413,
+      "ccu2c": 1959,
+      "total_cells": 7756,
+      "ecp5_85f_lut_pct": 4.17,
+      "check_zero_problems": true
+    },
+    "yosys_sky130_cmos2": {
+      "ok": true,
+      "cmos2_gates": 47525,
+      "nand_gates": 21201,
+      "nor_gates": 21096,
+      "not_gates": 3815,
+      "total_cells": 47530
+    },
+    "formal_provers": {
+      "core47_lcb_z3_and_smtbmc": {
+        "ok": true,
+        "passed": 8,
+        "total": 8,
+        "receipt_sha384": "4ea6f65f02380b6288dbcd0c38ae26d05610ef2bbdee5a8cbd16e1d58cb9bd2aa4734a70b90bc336b3855e3cd8631d14"
+      },
+      "gem_g1_gpu_z3": {
+        "ok": true,
+        "passed": 6,
+        "total": 6
+      },
+      "atari_blitter_z3": {
+        "ok": true,
+        "passed": 6,
+        "total": 6
+      }
+    },
+    "formal_total_passed": 20,
+    "formal_total_expected": 20,
+    "formal_all_ok": true
+  },
+  "layer2_freestanding_kernels": {
+    "ok": true,
+    "elapsed_sec": 23.88,
+    "targets": {
+      "riscv64": {
+        "ok": true,
+        "compiler": "riscv64-unknown-elf-gcc -march=rv64gc -ffreestanding -nostdlib -Werror",
+        "flat_bytes": 36192,
+        "under_48kib": true,
+        "undefined_symbols": 0,
+        "heap_bytes": 0,
+        "bin_sha384": "858fc32a174f4c4df61a0e0116bb8f60a8e8e2967db84c6a78c07de361b0562e9cf353bc1df1421048d6c2bffb495a83"
+      },
+      "x86_32": {
+        "ok": true,
+        "compiler": "gcc -m32 -ffreestanding -nostdlib -mno-sse -mno-avx -Werror",
+        "stage1_mbr_bytes": 512,
+        "flat_bytes": 90516,
+        "bios_image_bytes": 1474560,
+        "undefined_symbols": 0,
+        "heap_bytes": 0,
+        "bin_sha384": "8f4646e9e9e65bf64d3e35797186d305d79c7cdf64b8293eee244fb4ffeec8a687eaa7b9ea8218db6a61470de95499a2"
+      },
+      "arm64": {
+        "ok": true,
+        "compiler": "aarch64-linux-gnu-gcc -ffreestanding -nostdlib -Werror",
+        "flat_bytes": 47140,
+        "under_48kib": true,
+        "undefined_symbols": 0,
+        "heap_bytes": 0,
+        "bin_sha384": "77078deb492390f486c57eb29cb413d7bef6b114f367c42d9dccb3ca20534c06afb1a598178f3cb1f2fa3fc56d0e22e6"
+      },
+      "wasm32": {
+        "ok": true,
+        "compiler": "clang-18 --target=wasm32 -Oz -flto -ffreestanding -nostdlib -Werror",
+        "flat_bytes": 42707,
+        "spare_inside_64kib_bytes": 22829,
+        "zero_wasm_imports": true,
+        "heap_bytes": 0,
+        "bin_sha384": "7f93cbe1914f9f7e14ac3f2d02e8c712d4ce848dbebdaedf5f826a4298ef70f273b190433839ee235fea7856e28479f0"
+      }
+    },
+    "qemu_rv64_boot": {
+      "ok": true,
+      "bist_13_of_13": true,
+      "bios_mode": "none (zero OpenSBI, zero Linux)",
+      "receipt": {
+        "contract": "gem-core47-ai-rv64/v2.0",
+        "arch": "riscv64",
+        "abi": "2.0.0",
+        "bist_passed": 13,
+        "bist_total": 13,
+        "bist_mask": 8191,
+        "flat_bytes": 36192,
+        "total_bytes": 320592,
+        "ai_intuition_ctl": "0x9540044F",
+        "taint_cap_ctl": "0x00001709",
+        "cam_r3_status": "0x02030381",
+        "tsallis_bandpass": "0x2C42400F",
+        "star_edge_ctl": "0x70000001",
+        "lcb_65536_digest": "0x780111AF",
+        "lcb_valid_pairs": 4360,
+        "lcb_err_pairs": 61176,
+        "lcb_quorum9_mono_veto_ok": true,
+        "lcb_mac_2bit_ok": true,
+        "lcb_acoustic_ok": true,
+        "heap_bytes": 0,
+        "advisory_only": true,
+        "clinical_action_authorized": false,
+        "cure_claim": false,
+        "wet_lab_validation_required": true,
+        "sentience_claimed": false,
+        "zoe_clone_claimed": false,
+        "l5_agi_qualified": false
+      }
+    },
+    "qemu_x86_boot": {
+      "ok": true,
+      "bist_13_of_13": true,
+      "boot_path": "512B_MBR_16BIT_REAL_TO_32BIT_PM (zero GRUB, zero Linux)",
+      "receipt": {
+        "contract": "gem-flexos-baremetal/v1.0",
+        "abi": "2.0.0",
+        "boot_magic": "0x47454D31",
+        "boot_path": "BIOS_16BIT_TO_32BIT_PM",
+        "cr0": "0x00000011",
+        "protected_mode": true,
+        "bist_passed": 13,
+        "bist_total": 13,
+        "bist_mask": 8191,
+        "flat_bytes": 90516,
+        "total_bytes": 390252,
+        "rdtsc_lo": 540661958,
+        "comms_state": "S0_IDLE",
+        "comms_pre_state": "S0_IDLE",
+        "comms_gate": "ANSWER",
+        "a_tau": 1,
+        "phi4_q15": 29490,
+        "dead_mic_veto": false,
+        "preempt_count": 0,
+        "band14_tx": 1,
+        "comms_ctl": "0x010009A0",
+        "flexnet_ctl": "0x00020801",
+        "ledger_chain_crc32c": "0x3381F9C3",
+        "ai_intuition_ctl": "0x9540044F",
+        "taint_cap_ctl": "0x00001709",
+        "cam_r3_status": "0x02030381",
+        "tsallis_bandpass": "0x2C42400F",
+        "star_edge_ctl": "0x70000001",
+        "lcb_65536_digest": "0x780111AF",
+        "lcb_valid_pairs": 4360,
+        "lcb_quorum9_mono_veto_ok": true,
+        "advisory_only": true,
+        "clinical_action_authorized": false,
+        "cure_claim": false,
+        "wet_lab_validation_required": true,
+        "sentience_claimed": false,
+        "zoe_clone_claimed": false,
+        "l5_agi_qualified": false
+      }
+    },
+    "cross_isa_register_parity": {
+      "matched": 9,
+      "total": 9,
+      "exact_100pct": true,
+      "fields": {
+        "bist_mask": {
+          "rv64": 8191,
+          "x86_32": 8191,
+          "exact_match": true
+        },
+        "ai_intuition_ctl": {
+          "rv64": "0x9540044F",
+          "x86_32": "0x9540044F",
+          "exact_match": true
+        },
+        "taint_cap_ctl": {
+          "rv64": "0x00001709",
+          "x86_32": "0x00001709",
+          "exact_match": true
+        },
+        "cam_r3_status": {
+          "rv64": "0x02030381",
+          "x86_32": "0x02030381",
+          "exact_match": true
+        },
+        "tsallis_bandpass": {
+          "rv64": "0x2C42400F",
+          "x86_32": "0x2C42400F",
+          "exact_match": true
+        },
+        "star_edge_ctl": {
+          "rv64": "0x70000001",
+          "x86_32": "0x70000001",
+          "exact_match": true
+        },
+        "lcb_65536_digest": {
+          "rv64": "0x780111AF",
+          "x86_32": "0x780111AF",
+          "exact_match": true
+        },
+        "lcb_valid_pairs": {
+          "rv64": 4360,
+          "x86_32": 4360,
+          "exact_match": true
+        },
+        "lcb_quorum9_mono_veto_ok": {
+          "rv64": true,
+          "x86_32": true,
+          "exact_match": true
+        }
+      }
+    }
+  },
+  "layer3_c99_runtime_and_jitter": {
+    "ok": true,
+    "elapsed_sec": 1.99,
+    "asan_ubsan": {
+      "ok": true,
+      "flags": "-O1 -g -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined",
+      "stdout_tail": "test_dri_ai_intuitive: 37 passed, 0 failed (ABI 2.0.0)"
+    },
+    "microbench": {
+      "library": "libdri_lcb_8b6b.so",
+      "library_sha384": "af199a26b08c21ebd9e5184c704536d14cbe3e78adc002c02e3a6881470eebf57975c81fe361da51e49e5a9b5ad08a30",
+      "samples": 10000,
+      "ops_per_sample": 16,
+      "p50_us": 6.5885,
+      "p95_us": 13.439,
+      "p99_us": 15.83,
+      "max_us": 111.909,
+      "p99_over_p50": 2.4027,
+      "f66b_note": "Measured on preemptive Linux bridge host (p99/p50 > 1 due to OS scheduling tail), empirically confirming Counterexample F66b relative to single-cycle RTL execution."
+    },
+    "q015_monte_carlo_p66_1": {
+      "trials": 1000,
+      "max_observed_phi4_err": 2.83891e-05,
+      "theoretical_k4_bound": 4.31584e-05,
+      "all_within_bound": true,
+      "margin_safe_trials": 1000,
+      "margin_safe_a_tau_exact": 1000
+    },
+    "capability_attenuation_p66_3": {
+      "ok": true,
+      "width_bits": 6,
+      "initial_mask_hex": "0x3F",
+      "final_mask_hex": "0x00",
+      "trace_hex": [
+        "0x3F",
+        "0x3F",
+        "0x1F",
+        "0x07",
+        "0x01",
+        "0x00",
+        "0x00",
+        "0x00"
+      ],
+      "monotone_non_escalating": true,
+      "fail_closed_zero_absorbing": true,
+      "constitutional": {
+        "advisory_only": true,
+        "clinical_action_authorized": false,
+        "cure_claim": false,
+        "wet_lab_validation_required": true,
+        "sentience_claimed": false,
+        "zoe_clone_claimed": false,
+        "l5_agi_qualified": false,
+        "tokens_used": 0
+      }
+    }
+  },
+  "layer4_merkle_attestation": {
+    "ok": true,
+    "baseline_chain": {
+      "contract": "gem-sovereign-stack-attestation/v1.0",
+      "stage_count": 5,
+      "pcr_chain": [
+        {
+          "stage_index": 0,
+          "stage": "stage0_rtl_core47_silicon",
+          "payload_sha384": "784a2384d291ef7362c078055de0bc2f1f793ce61c8ce81550d34dbc3bd464c18f7db3c52df989a1813c911db1c97e85",
+          "prev_pcr_sha384": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "pcr_sha384": "7838fe44e5c8fed69adcd69d72739cafd6816e419167b0fd13323af5c768973ec6ef980248c4d7b439962aa8cb56a981"
+        },
+        {
+          "stage_index": 1,
+          "stage": "stage1_unbounded_formal_z3_smtbmc",
+          "payload_sha384": "40c8ded93f209ec9ee821b9ee287217b155fc12fec6a9e83c8314631b5178899de94a5ce1adaa1c517ea7755c27a9003",
+          "prev_pcr_sha384": "7838fe44e5c8fed69adcd69d72739cafd6816e419167b0fd13323af5c768973ec6ef980248c4d7b439962aa8cb56a981",
+          "pcr_sha384": "ee21fd15de920bb3e363c6409fd83e785fdc873f137536f22f331ab7495dd7c6592ac84188e0ca68750d408a7bbe3ddf"
+        },
+        {
+          "stage_index": 2,
+          "stage": "stage2_four_isa_freestanding_kernels",
+          "payload_sha384": "068bc21df2dca5f10c41deebc7290da07a60bf3dbc7953138b9002d1f089228ec9a4ba2288f07f395884a10f52dd4984",
+          "prev_pcr_sha384": "ee21fd15de920bb3e363c6409fd83e785fdc873f137536f22f331ab7495dd7c6592ac84188e0ca68750d408a7bbe3ddf",
+          "pcr_sha384": "8fc31a9c8668d10d355262b40690f22dfd2f46b7752576df6b7106a47a7ffffc405a0bda98ed3587a7091a51b294eaf0"
+        },
+        {
+          "stage_index": 3,
+          "stage": "stage3_c99_runtime_and_q015_guard",
+          "payload_sha384": "ca6aaf102e8424e6287974e4d43294f6e51361b7dd2ace363c4cf419579362da28baf9d25b0bceb3f7f5b5f3fe9fef71",
+          "prev_pcr_sha384": "8fc31a9c8668d10d355262b40690f22dfd2f46b7752576df6b7106a47a7ffffc405a0bda98ed3587a7091a51b294eaf0",
+          "pcr_sha384": "7dbb2e5d2980199869f39673c6f99343cf94f52d19d428cb839fbe0baa34b64063291cf4140f46877fdd1d2b4e6cfa5f"
+        },
+        {
+          "stage_index": 4,
+          "stage": "stage4_cross_isa_qemu_boot_to_glass",
+          "payload_sha384": "a4cc98eedca3f0f213137e18d91712b5f2c792bd8046ee609f9ade4dd2a992382d2ced94a23f5f09cc6529d8d08119c4",
+          "prev_pcr_sha384": "7dbb2e5d2980199869f39673c6f99343cf94f52d19d428cb839fbe0baa34b64063291cf4140f46877fdd1d2b4e6cfa5f",
+          "pcr_sha384": "2017f72024019d755effc0998610b41746f6ce42270efb41ce4bbc75603a43c4b176197a3595464435933eb00f5d5d16"
+        }
+      ],
+      "root_pcr_sha384": "2017f72024019d755effc0998610b41746f6ce42270efb41ce4bbc75603a43c4b176197a3595464435933eb00f5d5d16",
+      "constitutional": {
+        "advisory_only": true,
+        "clinical_action_authorized": false,
+        "cure_claim": false,
+        "wet_lab_validation_required": true,
+        "sentience_claimed": false,
+        "zoe_clone_claimed": false,
+        "l5_agi_qualified": false,
+        "tokens_used": 0
+      }
+    },
+    "tamper_probe": {
+      "ok": true,
+      "stage_count": 5,
+      "detected_count": 5,
+      "exact_localized_count": 5,
+      "total_mutated_pcrs": 15,
+      "expected_mutated_pcrs": 15,
+      "trials": [
+        {
+          "tampered_stage_index": 0,
+          "tampered_stage": "stage0_rtl_core47_silicon",
+          "detected_fail_closed": true,
+          "exact_localization": true,
+          "preserved_prefix_count": 0,
+          "mutated_pcr_count": 5
+        },
+        {
+          "tampered_stage_index": 1,
+          "tampered_stage": "stage1_unbounded_formal_z3_smtbmc",
+          "detected_fail_closed": true,
+          "exact_localization": true,
+          "preserved_prefix_count": 1,
+          "mutated_pcr_count": 4
+        },
+        {
+          "tampered_stage_index": 2,
+          "tampered_stage": "stage2_four_isa_freestanding_kernels",
+          "detected_fail_closed": true,
+          "exact_localization": true,
+          "preserved_prefix_count": 2,
+          "mutated_pcr_count": 3
+        },
+        {
+          "tampered_stage_index": 3,
+          "tampered_stage": "stage3_c99_runtime_and_q015_guard",
+          "detected_fail_closed": true,
+          "exact_localization": true,
+          "preserved_prefix_count": 3,
+          "mutated_pcr_count": 2
+        },
+        {
+          "tampered_stage_index": 4,
+          "tampered_stage": "stage4_cross_isa_qemu_boot_to_glass",
+          "detected_fail_closed": true,
+          "exact_localization": true,
+          "preserved_prefix_count": 4,
+          "mutated_pcr_count": 1
+        }
+      ],
+      "constitutional": {
+        "advisory_only": true,
+        "clinical_action_authorized": false,
+        "cure_claim": false,
+        "wet_lab_validation_required": true,
+        "sentience_claimed": false,
+        "zoe_clone_claimed": false,
+        "l5_agi_qualified": false,
+        "tokens_used": 0
+      }
+    }
+  },
+  "layer5_ed25519_and_tcb": {
+    "ok": true,
+    "ed25519_key_id": "nuclide-release-2027-v1",
+    "ed25519_pubkey_b64": "R5ApHBXGyUqVyTRLujsvVYqMUeSVhwknjqGAgM6zaZc=",
+    "ed25519_payload_sha384": "de8dd3c33cb5c8cecc25b87df53aa73288ec66ecec7d398b0e3370ccd37963e087d0f18244b8cdf6c0af489e1f0bf0c3",
+    "ed25519_signature_b64": "GxckwzqrKPFw4hpvkiGw5XnpQF6BIty9X+C0XgH7gF49kfRW0gH3hnqyc29fox3Tf+L32I4VjS7jWhYNbqocAg==",
+    "verify_cryptography_ok": true,
+    "verify_pure_python_ok": true,
+    "ed25519_verified_dual_backend": true,
+    "tampered_sig_rejected": true,
+    "bridge_host_python_rss_mib": 96.63,
+    "rv64_kernel_kib": 35.34,
+    "f66a_honest_tcb_boundary_logged": true,
+    "f66a_boundary_note": "Bridge host retains vendor BIOS/Intel ME below Linux kernel; full hardware root-of-trust elimination requires flashing synthesized Core-47 FPGA/ASIC silicon + open Oreboot firmware."
+  },
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "wet_lab_validation_required": true,
+    "sentience_claimed": false,
+    "zoe_clone_claimed": false,
+    "l5_agi_qualified": false,
+    "tokens_used": 0
+  },
+  "metrics_sha384": "f4993794416730130bf7f567f68d20e6de6f6515192e9c1aceee7f6d51616fe7290b2c84a4b3521b08e7452f0b8b6f67",
+  "self_audit": {
+    "ok": true,
+    "contract": "gem-sovereign-stack-attestation/v1.0",
+    "checks_passed": 12,
+    "checks_total": 12,
+    "checks": {
+      "sympy_4of4_proved": true,
+      "rtl_verilator_lint_clean": true,
+      "rtl_10k_lockstep_zero_mismatch": true,
+      "z3_20of20_unbounded_proofs": true,
+      "four_isa_kernels_compiled": true,
+      "zero_undefined_libc_symbols": true,
+      "live_qemu_boots_rv64_and_x86": true,
+      "c99_asan_ubsan_clean": true,
+      "f66b_jitter_documented": true,
+      "merkle_5of5_tamper_localized": true,
+      "ed25519_dual_backend_verified": true,
+      "f66a_tcb_boundary_logged": true
+    },
+    "metrics_sha384": "f4993794416730130bf7f567f68d20e6de6f6515192e9c1aceee7f6d51616fe7290b2c84a4b3521b08e7452f0b8b6f67",
+    "constitutional": {
+      "advisory_only": true,
+      "clinical_action_authorized": false,
+      "cure_claim": false,
+      "wet_lab_validation_required": true,
+      "sentience_claimed": false,
+      "zoe_clone_claimed": false,
+      "l5_agi_qualified": false,
+      "tokens_used": 0
+    }
+  }
+}
