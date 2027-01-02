@@ -166,13 +166,36 @@ NUCLIDE_GROUND_TRUTH_FACT_SHEET: Dict[str, Any] = {
                 "https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard",
             ],
         },
+        {
+            "id": "omr_entries_062_065_frontier",
+            "plain_title": "Zero-token RAG intrusion sensing, myth-overwrite tomography, voice radar, and selective-risk cascading",
+            "human_impact": (
+                "Zero-extra-token RAG intrusion sensor reaches 0.9953 AUROC on active compromises and "
+                "0.9648 AUROC on zero-keyword stealth poisoning; Qwen2.5-1.5B overwrites true middle-layer "
+                "facts with myths in late layers on 17/18 errors (94.4%); coupled Moonshine+Wav2Vec2+AST "
+                "voice radar hits 1.0000 AUROC on silence/hum/static traps (20/20 blocked, 0 false alarms) "
+                "where single-model sharpness inverted to 0.0833; Qwen2.5-1.5B hits 0.0016 AURC (0% error "
+                "at 70% coverage) with 0.5B-to-1.5B cascading cutting cost 44.3% (1.74x accuracy per dollar)."
+            ),
+            "engineering_proof": (
+                "16 new zero-residual SymPy proofs (180+ cumulative), 43 GEM MCP tools, 42/43 Idea Vault "
+                "milestones done, SHA-384 sealed Hugging Face datasets, and honest roadmap to 7B-70B peer review."
+            ),
+            "cta_cmd": "gem-dashboard mcp list",
+            "links": [
+                "https://www.nuclide-research.com/research",
+                "https://huggingface.co/Frontal-Lobe",
+            ],
+        },
     ],
     "allowed_numbers": [
-        "0", "0.0", "0.12", "0.15", "0.25", "0.38", "0.385", "0.7645", "0.9538", "0.99996", "1", "1.0",
-        "1.0000", "1.25", "1.4", "1.40", "1.44", "1.8", "2", "2.17", "2.7", "2.7.0", "2.8.0", "2.8.1",
-        "3", "3.5", "4", "4.1", "4.6", "5", "7", "8", "10", "11", "12", "14", "16", "18", "19", "20",
-        "21", "23", "24", "25", "30", "32", "33", "35", "35.7", "36", "38", "41", "47", "47.8", "16.2", "28.3", "47.9",
-        "55", "60", "62", "64", "76", "77", "78", "80", "82", "85.7", "85.8", "94.7", "96", "96.0",
+        "0", "0.0", "0.0016", "0.0833", "0.12", "0.15", "0.25", "0.38", "0.385", "0.5", "0.7645",
+        "0.9538", "0.9648", "0.9953", "0.99996", "1", "1.0", "1.0000", "1.25", "1.4", "1.40",
+        "1.44", "1.5", "1.74", "1.8", "2", "2.17", "2.7", "2.7.0", "2.8.0", "2.8.1", "3", "3.5",
+        "4", "4.1", "4.6", "5", "7", "8", "10", "11", "12", "14", "16", "17", "18", "19", "20",
+        "21", "23", "24", "25", "30", "32", "33", "35", "35.7", "36", "38", "41", "42", "43",
+        "44.3", "47", "47.8", "16.2", "28.3", "47.9", "55", "60", "62", "64", "70", "76", "77",
+        "78", "80", "82", "85.7", "85.8", "94.4", "94.7", "96", "96.0", "180",
         "99.996", "100", "336", "384", "418", "421", "425", "485", "500", "508", "512", "524", "700",
         "800", "1080", "1,080", "62443", "63766.4", "63,766.4", "8790", "81001", "1983", "1987", "2026",
     ],
