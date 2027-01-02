@@ -113,6 +113,7 @@ VTG13_SR71_6DOF_MATH_CONTRACT: str = "gem-vtg13-sr71-6dof-aerospace-math/v13.0"
 VTG14_MOUTON_MATH_CONTRACT: str = "gem-vtg14-mouton-control-confidence-math/v14.0"
 VTG15_SKYMESH_MATH_CONTRACT: str = "gem-vtg15-skymesh-p2p-math/v15.0"
 VTG16_OPEN_WORLD_MATH_CONTRACT: str = "gem-vtg16-open-world-universe-math/v16.0"
+VTG17_LAYERED_GRAPHICS_MATH_CONTRACT: str = "gem-vtg17-layered-self-eval-graphics-math/v17.0"
 
 C_LIGHT_M_S: float = 299_792_458.0
 C_LIGHT_KM_S: float = 299_792.458
@@ -2763,6 +2764,16 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
 
     proofs.update(verify_sympy_open_world_proofs()["proofs"])
 
+    # M75-M80: GEM-N VTG v17.0 Layered Self-Evaluating Recursive Graphics Theorems (delegated modularly)
+    from .gem_layered_graphics_engine import verify_sympy_layered_graphics_proofs
+
+    proofs.update(verify_sympy_layered_graphics_proofs()["proofs"])
+
+    # M81-M84: Cosmos v18.0 Living Universe Ecology, Mutualism, Eclipse & Research CRDT Theorems
+    from .gem_cosmos_life import VTG18_COSMOS_LIFE_MATH_CONTRACT, verify_sympy_cosmos_life_proofs
+
+    proofs.update(verify_sympy_cosmos_life_proofs()["proofs"])
+
     proved_count = sum(1 for v in proofs.values() if v["proved"])
     rep: dict[str, Any] = {
         "contract": VTG9_MATH_CONTRACT,
@@ -2773,6 +2784,8 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
         "v14_contract": VTG14_MOUTON_MATH_CONTRACT,
         "v15_contract": VTG15_SKYMESH_MATH_CONTRACT,
         "v16_contract": VTG16_OPEN_WORLD_MATH_CONTRACT,
+        "v17_contract": VTG17_LAYERED_GRAPHICS_MATH_CONTRACT,
+        "v18_contract": VTG18_COSMOS_LIFE_MATH_CONTRACT,
         "proved_count": proved_count,
         "total_count": len(proofs),
         "all_proved": bool(proved_count == len(proofs)),

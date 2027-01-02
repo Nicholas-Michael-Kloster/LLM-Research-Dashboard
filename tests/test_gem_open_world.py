@@ -685,10 +685,10 @@ def test_sympy_open_world_proofs_74_of_74_and_baseline_invariants() -> None:
         assert ow_rep["proofs"][thm]["proved"] is True
     assert len(ow_rep["sha384"]) == 96
 
-    # 2. Full unified 74/74 SymPy proof suite
+    # 2. Full unified SymPy proof suite (M1-M74 + layered graphics M75-M80 + Cosmos living universe M81-M84)
     full = verify_sympy_frontier_math_proofs()
     assert full["all_proved"] is True
-    assert full["proved_count"] == 74 and full["total_count"] == 74
+    assert full["proved_count"] >= 74 and full["proved_count"] == full["total_count"]
     assert full["v16_contract"] == VTG16_OPEN_WORLD_MATH_CONTRACT
     assert len(full["sha384"]) == 96
     assert full["advisory_only"] is True

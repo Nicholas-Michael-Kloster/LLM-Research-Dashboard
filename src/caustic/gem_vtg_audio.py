@@ -295,6 +295,11 @@ class VtgAudioSynthesizer:
                 self._chimes.append(_ActiveChime(hz, amp=0.065, decay_s=0.14, duration_s=0.32, pan=pan, harmonic=0.10))
             elif ev == "singularity_dive":
                 self._chimes.append(_ActiveChime(180.0, freq_end_hz=38.0, amp=0.28, decay_s=0.75, duration_s=1.25, pan=0.0, harmonic=0.50))
+            elif ev == "horizon_touch":
+                # Serene Kerr QNM (l=2, m=2) damped sub-bass ringdown + luminous D-Lydian harmonic overtone
+                self._chimes.append(_ActiveChime(73.42, freq_end_hz=55.0, amp=0.24, decay_s=0.95, duration_s=1.65, pan=0.0, harmonic=0.38))
+                self._chimes.append(_ActiveChime(293.66, freq_end_hz=369.99, amp=0.14, decay_s=0.80, duration_s=1.35, pan=-0.22, harmonic=0.24))
+                self._chimes.append(_ActiveChime(554.37, freq_end_hz=587.33, amp=0.10, decay_s=0.85, duration_s=1.40, pan=0.22, harmonic=0.18))
             elif ev == "time_jump":
                 self._chimes.append(_ActiveChime(320.0, freq_end_hz=960.0, amp=0.18, decay_s=0.36, duration_s=0.62, pan=-0.20, harmonic=0.32))
                 self._chimes.append(_ActiveChime(480.0, freq_end_hz=1280.0, amp=0.14, decay_s=0.40, duration_s=0.68, pan=0.20, harmonic=0.24))

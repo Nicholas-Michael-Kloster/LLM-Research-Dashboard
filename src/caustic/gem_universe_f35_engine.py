@@ -821,6 +821,8 @@ class BlackHoleSimulator:
         self.orbit_az: float = 0.35       # azimuthal angle around accretion disk (rad)
         self.orbit_el: float = 0.20       # elevation angle above disk plane (rad)
         self.diving: bool = False         # active Event Horizon -> Singularity plunge
+        self.touching_horizon: bool = False  # active Stretched-Horizon Membrane Touch (r = 1.035*r_+)
+        self.touch_ripple_phase: float = 0.0
         self.singularity_depth: float = 0.0  # 0.0 outside horizon -> 1.0 deep interior
         self.orbit_auto: bool = True
         self.throttle: float = 0.45
@@ -833,6 +835,8 @@ class BlackHoleSimulator:
             bid = "sgr_a"
         self.bh_id = bid
         self.diving = False
+        self.touching_horizon = False
+        self.touch_ripple_phase = 0.0
         self.singularity_depth = 0.0
         self.r_over_rs = 8.2 if bid in ("m87_star", "ton_618") else 7.4
         self.orbit_el = 0.20 if bid != "m87_star" else 0.24
@@ -852,10 +856,31 @@ class BlackHoleSimulator:
         """Engage Event Horizon crossing dive, or execute relativistic re-emerge if already diving."""
         if self.diving or self.singularity_depth > 0.05:
             self.diving = False
+            self.touching_horizon = False
             self.singularity_depth = 0.0
             self.r_over_rs = 7.6
         else:
+            self.touching_horizon = False
             self.diving = True
+        self.last_snapshot = self.snapshot()
+        return self.last_snapshot
+
+    def touch_event_horizon(self, *, engage: bool | None = None) -> dict[str, Any]:
+        """Hover gently on the Kerr stretched-horizon membrane (r = 1.035 * r_+) with QNM ringdown ripples."""
+        sp = self._specs[self.bh_id]
+        kh = kerr_horizon_and_isco_rg(float(sp["spin_a_star"]))
+        r_h = float(kh["r_plus_rs"])
+        want = (not self.touching_horizon) if engage is None else bool(engage)
+        if want:
+            self.diving = False
+            self.singularity_depth = 0.0
+            self.touching_horizon = True
+            self.r_over_rs = max(1.16, round(r_h * 1.48, 4))
+            self.orbit_el = 0.14
+            self.touch_ripple_phase = 0.01
+        else:
+            self.touching_horizon = False
+            self.r_over_rs = 7.6
         self.last_snapshot = self.snapshot()
         return self.last_snapshot
 
@@ -889,6 +914,13 @@ class BlackHoleSimulator:
                 self.singularity_depth = min(1.0, (r_h - self.r_over_rs) / max(0.12, r_h - 0.08))
             else:
                 self.singularity_depth = 0.0
+        elif self.touching_horizon:
+            # Gentle stretched-horizon membrane hover: serene frame-dragging swirl & QNM ringdown ripple
+            r_touch = max(1.16, r_h * 1.48)
+            self.r_over_rs += (r_touch - self.r_over_rs) * min(1.0, dt * 2.4)
+            self.orbit_az += (0.22 + 0.35 * a_star) * dt
+            self.touch_ripple_phase = (self.touch_ripple_phase + dt * 1.35) % 62.831853
+            self.singularity_depth = 0.0
         else:
             # Manual approach/retreat with throttle above/below 0.5
             if abs(thr_in) > 0.01:
@@ -924,6 +956,9 @@ class BlackHoleSimulator:
             r_cur_m = max(1.0, self.r_over_rs * rs_m)
             m_kg = mass_msun * M_SUN_KG
             tau_sing_s = (0.5 * math.pi) * (r_cur_m ** 1.5) / math.sqrt(2.0 * G_SI * m_kg)
+        elif self.touching_horizon or self.r_over_rs <= max(1.22, r_h * 1.58):
+            regime = "TOUCH_EVENT_HORIZON"
+            tau_sing_s = -1.0
         elif self.r_over_rs <= r_ph * 1.05:
             regime = "PHOTON_SPHERE"
             tau_sing_s = -1.0
@@ -939,6 +974,17 @@ class BlackHoleSimulator:
         # VTG v9.0 exact Kerr ZAMO frame-dragging, Bardeen mean shadow radius & 1PN+2PN GR lensing/redshift
         kerr_m = solve_kerr_geodesic_metrics(max(kh["r_plus_rg"] + 1e-4, 2.0 * self.r_over_rs), a_star)
         gr_lens = gr_lensing_and_redshift(mass_msun, max(2.7, self.r_over_rs), max(1.01, self.r_over_rs))
+
+        # Kerr Quasinormal Mode (l=2, m=2, n=0) Echeverria/Berti ringdown fit & local Unruh temperature
+        one_minus_a = max(1e-3, 1.0 - a_star)
+        omega_dimless = 1.5251 - 1.1568 * (one_minus_a ** 0.1292)
+        q_factor = 0.7000 + 1.4187 * (one_minus_a ** -0.4990)
+        t_geom_s = max(1e-9, (G_SI * mass_msun * M_SUN_KG) / ((C_LIGHT_KM_S * 1000.0) ** 3))
+        qnm_freq_hz = omega_dimless / (2.0 * math.pi * t_geom_s)
+        qnm_tau_s = (2.0 * q_factor) / max(1e-9, omega_dimless / t_geom_s)
+        touch_prox = max(0.0, min(1.0, (2.6 - self.r_over_rs) / max(0.4, 2.6 - max(1.16, r_h * 1.48))))
+        touch_intensity = 1.0 if self.touching_horizon else (touch_prox * 0.75)
+        unruh_temp_k = t_hawking / max(1e-4, lapse)
 
         return {
             "id": self.bh_id,
@@ -963,6 +1009,12 @@ class BlackHoleSimulator:
             "gr_lapse": round(lapse, 5),
             "beta_orb": round(beta_orb, 4),
             "hawking_temp_k": t_hawking,
+            "unruh_temp_k": unruh_temp_k,
+            "qnm_freq_hz": qnm_freq_hz,
+            "qnm_tau_s": qnm_tau_s,
+            "touching_horizon": bool(self.touching_horizon),
+            "touch_intensity": round(touch_intensity, 4),
+            "touch_ripple_phase": round(self.touch_ripple_phase, 4),
             "tidal_g": tidal_g,
             "kretschmann_norm": kretschmann_norm,
             "regime": regime,

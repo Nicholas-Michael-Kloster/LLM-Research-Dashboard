@@ -131,6 +131,8 @@ uniform vec4  u_fleet_hull;     // xyz=fleet hull RGB, w=canopy_tint_code
 uniform vec4  u_fleet_exh;      // xyz=fleet exhaust RGB, w=use_fleet_colors(0/1)
 uniform int   u_mesh_airframe;  // VTG v8.1: 1=hardware-rasterized exact-copy 3D CAD mesh pass active
 uniform vec4  u_kedw_state;     // x=rel_x_km, y=alt_agl_m, z=rel_z_km, w=active_0_or_1
+uniform vec4  u_gfx_atmo;       // VTG v17.0: x=ozone, y=crepuscular, z=wet_fresnel, w=cloud_powder
+uniform vec4  u_bh_touch;       // VTG v17.0: x=touch_intensity, y=qnm_phase, z=ergo_vortex, w=unruh_norm
 
 const float PI = 3.14159265359;
 const float INV_PI = 0.31830988618;
@@ -3314,6 +3316,36 @@ float fbmBH3(vec2 p) {
     return v;
 }
 
+// VTG v17.0: Kerr Quasinormal Mode (l=2, m=2) Stretched-Horizon Membrane Touch Ripples!
+vec3 evalQnmHorizonRipple(vec2 p, float minR, float rCap, float touchI, float qPhase) {
+    if (touchI <= 0.01) return vec3(0.0);
+    float rad = length(p);
+    float ang = atan(p.y, p.x);
+    float dHor = max(0.0, minR - rCap);
+    // Concentric damped l=2,m=2 gravitational-wave interference rings across the event horizon lip
+    float env = exp(-dHor * 5.2) * smoothstep(0.02, 0.14, rad);
+    float qWave = 0.5 + 0.5 * cos(rad * 34.0 - qPhase * 3.2 + 2.0 * ang);
+    float qHarm = 0.5 + 0.5 * sin(rad * 56.0 - qPhase * 4.8 - 2.0 * ang);
+    float caustic = pow(qWave, 5.0) * 0.72 + pow(qHarm, 7.0) * 0.45;
+    vec3 colQ = mix(vec3(0.24, 0.58, 1.55), vec3(1.18, 0.42, 0.86), 0.5 + 0.5 * sin(ang * 2.0 - qPhase));
+    return colQ * caustic * env * touchI * 0.92;
+}
+
+// VTG v17.0: Serene Kerr Ergosphere & Rankine Gentle Vortex Frame-Dragging Streamlines!
+vec3 evalErgoVortexStreamlines(vec2 p, float aStar, float touchI, float tNow) {
+    float rad = length(p);
+    float ang = atan(p.y, p.x);
+    float ergoBand = exp(-pow((rad - 0.58) * 2.6, 2.0)) * smoothstep(0.18, 0.34, rad);
+    float swirl = ang - (2.4 + 1.8 * aStar) * log(max(0.08, rad)) - tNow * (0.52 + 0.42 * aStar);
+    vec2 sc = vec2(cos(swirl), sin(swirl));
+    float filA = fbmBH3(sc * 2.8 + vec2(rad * 3.4 - tNow * 0.18, 0.3));
+    float filB = pow(max(0.0, 0.5 + 0.5 * sin(swirl * 5.0 + filA * 4.2)), 4.0);
+    float ribbon = smoothstep(0.38, 0.88, filA) * filB;
+    vec3 vCol = mix(vec3(0.22, 0.56, 1.38), vec3(1.16, 0.76, 0.44), clamp(0.5 + 0.5 * cos(swirl + 0.8), 0.0, 1.0));
+    vCol = mix(vCol, vec3(0.96, 0.38, 0.72), 0.28 * touchI);
+    return vCol * ribbon * ergoBand * (0.24 + 0.68 * touchI);
+}
+
 vec3 renderBlackHole(vec2 uv) {
     vec2 p = (uv - 0.5) * vec2(u_res.x / max(u_res.y, 1.0), 1.0) * 2.0;
 
@@ -3495,16 +3527,24 @@ vec3 renderBlackHole(vec2 uv) {
         col += trans * bgStars * einMag;
     }
 
-    // Razor-Sharp Double Photon-Sphere Critical Sub-Rings (n=1 golden-white hairline + n=2 inner Doppler-dispersed curve!)
+    // Razor-Sharp Triple Photon-Sphere Critical Sub-Rings (n=1 golden hairline, n=2 Doppler curve, n=3 exponential caustic!)
     float dPh = abs(minR - rPhCrit);
     float phRing1 = exp(-dPh * 26.0) * (captured ? 0.55 : 1.08);
     float phRing2 = exp(-abs(minR - rPhCrit * 0.965) * 68.0) * (captured ? 0.35 : 0.98);
+    float phRing3 = exp(-abs(minR - rPhCrit * 0.946) * 145.0) * (captured ? 0.28 : 0.86);
     float sideShift = clamp(-p.x * 0.8 + 0.5, 0.0, 1.0);
     vec3 phDisp = mix(vec3(0.68, 0.86, 1.28), vec3(1.22, 0.82, 0.58), sideShift);
     col += mix(u_bh_disk_col, vec3(1.0, 0.94, 0.80), 0.58) * phRing1 * 0.72;
     col += phDisp * phRing2 * 0.68;
+    col += mix(vec3(0.55, 0.84, 1.48), vec3(1.24, 0.62, 0.94), sideShift) * phRing3 * 0.62;
 
-    return renderF35XAirframe(p, col, normalize(vec3(-0.4, 0.5, 0.6)), u_bh_disk_col * 0.95, u_time);
+    // Touch Event Horizon QNM (l=2,m=2) Membrane Ripples + Serene Ergosphere Frame-Dragging Streamlines!
+    float touchI = clamp(u_bh_touch.x, 0.0, 1.0);
+    float qPhase = u_bh_touch.y + u_time * 1.15;
+    col += evalQnmHorizonRipple(p, minR, rCap, touchI, qPhase);
+    col += evalErgoVortexStreamlines(p, aStar, max(touchI, 0.25 * clamp(u_bh_touch.z, 0.0, 1.0)), u_time);
+
+    return renderF35XAirframe(p, col, normalize(vec3(-0.4, 0.5, 0.6)), mix(u_bh_disk_col * 0.95, vec3(0.52, 0.78, 1.35), 0.35 * touchI), u_time);
 }
 
 // ============================================================================
@@ -4771,6 +4811,11 @@ uniform vec3  u_ow_ground_rgb;
 uniform vec3  u_ow_dust_rgb;
 uniform vec3  u_ow_accent_rgb;
 uniform vec4  u_ow_flags;
+// VTG v17.0: Layered Self-Evaluating Graphics & Floralverrse / K-PAX Botanical Uniforms
+uniform vec4  u_gfx_atmo;       // x=ozone, y=crepuscular, z=wet_fresnel, w=cloud_powder
+uniform vec4  u_floral_fx;      // x=floralverrse_active, y=wind_time, z=pollen_glow, w=kpax_twin_sun
+// Cosmos v18.0: Living Universe Archetypes, Eclipses of Time & Fauna Uniform
+uniform vec4  u_cosmos_life;    // x=archetype(1=Voynich,2=Hemocord,3=Mesozoic,4=Elysium), y=eclipse, z=epoch, w=life_density
 
 const float PI = 3.14159265359;
 const float INV_PI = 0.31830988618;
@@ -4805,6 +4850,223 @@ float fbm3(vec2 p) {
         a *= 0.48;
     }
     return v;
+}
+
+// VTG v17.0: Floralverrse (Sanctuary of Flowers) Procedural Multi-Species Wildflower Meadow + Subsurface Translucency!
+vec3 evalFloralverrseMeadow(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh) {
+    float swayX = sin(tNow * 1.45 + xz.x * 0.55 + xz.y * 0.35) * 0.085;
+    float swayZ = cos(tNow * 1.22 + xz.y * 0.48 - xz.x * 0.28) * 0.075;
+    vec2 pW = xz + vec2(swayX, swayZ);
+    float turfA = fbm3(pW * 0.35);
+    float turfB = fbm3(pW * 1.85 + vec2(3.1, 1.7));
+    vec3 meadow = mix(vec3(0.022, 0.115, 0.048), vec3(0.075, 0.245, 0.095), turfA * 0.65 + turfB * 0.35);
+    vec2 cell = floor(pW * 2.4);
+    vec2 fCell = fract(pW * 2.4) - 0.5;
+    float h1 = hash12(cell);
+    float h2 = hash12(cell + vec2(17.3, 41.9));
+    vec2 cOff = (vec2(h1, h2) - 0.5) * 0.55;
+    vec2 dFl = fCell - cOff;
+    float angP = atan(dFl.y, dFl.x);
+    float rFl = length(dFl);
+    float petals = 0.15 + 0.085 * cos(angP * (5.0 + floor(h1 * 3.0)) + h2 * 6.28);
+    float bloomMask = smoothstep(petals + 0.03, petals - 0.02, rFl) * smoothstep(0.18, 0.45, h2);
+    vec3 speciesCol = (h1 < 0.26) ? vec3(0.22, 0.56, 1.28)
+                    : ((h1 < 0.54) ? vec3(1.18, 0.30, 0.66)
+                    : ((h1 < 0.78) ? vec3(1.16, 0.86, 0.24)
+                    : vec3(0.96, 0.98, 1.08)));
+    float centerDot = smoothstep(0.055, 0.015, rFl);
+    vec3 flowerRgb = mix(speciesCol, vec3(1.32, 0.98, 0.36), centerDot * 0.75);
+    vec2 cell2 = floor(pW * 5.2 + 11.7);
+    float h3 = hash12(cell2);
+    float dFl2 = length(fract(pW * 5.2 + 11.7) - 0.5);
+    float microBloom = smoothstep(0.22, 0.06, dFl2) * smoothstep(0.38, 0.78, h3);
+    vec3 microCol = mix(vec3(1.15, 0.38, 0.74), vec3(0.32, 0.68, 1.32), fract(h3 * 9.7));
+    float backLit = pow(max(dot(-rd, sunDir), 0.0), 3.0) * 0.55 + 0.45;
+    float sss = (0.52 + 0.75 * max(sunDir.y, 0.0) * sh) * (0.85 + 0.55 * backLit);
+    vec3 colM = meadow * (0.34 + 0.88 * max(sunDir.y, 0.0) * sh);
+    colM = mix(colM, microCol * sss * 0.85, microBloom * 0.58);
+    colM = mix(colM, flowerRgb * sss * 1.15, bloomMask * 0.94);
+    colM += speciesCol * bloomMask * pow(backLit, 2.0) * 0.24;
+    return colM;
+}
+
+// Cosmos v18.0: Planet Voynich (MS 408) Turquoise Balneological Conduits + Impossible Spiral-Root Botanical Chimeras!
+vec3 evalVoynichGround(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh) {
+    float nA = fbm3(xz * 0.14 + vec2(tNow * 0.02, -tNow * 0.015));
+    float conduit = smoothstep(0.44, 0.54, sin(xz.x * 0.16 + nA * 4.2) * cos(xz.y * 0.14 - nA * 3.6));
+    // Illuminated parchment-emerald herbal moss + luminous turquoise balneological water pools (f75r-f84v)
+    vec3 mossCol = mix(vec3(0.04, 0.13, 0.09), vec3(0.16, 0.26, 0.14), fbm3(xz * 0.62));
+    float poolRip = 0.5 + 0.5 * sin(xz.x * 2.2 + xz.y * 1.8 + tNow * 2.1);
+    vec3 poolCol = mix(vec3(0.04, 0.34, 0.42), vec3(0.18, 0.78, 0.84), poolRip * 0.6 + 0.4)
+                 + vec3(0.95, 0.82, 0.42) * smoothstep(0.42, 0.47, conduit) * (1.0 - smoothstep(0.47, 0.53, conduit)) * 0.75;
+    // Impossible spiral-root Voynich botanical chimeras (f1r, f17r, f33v) in lapis, vermilion & illuminated gold
+    vec2 cell = floor(xz * 1.55);
+    vec2 fC = fract(xz * 1.55) - 0.5;
+    float hv1 = hash12(cell);
+    float hv2 = hash12(cell + vec2(23.1, 7.7));
+    float rV = length(fC);
+    float angV = atan(fC.y, fC.x) + rV * 7.5 + sin(tNow * 0.9 + hv1 * 6.28) * 0.3;
+    float spiralLeaf = smoothstep(0.24 + 0.11 * cos(angV * 6.0), 0.14, rV) * smoothstep(0.32, 0.62, hv2);
+    vec3 chimeraCol = (hv1 < 0.34) ? vec3(0.18, 0.52, 1.24)
+                    : ((hv1 < 0.68) ? vec3(1.18, 0.32, 0.26)
+                    : vec3(1.24, 0.92, 0.30));
+    float lit = 0.45 + 0.75 * max(sunDir.y, 0.0) * sh;
+    vec3 baseV = mix(mossCol * lit, poolCol * (0.65 + 0.45 * lit), conduit);
+    return mix(baseV, chimeraCol * (0.72 + 0.55 * lit), spiralLeaf * (1.0 - conduit * 0.85));
+}
+
+// Cosmos v18.0: Planet Mesozoic Prehistoric Fern-Jungle & Eclipse-Reflected Lagoon!
+vec3 evalMesozoicLagoon(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh, float eclPhase) {
+    float nF = fbm3(xz * 0.16);
+    float fernBank = smoothstep(0.38, 0.66, nF);
+    // Lush Triassic/Jurassic/Cretaceous fern fronds with dim eclipse twilight golden-amber water sheen
+    vec3 fernCol = mix(vec3(0.02, 0.11, 0.04), vec3(0.08, 0.24, 0.07), fbm3(xz * 1.45));
+    float frond = 0.5 + 0.5 * sin(xz.x * 3.8 + sin(xz.y * 2.4) * 1.4);
+    fernCol *= (0.78 + 0.42 * frond);
+    float waterRip = 0.5 + 0.5 * sin(xz.x * 1.8 - tNow * 1.3) * cos(xz.y * 1.5 + tNow * 0.9);
+    vec3 lagoonCol = mix(vec3(0.015, 0.045, 0.075), vec3(0.28, 0.16, 0.08), eclPhase * 0.65)
+                   + vec3(1.15, 0.68, 0.26) * pow(waterRip, 4.0) * (0.28 + 0.45 * eclPhase);
+    float dimK = mix(1.0, 0.46, eclPhase);
+    vec3 resM = mix(lagoonCol, fernCol * (0.42 + 0.72 * max(sunDir.y, 0.0) * sh), fernBank) * dimK;
+    // Primeval bioluminescent swamp-fern spores glowing softly during solar totality!
+    float spore = smoothstep(0.86, 0.97, hash12(floor(xz * 2.8))) * smoothstep(0.28, 0.05, length(fract(xz * 2.8) - 0.5));
+    resM += vec3(0.32, 1.15, 0.68) * spore * (0.25 + 0.95 * eclPhase);
+    return resM;
+}
+
+// Cosmos v18.0: Signature World Sky Archetypes (Voynich Sky-Rosettes, Hemocord Harmony Aurora, Mesozoic Eclipse & Dinosaurs, Valkyrie Elysium Riviera)
+vec3 evalCosmosSkyArchetype(vec3 skyIn, vec3 rd, vec3 sunDir, float tNow) {
+    vec3 sky = skyIn;
+    float arch = u_cosmos_life.x;
+    float ecl = clamp(u_cosmos_life.y, 0.0, 1.0);
+    float lifeD = clamp(u_cosmos_life.w, 0.0, 1.0);
+    float owH = pow(1.0 - max(rd.y, 0.0), 3.2);
+
+    // 1. PLANET VOYNICH: Concentric Parchment-Gold Zodiacal Sky-Rosettes (MS 408 f68r/f72v)!
+    if (arch > 0.5 && arch < 1.5) {
+        sky = mix(sky, mix(vec3(0.025, 0.065, 0.22), vec3(0.58, 0.44, 0.22), owH), 0.42);
+        vec3 zAxis = normalize(vec3(0.14, 0.42, 0.896));
+        vec3 zRight = normalize(cross(vec3(0.0, 1.0, 0.0), zAxis));
+        vec3 zUp = cross(zAxis, zRight);
+        float zDot = dot(rd, zAxis);
+        if (zDot > 0.25) {
+            vec2 zp = vec2(dot(rd, zRight), dot(rd, zUp)) / max(0.35, zDot);
+            float zr = length(zp);
+            float za = atan(zp.y, zp.x) + tNow * 0.04;
+            float ring1 = smoothstep(0.012, 0.002, abs(zr - 0.14));
+            float ring2 = smoothstep(0.012, 0.002, abs(zr - 0.26));
+            float ring3 = smoothstep(0.014, 0.002, abs(zr - 0.39));
+            float ring4 = smoothstep(0.012, 0.002, abs(zr - 0.52));
+            float spokes = smoothstep(0.985, 0.998, abs(cos(za * 15.0))) * smoothstep(0.13, 0.15, zr) * smoothstep(0.53, 0.51, zr);
+            float starNodes = smoothstep(0.022, 0.004, abs(zr - 0.325)) * smoothstep(0.94, 0.995, cos(za * 12.0));
+            float rosMask = clamp(ring1 + ring2 + ring3 + ring4 + spokes * 0.65 + starNodes * 1.4, 0.0, 1.8) * smoothstep(0.02, 0.18, rd.y);
+            vec3 goldInk = mix(vec3(1.25, 0.92, 0.38), vec3(0.36, 0.86, 1.15), 0.35 + 0.35 * sin(za * 6.0));
+            sky += goldInk * rosMask * 0.58;
+        }
+    }
+    // 2. PLANET HEMOCORD: Blue Bloods & Red Bloods Living Together in Harmony (Braided Sapphire + Crimson Aurora)!
+    else if (arch >= 1.5 && arch < 2.5) {
+        vec3 blueH = vec3(0.10, 0.38, 1.15);
+        vec3 redH = vec3(1.18, 0.22, 0.52);
+        float blendSide = smoothstep(-0.65, 0.65, rd.x);
+        sky = mix(sky, mix(vec3(0.03, 0.07, 0.20), mix(blueH, redH, blendSide), owH * 0.72), 0.44);
+        if (rd.y > 0.05) {
+            float az = atan(rd.x, rd.z);
+            float ribbon1 = exp(-pow((rd.y - (0.28 + 0.09 * sin(az * 3.0 + tNow * 0.35))) * 14.0, 2.0));
+            float ribbon2 = exp(-pow((rd.y - (0.28 - 0.09 * sin(az * 3.0 + tNow * 0.35))) * 14.0, 2.0));
+            float curtain = 0.55 + 0.45 * sin(az * 18.0 - tNow * 0.8);
+            sky += (blueH * ribbon1 + redH * ribbon2) * curtain * 0.85;
+        }
+    }
+    // 3. PLANET MESOZOIC: Dinosaurs & Eclipses of Time (Total Solar Eclipse Diamond-Ring Corona + Sauropods + Pterosaurs)!
+    else if (arch >= 2.5 && arch < 3.5) {
+        // Darken zenith toward starry totality while igniting 360-degree burnt-amber eclipse horizon glow!
+        vec3 eclHorizon = vec3(0.95, 0.38, 0.14);
+        vec3 eclZenith = vec3(0.010, 0.016, 0.055);
+        sky = mix(sky, mix(eclZenith, eclHorizon, pow(1.0 - max(rd.y, 0.0), 4.2)), 0.58 * ecl + 0.22);
+        // Eclipsed Solar Disk & Pearlescent K-Corona positioned prominently in forward sky vista!
+        vec3 eclDir = normalize(vec3(0.06, 0.30, 0.952));
+        vec3 eR = normalize(cross(vec3(0.0, 1.0, 0.0), eclDir));
+        vec3 eU = cross(eclDir, eR);
+        float eCos = dot(rd, eclDir);
+        if (eCos > 0.80) {
+            vec2 ep = vec2(dot(rd, eR), dot(rd, eU)) / max(0.5, eCos);
+            float er = length(ep);
+            float ea = atan(ep.y, ep.x);
+            float rMoon = 0.052;
+            // Radial K-corona streamers + chromospheric crimson-rose prominences
+            float streamers = 0.65 + 0.35 * cos(ea * 2.0 - 0.35) * (0.68 + 0.32 * sin(ea * 7.0 + tNow * 0.4));
+            float kCorona = exp(-max(0.0, er - rMoon) * (9.5 - 3.0 * streamers)) * smoothstep(rMoon * 0.92, rMoon * 1.04, er);
+            float chromo = exp(-pow((er - rMoon * 1.02) * 85.0, 2.0)) * (0.5 + 0.5 * sin(ea * 9.0 + 1.2));
+            // Incandescent Diamond-Ring flare on upper-right lunar limb!
+            vec2 drPos = vec2(cos(0.68), sin(0.68)) * rMoon;
+            float dRing = exp(-length(ep - drPos) * 42.0) * (1.2 + 2.8 * ecl);
+            float moonMask = smoothstep(rMoon * 0.96, rMoon * 1.03, er);
+            vec3 corCol = vec3(1.18, 1.32, 1.65) * kCorona * (1.1 + 1.45 * ecl)
+                        + vec3(1.85, 0.28, 0.56) * chromo * (0.55 + 0.85 * ecl)
+                        + vec3(2.85, 2.45, 1.85) * dRing;
+            sky = sky * mix(1.0, moonMask, clamp(ecl * 1.05, 0.0, 1.0)) + corCol * clamp(ecl + 0.15, 0.0, 1.0);
+        }
+        // Distant Towering Sauropod (Brachiosaurus) Silhouettes & Prehistoric Volcanic Horizon!
+        if (rd.y >= -0.02 && rd.y < 0.16) {
+            float azD = atan(rd.x, rd.z);
+            float dinoSil = 0.0;
+            int nD = (u_max_steps > 0) ? 3 : 0;
+            for (int di = 0; di < nD; di++) {
+                float fdi = float(di);
+                float baseAz = -0.48 + fdi * 0.44 + 0.02 * sin(tNow * 0.15 + fdi);
+                float dx = azD - baseAz;
+                float bodyH = 0.042 * exp(-pow(dx * 22.0, 2.0));
+                float neckH = 0.105 * exp(-pow((dx - 0.032) * 58.0, 2.0));
+                float headH = 0.114 * exp(-pow((dx - 0.044) * 78.0, 2.0));
+                float tailH = 0.028 * exp(-pow((dx + 0.052) * 26.0, 2.0));
+                float hSil = max(max(bodyH, neckH), max(headH, tailH));
+                dinoSil = max(dinoSil, smoothstep(hSil + 0.004, hSil - 0.003, rd.y));
+            }
+            sky = mix(sky, vec3(0.015, 0.012, 0.020), dinoSil * 0.92);
+        }
+        // Soaring Quetzalcoatlus Pterosaur Flock Silhouettes Gliding Across the Eclipsed Sky!
+        if (rd.y > 0.12 && rd.y < 0.56) {
+            float azP = atan(rd.x, rd.z);
+            int nP = (u_max_steps > 0) ? 5 : 0;
+            for (int pi = 0; pi < nP; pi++) {
+                float fpi = float(pi);
+                float pAz = mod(fpi * 0.27 - 0.52 + tNow * (0.045 + 0.008 * fpi) + 1.5, 3.0) - 1.5;
+                float pEl = 0.22 + 0.06 * fpi + 0.018 * sin(tNow * 1.6 + fpi * 2.1);
+                vec2 dp = vec2(azP - pAz, rd.y - pEl);
+                float wingCurve = abs(dp.x) * 0.22 - 0.0045 * sin(tNow * 4.5 + fpi * 1.7) * abs(dp.x);
+                float wing = smoothstep(0.0045, 0.001, abs(dp.y - wingCurve)) * smoothstep(0.038, 0.012, abs(dp.x));
+                sky = mix(sky, vec3(0.012, 0.010, 0.018), wing * 0.92);
+            }
+        }
+    }
+    // 4. VALKYRIE ELYSIUM: Glamorous Golden-Rose Mediterranean-Future Riviera Sunset!
+    else if (arch >= 3.5 && arch < 4.5) {
+        vec3 rivTop = vec3(0.05, 0.12, 0.42);
+        vec3 rivMid = vec3(0.68, 0.26, 0.62);
+        vec3 rivHor = vec3(1.24, 0.68, 0.52);
+        vec3 rivGrad = mix(mix(rivTop, rivMid, smoothstep(0.55, 0.12, rd.y)), rivHor, pow(1.0 - max(rd.y, 0.0), 3.6));
+        sky = mix(sky, rivGrad, 0.46);
+    }
+
+    // Living Universe Ambient Sky-Flocks on Habitable Worlds (Glyph-Moths, Sky-Flocks, Shearwaters)
+    if (lifeD > 0.7 && arch != 3.0 && rd.y > 0.14 && rd.y < 0.52) {
+        float azB = atan(rd.x, rd.z);
+        int nB = (u_max_steps > 0) ? 4 : 0;
+        for (int bi = 0; bi < nB; bi++) {
+            float fbi = float(bi);
+            float bAz = mod(fbi * 0.36 - 0.6 + tNow * (0.04 + 0.007 * fbi) + 1.4, 2.8) - 1.4;
+            float bEl = 0.20 + 0.055 * fbi + 0.015 * sin(tNow * 2.1 + fbi * 1.9);
+            vec2 db = vec2(azB - bAz, rd.y - bEl);
+            float flap = 0.003 * sin(tNow * 6.5 + fbi * 2.3);
+            float bird = smoothstep(0.0032, 0.0008, abs(db.y - abs(db.x) * (0.28 + flap * 30.0))) * smoothstep(0.022, 0.006, abs(db.x));
+            vec3 bCol = (arch > 0.5 && arch < 1.5) ? vec3(1.35, 0.96, 0.38)
+                      : ((arch >= 1.5 && arch < 2.5) ? mix(vec3(0.28, 0.76, 1.35), vec3(1.35, 0.34, 0.62), mod(fbi, 2.0))
+                      : vec3(1.08, 0.96, 0.88));
+            sky = mix(sky, bCol, bird * 0.78);
+        }
+    }
+    return sky;
 }
 
 float D_GGX(float NoH, float a) {
@@ -5814,9 +6076,33 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
         }
     }
     if (u_ow_flags.x > 0.5) {
-        float owH = pow(1.0 - max(rd.y, 0.0), 2.4);
-        vec3 owSky = mix(u_ow_sky_rgb * 0.55, u_ow_dust_rgb * 1.15, owH * (0.35 + 0.55 * u_ow_flags.w));
-        sky = mix(sky, owSky + sky * (0.38 * (1.0 - u_ow_flags.w)), (u_ow_flags.w > 0.5) ? 0.72 : 0.52);
+        // VTG v17.0: Preserve dramatic twilight stars, aurora, crescent planets & mountains (ZERO flat grey sky washout!)
+        float owH = pow(1.0 - max(rd.y, 0.0), 3.2);
+        float ozK = (u_gfx_atmo.x > 0.01) ? clamp(u_gfx_atmo.x, 0.35, 1.0) : 0.84;
+        vec3 owTint = mix(u_ow_sky_rgb * (0.42 + 0.30 * ozK), u_ow_dust_rgb * 0.96, owH);
+        sky = mix(sky, sky * 0.68 + owTint * 0.52, (u_ow_flags.w > 0.5) ? 0.34 : 0.22);
+        // Floralverrse (Sanctuary of Flowers): Luminous sapphire-rose golden twilight & fragrant pollen glow!
+        if (u_floral_fx.x > 0.5) {
+            float sunG = pow(max(dot(rd, sunDir), 0.0), 8.0);
+            sky = mix(sky, mix(vec3(0.04, 0.14, 0.44), vec3(1.12, 0.48, 0.68), owH) + vec3(1.35, 0.82, 0.52) * sunG * 0.55, 0.36);
+        }
+        // K-PAX (Lyra Twin-Sun Light-Beam World): Dual binary suns + descending serene starlight beam!
+        if (u_floral_fx.w > 0.5) {
+            vec3 sun2 = normalize(vec3(-0.32, 0.24, 0.916));
+            float sd2 = max(dot(rd, sun2), 0.0);
+            sky += vec3(0.68, 0.94, 1.65) * (pow(sd2, 24.0) * 0.65 + smoothstep(0.9975, 0.9992, sd2) * 3.8);
+            float beamX = exp(-pow(rd.x * 16.0, 2.0)) * smoothstep(-0.02, 0.55, rd.y);
+            sky += vec3(0.62, 0.86, 1.45) * beamX * 0.42;
+        }
+        // Lightweight O(1) reflection tint for Cosmos living worlds (full rosettes/eclipse/flocks evaluated ONCE on primary sky!)
+        if (u_cosmos_life.x > 0.5) {
+            float archR = u_cosmos_life.x;
+            vec3 archGlow = (archR < 1.5) ? vec3(0.58, 0.44, 0.22)
+                          : ((archR < 2.5) ? mix(vec3(0.10, 0.38, 1.15), vec3(1.18, 0.22, 0.52), 0.5 + 0.5 * rd.x)
+                          : ((archR < 3.5) ? vec3(0.75, 0.32, 0.12)
+                          : vec3(0.96, 0.46, 0.62)));
+            sky = mix(sky, sky * 0.65 + archGlow * 0.45, 0.28);
+        }
     }
     return sky;
 }
@@ -5905,6 +6191,9 @@ vec3 renderWalkableHangout(vec2 uv) {
     if (hitMat < 0.0) {
         // Compute full atmospheric sky, twilight clouds, 3-layer aurora & planets ONLY on actual sky pixels!
         col = evalHangoutSky(rd, siteKind, sunDir);
+        if (u_cosmos_life.x > 0.5 || u_cosmos_life.w > 0.7) {
+            col = evalCosmosSkyArchetype(col, rd, sunDir, u_time);
+        }
         if (starMult != 1.0 && rd.y > 0.08) {
             col += sampleStarSky(rd) * max(0.0, starMult - 1.0) * smoothstep(0.08, 0.45, rd.y) * 0.65;
         }
@@ -5917,7 +6206,16 @@ vec3 renderWalkableHangout(vec2 uv) {
 
         if (hitMat < 0.5) {
             float rPl = length(pH.xz);
-            if (siteKind < 0.5 && rPl > 24.0) {
+            if (siteKind < 0.5 && rPl > 24.0 && u_floral_fx.x > 0.5) {
+                // Floralverrse Endless Rolling Wildflower Ocean stretching to the twilight mountains!
+                col = evalFloralverrseMeadow(pH.xz, sunDir, rd, u_time, sh);
+            } else if (siteKind < 0.5 && rPl > 24.0 && u_cosmos_life.x > 0.5 && u_cosmos_life.x < 1.5) {
+                // Planet Voynich: Turquoise Balneological Conduits & Spiral-Root Botanical Chimeras!
+                col = evalVoynichGround(pH.xz, sunDir, rd, u_time, sh);
+            } else if (siteKind < 0.5 && rPl > 24.0 && u_cosmos_life.x >= 2.5 && u_cosmos_life.x < 3.5) {
+                // Planet Mesozoic: Prehistoric Fern Jungle & Eclipse-Reflected Primeval Lagoon!
+                col = evalMesozoicLagoon(pH.xz, sunDir, rd, u_time, sh, u_cosmos_life.y);
+            } else if (siteKind < 0.5 && rPl > 24.0) {
                 // Multi-Octave Exoplanet Ocean Swell + Sunset Path Glints + Bioluminescent Coastal Surf Foam!
                 float wf = exp(-hitT * 0.011);
                 vec2 wp = pH.xz * 0.42;
@@ -5936,6 +6234,15 @@ vec3 renderWalkableHangout(vec2 uv) {
                 float foamA = exp(-max(0.0, dShore) * 1.85) * smoothstep(-0.2, 0.22, dShore) * (0.55 + 0.45 * fbm3(pH.xz * 1.35 + vec2(u_time * 0.18, -u_time * 0.12)));
                 float foamRim = smoothstep(0.45, 0.0, abs(dShore - 0.55 - 0.25 * sin(u_time * 1.8 + coastAng * 3.0))) * 0.48;
                 vec3 deepSea = mix(vec3(0.008, 0.036, 0.112), vec3(0.018, 0.095, 0.185), exp(-max(0.0, dShore) * 0.22));
+                if (u_cosmos_life.x >= 1.5 && u_cosmos_life.x < 2.5) {
+                    // Planet Hemocord: Sapphire Cu2+ Hemocyanin & Crimson Fe2+ Bioluminescent Twin-Harbor Harmony!
+                    float bioPulse = 0.5 + 0.5 * sin(pH.x * 0.35 + u_time * 1.2) * cos(pH.z * 0.35 - u_time * 0.9);
+                    vec3 harmGlow = mix(vec3(0.06, 0.32, 0.95), vec3(0.95, 0.18, 0.46), smoothstep(-28.0, 28.0, pH.x));
+                    deepSea = mix(deepSea, harmGlow * (0.28 + 0.32 * bioPulse), 0.65);
+                } else if (u_cosmos_life.x >= 3.5 && u_cosmos_life.x < 4.5) {
+                    // Valkyrie Elysium: Crystal-Turquoise Mediterranean Infinity Lagoon + Rose-Gold Sunset Glints!
+                    deepSea = mix(vec3(0.015, 0.145, 0.245), vec3(0.045, 0.32, 0.38), exp(-max(0.0, dShore) * 0.18));
+                }
                 col = mix(deepSea, reflSky, fresW)
                     + vec3(1.52, 0.64, 0.36) * sunGl
                     + mix(vec3(0.68, 0.92, 1.05), acc1 * 1.35, 0.42) * (foamA * 0.72 + foamRim * 0.55) * wf;
@@ -5992,6 +6299,9 @@ vec3 renderWalkableHangout(vec2 uv) {
                     baseStone = mix(baseStone, u_ow_ground_rgb * 0.42 + vec3(0.014, 0.016, 0.022), 0.72);
                 }
                 baseStone *= (0.80 + 0.30 * fbm3(pH.xz * 0.52)) * (1.0 - 0.52 * grout);
+                // VTG v17.0: Wet-surface porosity darkening (rho^1.6) inside puddles for rich volcanic obsidian mirror depth!
+                float wetGainU = (u_gfx_atmo.z > 0.01) ? clamp(u_gfx_atmo.z, 0.3, 1.0) : 0.82;
+                baseStone = mix(baseStone, pow(max(baseStone, vec3(0.002)), vec3(1.45)), puddleMask * wetGainU * 0.65);
                 vec3 hF = normalize(sunDir - rd);
                 float specF = min(1.55, D_GGX(max(dot(nF, hF), 0.0), roughF) * V_SmithGGX_Hammon(ndvF, max(sunDir.y, 0.02), roughF) * max(sunDir.y, 0.0));
                 vec3 reflF = evalHangoutSky(rF, siteKind, sunDir);
@@ -6023,6 +6333,15 @@ vec3 renderWalkableHangout(vec2 uv) {
                           + fireCol * fireAtt * (0.55 + 1.15 * fresF * wetMask);
 
                 // Warm architectural indirect cove glow beneath curved lounge benches + Kiosk ring
+                if (u_floral_fx.x > 0.5) {
+                    // Floralverrse living wildflower border beds weaving naturally along the Obsidian Botanical Pad!
+                    float bedRing = smoothstep(14.5, 18.2, rPl) * (1.0 - smoothstep(23.5, 24.2, rPl));
+                    float bedPatch = smoothstep(0.32, 0.68, fbm3(pH.xz * 0.28 + 2.4)) * bedRing;
+                    if (bedPatch > 0.02) {
+                        vec3 meadowBorder = evalFloralverrseMeadow(pH.xz, sunDir, rd, u_time, sh);
+                        surf = mix(surf, meadowBorder, bedPatch * 0.92);
+                    }
+                }
                 float dBenchRing = abs(length(pH.xz - vec2(0.0, 2.0)) - 3.85);
                 surf += vec3(1.35, 0.78, 0.36) * exp(-dBenchRing * 3.2) * 0.26;
                 float dKioskRing = smoothstep(0.11, 0.015, abs(length(pH.xz - vec2(4.6, -6.8)) - 1.15));
@@ -6197,7 +6516,8 @@ vec3 renderWalkableHangout(vec2 uv) {
                 if (hitMat < 50.5) {
                     vec3 sRgb = (u_studio_exhaust.w > 0.5) ? u_studio_suit.xyz : vec3(0.18, 0.11, 0.16);
                     float panelSeam = smoothstep(0.90, 0.99, abs(sin(pH.y * 24.0)));
-                    float silkWeave = 0.93 + 0.07 * sin((pH.x + pH.y) * 90.0) * cos((pH.z - pH.y) * 90.0);
+                    float carbonWeave = 0.93 + 0.07 * sin((pH.x + pH.y) * 90.0) * cos((pH.z - pH.y) * 90.0);
+                    float silkWeave = carbonWeave;
                     float upperAcc = smoothstep(1.22, 1.44, pH.y) * 0.24;
                     float collarTrim = smoothstep(0.032, 0.006, abs(pH.y - 1.41)) * 0.85;
                     vec3 armorRgb = mix(sRgb * silkWeave * (1.0 - 0.26 * panelSeam), vec3(0.86, 0.78, 0.84), upperAcc);
@@ -6243,12 +6563,38 @@ vec3 renderWalkableHangout(vec2 uv) {
         }
 
         if (siteKind < 1.5 || (u_ow_flags.x > 0.5 && u_ow_flags.w > 0.5)) {
-            float fogH = 1.0 - exp(-hitT * 0.0024 * hazeCtrl);
-            vec3 fogC = (siteKind < 0.5) ? mix(vec3(0.06, 0.08, 0.16), mix(acc1, acc2, 0.5) * 0.34, 0.26) : vec3(0.46, 0.24, 0.16);
+            float fogH = 1.0 - exp(-hitT * 0.0014 * hazeCtrl);
+            vec3 fogC = (siteKind < 0.5) ? mix(vec3(0.04, 0.06, 0.14), mix(acc1, acc2, 0.5) * 0.30, 0.26) : vec3(0.42, 0.20, 0.14);
             if (u_ow_flags.x > 0.5) {
-                fogC = mix(fogC, u_ow_dust_rgb, (u_ow_flags.w > 0.5) ? 0.82 : 0.45);
+                fogC = mix(fogC, u_ow_dust_rgb * 0.68, (u_ow_flags.w > 0.5) ? 0.42 : 0.28);
             }
-            col = mix(col, fogC, clamp(fogH, 0.0, 0.58));
+            col = mix(col, fogC, clamp(fogH, 0.0, 0.34));
+        }
+    }
+
+    // Floralverrse & Cosmos Living Worlds Bioluminescent Drifting Life Motes (Pollen, Voynich Sparks, Harmony Fireflies)!
+    if (u_floral_fx.x > 0.5 || u_cosmos_life.x > 0.5) {
+        int nPm = (u_max_steps > 0) ? 8 : 0;
+        for (int pm = 0; pm < nPm; pm++) {
+            float fpm = float(pm);
+            float pAng = fpm * 0.7854 + u_time * (0.18 + 0.04 * fpm);
+            float pRad = 3.2 + 5.8 * fract(fpm * 0.37 + 0.15);
+            vec3 pPos = u_hng_player.xyz + vec3(cos(pAng) * pRad, 0.75 + 2.2 * (0.5 + 0.5 * sin(u_time * 0.8 + fpm * 1.9)), sin(pAng) * pRad);
+            vec3 toP = pPos - ro;
+            float tP = dot(toP, rd);
+            if (tP > 0.4 && tP < hitT) {
+                float dP = length(toP - rd * tP);
+                vec3 pColA = (u_cosmos_life.x > 0.5 && u_cosmos_life.x < 1.5) ? vec3(1.38, 1.02, 0.34)
+                           : ((u_cosmos_life.x >= 1.5 && u_cosmos_life.x < 2.5) ? vec3(0.24, 0.78, 1.48)
+                           : ((u_cosmos_life.x >= 2.5 && u_cosmos_life.x < 3.5) ? vec3(0.34, 1.28, 0.62)
+                           : vec3(1.35, 0.88, 0.34)));
+                vec3 pColB = (u_cosmos_life.x > 0.5 && u_cosmos_life.x < 1.5) ? vec3(0.24, 0.92, 0.96)
+                           : ((u_cosmos_life.x >= 1.5 && u_cosmos_life.x < 2.5) ? vec3(1.42, 0.28, 0.58)
+                           : ((u_cosmos_life.x >= 2.5 && u_cosmos_life.x < 3.5) ? vec3(1.35, 0.72, 0.28)
+                           : vec3(1.28, 0.42, 0.84)));
+                vec3 pCol = (mod(fpm, 2.0) < 0.5) ? pColA : pColB;
+                col += pCol * exp(-(dP * dP) / 0.0022) * (0.65 + 0.35 * sin(u_time * 2.4 + fpm)) * 0.85;
+            }
         }
     }
 
@@ -6482,8 +6828,9 @@ uniform vec2 u_uv_max;
 uniform float u_bloom_str;
 uniform float u_frame_seq;
 uniform vec4  u_physio_fx;  // x=greyout(0..1), y=redout(0..1), z=turb_shake(0..1), w=time_warp(0..1)
+uniform vec4  u_gfx_post;   // VTG v17.0: x=agx_blend, y=exposure_gain, z=micro_contrast, w=anamorphic_bloom
 
-// Stephen Hill Fitted ACES RRT+ODT Tone Mapping (RTR4 Ch 8.2.2 - true highlight roll-off, zero hue skew!)
+// Stephen Hill Fitted ACES RRT+ODT Tone Mapping (RTR4 Ch 8.2.2)
 const mat3 ACES_IN = mat3(
     0.59719, 0.07600, 0.02840,
     0.35458, 0.90834, 0.13383,
@@ -6502,6 +6849,31 @@ vec3 acesHill(vec3 v) {
     return clamp(ACES_OUT * (a / b), 0.0, 1.0);
 }
 
+// VTG v17.0: Troy Sobotka AgX Optical Inset/Outset Tone Mapper (Chromaticity-Preserving Highlight Roll-Off!)
+vec3 agxContrastPoly(vec3 x) {
+    vec3 x2 = x * x;
+    vec3 x4 = x2 * x2;
+    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+}
+
+vec3 tonemapAgX(vec3 linearRgb) {
+    const mat3 AGX_IN = mat3(
+        0.84247906, 0.04232824, 0.04237565,
+        0.07843360, 0.87846864, 0.07843360,
+        0.07922375, 0.07916613, 0.87914297
+    );
+    const mat3 AGX_OUT = mat3(
+         1.19687900, -0.05289685, -0.05297164,
+        -0.09802088,  1.15190313, -0.09804345,
+        -0.09902974, -0.09896118,  1.15107367
+    );
+    vec3 v = AGX_IN * max(linearRgb, vec3(0.0));
+    v = clamp(log2(max(v, vec3(1e-10))), -12.47393, 4.026069);
+    v = (v + 12.47393) / (4.026069 + 12.47393);
+    v = AGX_OUT * agxContrastPoly(v);
+    return pow(clamp(v, 0.0, 1.0), vec3(2.2));
+}
+
 vec3 linearToSRGB(vec3 c) {
     vec3 lo = 12.92 * c;
     vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
@@ -6510,6 +6882,20 @@ vec3 linearToSRGB(vec3 c) {
 
 float ignPost(vec2 px) {
     return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
+
+float uniformToTpdf(float u) {
+    float o = u * 2.0 - 1.0;
+    return sign(o) * (1.0 - sqrt(max(0.0, 1.0 - abs(o))));
+}
+
+// VTG v17.0: Golden-Ratio RGB-Decorrelated Triangular-PDF IGN 8-Bit Anti-Banding Dither (M79)!
+vec3 ditherSrgb8Bit(vec3 srgbCol, vec2 fragXy, float frameSeq) {
+    vec2 dp = fragXy + 5.588238 * mod(frameSeq, 64.0);
+    float u = ignPost(dp);
+    vec3 u3 = fract(vec3(u) + vec3(0.0, 0.61803398, 0.38196601));
+    vec3 tpdf = vec3(uniformToTpdf(u3.r), uniformToTpdf(u3.g), uniformToTpdf(u3.b));
+    return clamp(srgbCol + tpdf * (1.0 / 255.0), 0.0, 1.0);
 }
 
 // Reinhard-compressed perceptual luma so HDR specular spikes never skew FXAA 3.11 edge tangent vectors!
@@ -6570,10 +6956,16 @@ void main() {
         edgeMask = smoothstep(0.0312, 0.18, lRange);
     }
 
+    // Live Layered-Graphics Genome parameters with zero-uniform fallback calibration!
+    float agxBlend = (u_gfx_post.y > 0.01) ? clamp(u_gfx_post.x, 0.0, 1.0) : 0.78;
+    float expGain  = (u_gfx_post.y > 0.01) ? clamp(u_gfx_post.y, 0.85, 1.45) : 1.15;
+    float microC   = (u_gfx_post.y > 0.01) ? clamp(u_gfx_post.z, 0.08, 0.32) : 0.21;
+    float anamGain = (u_gfx_post.y > 0.01) ? clamp(u_gfx_post.w, 0.12, 0.48) : 0.28;
+
     // Edge-Aware CAS-Lite micro-contrast sharpening (crisp interior textures, ZERO jagged staircase accentuation!)
     vec3 avgDiag = (cNW + cNE + cSW + cSE) * 0.25;
     vec3 detail = clamp(aaCol - avgDiag, vec3(-0.18), vec3(0.18));
-    vec3 sharp = max(aaCol + detail * (0.14 * (1.0 - 0.85 * edgeMask)), vec3(0.0));
+    vec3 sharp = max(aaCol + detail * (microC * 0.82 * (1.0 - 0.85 * edgeMask)), vec3(0.0));
 
     // Wide-radius 4-level Dual-Kawase optical lens bloom + continuous 8-tap zero-ghost anamorphic streak!
     vec3 bloom = texture(u_bloom_tex, v_uv).rgb;
@@ -6587,18 +6979,19 @@ void main() {
         (texture(u_bloom_tex, clamp(v_uv + vec2(0.037, 0.0), vec2(0.0), vec2(1.0))).rgb +
          texture(u_bloom_tex, clamp(v_uv - vec2(0.037, 0.0), vec2(0.0), vec2(1.0))).rgb) * 0.08
     ) * vec3(0.68, 0.86, 1.18);
-    vec3 hdr = sharp + bloom * u_bloom_str + max(anam - vec3(0.46), vec3(0.0)) * (u_bloom_str * 0.22);
+    vec3 hdr = sharp + bloom * u_bloom_str + max(anam - vec3(0.42), vec3(0.0)) * (u_bloom_str * anamGain);
 
-    // Stephen Hill ACES Filmic Tone Mapping + Deep Cinematic OLED Contrast + Optical Vignette!
-    vec3 mapped = acesHill(hdr * 1.16);
+    // Dual AgX Inset/Outset + Stephen Hill ACES Filmic Tone Mapping + Deep Cinematic OLED Contrast!
+    vec3 hdrExp = max(hdr * expGain, vec3(0.0));
+    vec3 mapped = mix(acesHill(hdrExp), tonemapAgX(hdrExp), agxBlend);
     float toeLum = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-    float toeAnchor = 0.84 + 0.16 * smoothstep(0.0, 0.28, toeLum);
+    float toeAnchor = 0.84 + 0.16 * smoothstep(0.0, 0.26, toeLum);
     // Subtle photographic S-curve midtone punch & color purity (never washed-out grey haze!)
     vec3 sCurve = mapped * mapped * (3.0 - 2.0 * mapped);
-    mapped = mix(mapped, sCurve, 0.16);
+    mapped = mix(mapped, sCurve, microC * 0.88);
     float satLuma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-    mapped = mix(vec3(satLuma), mapped, 1.09);
-    mapped = clamp(mapped * toeAnchor * clamp(1.0 - r2 * 0.20, 0.76, 1.0), 0.0, 1.0);
+    mapped = mix(vec3(satLuma), mapped, 1.10);
+    mapped = clamp(mapped * toeAnchor * clamp(1.0 - r2 * 0.19, 0.78, 1.0), 0.0, 1.0);
     float greyout = clamp(u_physio_fx.x, 0.0, 0.95);
     float redout  = clamp(u_physio_fx.y, 0.0, 0.90);
     if (greyout > 0.01) {
@@ -6612,11 +7005,9 @@ void main() {
         mapped = mix(mapped, vec3(0.68, 0.04, 0.06), redout * (0.28 + 0.62 * rEdge));
     }
 
-    // Exact sRGB OETF + Post-OETF Triangular-PDF Interleaved Gradient Noise Dithering (ZERO 8-bit banding!)
+    // Exact sRGB OETF + Post-OETF Golden-Ratio RGB Triangular-PDF IGN Dithering (ZERO 8-bit banding, M79!)
     vec3 srgb = linearToSRGB(mapped);
-    vec2 dp = gl_FragCoord.xy + 5.588238 * mod(u_frame_seq, 64.0);
-    float dither = (ignPost(dp) + ignPost(dp + vec2(17.0, 31.0)) - 1.0) / 255.0;
-    fragColor = vec4(clamp(srgb + dither, 0.0, 1.0), 1.0);
+    fragColor = vec4(ditherSrgb8Bit(srgb, gl_FragCoord.xy, u_frame_seq), 1.0);
 }
 """
 
@@ -6842,8 +7233,40 @@ uniform vec4  u_mesh_fx;       // x=throttle, y=nozzle_rad, z=spike_retract, w=t
 uniform float u_is_wingman;
 uniform vec4  u_sr71_fx;       // x=L_spike_world, y=R_spike_world, z=gear_deploy(0..1), w=chute_deploy(0..1)
 uniform vec4  u_sr71_thermal;  // x=skin_temp_norm(0..1), y=teb_flash(0..1), z=thermal_elong_world, w=unstart_side
+uniform vec4  u_gfx_pbr;       // VTG v17.0: x=kulla_conty_ms, y=toksvig_spec_aa, z=aniso_ti_sheen, w=plume_diamond
 
 const float PI_M = 3.14159265359;
+
+// VTG v17.0: Kaplanyan-Hill Screen-Space Geometric Curvature Specular Antialiasing (M77)
+float kaplanyanSpecularAA(vec3 worldN, float rough, float aaStrength) {
+    vec3 dndu = dFdx(worldN);
+    vec3 dndv = dFdy(worldN);
+    float variance = 0.5 * (dot(dndu, dndu) + dot(dndv, dndv)) * clamp(aaStrength, 0.0, 1.0);
+    float kernelR2 = min(2.0 * variance, 0.18);
+    float a = rough * rough;
+    return sqrt(sqrt(clamp(a * a + kernelR2, 0.0012, 1.0)));
+}
+
+// VTG v17.0: Kulla-Conty / Fdez-Aguera Multi-Scattering GGX Energy Compensation (M76)
+vec3 kullaContyEnergyComp(vec3 f0Mat, float ndv, float rough, float msGain) {
+    // Analytical directional single-scattering albedo E(mu, rough) approximation
+    float eMu = clamp(1.0 - rough * (0.28 + 0.52 * (1.0 - ndv)), 0.32, 1.0);
+    vec3 comp = vec3(1.0) + f0Mat * (1.0 / max(0.32, eMu) - 1.0);
+    return mix(vec3(1.0), comp, clamp(msGain, 0.0, 1.0));
+}
+
+// VTG v17.0: Stewart-Langer Multi-Bounce Crevice AO Interreflection (RTR4 Eq 11.13)
+vec3 multiBounceAO(float kA, vec3 albedo) {
+    return clamp(vec3(kA) / max(vec3(0.08), vec3(1.0) - albedo * (1.0 - kA)), 0.0, 1.0);
+}
+
+// VTG v17.0: Anisotropic Brushed Beta-Titanium Micro-Groove Specular Catchlight
+float anisoBetaTiSheen(vec3 localP, vec3 N, vec3 H, float sheenStr) {
+    vec3 T = normalize(cross(N, vec3(0.0, 0.0, 1.0)) + vec3(1e-4, 0.0, 0.0));
+    float tdh = dot(T, H);
+    float grain = 0.88 + 0.12 * sin(localP.x * 160.0 + localP.z * 28.0);
+    return exp(-tdh * tdh * 14.0) * grain * clamp(sheenStr, 0.0, 1.4);
+}
 
 float ggxDist(float ndh, float rough) {
     float a = max(0.035, rough * rough);
@@ -7560,25 +7983,34 @@ void main() {
 
         float ndv_safe = max(0.08, ndv);
         float ndl_safe = max(0.06, ndl);
-        float seamAO = 1.0 - 0.07 * panelGroove;
-        vec3 f0Mat = mix(F0, baseCol, metallic);
-        float D = ggxDist(ndh, rough);
-        float G = geomSmith(ndv_safe, ndl_safe, rough);
+        float kcGain  = (u_gfx_pbr.x > 0.01) ? clamp(u_gfx_pbr.x, 0.0, 1.0) : 0.94;
+        float aaGain  = (u_gfx_pbr.y > 0.01) ? clamp(u_gfx_pbr.y, 0.0, 1.0) : 0.88;
+        float tiGain  = (u_gfx_pbr.z > 0.01) ? clamp(u_gfx_pbr.z, 0.0, 1.25) : 0.96;
+        float roughAA = kaplanyanSpecularAA(N, rough, aaGain);
+        float seamAO  = 1.0 - 0.08 * panelGroove;
+        vec3 mbAO     = multiBounceAO(seamAO, baseCol);
+        vec3 f0Mat    = mix(F0, baseCol, metallic);
+        vec3 kcComp   = kullaContyEnergyComp(f0Mat, ndv_safe, roughAA, kcGain);
+        float D = ggxDist(ndh, roughAA);
+        float G = geomSmith(ndv_safe, ndl_safe, roughAA);
         vec3 F = fresSchlick(hdv, f0Mat);
-        vec3 spec = min(vec3(3.4), (D * G * F) / max(0.015, 4.0 * ndv_safe * ndl_safe));
+        vec3 spec = min(vec3(3.8), ((D * G * F) / max(0.015, 4.0 * ndv_safe * ndl_safe)) * kcComp);
+        // Anisotropic directional brushed-metal micro-sheen on SR-71A beta-titanium & metallic stealth skins
+        float anisoBoost = anisoBetaTiSheen(v_local, N, H, tiGain) * (0.14 + 0.34 * metallic);
+        spec += f0Mat * anisoBoost * pow(ndh, 24.0) * 0.55;
         vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
 
         vec3 skyAmb = mix(vec3(0.08, 0.12, 0.20), u_env_tint * 0.52, 0.55);
         vec3 gndAmb = mix(vec3(0.09, 0.075, 0.065), u_env_tint * 0.20 + vec3(0.07, 0.06, 0.05), 0.45);
-        vec3 amb = mix(gndAmb, skyAmb, hemi) * baseCol * (0.95 - 0.22 * metallic) * seamAO;
+        vec3 amb = mix(gndAmb, skyAmb, hemi) * baseCol * (0.95 - 0.22 * metallic) * mbAO;
         vec3 R = reflect(-V, N);
-        vec3 envRefl = sampleAircraftIBL(R, L, u_env_tint, rough);
+        vec3 envRefl = sampleAircraftIBL(R, L, u_env_tint, roughAA);
         vec3 sunTint = mix(vec3(1.06, 0.98, 0.88), vec3(1.22, 0.96, 0.72), smoothstep(0.75, 0.25, L.y));
-        vec3 direct = (kD * baseCol / PI_M + spec) * sunTint * ndl * 3.15 * seamAO;
-        vec3 fill = baseCol * u_env_tint * ndlFill * 0.34 * seamAO;
-        vec3 F_ibl = fresSchlick(ndv_safe, f0Mat);
-        float iblBoost = (u_aircraft_idx == 8) ? 0.92 : (0.68 + 0.52 * metallic);
-        vec3 rim = envRefl * F_ibl * iblBoost * seamAO;
+        vec3 direct = (kD * baseCol / PI_M + spec) * sunTint * ndl * 3.15 * mbAO;
+        vec3 fill = baseCol * u_env_tint * ndlFill * 0.36 * mbAO;
+        vec3 F_ibl = fresSchlick(ndv_safe, f0Mat) * kcComp;
+        float iblBoost = (u_aircraft_idx == 8) ? 0.96 : (0.72 + 0.52 * metallic);
+        vec3 rim = envRefl * F_ibl * iblBoost * mbAO;
 
         fragColor = vec4(max(amb + direct + fill + rim + emit, vec3(0.0)), 1.0);
         return;
@@ -7699,6 +8131,7 @@ uniform vec3  u_cam_world;
 uniform vec4  u_exhaust_rgb;   // xyz=exhaust RGB, w=plasma_level
 uniform vec4  u_mesh_fx;       // x=throttle, y=nozzle_rad, z=spike_retract, w=time
 uniform vec4  u_sr71_thermal;  // x=skin_temp_norm(0..1), y=teb_flash(0..1), z=thermal_elong_world, w=unstart_side
+uniform vec4  u_gfx_pbr;       // VTG v17.0: w=plume_mach_diamond clarity boost
 
 void main() {
     vec3 N = normalize(v_norm);
@@ -7738,8 +8171,9 @@ void main() {
     float flicker = 0.92 + 0.08 * sin(tNow * 58.0 - t * 24.0);
     float axialFade = smoothstep(0.0, 0.045, t) * pow(1.0 - t, 1.42);
     float isCore = step(0.5, aux);
-    vec3 machDisk = vec3(2.95, 2.88, 3.35) * (0.42 + 1.85 * (diamonds + fineHarm)) * (1.0 - t * 0.58);
-    vec3 outerShear = exh * (0.72 + 1.15 * diamonds) + vec3(0.48, 0.22, 1.05) * (1.0 - isCore) * 0.35;
+    float diamGain = (u_gfx_pbr.w > 0.01) ? clamp(u_gfx_pbr.w, 0.80, 1.55) : 1.32;
+    vec3 machDisk = vec3(2.85, 2.78, 3.35) * (0.36 + 1.95 * diamGain * (diamonds + fineHarm)) * (1.0 - t * 0.58);
+    vec3 outerShear = exh * (0.68 + 1.22 * diamonds) + vec3(0.46, 0.24, 1.18) * (1.0 - isCore) * 0.42;
     vec3 col = mix(outerShear, exh * 0.58 + machDisk, isCore);
     if (teb > 0.02) {
         float tebMix = smoothstep(0.02, 0.42, teb);
@@ -7782,10 +8216,29 @@ uniform vec4  u_telemetry;    // x=cpu(0..1), y=phi4(0..1), z=a_tau, w=gate(0/1/
 uniform vec4  u_vtg_env;      // x=gpu_boost(0..1), y=srv_health(0..1), z=vpin(0..1), w=projector_online(0/1)
 uniform int   u_vtg_focus_idx;
 uniform vec4  u_kedw_state;   // x=rwy_cx_km, y=alt_agl_m, z=rwy_cz_km, w=active_0_or_1
+uniform vec4  u_gfx_atmo;     // VTG v17.0: x=ozone_chappuis, y=crepuscular_shafts, z=wet_fresnel, w=cloud_powder
 
 const float PI = 3.14159265359;
 const float INV_TILE = 0.015625;
 const float KEDW_PLAYA_Y = 0.70439; // 2,311 ft MSL
+
+// VTG v17.0: Physical Stratospheric Ozone Chappuis Absorption Belt (550-650nm, M78)
+vec3 evalOzoneChappuis(vec3 skyIn, float elev, float ozStrength) {
+    // beta_O3 = (0.650, 1.881, 0.085) preferentially absorbs orange-green at low sun -> royal cobalt zenith!
+    float airmass = 1.0 / max(0.14, elev + 0.14);
+    vec3 tauO3 = vec3(0.065, 0.188, 0.0085) * min(airmass, 4.2) * clamp(ozStrength, 0.0, 1.0);
+    return skyIn * exp(-tauO3 * 1.35);
+}
+
+// VTG v17.0: Volumetric Beer-Lambert Crepuscular Sun Shafts Grazing Mountain Peaks (M78)
+vec3 evalCrepuscularShafts(vec3 rd, vec3 sunDir, vec3 sunCol, float shaftStrength) {
+    float sd = max(dot(rd, sunDir), 0.0);
+    float band = smoothstep(-0.04, 0.10, rd.y) * smoothstep(0.46, 0.08, rd.y);
+    float ang = atan(rd.x - sunDir.x, max(0.02, rd.y + 0.08));
+    float rays = pow(0.5 + 0.5 * sin(ang * 11.0 + 0.7), 3.0) * 0.65
+               + pow(0.5 + 0.5 * cos(ang * 19.0 - 1.3), 4.0) * 0.35;
+    return sunCol * pow(sd, 6.0) * band * rays * clamp(shaftStrength, 0.0, 1.0) * 0.28;
+}
 
 float ignNoise(vec2 xy) {
     return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
@@ -7964,17 +8417,21 @@ vec3 renderSky(vec3 rd, float altKm, vec3 sunDir, vec3 sunCol, vec3 zenith, vec3
     float strat = smoothstep(7.0, 23.5, altKm);
     float horizonDip = -0.055 * sqrt(max(0.0, altKm) / 25.9);
     float elev = clamp((rd.y - horizonDip) / (1.0 - horizonDip), 0.0, 1.0);
-    // Physical Rayleigh zenith falloff + crisp electric-sapphire curved Earth limb at FL850!
-    vec3 sky = mix(horizon, zenith, pow(elev, mix(0.48, 0.26, strat)));
+    // Physical Rayleigh zenith falloff + Stratospheric Ozone Chappuis Belt + Electric-Sapphire FL850 limb!
+    float ozStr = (u_gfx_atmo.x > 0.01) ? clamp(u_gfx_atmo.x, 0.35, 1.0) : 0.86;
+    float shStr = (u_gfx_atmo.y > 0.01) ? clamp(u_gfx_atmo.y, 0.25, 1.0) : 0.76;
+    vec3 sky = mix(horizon, zenith, pow(elev, mix(0.44, 0.26, strat)));
+    sky = evalOzoneChappuis(sky, elev, ozStr * (1.0 - 0.65 * strat));
     float limb = exp(-abs(rd.y - horizonDip) * mix(11.0, 38.0, strat));
     vec3 limbCol = mix(horizon * 0.45, vec3(0.32, 0.78, 1.45), strat);
     sky += limbCol * limb * mix(0.22, 0.95, strat);
 
-    // Dual-lobe Mie solar scattering halo + incandescent solar disk + subtle crepuscular aura
+    // Dual-lobe Mie solar scattering halo + incandescent solar disk + Beer-Lambert crepuscular shafts
     float sunDot = max(dot(rd, sunDir), 0.0);
     sky += sunCol * pow(sunDot, 7.0) * mix(0.32, 0.12, strat);
     sky += sunCol * pow(sunDot, 85.0) * 1.35;
     sky += sunCol * smoothstep(0.9988, 0.9997, sunDot) * 6.5;
+    sky += evalCrepuscularShafts(rd, sunDir, sunCol, shStr * (1.0 - strat));
 
     // Daytime stratospheric stars appear vividly overhead as you climb toward FL850!
     float baseStar = (u_time_mode == 2 ? 0.0 : (u_time_mode == 3 ? 1.0 : (u_time_mode == 1 ? 0.12 : 0.48)));
@@ -8082,9 +8539,10 @@ vec4 raymarchClouds(vec3 ro, vec3 rd, float tLimit, vec3 sunDir, vec3 sunCol, ve
         if (dens > 0.005) {
             float sunDens = sampleCloudDensity(pos + sunDir * 1.45);
             float beer = exp(-sunDens * 2.65);
-            float powder = 1.0 - exp(-dens * 3.8);
+            float powderGain = (u_gfx_atmo.w > 0.01) ? clamp(u_gfx_atmo.w, 0.75, 1.55) : 1.28;
+            float powder = 2.0 * beer * (1.0 - exp(-dens * 3.8 * powderGain));
             float hFrac = clamp((pos.y - 3.6) / 3.8, 0.0, 1.0);
-            vec3 sunLight = sunCol * beer * mix(0.85, powder * 1.95, 0.45) * clamp(phase, 0.35, 2.4);
+            vec3 sunLight = sunCol * mix(beer * 0.85, powder * 1.45, 0.56) * clamp(phase, 0.35, 2.4);
             // Warm cream-gold tops + cool deep atmospheric slate-indigo undersides!
             vec3 amb = mix(skyZenith * 1.45 + vec3(0.05, 0.07, 0.14), mix(skyHorizon, vec3(0.95, 0.94, 0.96), 0.48), hFrac);
             float alpha = 1.0 - exp(-dens * dt * 0.92);
@@ -8497,9 +8955,12 @@ void main() {
                 float tdZone = step(abs(abs(along) - 1.72), 0.014) * aaBand(abs(across) - 0.0145, 0.0032);
                 float paintMask = clamp(clDash + edgeLine + pianoKeys + aimBars + tdZone, 0.0, 1.0);
                 albedo = mix(concrete, vec3(0.92, 0.91, 0.89) * (0.94 + 0.06 * fineGrain), paintMask * (1.0 - 0.28 * skid));
-                // Clean subtle grazing sunlight reflection off warm concrete (NO spiky blue bars!)
-                surfSpec = mix(0.28, 0.14, paintMask) * (1.0 - 0.35 * skid);
-                specExp = 64.0;
+                // VTG v17.0: Wet-porosity tarmac micro-sheen (rho^1.6 darkening + dielectric Fresnel F0=0.020!)
+                float wetSheen = (u_gfx_atmo.z > 0.01) ? clamp(u_gfx_atmo.z, 0.30, 1.0) : 0.82;
+                float sheenPatch = smoothstep(0.38, 0.78, textureLod(u_cloud_tex, pos.xz * 1.15, 0.0).g) * wetSheen * (1.0 - paintMask * 0.65);
+                albedo = mix(albedo, pow(max(albedo, vec3(0.01)), vec3(1.38)), sheenPatch * 0.42);
+                surfSpec = mix(0.32 + 0.46 * sheenPatch, 0.16, paintMask) * (1.0 - 0.32 * skid);
+                specExp = mix(64.0, 118.0, sheenPatch);
                 // Gentle smooth concrete aggregate micro-tilt (strictly bounded < 0.025!)
                 float gR = textureLod(u_cloud_tex, (pos.xz + vec2(0.002, 0.0)) * 4.5, 0.0).r;
                 float gU = textureLod(u_cloud_tex, (pos.xz + vec2(0.0, 0.002)) * 4.5, 0.0).r;
@@ -8579,9 +9040,10 @@ void main() {
         vec3 warmGroundFill = mix(vec3(0.16, 0.13, 0.11), skyHorizon * 0.28, 0.55);
         vec3 ambient = mix(warmGroundFill, coolShadowFill, skyBounce) * ao;
         vec3 H = normalize(sunDir - rd);
-        float fresG = 0.04 + 0.96 * pow(1.0 - max(dot(N, -rd), 0.0), 4.5);
+        float wetF = (u_gfx_atmo.z > 0.01) ? clamp(u_gfx_atmo.z, 0.30, 1.0) : 0.82;
+        float fresG = 0.02 + 0.98 * pow(1.0 - max(dot(N, -rd), 0.0), 5.0);
         vec3 specGlow = sunCol * pow(max(dot(N, H), 0.0), specExp) * surfSpec * shadow
-                      + skyHorizon * fresG * (inPlayaCore ? surfSpec * 0.38 : 0.0);
+                      + mix(skyHorizon, skyZenith * 1.4, 0.25) * fresG * (inPlayaCore ? surfSpec * (0.45 + 0.35 * wetF) : 0.0);
 
         col = albedo * (direct + ambient) + specGlow + rwLightEmit;
 

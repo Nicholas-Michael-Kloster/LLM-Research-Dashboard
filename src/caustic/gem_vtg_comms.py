@@ -356,6 +356,16 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         if len(sub) >= 2:
             return {"action": "cosmos_chat", "target": sub[0], "message": sub[1]}
         return {"action": "cosmos_chat", "target": sub[0] if sub else "zoe", "message": "Hello from Cosmos!"}
+    if cmd in ("research", "investigate", "scan"):
+        return {"action": "cosmos_research", "target": raw_arg}
+    if cmd in ("buildfree", "lab", "construct"):
+        return {"action": "cosmos_build_free", "kind": arg or "research_observatory", "title": raw_arg}
+    if cmd == "eclipse":
+        return {"action": "cosmos_eclipse", "value": arg}
+    if cmd == "epoch":
+        return {"action": "cosmos_epoch", "epoch": arg or "cretaceous"}
+    if cmd == "life":
+        return {"action": "cosmos_life"}
     if cmd in ("walk", "hangout", "foot", "promenade"):
         return {"action": "mode", "mode": "hangout_walk", "site": arg}
     if cmd in ("fly", "cockpit", "launch", "solar"):

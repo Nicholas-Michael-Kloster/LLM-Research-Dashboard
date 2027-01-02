@@ -5854,6 +5854,42 @@ def build_parser() -> argparse.ArgumentParser:
     st_tm.add_argument("--out", default="", help="Output file path for export-stl.")
     st_tm.add_argument("--json", action="store_true")
 
+    st_ge = sub.add_parser(
+        "graphics-evolve",
+        help="GEM-N VTG v17.0 Layered Self-Evaluating Recursive Graphics Engine (100 Gaps x 400 Cycles + M75-M80).",
+    )
+    st_ge.add_argument(
+        "action",
+        nargs="?",
+        default="status",
+        choices=["status", "gaps", "evolve", "evaluate", "proofs"],
+        help="Graphics evolution action.",
+    )
+    st_ge.add_argument("--cycles", type=int, default=400, help="Recursive evolution cycles to execute (default: 400).")
+    st_ge.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed.")
+    st_ge.add_argument("--image", default="", help="Path to PNG framebuffer image for real-pixel 6-dim IQA.")
+    st_ge.add_argument("--no-persist", action="store_true", help="Do not overwrite persisted genome JSON.")
+    st_ge.add_argument("--json", action="store_true")
+
+    st_cos = sub.add_parser(
+        "cosmos",
+        help="Cosmos v18.0 Living Universe CLI (status|worlds|life|research|build|eclipse|proofs).",
+    )
+    st_cos.add_argument(
+        "action",
+        nargs="?",
+        default="status",
+        choices=["status", "worlds", "life", "research", "build", "eclipse", "proofs"],
+        help="Cosmos action.",
+    )
+    st_cos.add_argument("--body", default="planet_voynich", help="Target world (planet_voynich, planet_hemocord, planet_mesozoic, valkyrie_elysium, floralverrse).")
+    st_cos.add_argument("--kind", default="", help="Research target kind or freeform build kind.")
+    st_cos.add_argument("--title", default="", help="Custom title for freeform build.")
+    st_cos.add_argument("--epoch", default="", help="Mesozoic epoch (triassic|jurassic|cretaceous).")
+    st_cos.add_argument("--eclipse", type=float, default=-1.0, help="Solar eclipse totality phase in [0.0, 1.0].")
+    st_cos.add_argument("--steps", type=int, default=4, help="Living ecosystem Boids steps to advance.")
+    st_cos.add_argument("--json", action="store_true")
+
     st_hlx = sub.add_parser(
         "helix",
         help="Run zero-token Unified Trillion Helix Performance Braiding (THPB) x Bio-Helix probe.",
@@ -11471,6 +11507,178 @@ def cmd_tomography(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_graphics_evolve(args: argparse.Namespace) -> int:
+    """Operate GEM-N VTG v17.0 Layered Self-Evaluating Recursive Graphics Engine."""
+    from .gem_layered_graphics_engine import (
+        GRAPHICS_LAYERS,
+        GRAPHICS_TOOL_GAPS_100,
+        LayeredGraphicsEvolutionEngine,
+        evaluate_png_file,
+        verify_100_gaps_closed,
+        verify_sympy_layered_graphics_proofs,
+    )
+
+    act = str(getattr(args, "action", "status") or "status").strip().lower()
+    as_json = bool(getattr(args, "json", False))
+
+    if act == "proofs":
+        rep = verify_sympy_layered_graphics_proofs()
+        if as_json:
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Layered Graphics SymPy Proofs ({rep['proved_count']}/{rep['total_count']} M75-M80): "
+                f"all_proved={rep['all_proved']} | sha384={rep['sha384'][:16]}"
+            )
+        return 0 if rep["all_proved"] else 1
+
+    if act == "gaps":
+        rep = verify_100_gaps_closed()
+        if as_json:
+            print(json.dumps({**rep, "layers": GRAPHICS_LAYERS, "gaps": GRAPHICS_TOOL_GAPS_100}, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Layered Graphics Tool Gaps: {rep['closed_count']}/{rep['total_gaps']} CLOSED "
+                f"across {len(GRAPHICS_LAYERS)} layers | sha384={rep['sha384'][:16]}"
+            )
+        return 0 if rep["all_100_closed"] else 1
+
+    if act == "evaluate":
+        img_p = str(getattr(args, "image", "") or "").strip()
+        if not img_p:
+            print("error: --image <path.png> is required for evaluate", file=sys.stderr)
+            return 2
+        res = evaluate_png_file(img_p)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Perceptual IQA ({img_p}): score={res['visual_score']}/100 | V={res['lyapunov_loss_v']} | "
+                f"DR={res['dynamic_range_p98_p02']} | RMS={res['rms_contrast']} | "
+                f"clip={res['highlight_clip_frac']} | band={res['sky_banding_index']} | "
+                f"A_tau={res['kloster_zone_a_tau']} Phi4={res['kloster_zone_phi4']}"
+            )
+        return 0
+
+    eng = LayeredGraphicsEvolutionEngine()
+    if act == "evolve":
+        rep = eng.run_recursive_evolution(
+            cycles=max(1, int(getattr(args, "cycles", 400))),
+            seed=int(getattr(args, "seed", 42)),
+            persist=not bool(getattr(args, "no_persist", False)),
+            reset=True,
+        )
+        if as_json:
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Layered Graphics Evolution: {rep['cycles_completed']} cycles | "
+                f"monotone={rep['strict_monotone_descent']} | "
+                f"V: {rep['initial_loss_v']:.6f} -> {rep['final_loss_v']:.6f} (-{rep['loss_reduction_pct']:.2f}%) | "
+                f"score={rep['final_visual_score']:.2f}/100 | sha384={rep['sha384'][:16]}"
+            )
+        return 0 if rep["strict_monotone_descent"] else 1
+
+    st = {**eng.build_hud_payload(), "gaps": verify_100_gaps_closed()}
+    if as_json:
+        print(json.dumps(st, indent=2, ensure_ascii=True))
+    else:
+        print(
+            f"GEM-N VTG v17.0 Layered Graphics: {st['layers']} layers | {st['gaps']['closed_count']}/100 gaps closed | "
+            f"cycles={st['cycles_completed']} | score={st['visual_score']}/100 | sha={st['ledger_sha']}"
+        )
+    return 0
+
+
+def cmd_cosmos(args: argparse.Namespace) -> int:
+    """Operate Cosmos v18.0 Living Universe (Voynich, Hemocord, Mesozoic Eclipses, Valkyrie Elysium, Floralverrse)."""
+    from .gem_cosmos_life import (
+        CosmosLivingUniverseEngine,
+        WORLD_BIOSPHERES,
+        verify_sympy_cosmos_life_proofs,
+    )
+
+    act = str(getattr(args, "action", "status") or "status").strip().lower()
+    as_json = bool(getattr(args, "json", False))
+    body = str(getattr(args, "body", "planet_voynich") or "planet_voynich").strip().lower()
+
+    if act == "proofs":
+        rep = verify_sympy_cosmos_life_proofs()
+        if as_json:
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Cosmos Living Universe SymPy Proofs ({rep['proved_count']}/{rep['total_count']} M81-M84): "
+                f"all_proved={rep['all_proved']} | sha384={rep['sha384'][:16]}"
+            )
+        return 0 if rep["all_proved"] else 1
+
+    eng = CosmosLivingUniverseEngine()
+    if act == "worlds":
+        out = {bid: eng.get_world_dossier(bid) for bid in WORLD_BIOSPHERES}
+        if as_json:
+            print(json.dumps(out, indent=2, ensure_ascii=True))
+        else:
+            for bid, d in out.items():
+                print(f"  {bid:18s} | {d['biosphere'].get('title', bid)} | organisms={d['living_organisms']}")
+        return 0
+    if act == "life":
+        res = eng.step_ecosystems(dt_s=0.25)
+        for _ in range(max(0, int(getattr(args, "steps", 4)) - 1)):
+            res = eng.step_ecosystems(dt_s=0.25)
+        if as_json:
+            print(json.dumps({**res, "dossier": eng.get_world_dossier(body)}, indent=2, ensure_ascii=True))
+        else:
+            print(f"Cosmos Living Ecosystems stepped (tick={res['tick']}, organisms={res['updated_organisms']}, worlds={res['worlds_active']})")
+        return 0
+    if act == "research":
+        res = eng.conduct_research(body, str(getattr(args, "kind", "") or ""))
+        eng.save_journal()
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            sp = res["specimen"]
+            print(f"[{sp['body_id']}] {sp['title']} | sha384={sp['sha384'][:16]} | {sp['finding']}")
+        return 0
+    if act == "build":
+        res = eng.build_freeform(
+            body,
+            kind=str(getattr(args, "kind", "") or "research_observatory"),
+            title=str(getattr(args, "title", "") or ""),
+        )
+        eng.save_journal()
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            st = res["structure"]
+            print(f"[{st['body_id']}] Built {st['title']} ({st['kind']}) | sha384={st['sha384'][:16]}")
+        return 0
+    if act == "eclipse":
+        ep_id = str(getattr(args, "epoch", "") or "").strip() or None
+        ec_v = float(getattr(args, "eclipse", -1.0))
+        res = eng.set_deep_time(epoch_id=ep_id, eclipse_phase=(ec_v if ec_v >= 0.0 else None))
+        eng.save_journal()
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Mesozoic Eclipses of Time: {res['epoch']['label']} ({res['epoch_ma']} Ma) | "
+                f"eclipse_phase={res['eclipse_phase']} | totality={res['totality_active']}"
+            )
+        return 0
+
+    st = eng.get_status()
+    if as_json:
+        print(json.dumps(st, indent=2, ensure_ascii=True))
+    else:
+        print(
+            f"Cosmos v18.0: {st['living_world_count']} living worlds | {st['total_living_organisms']} organisms | "
+            f"specimens={st['specimens_count']} | builds={st['freeform_builds_count']} | "
+            f"Mesozoic={st['mesozoic_epoch']} ({st['mesozoic_ma']} Ma, eclipse={st['eclipse_phase']}) | sha384={st['sha384'][:16]}"
+        )
+    return 0
+
+
 def cmd_openworld(args: argparse.Namespace) -> int:
     """Operate GEM-N VTG v16.0 Seamless Open-World Universe ('Colonize The Starz')."""
     from .gem_open_world_universe import OpenWorldUniverseEngine, verify_sympy_open_world_proofs
@@ -11836,6 +12044,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "skymesh": cmd_skymesh,
         "openworld": cmd_openworld,
         "tomography": cmd_tomography,
+        "graphics-evolve": cmd_graphics_evolve,
+        "cosmos": cmd_cosmos,
         "helix": cmd_helix,
         "bio-helix": cmd_bio_helix,
     }[args.cmd](args)

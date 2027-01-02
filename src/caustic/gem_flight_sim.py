@@ -110,29 +110,15 @@ from .gem_unified_cosmos import (
     UnifiedCosmosOrchestrator,
 )
 from .gem_open_world_universe import OpenWorldUniverseEngine
+from .gem_layered_graphics_engine import LayeredGraphicsEvolutionEngine
 from .gem_vtg_audio import VtgAudioEngine
 from .gem_vtg_comms import CHANNEL_META, VtgCommsHub
 from .gem_vtg_phone import VtgPhoneControllerServer, pair_usb_adb_phone
 from .gem_vtg_studio import (
-    CANOPY_TINTS,
-    CANOPY_TINT_ORDER,
-    EXHAUST_ORDER,
-    EXHAUST_THEMES,
-    KIOSK_WORLD_POS,
-    MAX_STUDIO_PROPS,
-    PALETTE_ORDER,
-    PRESET_ORDER,
-    PROP_TYPE_ORDER,
-    SHIP_FINISHES,
-    SHIP_FINISH_ORDER,
-    STUDIO_PALETTES,
-    STUDIO_PRESETS,
-    STUDIO_PROP_TYPES,
-    SUIT_STYLES,
-    SUIT_STYLE_ORDER,
-    VISOR_TINTS,
-    VISOR_TINT_ORDER,
-    VtgInGameGemNStudio,
+    CANOPY_TINTS, CANOPY_TINT_ORDER, EXHAUST_ORDER, EXHAUST_THEMES, KIOSK_WORLD_POS,
+    MAX_STUDIO_PROPS, PALETTE_ORDER, PRESET_ORDER, PROP_TYPE_ORDER, SHIP_FINISHES,
+    SHIP_FINISH_ORDER, STUDIO_PALETTES, STUDIO_PRESETS, STUDIO_PROP_TYPES, SUIT_STYLES,
+    SUIT_STYLE_ORDER, VISOR_TINTS, VISOR_TINT_ORDER, VtgInGameGemNStudio,
 )
 from .gem_vtg_telemetry import (
     VTG_BEACON_BY_ID,
@@ -3065,21 +3051,15 @@ class GemFlightSimulatorView:
         if self._cam_mode in MARS_MODE_CODES:
             self._mars_sim.reset_phase(self._mode_key)
         self._mars_snap: dict[str, Any] = self._mars_sim.snapshot()
-        self._solar_sim = SolarSpaceTravelEngine(start_target=initial_solar_target)
-        self._solar_snap: dict[str, Any] = self._solar_sim.snapshot()
-        self._spacetime = SpacetimeNavigator()
-        self._spacetime_snap: dict[str, Any] = self._spacetime.snapshot()
-        self._turbulence = SpaceTurbulenceGForceModel()
-        self._turb_snap: dict[str, Any] = self._turbulence.snapshot()
-        self._bh_sim = BlackHoleSimulator(start_bh=initial_black_hole)
-        self._bh_snap: dict[str, Any] = self._bh_sim.snapshot()
-        self._land_sim = PlanetaryLandingSimulator(start_body=initial_landing_body)
-        self._land_snap: dict[str, Any] = self._land_sim.snapshot()
-        self._uni_sim = UniverseExplorerEngine(start_landmark=initial_landmark)
-        self._uni_snap: dict[str, Any] = self._uni_sim.snapshot()
-        self._stn_sim = SpaceStationSimulator(start_host=initial_station_host)
-        self._stn_snap: dict[str, Any] = self._stn_sim.snapshot()
+        self._solar_sim = SolarSpaceTravelEngine(start_target=initial_solar_target); self._solar_snap: dict[str, Any] = self._solar_sim.snapshot()
+        self._spacetime = SpacetimeNavigator(); self._spacetime_snap: dict[str, Any] = self._spacetime.snapshot()
+        self._turbulence = SpaceTurbulenceGForceModel(); self._turb_snap: dict[str, Any] = self._turbulence.snapshot()
+        self._bh_sim = BlackHoleSimulator(start_bh=initial_black_hole); self._bh_snap: dict[str, Any] = self._bh_sim.snapshot()
+        self._land_sim = PlanetaryLandingSimulator(start_body=initial_landing_body); self._land_snap: dict[str, Any] = self._land_sim.snapshot()
+        self._uni_sim = UniverseExplorerEngine(start_landmark=initial_landmark); self._uni_snap: dict[str, Any] = self._uni_sim.snapshot()
+        self._stn_sim = SpaceStationSimulator(start_host=initial_station_host); self._stn_snap: dict[str, Any] = self._stn_sim.snapshot()
         self._hangout_sim = WalkableHangoutSimulator(start_site=initial_hangout_site)
+        self._gfx_evolver = LayeredGraphicsEvolutionEngine()
         self._studio = VtgInGameGemNStudio(autoload=bool(autoload_studio))
         self._studio_open: bool = False
         self._studio_tab: str = "world"
@@ -4403,13 +4383,18 @@ class GemFlightSimulatorView:
         return self.cycle_solar_destination()
 
     def trigger_singularity_dive(self) -> dict[str, Any]:
-        if self._cam_mode != BLACK_HOLE_MODE_CODE:
-            self.set_mode("black_hole")
+        if self._cam_mode != BLACK_HOLE_MODE_CODE: self.set_mode("black_hole")
         self._bh_snap = self._bh_sim.toggle_singularity_dive()
         self._dive_btn.set_label("Re-Emerge (I)" if self._bh_sim.diving else "Singularity Dive (I)")
         self._audio.synth.trigger_event("singularity_dive")
-        self._gl_area.queue_render()
-        self._invalidate_hud(full=True)
+        self._gl_area.queue_render(); self._invalidate_hud(full=True)
+        return self._bh_snap
+
+    def trigger_touch_event_horizon(self, *, engage: bool | None = None) -> dict[str, Any]:
+        if self._cam_mode != BLACK_HOLE_MODE_CODE: self.set_mode("black_hole")
+        self._bh_snap = self._bh_sim.touch_event_horizon(engage=engage)
+        self._audio.synth.trigger_event("horizon_touch")
+        self._gl_area.queue_render(); self._invalidate_hud(full=True)
         return self._bh_snap
 
     def _sync_c_state_from_real_6dof(self) -> None:
@@ -7765,7 +7750,10 @@ class GemFlightSimulatorView:
             self.toggle_voice_ptt()
             return True
         if kv in (Gdk.KEY_t, Gdk.KEY_T):
-            self.cycle_time()
+            if self._cam_mode == BLACK_HOLE_MODE_CODE or bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
+                self.trigger_touch_event_horizon()
+            else:
+                self.cycle_time()
             return True
         if kv in (Gdk.KEY_b, Gdk.KEY_B):
             if self._cam_mode == SOLAR_MODE_CODE or bool(ev.state & Gdk.ModifierType.SHIFT_MASK):
@@ -8103,7 +8091,7 @@ class GemFlightSimulatorView:
                 "u_uni_params", "u_uni_cam", "u_uni_col", "u_st_rel", "u_copilot",
                 "u_stn_params", "u_stn_view", "u_studio_ship", "u_studio_exhaust",
                 "u_fleet_geom", "u_fleet_spec", "u_fleet_hull", "u_fleet_exh",
-                "u_mesh_airframe", "u_kedw_state", "u_ow_sky_rgb", "u_ow_ground_rgb", "u_ow_dust_rgb", "u_ow_accent_rgb", "u_ow_flags",
+                "u_mesh_airframe", "u_kedw_state", "u_ow_sky_rgb", "u_ow_ground_rgb", "u_ow_dust_rgb", "u_ow_accent_rgb", "u_ow_flags", "u_gfx_atmo", "u_bh_touch",
             ):
                 self._gl_u_main[uname] = int(GL.glGetUniformLocation(self._gl_prog_main, uname))
             for hname in (
@@ -8113,21 +8101,21 @@ class GemFlightSimulatorView:
                 "u_studio_atmo", "u_studio_ship", "u_studio_exhaust", "u_studio_suit",
                 "u_studio_prop_count", "u_studio_props", "u_studio_prop_meta",
                 "u_fleet_geom", "u_fleet_spec", "u_fleet_hull", "u_fleet_exh",
-                "u_mesh_airframe", "u_kedw_state", "u_ow_sky_rgb", "u_ow_ground_rgb", "u_ow_dust_rgb", "u_ow_accent_rgb", "u_ow_flags",
+                "u_mesh_airframe", "u_kedw_state", "u_ow_sky_rgb", "u_ow_ground_rgb", "u_ow_dust_rgb", "u_ow_accent_rgb", "u_ow_flags", "u_gfx_atmo", "u_floral_fx", "u_cosmos_life",
             ):
                 self._gl_u_hangout[hname] = int(GL.glGetUniformLocation(self._gl_prog_hangout, hname))
-            for ename in ("u_terrain_tex", "u_cloud_tex", "u_star_tex", "u_cpm_ready", "u_star_ready", "u_res", "u_time", "u_cam_pos", "u_cam_angles", "u_look_offset", "u_cam_mode", "u_time_mode", "u_terrain_steps", "u_cloud_steps", "u_shadows", "u_ao", "u_telemetry", "u_vtg_env", "u_vtg_focus_idx", "u_kedw_state"):
+            for ename in ("u_terrain_tex", "u_cloud_tex", "u_star_tex", "u_cpm_ready", "u_star_ready", "u_res", "u_time", "u_cam_pos", "u_cam_angles", "u_look_offset", "u_cam_mode", "u_time_mode", "u_terrain_steps", "u_cloud_steps", "u_shadows", "u_ao", "u_telemetry", "u_vtg_env", "u_vtg_focus_idx", "u_kedw_state", "u_gfx_atmo"):
                 self._gl_u_earth[ename] = int(GL.glGetUniformLocation(self._gl_prog_earth, ename))
-            for pname in ("u_tex", "u_bloom_tex", "u_texel", "u_uv_scale", "u_uv_max", "u_bloom_str", "u_frame_seq", "u_physio_fx"):
+            for pname in ("u_tex", "u_bloom_tex", "u_texel", "u_uv_scale", "u_uv_max", "u_bloom_str", "u_frame_seq", "u_physio_fx", "u_gfx_post"):
                 self._gl_u_post[pname] = int(GL.glGetUniformLocation(self._gl_prog_post, pname))
             for bname in ("u_tex", "u_texel", "u_uv_scale", "u_uv_max"):
                 self._gl_u_bloom_pre[bname] = int(GL.glGetUniformLocation(self._gl_prog_bloom_pre, bname))
             for bname in ("u_tex", "u_texel"):
                 self._gl_u_bloom_down[bname] = int(GL.glGetUniformLocation(self._gl_prog_bloom_down, bname))
                 self._gl_u_bloom_up[bname] = int(GL.glGetUniformLocation(self._gl_prog_bloom_up, bname))
-            for mname in ("u_mvp", "u_model", "u_aircraft_idx", "u_mesh_fx", "u_cam_world", "u_sun_dir", "u_env_tint", "u_hull_rgb", "u_exhaust_rgb", "u_is_wingman", "u_sr71_fx", "u_sr71_thermal"):
+            for mname in ("u_mvp", "u_model", "u_aircraft_idx", "u_mesh_fx", "u_cam_world", "u_sun_dir", "u_env_tint", "u_hull_rgb", "u_exhaust_rgb", "u_is_wingman", "u_sr71_fx", "u_sr71_thermal", "u_gfx_pbr"):
                 self._gl_u_mesh[mname] = int(GL.glGetUniformLocation(self._gl_prog_mesh, mname))
-            for plname in ("u_mvp", "u_model", "u_aircraft_idx", "u_mesh_fx", "u_cam_world", "u_exhaust_rgb", "u_sr71_thermal"):
+            for plname in ("u_mvp", "u_model", "u_aircraft_idx", "u_mesh_fx", "u_cam_world", "u_exhaust_rgb", "u_sr71_thermal", "u_gfx_pbr"):
                 self._gl_u_plume[plname] = int(GL.glGetUniformLocation(self._gl_prog_plume, plname))
 
             self._upload_pending_cpm_textures()
@@ -8202,6 +8190,7 @@ class GemFlightSimulatorView:
         if ue.get("u_kedw_state", -1) >= 0:
             hr = math.radians(KEDW_RWY_22L_TRUE_DEG)
             GL.glUniform4f(ue["u_kedw_state"], 2.02 * math.sin(hr), max(0.0, float(s.agl_km) * 1000.0), 2.02 * math.cos(hr), kedw_on)
+        self._gfx_evolver.upload_uniforms(GL, "earth", ue)
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
 
     def _render_planetary_pass(self, GL: Any, draw_w: int, draw_h: int, qcfg: Mapping[str, Any]) -> None:
@@ -8345,6 +8334,9 @@ class GemFlightSimulatorView:
         if u.get("u_bh_disk_col", -1) >= 0:
             dc = (self._bh_snap or {}).get("disk_color_rgb") or [1.0, 0.72, 0.34]
             GL.glUniform3f(u["u_bh_disk_col"], float(dc[0]), float(dc[1]), float(dc[2]))
+        if u.get("u_bh_touch", -1) >= 0:
+            bhs = self._bh_snap or {}
+            GL.glUniform4f(u["u_bh_touch"], float(bhs.get("touch_intensity", 0.0)), float(bhs.get("touch_ripple_phase", 0.0)), 1.0, min(1.0, math.log10(1.0 + float(bhs.get("unruh_temp_k", 0.0)) * 1e9) * 0.25))
         if u.get("u_land_pos", -1) >= 0:
             lds = self._land_snap or {}
             GL.glUniform4f(u["u_land_pos"], float(lds.get("x_m", 0.0)), float(lds.get("alt_m", 120.0)), float(lds.get("z_m", -300.0)), float(lds.get("terrain_kind", 2)))
@@ -8408,6 +8400,7 @@ class GemFlightSimulatorView:
             rwy_cz_km = 2.2895 * math.cos(hdg_rad_k)
             agl_m_u = max(0.0, float(s.agl_km) * 1000.0)
             GL.glUniform4f(u["u_kedw_state"], rwy_cx_km, agl_m_u, rwy_cz_km, kedw_on_u)
+        self._gfx_evolver.upload_uniforms(GL, "planetary", u)
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
 
     def _ensure_aircraft_gpu_mesh(self, GL: Any, aircraft_id: str) -> dict[str, Any]:
@@ -8633,6 +8626,7 @@ class GemFlightSimulatorView:
             GL.glUniform4f(um["u_sr71_fx"], l_spk_w, r_spk_w, sr_gear_d, sr_chute_d)
         if um.get("u_sr71_thermal", -1) >= 0:
             GL.glUniform4f(um["u_sr71_thermal"], sr_skin_norm, sr_teb_flash, sr_therm_elong_w, sr_u_side_f)
+        self._gfx_evolver.upload_uniforms(GL, "mesh", um)
         GL.glUniform3f(um["u_cam_world"], 0.0, 0.0, 0.0)
         GL.glUniform3f(um["u_sun_dir"], *sun_d)
         GL.glUniform3f(um["u_env_tint"], *env_t)
@@ -8675,6 +8669,7 @@ class GemFlightSimulatorView:
                 GL.glUniform4f(up["u_sr71_thermal"], sr_skin_norm, sr_teb_flash, sr_therm_elong_w, sr_u_side_f)
             GL.glUniform3f(up["u_cam_world"], 0.0, 0.0, 0.0)
             GL.glUniform4f(up["u_exhaust_rgb"], float(exh_rgb[0]), float(exh_rgb[1]), float(exh_rgb[2]), plasma_lv)
+            self._gfx_evolver.upload_uniforms(GL, "plume", up)
             GL.glBindVertexArray(p_vao)
             for mvp, mod, _is_wm in instances:
                 GL.glUniformMatrix4fv(up["u_mvp"], 1, GL.GL_TRUE, mvp)
@@ -9028,6 +9023,7 @@ class GemFlightSimulatorView:
             if uh.get("u_fleet_exh", -1) >= 0:
                 GL.glUniform4f(uh["u_fleet_exh"], *fpkt_h["exhaust"])
             self._open_world.populate_hangout_uniforms(self, GL, uh)
+            self._gfx_evolver.upload_uniforms(GL, "hangout", uh)
             GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
         elif self._cam_mode in (0, 2, 3, CANYON_RALLY_MODE_CODE) and self._gl_prog_earth:
             self._render_earth_flight_pass(GL, draw_w, draw_h, qcfg)
@@ -9109,15 +9105,9 @@ class GemFlightSimulatorView:
         if p.get("u_frame_seq", -1) >= 0:
             GL.glUniform1f(p["u_frame_seq"], float(self._gl_post_seq & 63))
         if p.get("u_physio_fx", -1) >= 0:
-            tbs = self._turb_snap or {}
-            sts = self._spacetime_snap or {}
-            GL.glUniform4f(
-                p["u_physio_fx"],
-                float(tbs.get("greyout_level", 0.0)),
-                float(tbs.get("redout_level", 0.0)),
-                float(tbs.get("turb_intensity", 0.0)),
-                max(1.0 if sts.get("time_warp_active") else 0.0, float(self._unified.warp_flash)),
-            )
+            tbs, sts = self._turb_snap or {}, self._spacetime_snap or {}
+            GL.glUniform4f(p["u_physio_fx"], float(tbs.get("greyout_level", 0.0)), float(tbs.get("redout_level", 0.0)), float(tbs.get("turb_intensity", 0.0)), max(1.0 if sts.get("time_warp_active") else 0.0, float(self._unified.warp_flash)))
+        self._gfx_evolver.upload_uniforms(GL, "post", p)
         self._gl_post_seq += 1
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
 
@@ -9391,6 +9381,9 @@ def launch_gem_flight_simulator(
     phone_port: int = 8795,
     screenshot_out: str | None = None,
     screenshot_delay_ms: int = 1500,
+    touch_horizon: bool = False,
+    open_world_body: str = "",
+    eclipse_phase: float | None = None,
 ) -> int:
     """Launch standalone GEM VTG v5.0 F-35X Void Lightning, GR Black Hole, STOVL Landing & 4D Universe."""
     import gi
@@ -9447,6 +9440,9 @@ def launch_gem_flight_simulator(
     if join_url and join_token: view.connect_to_remote_room(join_url, join_token, callsign=join_callsign)
     if companion_follow and mode == "hangout_walk": view.toggle_hangout_follow(True)
     if companion_gather and mode == "hangout_walk": view.toggle_hangout_gather(True)
+    if touch_horizon: view.trigger_touch_event_horizon(engage=True)
+    if open_world_body: view._open_world.visit_body(open_world_body)
+    if eclipse_phase is not None and hasattr(view._open_world, "cosmos_life"): view._open_world.cosmos_life.set_deep_time(eclipse_phase=float(eclipse_phase))
 
     if screenshot_out:
         view._gl_area.set_size_request(req_w, req_h)

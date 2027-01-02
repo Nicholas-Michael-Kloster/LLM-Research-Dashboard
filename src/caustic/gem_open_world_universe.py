@@ -542,6 +542,60 @@ NAMED_OPEN_WORLD_BODIES: dict[str, OpenWorldBody] = {
         accent_rgb=[0.72, 0.62, 1.0], site_id="aetherion_skydeck", landing_body_id="trappist_1e",
         landmark_id="andromeda_m31",
     ),
+    "floralverrse": _make_named_body(
+        "floralverrse", "Floralverrse (Sanctuary of Flowers)", catalog_uid="EXO:FLORALVERRSE-1", scale_id=2,
+        category="Botanical Wildflower Paradise", g_surf=8.95, temp_k=294.0, pressure_bar=1.04, has_atmo=True,
+        atmo_desc="Fragrant N2/O2 botanical meadow air (1.04 bar)", rad_msv=0.08, v_esc=10.6, dist_ly=41.8,
+        ra_deg=284.432, dec_deg=36.120, terrain_kind=9,
+        sky_rgb=[0.18, 0.36, 0.88], ground_rgb=[0.12, 0.32, 0.16], dust_rgb=[0.96, 0.52, 0.76],
+        accent_rgb=[0.96, 0.44, 0.74], site_id="trappist_1e_promenade", landing_body_id="trappist_1e",
+        landmark_id="trappist_1e",
+    ),
+    "kpax_lyra": _make_named_body(
+        "kpax_lyra", "K-PAX (Lyra Twin-Sun World)", catalog_uid="EXO:KPAX-LYRA", scale_id=2,
+        category="Binary-Star Light-Beam World", g_surf=9.42, temp_k=289.0, pressure_bar=1.01, has_atmo=True,
+        atmo_desc="Crisp binary-sunlight N2/O2 (1.01 bar)", rad_msv=0.14, v_esc=11.0, dist_ly=1000.0,
+        ra_deg=279.234, dec_deg=38.784, terrain_kind=9,
+        sky_rgb=[0.12, 0.24, 0.62], ground_rgb=[0.14, 0.17, 0.24], dust_rgb=[0.72, 0.68, 0.98],
+        accent_rgb=[0.42, 0.82, 1.0], site_id="trappist_1e_promenade", landing_body_id="trappist_1e",
+        landmark_id="vega_ring",
+    ),
+    "planet_voynich": _make_named_body(
+        "planet_voynich", "Planet Voynich (Beinecke MS 408 Living Folio World)", catalog_uid="EXO:VOYNICH-MS408", scale_id=2,
+        category="Illuminated Botanical & Astronomical Folio World", g_surf=8.82, temp_k=293.0, pressure_bar=1.02, has_atmo=True,
+        atmo_desc="Lapis-parchment botanical N2/O2 (1.02 bar)", rad_msv=0.10, v_esc=10.5, dist_ly=408.0,
+        ra_deg=140.80, dec_deg=24.15, terrain_kind=9,
+        sky_rgb=[0.10, 0.22, 0.56], ground_rgb=[0.12, 0.26, 0.24], dust_rgb=[0.92, 0.78, 0.42],
+        accent_rgb=[0.94, 0.78, 0.34], site_id="trappist_1e_promenade", landing_body_id="trappist_1e",
+        landmark_id="trappist_1e",
+    ),
+    "planet_hemocord": _make_named_body(
+        "planet_hemocord", "Planet Hemocord (Blue Bloods & Red Bloods Harmony Sanctuary)", catalog_uid="EXO:HEMOCORD-HARMONY", scale_id=2,
+        category="Symbiotic Twin-Bloodline Sanctuary World", g_surf=9.48, temp_k=295.0, pressure_bar=1.03, has_atmo=True,
+        atmo_desc="Oxygen-rich cobalt-rose marine air N2/O2 (1.03 bar)", rad_msv=0.09, v_esc=11.1, dist_ly=88.4,
+        ra_deg=214.20, dec_deg=19.80, terrain_kind=9,
+        sky_rgb=[0.14, 0.30, 0.78], ground_rgb=[0.16, 0.14, 0.24], dust_rgb=[0.94, 0.36, 0.62],
+        accent_rgb=[0.36, 0.76, 1.00], site_id="trappist_1e_promenade", landing_body_id="trappist_1e",
+        landmark_id="trappist_1e",
+    ),
+    "planet_mesozoic": _make_named_body(
+        "planet_mesozoic", "Planet Mesozoic (Dinosaurs & Eclipses of Time)", catalog_uid="EXO:MESOZOIC-ECLIPSE", scale_id=2,
+        category="Prehistoric Dinosaur & Deep-Time Eclipse World", g_surf=9.76, temp_k=296.0, pressure_bar=1.12, has_atmo=True,
+        atmo_desc="Cretaceous high-O2 fern-canopy air (29.6% O2, 1.12 bar)", rad_msv=0.11, v_esc=11.2, dist_ly=68.0,
+        ra_deg=182.60, dec_deg=-11.40, terrain_kind=9,
+        sky_rgb=[0.08, 0.10, 0.24], ground_rgb=[0.08, 0.22, 0.11], dust_rgb=[0.96, 0.56, 0.24],
+        accent_rgb=[1.00, 0.74, 0.32], site_id="trappist_1e_promenade", landing_body_id="trappist_1e",
+        landmark_id="trappist_1e",
+    ),
+    "valkyrie_elysium": _make_named_body(
+        "valkyrie_elysium", "Valkyrie Elysium (Riviera of Radiant Valkyries)", catalog_uid="EXO:VALKYRIE-ELYSIUM", scale_id=2,
+        category="Sunset Coastal Starport & Couture Riviera", g_surf=9.12, temp_k=296.4, pressure_bar=1.01, has_atmo=True,
+        atmo_desc="Warm Mediterranean coastal starlight air N2/O2 (1.01 bar)", rad_msv=0.07, v_esc=10.8, dist_ly=52.6,
+        ra_deg=262.10, dec_deg=31.40, terrain_kind=9,
+        sky_rgb=[0.24, 0.28, 0.74], ground_rgb=[0.18, 0.16, 0.26], dust_rgb=[0.98, 0.58, 0.74],
+        accent_rgb=[0.98, 0.48, 0.76], site_id="trappist_1e_promenade", landing_body_id="trappist_1e",
+        landmark_id="trappist_1e",
+    ),
 }
 
 NAMED_BODY_ORDER: tuple[str, ...] = tuple(NAMED_OPEN_WORLD_BODIES.keys())
@@ -573,6 +627,39 @@ BODY_ALIASES: dict[str, str] = {
     "vega": "vega_ring",
     "orion": "orion_nebula_citadel",
     "orion_m42": "orion_nebula_citadel",
+    "floralverrse": "floralverrse",
+    "floralverse": "floralverrse",
+    "flowers": "floralverrse",
+    "flower_planet": "floralverrse",
+    "floralia": "floralverrse",
+    "flora_world": "floralverrse",
+    "kpax": "kpax_lyra",
+    "k-pax": "kpax_lyra",
+    "k_pax": "kpax_lyra",
+    "lyra": "kpax_lyra",
+    "voynich": "planet_voynich",
+    "planet_voynich": "planet_voynich",
+    "voynich_manuscript": "planet_voynich",
+    "ms408": "planet_voynich",
+    "hemocord": "planet_hemocord",
+    "planet_hemocord": "planet_hemocord",
+    "blue_red": "planet_hemocord",
+    "blue_bloods": "planet_hemocord",
+    "red_bloods": "planet_hemocord",
+    "harmony": "planet_hemocord",
+    "mesozoic": "planet_mesozoic",
+    "planet_mesozoic": "planet_mesozoic",
+    "dinosaurs": "planet_mesozoic",
+    "dinosaur": "planet_mesozoic",
+    "dinos": "planet_mesozoic",
+    "jurassic": "planet_mesozoic",
+    "cretaceous": "planet_mesozoic",
+    "triassic": "planet_mesozoic",
+    "eclipse_world": "planet_mesozoic",
+    "elysium": "valkyrie_elysium",
+    "valkyrie_elysium": "valkyrie_elysium",
+    "valkyrie_world": "valkyrie_elysium",
+    "riviera": "valkyrie_elysium",
     "m42": "orion_nebula_citadel",
     "sgr_a": "sgr_a_halo",
     "sgr_a_core": "sgr_a_halo",
@@ -1240,6 +1327,9 @@ class OpenWorldUniverseEngine:
         self._synced_colonies_at_load: int = 0
         self.open_reality: Any = None
         self._reality_tick_accum_s: float = 0.0
+        from .gem_cosmos_life import CosmosLivingUniverseEngine
+
+        self.cosmos_life: CosmosLivingUniverseEngine = CosmosLivingUniverseEngine()
 
         self._load_colonies()
         self._ensure_default_ai_directory()
@@ -2427,6 +2517,66 @@ class OpenWorldUniverseEngine:
                     cms.post_system_notice(str(res.get("error") or "Blue Blood not found."))
             return True
 
+        if act == "cosmos_research":
+            res = self.cosmos_life.conduct_research(
+                self.active_body.body_id,
+                str(parsed.get("target") or ""),
+                investigator=self.local_callsign,
+            )
+            self.cosmos_life.save_journal()
+            if cms and res.get("ok"):
+                sp = res["specimen"]
+                cms.post_system_notice(f"[Cosmos Research · {self.active_body.name}] {sp['title']}: {sp['finding']}")
+            return True
+
+        if act == "cosmos_build_free":
+            res = self.cosmos_life.build_freeform(
+                self.active_body.body_id,
+                kind=str(parsed.get("kind") or "research_observatory"),
+                title=str(parsed.get("title") or ""),
+                builder=self.local_callsign,
+                x=self.eva_pose.x + 4.0,
+                y=0.0,
+                z=self.eva_pose.z + 4.0,
+            )
+            self.cosmos_life.save_journal()
+            if cms and res.get("ok"):
+                st = res["structure"]
+                cms.post_system_notice(f"[Cosmos Freeform Build] Constructed {st['title']} on {self.active_body.name} (sha384:{st['sha384'][:12]}).")
+            return True
+
+        if act == "cosmos_eclipse":
+            val_s = str(parsed.get("value") or "").strip()
+            if val_s:
+                try:
+                    res = self.cosmos_life.set_deep_time(eclipse_phase=float(val_s))
+                except ValueError:
+                    res = self.cosmos_life.cycle_eclipse()
+            else:
+                res = self.cosmos_life.cycle_eclipse()
+            if cms:
+                cms.post_system_notice(
+                    f"[Eclipses of Time] {res['epoch']['label']} ({res['epoch_ma']} Ma) · Eclipse phase {res['eclipse_phase']:.2f} "
+                    f"({'TOTALITY CORONA' if res['totality_active'] else 'PARTIAL / DAYLIGHT'})"
+                )
+            return True
+
+        if act == "cosmos_epoch":
+            ep = str(parsed.get("epoch") or "cretaceous").strip().lower()
+            res = self.cosmos_life.set_deep_time(epoch_id=ep)
+            if cms:
+                dinos = ", ".join(res["epoch"]["dinosaurs"][:3])
+                cms.post_system_notice(f"[Eclipses of Time] Scaled to {res['epoch']['label']} ({res['epoch_ma']} Ma, O2 {res['epoch']['o2_pct']}%): {dinos}.")
+            return True
+
+        if act == "cosmos_life":
+            res = self.cosmos_life.step_ecosystems(dt_s=0.25, body_id=self.active_body.body_id)
+            dos = self.cosmos_life.get_world_dossier(self.active_body.body_id)
+            if cms:
+                clades = ", ".join((dos["biosphere"].get("dominant_clades") or ["Wild Exoplanet Life"])[:3])
+                cms.post_system_notice(f"[Cosmos Biosphere · {self.active_body.name}] {dos['living_organisms']} live organisms stepped (tick {res['tick']}): {clades}.")
+            return True
+
         if act == "mode" and str(parsed.get("mode") or "") == "hangout_walk":
             site = str(parsed.get("site") or "").strip()
             if site:
@@ -2505,6 +2655,13 @@ class OpenWorldUniverseEngine:
                     tier_norm,
                     1.0 if b.has_atmo else 0.0,
                 )
+            if uh.get("u_floral_fx", -1) >= 0:
+                is_floral = 1.0 if b.body_id == "floralverrse" else 0.0
+                is_kpax = 1.0 if b.body_id == "kpax_lyra" else 0.0
+                sim_t = float(getattr(getattr(sim, "_c_state", None), "sim_time", 0.0))
+                GL.glUniform4f(uh["u_floral_fx"], is_floral, sim_t, 0.92 if is_floral > 0.5 else 0.0, is_kpax)
+            if hasattr(self, "cosmos_life") and self.cosmos_life is not None:
+                self.cosmos_life.populate_cosmos_uniforms(b.body_id, GL, uh)
 
             # Inject placed colony structures (up to 8 slots) if any exist on this world
             if col is not None and col.modules and uh.get("u_studio_prop_count", -1) >= 0:
