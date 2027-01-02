@@ -94,6 +94,38 @@ class TestGemBandpassLive(unittest.TestCase):
             text = (REPO_ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn("\u2014", text, f"Found U+2014 em dash in {rel}")
 
+    def test_k_band_homotopy_closes_f57b_template_competition_with_zero_tail_leak(self) -> None:
+        # Simulate F57b template competition: top-1 (' Fe') leads top-2 (' F') by
+        # Bayes factor ~2.5x (gamma ~0.92 nats), while background template mass dilutes
+        # raw top1 to ~0.24 so linear gap p1-p2 = 0.14 < 0.50 (v1 fails to crystallize).
+        # k_band_homotopy detects gamma > gamma_div=0.55 and lifts tau_max_eff smoothly.
+        logits = [3.0, 2.08, 1.95, 1.90, 1.85, 1.80, 1.75] + [-3.0] * 30
+        cfg_v1 = BandpassSamplingConfig(mode="k_band_annealed", tau_min=0.04, tau_max=0.25)
+        cfg_v2 = BandpassSamplingConfig(mode="k_band_homotopy", tau_min=0.04, tau_max=0.25)
+        r1 = apply_sampler_step(logits, config=cfg_v1, step_index=0, rng=random.Random(11))
+        r2 = apply_sampler_step(logits, config=cfg_v2, step_index=0, rng=random.Random(11))
+        self.assertEqual(r1["phase"], "diverge_bandpass")
+        self.assertEqual(r2["phase"], "homotopy_transition")
+        self.assertGreater(r2["tau_max_eff"], 0.25)
+        self.assertLess(r2["lam_eff"], cfg_v2.lam)
+        self.assertEqual(r2["sampled_tail_leak"], 0.0)
+        self.assertGreater(r2["sampled_max_prob"], r1["sampled_max_prob"])
+
+        # True creative branch (gamma = 0.20 < gamma_div=0.55) stays pure bandpass!
+        creative = [4.0, 3.8, 3.6, 3.4, 3.2] + [-3.0] * 30
+        rc = apply_sampler_step(creative, config=cfg_v2, step_index=0, rng=random.Random(11))
+        self.assertEqual(rc["phase"], "diverge_bandpass")
+        self.assertEqual(rc["homotopy_s"], 0.0)
+        self.assertEqual(rc["sampled_tail_leak"], 0.0)
+        self.assertFalse(rc["cliche_monopoly"])
+
+        # Strong Bayes-factor lead (gamma = 1.60 > gamma_cryst=1.15) fully crystallizes!
+        strong = [4.6, 3.0, 2.9, 2.8, 2.7] + [-3.0] * 30
+        rs = apply_sampler_step(strong, config=cfg_v2, step_index=0, rng=random.Random(11))
+        self.assertEqual(rs["phase"], "crystallize")
+        self.assertEqual(rs["chosen_token_id"], 0)
+        self.assertEqual(rs["sampled_tail_leak"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

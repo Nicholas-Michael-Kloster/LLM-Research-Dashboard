@@ -471,9 +471,19 @@ def benchmark_embedded_braided_helix(
     *,
     iters_7tier: int = 200,
     iters_hyper59: int = 40,
+    fast_iters_7tier: int = 10000,
+    fast_iters_hyper59: int = 2500,
     init_seed: int = 20270101,
 ) -> dict[str, Any]:
-    """Measure real-hardware native C99 latency and throughput for 7-tier (100T) and 29-stage (10^59)."""
+    """Measure real-hardware native C99 latency and throughput for 7-tier (100T) and 29-stage (10^59).
+
+    Reports BOTH:
+      1. Audited oracle-checked execution (`gem_ebh_run_braid` / `gem_ebh_hyper59_run`,
+         including per-step dense 64x64 matrix oracle + full germline CRC-32C).
+      2. Pure zero-oracle C99 L2/L3 braided forward sweep (`gem_ebh_fast_sweep` /
+         `gem_ebh_hyper59_fast_sweep`) measuring raw microsecond operator throughput
+         with exact per-iteration homeostasis bounds and anti-DCE CRC-32C checksum.
+    """
     import time
 
     lib = _load_lib()
@@ -492,6 +502,26 @@ def benchmark_embedded_braided_helix(
         ctypes.POINTER(GemEbhHyper59Report),
     ]
     lib.gem_ebh_hyper59_run.restype = ctypes.c_int
+    lib.gem_ebh_fast_sweep.argtypes = [
+        ctypes.POINTER(GemEbhEngine),
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    lib.gem_ebh_fast_sweep.restype = ctypes.c_int
+    lib.gem_ebh_hyper59_fast_sweep.argtypes = [
+        ctypes.POINTER(GemEbhHyper59Engine),
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    lib.gem_ebh_hyper59_fast_sweep.restype = ctypes.c_int
 
     eng = GemEbhEngine()
     lib.gem_ebh_init(ctypes.byref(eng), GEM_EBH_DEFAULT_EXONS, int(init_seed))
@@ -507,6 +537,18 @@ def benchmark_embedded_braided_helix(
         lib.gem_ebh_run_braid(ctypes.byref(eng), p7, x_arr, y_arr, 0.10, 0.04, 0.25, 99, ctypes.byref(rep7))
     dt7 = max(1e-9, time.perf_counter() - t0)
 
+    min_h7 = ctypes.c_double(0.0)
+    max_h7 = ctypes.c_double(0.0)
+    crc7 = ctypes.c_uint32(0)
+    tf0 = time.perf_counter()
+    rc_f7 = lib.gem_ebh_fast_sweep(
+        ctypes.byref(eng), int(fast_iters_7tier), x_arr, y_arr,
+        ctypes.byref(min_h7), ctypes.byref(max_h7), ctypes.byref(crc7),
+    )
+    dt7_fast = max(1e-9, time.perf_counter() - tf0)
+    if rc_f7 != 0:
+        raise RuntimeError(f"gem_ebh_fast_sweep failed rc={rc_f7}")
+
     heng = GemEbhHyper59Engine()
     lib.gem_ebh_hyper59_init(ctypes.byref(heng), int(init_seed))
     rep59 = GemEbhHyper59Report()
@@ -520,8 +562,20 @@ def benchmark_embedded_braided_helix(
         lib.gem_ebh_hyper59_run(ctypes.byref(heng), it % GEM_EBH_HYPER_SEEDS, paths_c, x_arr, y_arr, 0.10, 0.04, 0.25, 99, ctypes.byref(rep59))
     dt59 = max(1e-9, time.perf_counter() - t1)
 
+    min_h59 = ctypes.c_double(0.0)
+    max_h59 = ctypes.c_double(0.0)
+    crc59 = ctypes.c_uint32(0)
+    tf1 = time.perf_counter()
+    rc_f59 = lib.gem_ebh_hyper59_fast_sweep(
+        ctypes.byref(heng), int(fast_iters_hyper59), x_arr, y_arr,
+        ctypes.byref(min_h59), ctypes.byref(max_h59), ctypes.byref(crc59),
+    )
+    dt59_fast = max(1e-9, time.perf_counter() - tf1)
+    if rc_f59 != 0:
+        raise RuntimeError(f"gem_ebh_hyper59_fast_sweep failed rc={rc_f59}")
+
     return {
-        "contract": "gem-ebh-hardware-benchmark/v1.0",
+        "contract": "gem-ebh-hardware-benchmark/v1.1",
         "tier7_100t": {
             "iterations": int(iters_7tier),
             "elapsed_ms": round(dt7 * 1000.0, 2),
@@ -530,6 +584,16 @@ def benchmark_embedded_braided_helix(
             "stages_per_sec": round((iters_7tier * GEM_EBH_TIERS) / dt7, 1),
             "physical_mib": round(eng.physical_bytes / (1024.0 * 1024.0), 4),
             "last_surpass": bool(rep7.surpass_achieved),
+            "fast_sweep": {
+                "iterations": int(fast_iters_7tier),
+                "elapsed_ms": round(dt7_fast * 1000.0, 2),
+                "us_per_braid": round((dt7_fast / max(1, fast_iters_7tier)) * 1e6, 3),
+                "braids_per_sec": round(fast_iters_7tier / dt7_fast, 1),
+                "stages_per_sec": round((fast_iters_7tier * GEM_EBH_TIERS) / dt7_fast, 1),
+                "min_homeostasis": round(float(min_h7.value), 7),
+                "max_homeostasis": round(float(max_h7.value), 7),
+                "checksum_crc32c": f"0x{int(crc7.value):08x}",
+            },
         },
         "hyper59_29stage": {
             "iterations": int(iters_hyper59),
@@ -539,6 +603,16 @@ def benchmark_embedded_braided_helix(
             "stages_per_sec": round((iters_hyper59 * GEM_EBH_HYPER_STAGES) / dt59, 1),
             "physical_mib": round(heng.physical_bytes / (1024.0 * 1024.0), 4),
             "last_surpass": bool(rep59.surpass_achieved),
+            "fast_sweep": {
+                "iterations": int(fast_iters_hyper59),
+                "elapsed_ms": round(dt59_fast * 1000.0, 2),
+                "us_per_hyper59": round((dt59_fast / max(1, fast_iters_hyper59)) * 1e6, 3),
+                "hyper59_per_sec": round(fast_iters_hyper59 / dt59_fast, 1),
+                "stages_per_sec": round((fast_iters_hyper59 * GEM_EBH_HYPER_STAGES) / dt59_fast, 1),
+                "min_homeostasis": round(float(min_h59.value), 7),
+                "max_homeostasis": round(float(max_h59.value), 7),
+                "checksum_crc32c": f"0x{int(crc59.value):08x}",
+            },
         },
         "constitutional": constitutional_metadata(),
     }

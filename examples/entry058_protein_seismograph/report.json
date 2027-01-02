@@ -1,0 +1,584 @@
+{
+  "axiom": "measurement != evidence != belief update != action",
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "l5_agi_qualified": false,
+    "sentience_claimed": false,
+    "tokens_used": 0,
+    "wet_lab_validation_required": true,
+    "zoe_clone_claimed": false
+  },
+  "contract": "omr-entry058-preclinical-protein-seismograph/v1.0",
+  "flanking_seismograph_wt_vs_mut": {
+    "esm2_35m": {
+      "assay": "OTU7A_HUMAN_Tsuboyama_2023_2L2D",
+      "mean_flank_d_js_destabilizing_bin0": 0.025913,
+      "mean_flank_d_js_neutral_bin1": 0.007114,
+      "n_mutants": 64,
+      "neg_abs_delta_a_tau": {
+        "auroc": 0.649902,
+        "ci95": [
+          0.516618,
+          0.784103
+        ],
+        "n": 64,
+        "p_value": 0.006819968456811562,
+        "spearman_rho": 0.334961
+      },
+      "neg_abs_delta_phi4": {
+        "auroc": 0.732422,
+        "ci95": [
+          0.600212,
+          0.846078
+        ],
+        "n": 64,
+        "p_value": 0.00010821132467496028,
+        "spearman_rho": 0.465018
+      },
+      "neg_flank_d_js": {
+        "auroc": 0.702148,
+        "ci95": [
+          0.55665,
+          0.826601
+        ],
+        "n": 64,
+        "p_value": 6.02580688924241e-05,
+        "spearman_rho": 0.479808
+      },
+      "vendor": "biohub/esm2_t12_35M_UR50D"
+    },
+    "protbert_420m": {
+      "assay": "OTU7A_HUMAN_Tsuboyama_2023_2L2D",
+      "mean_flank_d_js_destabilizing_bin0": 0.00494,
+      "mean_flank_d_js_neutral_bin1": 0.011574,
+      "n_mutants": 24,
+      "neg_abs_delta_a_tau": {
+        "auroc": 0.451389,
+        "ci95": [
+          0.242857,
+          0.711806
+        ],
+        "n": 24,
+        "p_value": 0.7769033935748345,
+        "spearman_rho": -0.061045
+      },
+      "neg_abs_delta_phi4": {
+        "auroc": 0.548611,
+        "ci95": [
+          0.311111,
+          0.784722
+        ],
+        "n": 24,
+        "p_value": 0.903693217741266,
+        "spearman_rho": -0.026087
+      },
+      "neg_flank_d_js": {
+        "auroc": 0.569444,
+        "ci95": [
+          0.314286,
+          0.82963
+        ],
+        "n": 24,
+        "p_value": 0.69516260313585,
+        "spearman_rho": 0.084348
+      },
+      "vendor": "Rostlab/prot_bert"
+    }
+  },
+  "hypotheses": {
+    "H58.1_site_conservation_geometry": true,
+    "H58.2_phi4_consensus_beats_both_single_vendors_macro": true,
+    "H58.3_flanking_seismograph_signal_detected": true,
+    "H58.4_counterexample_F58a_verified": false
+  },
+  "macro_summary": {
+    "llr_v1": {
+      "macro_auroc": 0.719177,
+      "macro_spearman_rho": 0.404067
+    },
+    "llr_v2": {
+      "macro_auroc": 0.7105,
+      "macro_spearman_rho": 0.388355
+    },
+    "selective_abstention_80pct": {
+      "macro_auroc": 0.716563,
+      "macro_spearman_rho": 0.391727
+    },
+    "site_only_a_tau": {
+      "macro_auroc": 0.663551,
+      "macro_spearman_rho": 0.272748
+    },
+    "site_only_neg_phi4": {
+      "macro_auroc": 0.674363,
+      "macro_spearman_rho": 0.285053
+    },
+    "z_equal_consensus": {
+      "macro_auroc": 0.722305,
+      "macro_spearman_rho": 0.409073
+    },
+    "z_phi4_consensus": {
+      "macro_auroc": 0.722497,
+      "macro_spearman_rho": 0.406365
+    }
+  },
+  "metrics_sha384": "45344a0327b5074584c5607e13c4e39aed612fca3532999f250f1efb0f99683708b7e0e80ad154c959e632315e4cc881",
+  "n_assays": 3,
+  "paired_bootstrap_tests": [
+    {
+      "assay": "OTU7A_HUMAN_Tsuboyama_2023_2L2D",
+      "ci95": [
+        0.000327,
+        0.028388
+      ],
+      "comparison": "z_phi4_consensus_vs_esm2_35m",
+      "delta_rho": 0.01484,
+      "p_boot_two_sided": 0.044,
+      "p_holm": 0.176,
+      "rho_a": 0.578168,
+      "rho_b": 0.563329
+    },
+    {
+      "assay": "OTU7A_HUMAN_Tsuboyama_2023_2L2D",
+      "ci95": [
+        -0.005284,
+        0.030414
+      ],
+      "comparison": "z_phi4_consensus_vs_protbert_420m",
+      "delta_rho": 0.010911,
+      "p_boot_two_sided": 0.198,
+      "p_holm": 0.594,
+      "rho_a": 0.578168,
+      "rho_b": 0.567257
+    },
+    {
+      "assay": "SQSTM_MOUSE_Tsuboyama_2023_2RRU",
+      "ci95": [
+        -0.017935,
+        0.009214
+      ],
+      "comparison": "z_phi4_consensus_vs_esm2_35m",
+      "delta_rho": -0.004641,
+      "p_boot_two_sided": 0.51,
+      "p_holm": 1.0,
+      "rho_a": 0.437619,
+      "rho_b": 0.44226
+    },
+    {
+      "assay": "SQSTM_MOUSE_Tsuboyama_2023_2RRU",
+      "ci95": [
+        0.012282,
+        0.039147
+      ],
+      "comparison": "z_phi4_consensus_vs_protbert_420m",
+      "delta_rho": 0.024704,
+      "p_boot_two_sided": 0.002,
+      "p_holm": 0.012,
+      "rho_a": 0.437619,
+      "rho_b": 0.412914
+    },
+    {
+      "assay": "ENVZ_ECOLI_Ghose_2023",
+      "ci95": [
+        -0.034494,
+        0.027999
+      ],
+      "comparison": "z_phi4_consensus_vs_esm2_35m",
+      "delta_rho": -0.003303,
+      "p_boot_two_sided": 0.866,
+      "p_holm": 1.0,
+      "rho_a": 0.203309,
+      "rho_b": 0.206612
+    },
+    {
+      "assay": "ENVZ_ECOLI_Ghose_2023",
+      "ci95": [
+        0.005493,
+        0.032319
+      ],
+      "comparison": "z_phi4_consensus_vs_protbert_420m",
+      "delta_rho": 0.018413,
+      "p_boot_two_sided": 0.004,
+      "p_holm": 0.02,
+      "rho_a": 0.203309,
+      "rho_b": 0.184895
+    }
+  ],
+  "per_assay": {
+    "ENVZ_ECOLI_Ghose_2023": {
+      "abstained_top20pct_discordant": {
+        "auroc": 0.547156,
+        "ci95": [
+          0.47076,
+          0.626984
+        ],
+        "coverage": 0.1989,
+        "n": 223,
+        "p_value": 0.02076838831826429,
+        "spearman_rho": 0.15477
+      },
+      "counterexample_F58a": {
+        "n_sites_ge5_mutants": 60,
+        "within_site_mean_spearman_phi4_consensus": 0.093351,
+        "within_site_mean_spearman_site_only": 0.0
+      },
+      "mean_d_js_vendors": 0.231804,
+      "metrics": {
+        "llr_v1": {
+          "auroc": 0.614632,
+          "ci95": [
+            0.579406,
+            0.650168
+          ],
+          "n": 1121,
+          "p_value": 2.839735495259731e-12,
+          "spearman_rho": 0.206612
+        },
+        "llr_v2": {
+          "auroc": 0.614587,
+          "ci95": [
+            0.578142,
+            0.64812
+          ],
+          "n": 1121,
+          "p_value": 4.4463590453028e-10,
+          "spearman_rho": 0.184895
+        },
+        "site_only_a_tau": {
+          "auroc": 0.5801,
+          "ci95": [
+            0.54471,
+            0.615507
+          ],
+          "n": 1121,
+          "p_value": 3.8277340536510655e-06,
+          "spearman_rho": 0.1375
+        },
+        "site_only_neg_phi4": {
+          "auroc": 0.596922,
+          "ci95": [
+            0.558747,
+            0.632969
+          ],
+          "n": 1121,
+          "p_value": 5.367531980650547e-07,
+          "spearman_rho": 0.149045
+        },
+        "z_equal_consensus": {
+          "auroc": 0.623205,
+          "ci95": [
+            0.586081,
+            0.659441
+          ],
+          "n": 1121,
+          "p_value": 9.065454398451159e-13,
+          "spearman_rho": 0.211197
+        },
+        "z_phi4_consensus": {
+          "auroc": 0.622984,
+          "ci95": [
+            0.587803,
+            0.659471
+          ],
+          "n": 1121,
+          "p_value": 6.359915542099292e-12,
+          "spearman_rho": 0.203309
+        }
+      },
+      "modality": "Enzyme Activity",
+      "n_single_mutants": 1121,
+      "n_sites": 60,
+      "organism": "Escherichia coli",
+      "selective_abstention_80pct": {
+        "auroc": 0.62087,
+        "ci95": [
+          0.579717,
+          0.665062
+        ],
+        "coverage": 0.8011,
+        "d_js_cutoff_80pct": 0.357803,
+        "n": 898,
+        "p_value": 7.871232601275244e-09,
+        "spearman_rho": 0.191076
+      },
+      "seq_len": 60,
+      "site_level_conservation": {
+        "a_tau_vs_site_mean_dms": {
+          "p_value": 0.0029597176484238577,
+          "spearman_rho": 0.377316
+        },
+        "n_sites": 60,
+        "neg_phi4_vs_site_mean_dms": {
+          "p_value": 0.0012062160674203147,
+          "spearman_rho": 0.408169
+        }
+      }
+    },
+    "OTU7A_HUMAN_Tsuboyama_2023_2L2D": {
+      "abstained_top20pct_discordant": {
+        "auroc": 0.840326,
+        "ci95": [
+          0.760494,
+          0.911001
+        ],
+        "coverage": 0.1748,
+        "n": 111,
+        "p_value": 3.3656237061276216e-12,
+        "spearman_rho": 0.600158
+      },
+      "counterexample_F58a": {
+        "n_sites_ge5_mutants": 41,
+        "within_site_mean_spearman_phi4_consensus": 0.280665,
+        "within_site_mean_spearman_site_only": 0.0
+      },
+      "mean_d_js_vendors": 0.039481,
+      "metrics": {
+        "llr_v1": {
+          "auroc": 0.834977,
+          "ci95": [
+            0.799101,
+            0.865224
+          ],
+          "n": 635,
+          "p_value": 1.882520980782774e-54,
+          "spearman_rho": 0.563329
+        },
+        "llr_v2": {
+          "auroc": 0.831241,
+          "ci95": [
+            0.793981,
+            0.864818
+          ],
+          "n": 635,
+          "p_value": 2.368536222385715e-55,
+          "spearman_rho": 0.567257
+        },
+        "site_only_a_tau": {
+          "auroc": 0.740213,
+          "ci95": [
+            0.695082,
+            0.782493
+          ],
+          "n": 635,
+          "p_value": 2.0232668734013686e-19,
+          "spearman_rho": 0.347134
+        },
+        "site_only_neg_phi4": {
+          "auroc": 0.79577,
+          "ci95": [
+            0.756289,
+            0.835223
+          ],
+          "n": 635,
+          "p_value": 3.221708308347e-31,
+          "spearman_rho": 0.438472
+        },
+        "z_equal_consensus": {
+          "auroc": 0.841839,
+          "ci95": [
+            0.807226,
+            0.876241
+          ],
+          "n": 635,
+          "p_value": 4.455953309439084e-58,
+          "spearman_rho": 0.578839
+        },
+        "z_phi4_consensus": {
+          "auroc": 0.842701,
+          "ci95": [
+            0.806487,
+            0.878138
+          ],
+          "n": 635,
+          "p_value": 6.45312432162057e-58,
+          "spearman_rho": 0.578168
+        }
+      },
+      "modality": "Thermodynamic Stability",
+      "n_single_mutants": 635,
+      "n_sites": 42,
+      "organism": "Homo sapiens",
+      "selective_abstention_80pct": {
+        "auroc": 0.84255,
+        "ci95": [
+          0.80055,
+          0.878923
+        ],
+        "coverage": 0.8252,
+        "d_js_cutoff_80pct": 0.055587,
+        "n": 524,
+        "p_value": 8.854340502102921e-47,
+        "spearman_rho": 0.571574
+      },
+      "seq_len": 42,
+      "site_level_conservation": {
+        "a_tau_vs_site_mean_dms": {
+          "p_value": 0.00048063277127399453,
+          "spearman_rho": 0.515196
+        },
+        "n_sites": 42,
+        "neg_phi4_vs_site_mean_dms": {
+          "p_value": 5.788436602691391e-06,
+          "spearman_rho": 0.63682
+        }
+      }
+    },
+    "SQSTM_MOUSE_Tsuboyama_2023_2RRU": {
+      "abstained_top20pct_discordant": {
+        "auroc": 0.766086,
+        "ci95": [
+          0.679104,
+          0.841549
+        ],
+        "coverage": 0.1966,
+        "n": 139,
+        "p_value": 1.826011103696411e-11,
+        "spearman_rho": 0.530658
+      },
+      "counterexample_F58a": {
+        "n_sites_ge5_mutants": 40,
+        "within_site_mean_spearman_phi4_consensus": 0.242846,
+        "within_site_mean_spearman_site_only": 0.0
+      },
+      "mean_d_js_vendors": 0.029751,
+      "metrics": {
+        "llr_v1": {
+          "auroc": 0.707921,
+          "ci95": [
+            0.67293,
+            0.744831
+          ],
+          "n": 707,
+          "p_value": 3.232709671584094e-35,
+          "spearman_rho": 0.44226
+        },
+        "llr_v2": {
+          "auroc": 0.685673,
+          "ci95": [
+            0.649084,
+            0.725936
+          ],
+          "n": 707,
+          "p_value": 1.7457401639546925e-30,
+          "spearman_rho": 0.412914
+        },
+        "site_only_a_tau": {
+          "auroc": 0.67034,
+          "ci95": [
+            0.62863,
+            0.715374
+          ],
+          "n": 707,
+          "p_value": 7.704867229096789e-20,
+          "spearman_rho": 0.333609
+        },
+        "site_only_neg_phi4": {
+          "auroc": 0.630398,
+          "ci95": [
+            0.591406,
+            0.674731
+          ],
+          "n": 707,
+          "p_value": 4.610052493278953e-13,
+          "spearman_rho": 0.267643
+        },
+        "z_equal_consensus": {
+          "auroc": 0.701871,
+          "ci95": [
+            0.663973,
+            0.738833
+          ],
+          "n": 707,
+          "p_value": 2.3021557095318284e-34,
+          "spearman_rho": 0.437182
+        },
+        "z_phi4_consensus": {
+          "auroc": 0.701807,
+          "ci95": [
+            0.662387,
+            0.740547
+          ],
+          "n": 707,
+          "p_value": 1.946729202836227e-34,
+          "spearman_rho": 0.437619
+        }
+      },
+      "modality": "Thermodynamic Stability",
+      "n_single_mutants": 707,
+      "n_sites": 40,
+      "organism": "Mus musculus",
+      "selective_abstention_80pct": {
+        "auroc": 0.686269,
+        "ci95": [
+          0.63958,
+          0.727657
+        ],
+        "coverage": 0.8034,
+        "d_js_cutoff_80pct": 0.041109,
+        "n": 568,
+        "p_value": 9.513924635319942e-25,
+        "spearman_rho": 0.412531
+      },
+      "seq_len": 40,
+      "site_level_conservation": {
+        "a_tau_vs_site_mean_dms": {
+          "p_value": 0.009446302052817874,
+          "spearman_rho": 0.405443
+        },
+        "n_sites": 40,
+        "neg_phi4_vs_site_mean_dms": {
+          "p_value": 0.031747377513792197,
+          "spearman_rho": 0.34015
+        }
+      }
+    }
+  },
+  "proteingym_source": "OATML-Markslab/ProteinGym v1.3 (MIT License, DOI 10.5281/zenodo.15293562)",
+  "sympy_proofs": {
+    "all_proved": true,
+    "contract": "omr-entry058-sympy-proofs/v1.0",
+    "passed": 3,
+    "theorems": [
+      {
+        "id": "P58.1",
+        "name": "Conserved Site A_tau=1 & Negative LLR Upper Bound on Delta^19",
+        "status": "PROVED",
+        "symbolic_witness": "tau/(1-tau) = 1/(k_pos + 1) < 1 => LLR < -log(k_pos + 1) < 0; floor(1/0.05)=20"
+      },
+      {
+        "id": "P58.2",
+        "name": "Exact Delta^19 Quartic Sharpness Extrema & Cross-Vendor D_JS Bounds",
+        "status": "PROVED",
+        "symbolic_witness": "Phi4(u)=sqrt(2)*5**(1/4)/20 (0.105737), Phi4(e_k)=1, D_JS(p||p)=0, max D_JS=log(2)"
+      },
+      {
+        "id": "P58.3",
+        "name": "Counterexample F58a: Site-Only Permutation Invariance vs Residue-Specific LLR Separation",
+        "status": "PROVED",
+        "symbolic_witness": "Delta(Phi4^4 under swap)=0, LLR(b)-LLR(c)=log(pb/pc)"
+      }
+    ],
+    "total": 3
+  },
+  "timing_s": {
+    "esm2_s": 54.08,
+    "protbert_s": 451.79,
+    "total_s": 837.44
+  },
+  "total_single_mutants": 2463,
+  "vendors": {
+    "v1_esm2_35m": {
+      "arch": "12-layer RoPE MLM",
+      "hf_id": "biohub/esm2_t12_35M_UR50D",
+      "params": "35M",
+      "vendor": "meta_fair_esm2"
+    },
+    "v2_protbert_420m": {
+      "arch": "30-layer BERT MLM",
+      "hf_id": "Rostlab/prot_bert",
+      "params": "420M",
+      "vendor": "tum_rostlab_prottrans"
+    }
+  }
+}

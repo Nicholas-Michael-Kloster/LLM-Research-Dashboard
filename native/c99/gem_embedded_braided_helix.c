@@ -703,3 +703,83 @@ int gem_ebh_hyper59_run(
 
     return 0;
 }
+
+int gem_ebh_fast_sweep(
+    const gem_ebh_engine_t *eng,
+    uint32_t iterations,
+    const float x_in[GEM_EBH_DIM],
+    float y_out[GEM_EBH_DIM],
+    double *out_min_homeostasis,
+    double *out_max_homeostasis,
+    uint32_t *out_checksum_crc32c
+) {
+    if (!eng || !x_in || !y_out || !out_min_homeostasis || !out_max_homeostasis || !out_checksum_crc32c || iterations == 0u) {
+        return -1;
+    }
+    double in_norm = vec_l2_norm(x_in);
+    double min_h = 1e9;
+    double max_h = 0.0;
+    uint32_t crc = eng->germline_crc32c;
+    float cur[GEM_EBH_DIM];
+    float nxt[GEM_EBH_DIM];
+
+    for (uint32_t it = 0; it < iterations; ++it) {
+        memcpy(cur, x_in, sizeof(cur));
+        for (uint32_t t = 0; t < GEM_EBH_TIERS; ++t) {
+            uint32_t ex = (it * 7u + t * 13u) % eng->e_per_tier;
+            tier_forward_step(eng, t, ex, cur, nxt);
+            memcpy(cur, nxt, sizeof(cur));
+        }
+        double r = (in_norm > 1e-12) ? (vec_l2_norm(cur) / in_norm) : 1.0;
+        if (r < min_h) min_h = r;
+        if (r > max_h) max_h = r;
+        crc = gem_ebh_crc32c(crc, cur, 16u);
+    }
+    memcpy(y_out, cur, sizeof(cur));
+    *out_min_homeostasis = min_h;
+    *out_max_homeostasis = max_h;
+    *out_checksum_crc32c = crc;
+    return 0;
+}
+
+int gem_ebh_hyper59_fast_sweep(
+    const gem_ebh_hyper59_engine_t *heng,
+    uint32_t iterations,
+    const float x_in[GEM_EBH_DIM],
+    float y_out[GEM_EBH_DIM],
+    double *out_min_homeostasis,
+    double *out_max_homeostasis,
+    uint32_t *out_checksum_crc32c
+) {
+    if (!heng || !x_in || !y_out || !out_min_homeostasis || !out_max_homeostasis || !out_checksum_crc32c || iterations == 0u) {
+        return -1;
+    }
+    double in_norm = vec_l2_norm(x_in);
+    double min_h = 1e9;
+    double max_h = 0.0;
+    uint32_t crc = heng->germline_crc32c;
+    float cur[GEM_EBH_DIM];
+    float nxt[GEM_EBH_DIM];
+
+    for (uint32_t it = 0; it < iterations; ++it) {
+        uint32_t s_idx = (it * 19u) % GEM_EBH_HYPER_SEEDS;
+        apply_root_seed_rotation(heng, s_idx, x_in, cur);
+        for (uint32_t h = 0; h < GEM_EBH_HYPER_HELICES; ++h) {
+            const gem_ebh_engine_t *eng = &heng->helices[h];
+            for (uint32_t t = 0; t < GEM_EBH_TIERS; ++t) {
+                uint32_t ex = (it * 11u + h * 17u + t * 7u) % eng->e_per_tier;
+                tier_forward_step(eng, t, ex, cur, nxt);
+                memcpy(cur, nxt, sizeof(cur));
+            }
+        }
+        double r = (in_norm > 1e-12) ? (vec_l2_norm(cur) / in_norm) : 1.0;
+        if (r < min_h) min_h = r;
+        if (r > max_h) max_h = r;
+        crc = gem_ebh_crc32c(crc, cur, 16u);
+    }
+    memcpy(y_out, cur, sizeof(cur));
+    *out_min_homeostasis = min_h;
+    *out_max_homeostasis = max_h;
+    *out_checksum_crc32c = crc;
+    return 0;
+}

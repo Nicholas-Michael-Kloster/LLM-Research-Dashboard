@@ -35,7 +35,7 @@ from .bandpass_selfplay import (
 )
 from .ccpm_kernel import constitutional_metadata
 
-LIVE_SAMPLER_CONTRACT: str = "gem-live-kband-sampler/v1.0"
+LIVE_SAMPLER_CONTRACT: str = "gem-live-kband-sampler/v1.1"
 GOLDILOCKS_SURPRISAL: float = 6.8
 
 
@@ -43,7 +43,7 @@ GOLDILOCKS_SURPRISAL: float = 6.8
 class BandpassSamplingConfig:
     """Configuration for live full-vocabulary token sampling."""
 
-    mode: str = "k_band_annealed"
+    mode: str = "k_band_homotopy"
     tau_min: float = 0.04
     tau_max: float = 0.25
     alpha: float = 1.75
@@ -55,6 +55,10 @@ class BandpassSamplingConfig:
     crystallize_margin: float = 0.50
     crystallize_phi4: float = 0.72
     t_bridge: int = 28
+    gamma_div: float = 0.55
+    gamma_cryst: float = 1.15
+    homotopy_ema_beta: float = 0.30
+    homotopy_phi4_cryst: float = 0.65
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -151,6 +155,7 @@ def apply_sampler_step(
     config: BandpassSamplingConfig,
     step_index: int = 0,
     prev_a_tau: int = 1,
+    prev_ema_gamma: float = 0.0,
     rng: random.Random | None = None,
 ) -> dict[str, Any]:
     """Transform full-vocabulary logits under `config.mode` and draw one token.
@@ -171,6 +176,9 @@ def apply_sampler_step(
     raw_top1 = raw_probs_t1[0]
     raw_top2 = raw_probs_t1[1] if len(raw_probs_t1) > 1 else 0.0
     raw_gap = raw_top1 - raw_top2
+    raw_gamma = math.log(max(1e-12, raw_top1) / max(1e-12, raw_top2))
+    beta = max(0.0, min(0.95, float(config.homotopy_ema_beta)))
+    ema_gamma = raw_gamma if int(step_index) == 0 else ((1.0 - beta) * raw_gamma + beta * float(prev_ema_gamma))
     raw_phi4 = quartic_sharpness(raw_probs_t1)
     raw_a_tau_min = accessible_volume(raw_probs_t1, tau_min)
     raw_a_tau_high = accessible_volume(raw_probs_t1, max(tau_max, 0.35))
@@ -179,6 +187,9 @@ def apply_sampler_step(
     abstain_widen = False
     tail_outside_sampled = 0.0
     sampled_idx: list[int] = list(raw_idx)
+    homotopy_s = 0.0
+    tau_max_eff = tau_max
+    lam_eff = float(config.lam)
 
     if mode == "greedy":
         sampled_probs = [1.0] + [0.0] * (len(raw_idx) - 1)
@@ -224,7 +235,7 @@ def apply_sampler_step(
             chosen_id, chosen_pos, chosen_prob = _sample_from_probs(sampled_idx, sampled_probs, prng)
             phase = "min_p"
 
-    elif mode in ("k_band_static", "k_band_annealed"):
+    elif mode in ("k_band_static", "k_band_annealed", "k_band_homotopy"):
         crystallize = False
         if mode == "k_band_annealed":
             if (raw_gap >= float(config.crystallize_margin)) or (
@@ -233,6 +244,21 @@ def apply_sampler_step(
                 crystallize = True
             elif step_index >= int(config.t_bridge) and raw_gap >= 0.30:
                 crystallize = True
+            homotopy_s = 1.0 if crystallize else 0.0
+            tau_max_eff = 1.0 if crystallize else tau_max
+            lam_eff = 0.0 if crystallize else float(config.lam)
+        elif mode == "k_band_homotopy":
+            g_div = float(config.gamma_div)
+            g_cryst = max(g_div + 1e-6, float(config.gamma_cryst))
+            s_inst = max(0.0, min(1.0, (raw_gamma - g_div) / (g_cryst - g_div)))
+            s_ema = max(0.0, min(1.0, (ema_gamma - g_div) / (g_cryst - g_div)))
+            s_phi = 1.0 if raw_phi4 >= float(config.homotopy_phi4_cryst) else 0.0
+            homotopy_s = max(s_inst, 0.50 * s_ema, s_phi)
+            if step_index >= int(config.t_bridge) and raw_gamma >= 0.80:
+                homotopy_s = 1.0
+            tau_max_eff = tau_max + homotopy_s * (1.0 - tau_max)
+            lam_eff = float(config.lam) * ((1.0 - homotopy_s) ** 2)
+            crystallize = homotopy_s >= 0.999999
 
         if crystallize:
             # Closed-Loop Crystallize: anneal tau_max -> 1.0 and lam -> 0.0 onto Rule-of-One winner
@@ -240,14 +266,14 @@ def apply_sampler_step(
             sampled_probs = [1.0] + [0.0] * (len(raw_idx) - 1)
             chosen_id, chosen_pos, chosen_prob = int(raw_idx[0]), 0, 1.0
         else:
-            phase = "diverge_bandpass"
+            phase = "homotopy_transition" if (mode == "k_band_homotopy" and homotopy_s > 0.0) else "diverge_bandpass"
             # Solve exact Capped-Tsallis variational policy over top-K logits
             res = solve_capped_tsallis_bandpass(
                 raw_logits_top,
                 alpha=float(config.alpha),
-                lam=float(config.lam),
+                lam=max(1e-6, lam_eff),
                 tau_min=tau_min,
-                tau_max=tau_max,
+                tau_max=tau_max_eff,
                 enforce_craft_floor=True,
             )
             abstain_widen = bool(res["abstain_gate"]["abstain"])
@@ -290,6 +316,11 @@ def apply_sampler_step(
         "chosen_raw_prob": round(float(chosen_raw_prob), 6),
         "raw_nll": round(float(raw_nll), 6),
         "raw_gap": round(float(raw_gap), 6),
+        "raw_gamma_nats": round(float(raw_gamma), 6),
+        "ema_gamma_nats": round(float(ema_gamma), 6),
+        "homotopy_s": round(float(homotopy_s), 6),
+        "tau_max_eff": round(float(tau_max_eff), 6),
+        "lam_eff": round(float(lam_eff), 6),
         "raw_phi4": round(float(raw_phi4), 6),
         "raw_a_tau_min": int(raw_a_tau_min),
         "sampled_k_band": round(float(k_band_val), 6),
@@ -345,6 +376,7 @@ def generate_with_hf_sampler(
     generated_ids: list[int] = []
     step_traces: list[dict[str, Any]] = []
     prev_a_tau = 1
+    prev_ema_gamma = 0.0
     past_key_values = None
     cur_input = input_ids
 
@@ -362,10 +394,12 @@ def generate_with_hf_sampler(
                 config=config,
                 step_index=step,
                 prev_a_tau=prev_a_tau,
+                prev_ema_gamma=prev_ema_gamma,
                 rng=rng,
             )
             tok_id = int(step_res["chosen_token_id"])
             prev_a_tau = int(step_res["raw_a_tau_min"])
+            prev_ema_gamma = float(step_res["ema_gamma_nats"])
             step_traces.append(step_res)
             if eos_id is not None and tok_id == int(eos_id):
                 break

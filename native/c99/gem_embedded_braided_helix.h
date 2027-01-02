@@ -218,6 +218,27 @@ int gem_ebh_hyper59_run(
     gem_ebh_hyper59_report_t *out_rep
 );
 
+/* Zero-oracle pure-C99 L2/L3 throughput sweeps across distinct braided paths */
+int gem_ebh_fast_sweep(
+    const gem_ebh_engine_t *eng,
+    uint32_t iterations,
+    const float x_in[GEM_EBH_DIM],
+    float y_out[GEM_EBH_DIM],
+    double *out_min_homeostasis,
+    double *out_max_homeostasis,
+    uint32_t *out_checksum_crc32c
+);
+
+int gem_ebh_hyper59_fast_sweep(
+    const gem_ebh_hyper59_engine_t *heng,
+    uint32_t iterations,
+    const float x_in[GEM_EBH_DIM],
+    float y_out[GEM_EBH_DIM],
+    double *out_min_homeostasis,
+    double *out_max_homeostasis,
+    uint32_t *out_checksum_crc32c
+);
+
 #ifdef __cplusplus
 }
 #endif

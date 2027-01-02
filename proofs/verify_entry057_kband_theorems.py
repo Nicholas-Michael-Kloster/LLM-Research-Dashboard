@@ -98,8 +98,42 @@ def verify_all() -> dict[str, object]:
         "symbolic_witness": f"Q_1-Q_2 = log(1 + margin/p_top2) > 0 ({q_gap_pos}), tail_leak(e_1, 0.04) = {e1_tail_eval}",
     })
 
+    # Theorem K57.4: Scale-Invariant Bayes-Factor Logit Dominance & Smooth Homotopy
+    # Under template competition where background tokens dilute p_1, p_2 by a positive
+    # normalizer Z(c) = p_1 + p_2 + c*B (c > 0), linear gap (p_1 - p_2)/Z(c) collapses
+    # toward 0 as c -> inf, whereas Bayes-factor logit margin gamma = log(p_1/p_2) is
+    # identically invariant (d(gamma)/dc == 0). Moreover, the homotopy schedule
+    # tau_max_eff(s) = tau_max + s*(1 - tau_max), lam_eff(s) = lam*(1 - s)^2 is
+    # strictly monotone and Lipschitz on s in [0, 1] with exact endpoint matching.
+    w1, w2, c_bg, bg_mass = sp.symbols("w1 w2 c_bg bg_mass", positive=True)
+    Z_c = w1 + w2 + c_bg * bg_mass
+    p1_c = w1 / Z_c
+    p2_c = w2 / Z_c
+    gamma_c = sp.simplify(sp.log(p1_c / p2_c))
+    dgamma_dc = sp.simplify(sp.diff(gamma_c, c_bg))
+    assert dgamma_dc == 0, f"Expected exact scale invariance dgamma/dc=0, got {dgamma_dc}"
+
+    s_sym, lam_sym = sp.symbols("s_sym lam_sym", positive=True)
+    tmax_base = sp.Symbol("tmax_base", positive=True)
+    tmax_hom = tmax_base + s_sym * (1 - tmax_base)
+    lam_hom = lam_sym * (1 - s_sym) ** 2
+    assert sp.simplify(tmax_hom.subs(s_sym, 0) - tmax_base) == 0
+    assert sp.simplify(tmax_hom.subs(s_sym, 1) - 1) == 0
+    assert sp.simplify(lam_hom.subs(s_sym, 0) - lam_sym) == 0
+    assert sp.simplify(lam_hom.subs(s_sym, 1)) == 0
+    dtmax_ds = sp.simplify(sp.diff(tmax_hom, s_sym))
+    dlam_ds = sp.simplify(sp.diff(lam_hom, s_sym))
+    assert dtmax_ds == 1 - tmax_base
+    assert sp.simplify(dlam_ds - (-2 * lam_sym * (1 - s_sym))) == 0
+    results.append({
+        "id": "K57.4",
+        "name": "Scale-Invariant Bayes-Factor Margin & Lipschitz Homotopy Schedule (F57b Closure)",
+        "status": "PROVED",
+        "symbolic_witness": f"d(gamma)/d(c_bg)={dgamma_dc}, d(tau_max_eff)/ds={dtmax_ds}, d(lam_eff)/ds={dlam_ds}",
+    })
+
     return {
-        "contract": "omr-entry057-sympy-proofs/v1.0",
+        "contract": "omr-entry057-sympy-proofs/v1.1",
         "passed": len(results),
         "total": len(results),
         "all_proved": all(r["status"] == "PROVED" for r in results),

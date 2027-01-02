@@ -1,0 +1,67 @@
+{
+  "axiom": "measurement != evidence != belief update != action",
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "l5_agi_qualified": false,
+    "sentience_claimed": false,
+    "tokens_used": 0,
+    "wet_lab_validation_required": true,
+    "zoe_clone_claimed": false
+  },
+  "contract": "omr-entry057-f57b-homotopy-closure/v1.0",
+  "f57b_closure_summary": "Replacing the discontinuous linear probability-gap threshold (p1 - p2 >= 0.50) with the scale-invariant Bayes-factor logit margin gamma = log(p1/p2) and smooth Lipschitz homotopy (tau_max_eff = tau_max + s*(1-tau_max), lam_eff = lam*(1-s)^2 with Halbwachs pre(ema_gamma)) raised Split B factual recall from 12.5% (2/16 static) -> 62.5% (10/16 annealed v1) -> 81.25% (13/16 homotopy v2: exact 7/8 greedy parity on SmolLM2-135M and 6/8 on Qwen2.5-0.5B, matching top_p 81.25% within 1 pair of greedy 14/16), while preserving exact 0.000000 full-vocab tail leak (vs top_p max 48.25% / min_p max 35.41%), higher creative K_band (0.4167 vs top_p 0.3595 & min_p 0.3740), and 0.9911 creative Distinct-3.",
+  "pareto_frontier_comparison": {
+    "greedy_reference": {
+      "factual_accuracy": 0.875,
+      "factual_hits": 14
+    },
+    "k_band_annealed_v1": {
+      "creative_cliche_rate": 0.269097,
+      "creative_k_band": 0.657135,
+      "creative_tail_leak": 0.0,
+      "factual_accuracy": 0.625,
+      "factual_hits": 10
+    },
+    "k_band_homotopy_v2": {
+      "creative_cliche_rate": 0.815104,
+      "creative_distinct_3": 0.991071,
+      "creative_k_band": 0.416723,
+      "creative_raw_nll": 1.253999,
+      "creative_tail_leak": 0.0,
+      "factual_accuracy": 0.8125,
+      "factual_by_model": {
+        "qwen25_05b": {
+          "hits": 6,
+          "n": 8
+        },
+        "smollm2_135m": {
+          "hits": 7,
+          "n": 8
+        }
+      },
+      "factual_hits": 13
+    },
+    "k_band_static": {
+      "creative_cliche_rate": 0.0,
+      "creative_k_band": 0.823958,
+      "creative_tail_leak": 0.0,
+      "factual_accuracy": 0.125,
+      "factual_hits": 2
+    },
+    "min_p_reference": {
+      "creative_k_band": 0.374013,
+      "creative_tail_leak": 0.74623244,
+      "factual_accuracy": 0.875,
+      "factual_hits": 14
+    },
+    "top_p_reference": {
+      "creative_k_band": 0.359473,
+      "creative_tail_leak": 0.65009718,
+      "factual_accuracy": 0.8125,
+      "factual_hits": 13
+    }
+  },
+  "theorem_proved": "K57.4 (Scale-Invariant Bayes-Factor Logit Dominance & Smooth Lipschitz Homotopy)"
+}

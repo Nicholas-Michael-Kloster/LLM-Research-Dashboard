@@ -110,6 +110,27 @@ class TestEmbeddedBraidedTrillionHelix(unittest.TestCase):
         self.assertFalse(rep_fault["surpass_achieved"])
         self.assertEqual(rep_fault["final_b2_state"], "idle")
 
+    def test_fast_sweep_zero_oracle_throughput_and_homeostasis(self) -> None:
+        from caustic.gem_embedded_braided_helix import benchmark_embedded_braided_helix
+
+        bench = benchmark_embedded_braided_helix(
+            iters_7tier=4,
+            iters_hyper59=2,
+            fast_iters_7tier=500,
+            fast_iters_hyper59=200,
+        )
+        self.assertEqual(bench["contract"], "gem-ebh-hardware-benchmark/v1.1")
+        f7 = bench["tier7_100t"]["fast_sweep"]
+        f59 = bench["hyper59_29stage"]["fast_sweep"]
+        self.assertGreater(f7["stages_per_sec"], 1000.0)
+        self.assertGreater(f59["stages_per_sec"], 1000.0)
+        self.assertAlmostEqual(f7["min_homeostasis"], 1.0, places=4)
+        self.assertAlmostEqual(f7["max_homeostasis"], 1.0, places=4)
+        self.assertAlmostEqual(f59["min_homeostasis"], 1.0, places=4)
+        self.assertAlmostEqual(f59["max_homeostasis"], 1.0, places=4)
+        self.assertTrue(f7["checksum_crc32c"].startswith("0x"))
+        self.assertTrue(f59["checksum_crc32c"].startswith("0x"))
+
     def test_zero_em_dashes_in_embedded_helix_files(self) -> None:
         for rel in (
             "native/c99/gem_embedded_braided_helix.h",
