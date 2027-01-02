@@ -72,6 +72,8 @@ COLONY_MODULE_KINDS: tuple[str, ...] = (
     "lounge_plaza",
     "bio_dome",
     "shield_emitter",
+    "cern_collider",
+    "nuclear_reactor",
 )
 
 ALLOWED_BUILD_KINDS: tuple[str, ...] = (

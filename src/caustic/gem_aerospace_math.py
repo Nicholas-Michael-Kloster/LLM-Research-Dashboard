@@ -2774,6 +2774,11 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
 
     proofs.update(verify_sympy_cosmos_life_proofs()["proofs"])
 
+    # M85-M90: Cosmos v19.0 CERN LHC & Nuclear Reactor Physics Formal Theorems
+    from .gem_cosmos_cern_reactor import VTG19_CERN_REACTOR_MATH_CONTRACT, verify_sympy_cern_reactor_proofs
+
+    proofs.update(verify_sympy_cern_reactor_proofs()["proofs"])
+
     proved_count = sum(1 for v in proofs.values() if v["proved"])
     rep: dict[str, Any] = {
         "contract": VTG9_MATH_CONTRACT,
@@ -2786,6 +2791,7 @@ def verify_sympy_frontier_math_proofs() -> dict[str, Any]:
         "v16_contract": VTG16_OPEN_WORLD_MATH_CONTRACT,
         "v17_contract": VTG17_LAYERED_GRAPHICS_MATH_CONTRACT,
         "v18_contract": VTG18_COSMOS_LIFE_MATH_CONTRACT,
+        "v19_contract": VTG19_CERN_REACTOR_MATH_CONTRACT,
         "proved_count": proved_count,
         "total_count": len(proofs),
         "all_proved": bool(proved_count == len(proofs)),

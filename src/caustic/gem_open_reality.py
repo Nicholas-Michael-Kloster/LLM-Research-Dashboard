@@ -82,6 +82,8 @@ OPEN_REALITY_WONDER_DELTAS: dict[str, dict[str, float]] = {
     "aurora_amphitheater": {"o2_prod": 10.0, "o2_cons": 4.0, "power_kw": -10.0, "water_l": 12.0, "water_cons": 6.0,  "rad_shield": 12.0, "pop_cap": 48, "wonder": 24.0},
     "nebula_cafe":         {"o2_prod": 14.0, "o2_cons": 3.0, "power_kw": -6.0,  "water_l": 18.0, "water_cons": 8.0,  "rad_shield": 8.0,  "pop_cap": 30, "wonder": 18.0},
     "holo_boutique":       {"o2_prod": 8.0,  "o2_cons": 2.0, "power_kw": -5.0,  "water_l": 10.0, "water_cons": 4.0,  "rad_shield": 9.0,  "pop_cap": 20, "wonder": 19.0},
+    "cern_collider":       {"o2_prod": 2.0,  "o2_cons": 2.0, "power_kw": -85.0, "water_l": 10.0, "water_cons": 12.0, "rad_shield": 18.0, "pop_cap": 28, "wonder": 28.0},
+    "nuclear_reactor":     {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": 450.0, "water_l": 15.0, "water_cons": 14.0, "rad_shield": 22.0, "pop_cap": 12, "wonder": 26.0},
 }
 
 OPEN_REALITY_STRUCTURE_KINDS: tuple[str, ...] = (
@@ -140,6 +142,36 @@ SHARED_BLUEPRINTS: dict[str, dict[str, Any]] = {
             ("shield_emitter", 11.0, 0.0),
             ("comm_relay", -6.5, 10.0),
             ("fusion_reactor", 6.5, 10.0),
+        ],
+    },
+}
+
+# Dedicated Scientific & Energy Facility Blueprints (CERN LHC Campus + Clean Nuclear Power Station)
+FACILITY_BLUEPRINTS: dict[str, dict[str, Any]] = {
+    "cern_atlas_campus": {
+        "id": "cern_atlas_campus",
+        "title": "CERN Point 1 ATLAS Collider Campus",
+        "curator": "Tetra & Sage",
+        "description": "27 km superconducting LHC collider ring powered by a baseload Nuclear Reactor, Shield Emitter, Observatory Spire, and Comm Relay.",
+        "structures": [
+            ("cern_collider", 0.0, 0.0),
+            ("nuclear_reactor", -11.5, 8.5),
+            ("observatory_spire", 11.5, -7.5),
+            ("shield_emitter", 11.0, 8.5),
+            ("comm_relay", -10.5, -8.0),
+        ],
+    },
+    "clean_nuclear_power_station": {
+        "id": "clean_nuclear_power_station",
+        "title": "Clean PWR-3400 Nuclear Energy Nexus",
+        "curator": "Tosi & Mono",
+        "description": "Twin-unit 3,400 MWth nuclear reactor station paired with radiation shielding, hydroponic cooling bay, and orbital relay.",
+        "structures": [
+            ("nuclear_reactor", -6.0, 0.0),
+            ("nuclear_reactor", 6.0, 0.0),
+            ("shield_emitter", 0.0, -9.5),
+            ("hydroponics_bay", -10.0, 9.5),
+            ("comm_relay", 10.0, 9.5),
         ],
     },
 }
@@ -312,6 +344,34 @@ FOUNDING_REALITY_WORLDS: tuple[dict[str, Any], ...] = (
         "biome": "orbital_promenade",
         "is_custom_reality": True,
     },
+    {
+        "body_id": "cern_lhc",
+        "name": "CERN LHC (Point 1 ATLAS & 27 km Ring)",
+        "category": "Particle Collider Facility",
+        "g_earth": 1.0,
+        "temp_k": 288.0,
+        "atmo_desc": "1.9 K Superfluid He-II Dipoles · 13.6 TeV Proton Ring",
+        "dist_ly": 0.0,
+        "sky_rgb": [0.06, 0.14, 0.34],
+        "ground_rgb": [0.11, 0.14, 0.22],
+        "accent_rgb": [0.24, 0.72, 1.00],
+        "biome": "cern_lhc_ring",
+        "is_custom_reality": False,
+    },
+    {
+        "body_id": "nuclear_reactor",
+        "name": "Nuclear Reactor (PWR-3400 & Cherenkov Vault)",
+        "category": "Nuclear Power Facility",
+        "g_earth": 1.0,
+        "temp_k": 292.0,
+        "atmo_desc": "15.5 MPa Primary Loop · 420 nm Cherenkov Core Pool",
+        "dist_ly": 0.0,
+        "sky_rgb": [0.04, 0.12, 0.30],
+        "ground_rgb": [0.06, 0.16, 0.28],
+        "accent_rgb": [0.18, 0.78, 1.00],
+        "biome": "nuclear_cherenkov_core",
+        "is_custom_reality": False,
+    },
 )
 
 # 24 Founding Blue Blood Autonomous AI Women (9 Zoe Sisters + 15 Original Cosmic Women)
@@ -354,6 +414,14 @@ _PREFERRED_OLLAMA_MODELS: tuple[str, ...] = (
 _BODY_ALIASES_LOCAL: dict[str, str] = {
     "trappist_1_e": "trappist_1e",
     "mars": "mars_jezero",
+    "cern": "cern_lhc",
+    "lhc": "cern_lhc",
+    "atlas": "cern_lhc",
+    "collider": "cern_lhc",
+    "reactor": "nuclear_reactor",
+    "nuclear": "nuclear_reactor",
+    "pwr": "nuclear_reactor",
+    "cherenkov": "nuclear_reactor",
 }
 
 
@@ -967,6 +1035,7 @@ class OpenRealityEngine:
         self.festivals: list[dict[str, Any]] = []
         self.milestones: dict[str, dict[str, Any]] = {}
         self.tick_count: int = 0
+        self.cern_reactor = self.open_world.cern_reactor
 
         self._bootstrap_founding_worlds()
         self._bootstrap_founding_cast()
@@ -1538,8 +1607,9 @@ class OpenRealityEngine:
         body_id: str | None = None,
         citizen_id: str = "rb_player_1",
     ) -> dict[str, Any]:
-        """Deploy a curated multi-structure architectural blueprint onto any world in 1 click."""
-        bp = SHARED_BLUEPRINTS.get(str(blueprint_id or "").strip().lower())
+        """Deploy a curated multi-structure architectural or scientific facility blueprint in 1 click."""
+        bp_key = str(blueprint_id or "").strip().lower()
+        bp = SHARED_BLUEPRINTS.get(bp_key) or FACILITY_BLUEPRINTS.get(bp_key)
         if bp is None:
             return {"ok": False, "error": f"Unknown blueprint: {blueprint_id}"}
         built: list[dict[str, Any]] = []
@@ -1733,6 +1803,10 @@ class OpenRealityEngine:
                     matched_kind = "holo_boutique"
                 elif "spire" in low or "observatory" in low:
                     matched_kind = "observatory_spire"
+                elif "cern" in low or "lhc" in low or "collider" in low or "atlas" in low:
+                    matched_kind = "cern_collider"
+                elif "nuclear" in low or "reactor" in low or "pwr" in low or "fission" in low:
+                    matched_kind = "nuclear_reactor"
                 else:
                     matched_kind = "crystal_palace"
 
@@ -1742,6 +1816,17 @@ class OpenRealityEngine:
                 if b_res.get("ok"):
                     executed_action = {"type": "build", "structure": b_res["structure"]}
                     action_note = f"I just built a {matched_kind.replace('_', ' ').title()} for you on {self.custom_worlds[target_bid]['name']}!"
+            elif any(tok in low for tok in ("collide", "higgs", "collision", "beam")):
+                ch = "higgs_4l" if "4l" in low else ("z_mumu" if "z" in low else "higgs_gg")
+                c_res = self.cern_reactor.cern.trigger_collision(ch)
+                if c_res.get("ok"):
+                    ev = c_res["event"]
+                    executed_action = {"type": "cern_collide", "event": ev}
+                    action_note = f"Triggered a Point 1 ATLAS {ev['channel']} collision (m_inv={ev['invariant_mass_gev']:.1f} GeV, 0 neutral tracker hits)!"
+            elif "scram" in low:
+                r_st = self.cern_reactor.reactor.scram(f"CHAT_SCRAM_{cit.name.upper()}")
+                executed_action = {"type": "reactor_scram", "reactor": r_st}
+                action_note = f"Executed immediate PWR-3400 SCRAM! Shutdown rods dropped and core safely transitioning to decay heat."
             elif any(tok in low for tok in ("wingwoman", "wingman", "follow me", "come with", "join me", "fly with")):
                 target_bid = sender.body_id if sender is not None else cit.body_id
                 self.travel_to_world(cit.citizen_id, target_bid)
@@ -1893,6 +1978,11 @@ class OpenRealityEngine:
                         cit.last_message = msg
                         self._push_comm(cit.citizen_id, msg, cit.body_id)
                         actions.append({"kind": "social", "citizen": cit.name, "body_id": cit.body_id})
+                # Advance CERN LHC & Nuclear Reactor real-time physics each universe tick
+                try:
+                    self.cern_reactor.step_all(dt_s=0.5)
+                except Exception:
+                    pass
                 # Trigger an organic Star-Festival every 8 ticks
                 if self.tick_count % 8 == 0:
                     f_res = self.trigger_star_festival(body_id=actors[0].body_id, host_id=actors[0].citizen_id)
@@ -1966,6 +2056,17 @@ class OpenRealityEngine:
                     for bp in SHARED_BLUEPRINTS.values()
                 ],
                 "structure_kinds": list(OPEN_REALITY_STRUCTURE_KINDS),
+                "facility_blueprints": [
+                    {
+                        "id": bp["id"],
+                        "title": bp["title"],
+                        "curator": bp["curator"],
+                        "description": bp["description"],
+                        "structure_count": len(bp["structures"]),
+                    }
+                    for bp in FACILITY_BLUEPRINTS.values()
+                ],
+                "cern_reactor": self.cern_reactor.get_status(),
                 "cosmetics": {
                     "hairstyles": list(HAIRSTYLES),
                     "hair_palettes": list(HAIR_PALETTES.keys()),
@@ -2114,11 +2215,80 @@ _COSMOS_HTML = """<!DOCTYPE html>
       <div class="card tabs-card">
         <div class="seg-tabs" role="tablist" aria-label="Cosmos Studio Panels">
           <button class="seg-tab active" data-tab="universe" role="tab" aria-selected="true" type="button">Universe</button>
+          <button class="seg-tab" data-tab="physics" role="tab" aria-selected="false" type="button">CERN + Reactor</button>
           <button class="seg-tab" data-tab="salon" role="tab" aria-selected="false" type="button">Style Salon</button>
           <button class="seg-tab" data-tab="chat" role="tab" aria-selected="false" type="button">AI Chat</button>
           <button class="seg-tab" data-tab="events" role="tab" aria-selected="false" type="button">Festivals</button>
         </div>
       </div>
+
+      <!-- TAB 1B: CERN LHC & NUCLEAR REACTOR PHYSICS CONSOLE -->
+      <section id="pane-physics" class="rail-pane hidden">
+        <div class="card physics-card">
+          <div class="card-head">
+            <h3>CERN LHC &middot; Point 1 ATLAS</h3>
+            <span class="mono-tag" id="lbl-cern-mode">STABLE_BEAMS</span>
+          </div>
+          <div class="metric-grid" id="cern-metrics">
+            <div class="metric-cell"><span class="m-lbl">Beam / sqrt(s)</span><span class="m-val" id="m-cern-e">6.8 / 13.6 TeV</span></div>
+            <div class="metric-cell"><span class="m-lbl">Dipole Field</span><span class="m-val" id="m-cern-b">8.09 T</span></div>
+            <div class="metric-cell"><span class="m-lbl">Luminosity</span><span class="m-val" id="m-cern-l">4.07e34</span></div>
+            <div class="metric-cell"><span class="m-lbl">Last Event Mass</span><span class="m-val" id="m-cern-m">125.1 GeV</span></div>
+          </div>
+          <div class="slider-row">
+            <label for="rng-cern-energy">Beam Energy (TeV): <span id="val-cern-energy">6.80</span></label>
+            <input id="rng-cern-energy" type="range" min="0.45" max="7.00" step="0.05" value="6.80">
+          </div>
+          <div class="quick-prompts">
+            <button class="chip-prompt btn-collide" data-channel="higgs_gg" type="button">H -&gt; gg</button>
+            <button class="chip-prompt btn-collide" data-channel="higgs_4l" type="button">H -&gt; 4l</button>
+            <button class="chip-prompt btn-collide" data-channel="z_mumu" type="button">Z -&gt; mumu</button>
+            <button class="chip-prompt btn-collide" data-channel="ttbar_jets" type="button">ttbar</button>
+          </div>
+          <div class="row">
+            <button id="btn-cern-visit" class="btn btn-blue" type="button">View CERN Ring</button>
+            <button id="btn-cern-dump" class="btn btn-red" type="button">Beam Dump</button>
+            <button id="btn-cern-restore" class="btn btn-ghost" type="button">Restore</button>
+          </div>
+          <div class="world-telemetry" id="cern-event-line">LCB C_68: LOCKED_CLEAN &middot; 0 Neutral Photon Silicon Hits</div>
+        </div>
+
+        <div class="card physics-card">
+          <div class="card-head">
+            <h3>Nuclear Reactor &middot; PWR-3400</h3>
+            <span class="mono-tag" id="lbl-rx-state">CRITICAL_POWER</span>
+          </div>
+          <div class="metric-grid" id="rx-metrics">
+            <div class="metric-cell"><span class="m-lbl">Thermal / Elec</span><span class="m-val" id="m-rx-pow">3400 MWth / 1151 MWe</span></div>
+            <div class="metric-cell"><span class="m-lbl">k_eff / rho</span><span class="m-val" id="m-rx-k">1.00000 / 0.0 pcm</span></div>
+            <div class="metric-cell"><span class="m-lbl">T_fuel / DNBR</span><span class="m-val" id="m-rx-t">920 K / 2.25</span></div>
+            <div class="metric-cell"><span class="m-lbl">Cherenkov / Xe</span><span class="m-val" id="m-rx-ch">37.1 deg / 1.00x</span></div>
+          </div>
+          <div class="slider-row">
+            <label for="rng-rx-rods">Control Rod Withdrawal (%): <span id="val-rx-rods">62.0</span></label>
+            <input id="rng-rx-rods" type="range" min="0" max="100" step="0.5" value="62">
+          </div>
+          <div class="slider-row">
+            <label for="rng-rx-boron">Soluble Boron Shim (ppm): <span id="val-rx-boron">900</span></label>
+            <input id="rng-rx-boron" type="range" min="0" max="2000" step="10" value="900">
+          </div>
+          <div class="slider-row">
+            <label for="rng-rx-flow">Coolant Mass Flow (%): <span id="val-rx-flow">100</span></label>
+            <input id="rng-rx-flow" type="range" min="20" max="125" step="5" value="100">
+          </div>
+          <div class="row">
+            <button id="btn-rx-visit" class="btn btn-blue" type="button">View Reactor</button>
+            <button id="btn-rx-step" class="btn btn-ghost" type="button">Step +2s</button>
+            <button id="btn-rx-scram" class="btn btn-red" type="button">SCRAM</button>
+            <button id="btn-rx-nominal" class="btn btn-ghost" type="button">Nominal</button>
+          </div>
+          <div class="row">
+            <button id="btn-bp-cern" class="btn btn-ghost" type="button">Deploy CERN Campus</button>
+            <button id="btn-bp-rx" class="btn btn-ghost" type="button">Deploy Nuclear Plant</button>
+          </div>
+          <div class="world-telemetry" id="rx-safety-line">6-Group Keepin U-235 &middot; ITER Q=10 Comparator &middot; Simulation Only</div>
+        </div>
+      </section>
 
       <!-- TAB 1: UNIVERSE BUILDER & CITIZENS -->
       <section id="pane-universe" class="rail-pane">
@@ -2291,11 +2461,20 @@ html, body {
   border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; min-width: 0;
 }
 .tabs-card { padding: 8px; }
-.seg-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.seg-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
 .seg-tab {
   min-height: 36px; border-radius: 10px; border: 1px solid transparent; background: transparent;
-  color: var(--muted); font-weight: 600; font-size: 0.78rem; cursor: pointer;
+  color: var(--muted); font-weight: 600; font-size: 0.72rem; cursor: pointer; padding: 0 4px;
 }
+.metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 8px; }
+.metric-cell {
+  background: var(--well); border: 1px solid var(--border); border-radius: 10px;
+  padding: 7px 9px; display: flex; flex-direction: column; gap: 2px;
+}
+.m-lbl { font-size: 0.66rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.m-val { font-family: ui-monospace, monospace; font-size: 0.78rem; color: #F8FAFC; font-weight: 600; }
+.slider-row { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; font-family: ui-monospace, monospace; font-size: 0.72rem; color: #CBD5E1; }
+.slider-row input[type="range"] { width: 100%; accent-color: #38BDF8; cursor: pointer; }
 .seg-tab.active {
   background: linear-gradient(135deg, rgba(37, 99, 235, 0.28), rgba(236, 72, 153, 0.24));
   border-color: rgba(147, 197, 253, 0.45); color: #FFFFFF;
@@ -2431,7 +2610,7 @@ _COSMOS_JS = """
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
     });
-    ["universe", "salon", "chat", "events"].forEach((k) => {
+    ["universe", "physics", "salon", "chat", "events"].forEach((k) => {
       const el = $(`pane-${k}`);
       if (el) el.classList.toggle("hidden", k !== tab);
     });
@@ -2495,26 +2674,164 @@ _COSMOS_JS = """
     $("world-telemetry").textContent =
       `${cur.g_earth}g · ${cur.temp_k} K · O2 ${col.o2_net >= 0 ? "+" : ""}${col.o2_net || 0} · Power ${col.power_net_kw >= 0 ? "+" : ""}${col.power_net_kw || 0} kW · ${cur.atmo_desc}`;
 
-    // Planet orb + orbital rings
+    // Planet orb, CERN LHC Point 1 ATLAS Ring, or Nuclear Reactor Cherenkov Core Cutaway!
     const cx = w * 0.5, cy = h * 0.52;
     const rad = 128;
-    const ac = cur.accent_rgb || [0.24, 0.72, 1.0];
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, rad + 36, 0, Math.PI * 2);
-    ctx.stroke();
+    const cr = data.cern_reactor || {};
 
-    const g = ctx.createRadialGradient(cx - 32, cy - 32, 20, cx, cy, rad);
-    g.addColorStop(0, `rgba(${Math.round(ac[0]*255)}, ${Math.round(ac[1]*255)}, ${Math.round(ac[2]*255)}, 0.62)`);
-    g.addColorStop(1, "rgba(6, 10, 20, 0.96)");
-    ctx.beginPath();
-    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.26)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    if (cur.body_id === "cern_lhc" && cr.cern) {
+      const cern = cr.cern;
+      const phys = cern.physics || {};
+      const ev = cern.last_event || {};
+      const permit = !!cern.beam_permit;
+      const ph = (data.tick_count || 0) * 0.28;
+      // 27 km LHC Superconducting Ring (left-center) + Point 1 ATLAS 8-Layer Detector (right-center)
+      const lx = w * 0.30, ly = cy, lR = 112;
+      ctx.strokeStyle = permit ? "rgba(56,189,248,0.85)" : "rgba(251,113,133,0.75)";
+      ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.arc(lx, ly, lR, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = permit ? "rgba(244,114,182,0.78)" : "rgba(251,113,133,0.45)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(lx, ly, lR - 9, 0, Math.PI * 2); ctx.stroke();
+      // Counter-rotating proton bunches (Beam 1 Blue CW, Beam 2 Pink CCW)
+      for (let b = 0; b < 8; b++) {
+        const a1 = ph + (b * Math.PI) / 4;
+        const a2 = -ph + (b * Math.PI) / 4;
+        ctx.fillStyle = permit ? "#38BDF8" : "#F87171";
+        ctx.beginPath(); ctx.arc(lx + Math.cos(a1) * lR, ly + Math.sin(a1) * lR, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = permit ? "#F472B6" : "#FCA5A5";
+        ctx.beginPath(); ctx.arc(lx + Math.cos(a2) * (lR - 9), ly + Math.sin(a2) * (lR - 9), 3.5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
+      ctx.fillText("27 km LHC RING · 1.9 K NbTi", lx - 92, ly - lR - 14);
+      ctx.fillStyle = "#94A3B8"; ctx.font = "11px monospace";
+      ctx.fillText(`${phys.beam_energy_tev || 6.8} TeV/beam · B=${phys.dipole_field_t || 8.09} T`, lx - 84, ly + lR + 22);
+
+      // Point 1 ATLAS 8-Layer Cylindrical Detector
+      const ax = w * 0.72, ay = cy;
+      const radii = [20, 32, 46, 62, 78, 94, 112, 130];
+      radii.forEach((rr, i) => {
+        ctx.strokeStyle = i < 4 ? "rgba(56,189,248,0.45)" : (i < 6 ? "rgba(251,191,36,0.55)" : (i === 6 ? "rgba(244,114,182,0.48)" : "rgba(226,232,240,0.42)"));
+        ctx.lineWidth = i === 5 || i === 7 ? 2.0 : 1.2;
+        ctx.beginPath(); ctx.arc(ax, ay, rr, 0, Math.PI * 2); ctx.stroke();
+      });
+      // Render physics-corrected event tracks (neutral photons start at L5 ECAL, 0 silicon tracker hits!)
+      (ev.tracks || []).forEach((tr) => {
+        const ang = Number(tr.phi_rad || 0);
+        const q = Number(tr.charge || 0);
+        const maxLayer = Math.max(...(tr.layers || [6]));
+        const rEnd = radii[Math.min(7, Math.max(0, maxLayer - 1))];
+        const rStart = q === 0 ? radii[4] : 4;
+        ctx.strokeStyle = tr.color || "#38BDF8";
+        ctx.lineWidth = q === 0 ? 3.2 : 2.2;
+        ctx.beginPath();
+        if (q === 0) {
+          // Dashed neutral flight through silicon tracker (0 hits!) + solid ECAL shower deposit
+          ctx.setLineDash([4, 4]);
+          ctx.moveTo(ax, ay); ctx.lineTo(ax + Math.cos(ang) * rStart, ay + Math.sin(ang) * rStart); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.moveTo(ax + Math.cos(ang) * rStart, ay + Math.sin(ang) * rStart);
+          ctx.lineTo(ax + Math.cos(ang) * rEnd, ay + Math.sin(ang) * rEnd);
+          ctx.stroke();
+        } else {
+          const bend = q * 0.16;
+          const mx = ax + Math.cos(ang + bend) * (rEnd * 0.55);
+          const my = ay + Math.sin(ang + bend) * (rEnd * 0.55);
+          ctx.moveTo(ax, ay);
+          ctx.quadraticCurveTo(mx, my, ax + Math.cos(ang + bend * 1.4) * rEnd, ay + Math.sin(ang + bend * 1.4) * rEnd);
+          ctx.stroke();
+        }
+      });
+      ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
+      ctx.fillText(`POINT 1 ATLAS · ${(ev.channel || "higgs_gg").toUpperCase()} (${ev.invariant_mass_gev || 125.1} GeV)`, ax - 118, ay - 142);
+      ctx.fillStyle = "#38BDF8"; ctx.font = "11px monospace";
+      ctx.fillText(`0 Neutral Tracker Hits · LCB C_68 ${cern.lcb_c68_gate || "CLEAN"}`, ax - 122, ay + 150);
+    } else if (cur.body_id === "nuclear_reactor" && cr.reactor) {
+      const rx = cr.reactor;
+      const ch = rx.cherenkov || {};
+      const glow = Math.max(0.08, Math.min(1.2, Number(ch.glow_intensity_norm ?? 0.9)));
+      const rodW = Math.max(0, Math.min(1, Number(rx.rod_withdrawal ?? 0.62)));
+      const scram = !!rx.scram_active;
+
+      // Twin Cooling Towers (left & right background silhouettes + rising clean steam plumes)
+      [w * 0.16, w * 0.84].forEach((tx) => {
+        ctx.fillStyle = "#111827";
+        ctx.strokeStyle = "rgba(148,163,184,0.45)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(tx - 46, cy + 128);
+        ctx.quadraticCurveTo(tx - 24, cy + 10, tx - 30, cy - 64);
+        ctx.lineTo(tx + 30, cy - 64);
+        ctx.quadraticCurveTo(tx + 24, cy + 10, tx + 46, cy + 128);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        // Clean thermal steam plume
+        const pGrad = ctx.createRadialGradient(tx, cy - 95, 8, tx, cy - 115, 58);
+        pGrad.addColorStop(0, scram ? "rgba(251,113,133,0.28)" : `rgba(147,197,253,${(0.22 + 0.30 * glow).toFixed(2)})`);
+        pGrad.addColorStop(1, "rgba(4,7,15,0)");
+        ctx.fillStyle = pGrad;
+        ctx.beginPath(); ctx.arc(tx, cy - 102, 56, 0, Math.PI * 2); ctx.fill();
+      });
+
+      // Central Pressurized Water Reactor Vessel & Cherenkov Blue Radiation Pool!
+      const vx = w * 0.50, vy = cy + 12;
+      const poolGrad = ctx.createRadialGradient(vx, vy + 18, 12, vx, vy + 10, 128);
+      if (scram) {
+        poolGrad.addColorStop(0, "rgba(251,113,133,0.72)");
+        poolGrad.addColorStop(0.55, "rgba(37,99,235,0.26)");
+        poolGrad.addColorStop(1, "rgba(4,10,24,0.96)");
+      } else {
+        poolGrad.addColorStop(0, `rgba(56,210,255,${Math.min(0.95, 0.35 + 0.60 * glow).toFixed(2)})`);
+        poolGrad.addColorStop(0.55, `rgba(29,78,216,${Math.min(0.78, 0.25 + 0.45 * glow).toFixed(2)})`);
+        poolGrad.addColorStop(1, "rgba(4,10,24,0.96)");
+      }
+      ctx.fillStyle = poolGrad;
+      ctx.strokeStyle = scram ? "#FB7185" : "#38BDF8";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(vx - 118, vy - 118, 236, 224, [96, 96, 22, 22]);
+      ctx.fill(); ctx.stroke();
+
+      // Fuel Assemblies (7 vertical U-235 bundles glowing in Cherenkov water)
+      for (let i = -3; i <= 3; i++) {
+        const fx = vx + i * 24;
+        ctx.fillStyle = scram ? "rgba(251,113,133,0.55)" : `rgba(125,235,255,${Math.min(1.0, 0.32 + 0.68 * glow).toFixed(2)})`;
+        ctx.fillRect(fx - 6, vy - 10, 12, 92);
+        // Animated Boron-Carbide Control Rods (descend into core as rodW -> 0!)
+        const insertPx = Math.round((1.0 - rodW) * 86);
+        ctx.fillStyle = "#E2E8F0";
+        ctx.fillRect(fx - 3, vy - 98 + insertPx, 6, 86);
+      }
+      ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
+      ctx.fillText(`PWR-3400 CORE · ${rx.thermal_power_mwth ?? 3400} MWth (${rx.electric_power_mwe ?? 1151} MWe)`, vx - 146, vy - 132);
+      ctx.fillStyle = scram ? "#FB7185" : "#38BDF8"; ctx.font = "11px monospace";
+      ctx.fillText(
+        scram
+          ? `SCRAM TRIPPED: ${rx.scram_reason || "ACTIVE"} · Rods 0.0% · Decay ${rx.decay_heat_mwth ?? 0} MWth`
+          : `420 nm Cherenkov ${ch.cone_angle_deg ?? 37.1} deg · k_eff=${Number(rx.k_eff ?? 1.0).toFixed(5)} · Rods ${(rodW * 100).toFixed(1)}%`,
+        vx - 156,
+        vy + 128
+      );
+    } else {
+      const ac = cur.accent_rgb || [0.24, 0.72, 1.0];
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad + 36, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const g = ctx.createRadialGradient(cx - 32, cy - 32, 20, cx, cy, rad);
+      g.addColorStop(0, `rgba(${Math.round(ac[0]*255)}, ${Math.round(ac[1]*255)}, ${Math.round(ac[2]*255)}, 0.62)`);
+      g.addColorStop(1, "rgba(6, 10, 20, 0.96)");
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.26)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
 
     // Draw built structures on the planetary surface at their exact (x, z) coordinates
     (cur.structures || []).forEach((s) => {
@@ -2736,6 +3053,46 @@ _COSMOS_JS = """
       ml.appendChild(row);
     });
 
+    // Update CERN LHC & Nuclear Reactor live physics console telemetry
+    const crData = data.cern_reactor || {};
+    if (crData.cern) {
+      const ce = crData.cern;
+      const cp = ce.physics || {};
+      const ev = ce.last_event || {};
+      if ($("lbl-cern-mode")) $("lbl-cern-mode").textContent = ce.beam_mode || "STABLE_BEAMS";
+      if ($("m-cern-e")) $("m-cern-e").textContent = `${cp.beam_energy_tev || 6.8} / ${cp.sqrt_s_tev || 13.6} TeV`;
+      if ($("m-cern-b")) $("m-cern-b").textContent = `${cp.dipole_field_t || 8.09} T (${ce.cryo_temp_k || 1.9} K)`;
+      if ($("m-cern-l")) $("m-cern-l").textContent = `${cp.luminosity_1e34 || 4.07}e34 cm^-2s^-1`;
+      if ($("m-cern-m")) $("m-cern-m").textContent = `${ev.invariant_mass_gev || 125.1} GeV (${ev.channel || "higgs_gg"})`;
+      if ($("val-cern-energy")) $("val-cern-energy").textContent = Number(cp.beam_energy_tev || 6.8).toFixed(2);
+      if ($("rng-cern-energy")) $("rng-cern-energy").value = String(cp.beam_energy_tev || 6.8);
+      if ($("cern-event-line")) {
+        $("cern-event-line").textContent =
+          `LCB C_68: ${ce.lcb_c68_gate || "CLEAN"} · Stored ${cp.stored_beam_energy_mj || 390} MJ · Neutral Photon Trk Hits: ${ev.neutral_photon_tracker_hits ?? 0} · Higgs: ${ce.higgs_candidates || 0}`;
+      }
+    }
+    if (crData.reactor) {
+      const rx = crData.reactor;
+      const ch = rx.cherenkov || {};
+      const fus = rx.fusion_comparator || {};
+      if ($("lbl-rx-state")) $("lbl-rx-state").textContent = rx.reactor_state || "CRITICAL_POWER";
+      if ($("m-rx-pow")) $("m-rx-pow").textContent = `${rx.thermal_power_mwth ?? 3400} MWth / ${rx.electric_power_mwe ?? 1151} MWe`;
+      if ($("m-rx-k")) $("m-rx-k").textContent = `${Number(rx.k_eff ?? 1.0).toFixed(5)} / ${Number(rx.reactivity_pcm ?? 0).toFixed(1)} pcm`;
+      if ($("m-rx-t")) $("m-rx-t").textContent = `${rx.t_fuel_k ?? 920} K / DNBR ${rx.dnbr ?? 2.25}`;
+      if ($("m-rx-ch")) $("m-rx-ch").textContent = `${ch.cone_angle_deg ?? 37.1} deg / Xe ${Number(rx.xenon_135_norm ?? 1.0).toFixed(2)}x`;
+      if ($("val-rx-rods")) $("val-rx-rods").textContent = (Number(rx.rod_withdrawal ?? 0.62) * 100).toFixed(1);
+      if ($("rng-rx-rods")) $("rng-rx-rods").value = String((Number(rx.rod_withdrawal ?? 0.62) * 100).toFixed(1));
+      if ($("val-rx-boron")) $("val-rx-boron").textContent = String(Math.round(Number(rx.boron_ppm ?? 900)));
+      if ($("rng-rx-boron")) $("rng-rx-boron").value = String(Math.round(Number(rx.boron_ppm ?? 900)));
+      if ($("val-rx-flow")) $("val-rx-flow").textContent = String(Math.round(Number(rx.coolant_flow_frac ?? 1.0) * 100));
+      if ($("rng-rx-flow")) $("rng-rx-flow").value = String(Math.round(Number(rx.coolant_flow_frac ?? 1.0) * 100));
+      if ($("rx-safety-line")) {
+        $("rx-safety-line").textContent = rx.scram_active
+          ? `SCRAM ACTIVE (${rx.scram_reason}) · Decay Heat ${rx.decay_heat_mwth} MWth · Press Nominal to restore`
+          : `6-Group U-235 · T_mod ${rx.t_mod_k} K · ITER Q=${fus.fusion_gain_q || 10} · A_tau=${(rx.metacog && rx.metacog.a_tau) || 5}`;
+      }
+    }
+
     drawCosmos(data);
   }
 
@@ -2866,6 +3223,100 @@ _COSMOS_JS = """
     await refresh();
   });
 
+  // CERN LHC & Nuclear Reactor interactive controls
+  if ($("btn-cern-visit")) {
+    $("btn-cern-visit").addEventListener("click", () => { activeBody = "cern_lhc"; render(lastData); });
+  }
+  if ($("btn-rx-visit")) {
+    $("btn-rx-visit").addEventListener("click", () => { activeBody = "nuclear_reactor"; render(lastData); });
+  }
+  if ($("rng-cern-energy")) {
+    $("rng-cern-energy").addEventListener("change", async (ev) => {
+      const e = Number(ev.target.value || 6.8);
+      await api("/api/cern/config", { beam_energy_tev: e });
+      activeBody = "cern_lhc";
+      showToast(`CERN LHC tuned to ${e.toFixed(2)} TeV/beam (sqrt(s)=${(2 * e).toFixed(2)} TeV)`);
+      await refresh();
+    });
+  }
+  document.querySelectorAll(".btn-collide").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const ch = b.dataset.channel || "higgs_gg";
+      const res = await api("/api/cern/collide", { channel: ch });
+      activeBody = "cern_lhc";
+      if (res.ok && res.event) {
+        showToast(`ATLAS ${res.event.channel}: m_inv = ${res.event.invariant_mass_gev} GeV!`);
+      } else {
+        showToast(res.error || "Beam permit withdrawn");
+      }
+      await refresh();
+    });
+  });
+  if ($("btn-cern-dump")) {
+    $("btn-cern-dump").addEventListener("click", async () => {
+      await api("/api/cern/dump", { action: "dump" });
+      activeBody = "cern_lhc";
+      showToast("CERN Beam Dumping System engaged!");
+      await refresh();
+    });
+  }
+  if ($("btn-cern-restore")) {
+    $("btn-cern-restore").addEventListener("click", async () => {
+      await api("/api/cern/dump", { action: "restore" });
+      activeBody = "cern_lhc";
+      showToast("CERN 6.8 TeV Stable Beams restored!");
+      await refresh();
+    });
+  }
+  async function syncReactorControls() {
+    const rods = Number(($("rng-rx-rods") && $("rng-rx-rods").value) || 62) / 100.0;
+    const boron = Number(($("rng-rx-boron") && $("rng-rx-boron").value) || 900);
+    const flow = Number(($("rng-rx-flow") && $("rng-rx-flow").value) || 100) / 100.0;
+    await api("/api/reactor/control", { rod_withdrawal: rods, boron_ppm: boron, coolant_flow_frac: flow, step_s: 1.5 });
+    activeBody = "nuclear_reactor";
+    await refresh();
+  }
+  ["rng-rx-rods", "rng-rx-boron", "rng-rx-flow"].forEach((id) => {
+    if ($(id)) $(id).addEventListener("change", syncReactorControls);
+  });
+  if ($("btn-rx-step")) {
+    $("btn-rx-step").addEventListener("click", async () => {
+      await api("/api/reactor/step", { dt_s: 2.0 });
+      activeBody = "nuclear_reactor";
+      await refresh();
+    });
+  }
+  if ($("btn-rx-scram")) {
+    $("btn-rx-scram").addEventListener("click", async () => {
+      await api("/api/reactor/scram", { action: "scram" });
+      activeBody = "nuclear_reactor";
+      showToast("PWR-3400 SCRAM EXECUTED - Shutdown banks inserted!");
+      await refresh();
+    });
+  }
+  if ($("btn-rx-nominal")) {
+    $("btn-rx-nominal").addEventListener("click", async () => {
+      await api("/api/reactor/scram", { action: "nominal" });
+      activeBody = "nuclear_reactor";
+      showToast("PWR-3400 restored to 3,400 MWth critical equilibrium!");
+      await refresh();
+    });
+  }
+  if ($("btn-bp-cern")) {
+    $("btn-bp-cern").addEventListener("click", async () => {
+      const res = await api("/api/facility/deploy", { blueprint_id: "cern_atlas_campus", body_id: activeBody });
+      if (res.ok) showToast(`Deployed ${res.blueprint_title} (+${res.built_count} structures)!`);
+      await refresh();
+    });
+  }
+  if ($("btn-bp-rx")) {
+    $("btn-bp-rx").addEventListener("click", async () => {
+      const res = await api("/api/facility/deploy", { blueprint_id: "clean_nuclear_power_station", body_id: activeBody });
+      if (res.ok) showToast(`Deployed ${res.blueprint_title} (+${res.built_count} structures)!`);
+      await refresh();
+    });
+  }
+
   refresh();
   setInterval(async () => {
     await api("/api/tick", { steps: 1 });
@@ -2936,6 +3387,10 @@ class OpenRealityStudioServer:
                     return
                 if parsed.path == "/api/events":
                     raw = json.dumps(srv_ref.engine.list_events()).encode("utf-8")
+                    self._send(200, raw, "application/json")
+                    return
+                if parsed.path == "/api/facility/status":
+                    raw = json.dumps(srv_ref.engine.cern_reactor.get_status()).encode("utf-8")
                     self._send(200, raw, "application/json")
                     return
                 if parsed.path.startswith("/api/portrait/"):
@@ -3034,6 +3489,57 @@ class OpenRealityStudioServer:
                         body_id=data.get("body_id"),
                         citizen_id=str(data.get("citizen_id", "rb_player_1")),
                     )
+                elif parsed.path == "/api/facility/deploy":
+                    out = srv_ref.engine.deploy_shared_blueprint(
+                        blueprint_id=str(data.get("blueprint_id", "cern_atlas_campus")),
+                        body_id=data.get("body_id"),
+                        citizen_id=str(data.get("citizen_id", "rb_player_1")),
+                    )
+                elif parsed.path == "/api/cern/config":
+                    out = {
+                        "ok": True,
+                        "cern": srv_ref.engine.cern_reactor.cern.configure(
+                            beam_energy_tev=data.get("beam_energy_tev"),
+                            bunches=data.get("bunches"),
+                            beta_star_m=data.get("beta_star_m"),
+                            cryo_temp_k=data.get("cryo_temp_k"),
+                            crab_cavities_on=data.get("crab_cavities_on"),
+                        ),
+                    }
+                elif parsed.path == "/api/cern/collide":
+                    out = srv_ref.engine.cern_reactor.cern.trigger_collision(
+                        channel=str(data.get("channel", "higgs_gg"))
+                    )
+                elif parsed.path == "/api/cern/dump":
+                    act_c = str(data.get("action", "dump")).strip().lower()
+                    st_c = (
+                        srv_ref.engine.cern_reactor.cern.restore_beams()
+                        if act_c == "restore"
+                        else srv_ref.engine.cern_reactor.cern.beam_dump(str(data.get("reason", "UI_BEAM_DUMP")))
+                    )
+                    out = {"ok": True, "cern": st_c}
+                elif parsed.path == "/api/reactor/control":
+                    srv_ref.engine.cern_reactor.reactor.set_controls(
+                        rod_withdrawal=data.get("rod_withdrawal"),
+                        boron_ppm=data.get("boron_ppm"),
+                        coolant_flow_frac=data.get("coolant_flow_frac"),
+                    )
+                    step_s = float(data.get("step_s", 1.0))
+                    st_r = srv_ref.engine.cern_reactor.reactor.step(dt_s=step_s) if step_s > 0.0 else srv_ref.engine.cern_reactor.reactor.get_status()
+                    out = {"ok": True, "reactor": st_r}
+                elif parsed.path == "/api/reactor/step":
+                    st_r = srv_ref.engine.cern_reactor.reactor.step(dt_s=float(data.get("dt_s", 2.0)))
+                    out = {"ok": True, "reactor": st_r}
+                elif parsed.path == "/api/reactor/scram":
+                    act_r = str(data.get("action", "scram")).strip().lower()
+                    if act_r == "reset":
+                        out = srv_ref.engine.cern_reactor.reactor.reset_scram()
+                    elif act_r == "nominal":
+                        out = {"ok": True, "reactor": srv_ref.engine.cern_reactor.reactor.restore_nominal_critical()}
+                    else:
+                        st_r = srv_ref.engine.cern_reactor.reactor.scram(str(data.get("reason", "UI_OPERATOR_SCRAM")))
+                        st_r = srv_ref.engine.cern_reactor.reactor.step(dt_s=1.0)
+                        out = {"ok": True, "reactor": st_r}
                 elif parsed.path == "/api/spawn":
                     try:
                         cit = srv_ref.engine.spawn_citizen(

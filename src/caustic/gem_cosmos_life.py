@@ -55,6 +55,8 @@ COSMOS_WORLD_ARCHETYPES: dict[str, int] = {
     "planet_hemocord": 2,
     "planet_mesozoic": 3,
     "valkyrie_elysium": 4,
+    "cern_lhc": 5,
+    "nuclear_reactor": 6,
 }
 
 # Deep-Time Geological Epochs for Planet Mesozoic & Eclipses of Time scrubber
@@ -277,6 +279,78 @@ WORLD_BIOSPHERES: dict[str, dict[str, Any]] = {
             },
         ],
     },
+    "cern_lhc": {
+        "title": "CERN LHC (Point 1 ATLAS & 27 km Superconducting Ring)",
+        "archetype": 5,
+        "life_density": 0.85,
+        "dominant_clades": [
+            "ATLAS Cryogenic Superfluid He-II Inspection Drones",
+            "Point 1 8-Layer Silicon & Muon Calibration Probes",
+            "27 km Superconducting Dipole Beam-Halo Telemetry Nodes",
+        ],
+        "science_targets": [
+            {
+                "kind": "cern_higgs_diphoton",
+                "title": "Point 1 ATLAS H -> gamma gamma & 4-Lepton Invariant Mass Assay",
+                "metrics": {
+                    "sqrt_s_tev": 13.6,
+                    "dipole_field_t": 8.0894,
+                    "cryo_temp_k": 1.9,
+                    "higgs_mass_gev": 125.10,
+                    "neutral_photon_tracker_hits": 0,
+                },
+                "finding": "Counter-rotating 6.8 TeV proton beams guided by 1,232 NbTi 1.9 K dipoles produce 125.1 GeV diphoton clusters in ECAL L5-L6 with zero neutral-photon silicon tracker hits.",
+            },
+            {
+                "kind": "cern_lcb_c68_interlock",
+                "title": "ATLAS ITk LCB 8b/6b C_68 Zero-Text Quench & Beam-Dump Interlock",
+                "metrics": {
+                    "srf_freq_mhz": 400.789,
+                    "circumference_m": 26658.883,
+                    "stored_beam_energy_mj": 389.9,
+                    "lcb_codewords": 68,
+                    "live_lhc_contact": False,
+                },
+                "finding": "Synchronous Halbwachs pre(state) beam-permit gate validates superfluid He-II quench margin and 8-layer channel occupancy A_tau(p) without text parsing.",
+            },
+        ],
+    },
+    "nuclear_reactor": {
+        "title": "Nuclear Reactor (PWR-3400 Core & Cherenkov Vault)",
+        "archetype": 6,
+        "life_density": 0.82,
+        "dominant_clades": [
+            "Cherenkov Pool Underwater Optical Inspection Drones",
+            "Containment Dome Radiation-Dosimetry Telemetry Drones",
+            "Cooling-Tower Atmospheric Thermal-Plume Monitors",
+        ],
+        "science_targets": [
+            {
+                "kind": "pwr_point_kinetics",
+                "title": "6-Group Delayed Neutron Point Kinetics & Negative Doppler Feedback",
+                "metrics": {
+                    "nominal_mwth": 3400.0,
+                    "nominal_mwe": 1151.5,
+                    "beta_u235": 0.006502,
+                    "alpha_doppler_pcm_k": -2.8,
+                    "dnbr_nominal": 2.25,
+                },
+                "finding": "Keepin 6-group delayed neutrons and negative Doppler fuel feedback (-2.8 pcm/K) maintain Hurwitz-stable critical baseload generation with instant SCRAM protection.",
+            },
+            {
+                "kind": "cherenkov_pool_photometry",
+                "title": "Frank-Tamm Cherenkov Blue Core Glow & ITER Lawson Comparator",
+                "metrics": {
+                    "water_refractive_index": 1.333,
+                    "beta_threshold": 0.7502,
+                    "electron_threshold_mev": 0.2638,
+                    "peak_visible_nm": 420.0,
+                    "primary_pressure_mpa": 15.5,
+                },
+                "finding": "Relativistic fission-product beta electrons exceeding c/n in demineralized water emit coherent 420 nm Cherenkov blue light proportional to live reactor thermal power.",
+            },
+        ],
+    },
 }
 
 DEFAULT_BIOSPHERE_TARGET: dict[str, Any] = {
@@ -300,6 +374,8 @@ FREEFORM_BUILD_KINDS: tuple[str, ...] = (
     "botanical_greenhouse",
     "freeform_monument",
     "quantum_field_lab",
+    "cern_beamline_station",
+    "cherenkov_reactor_core",
 )
 
 
@@ -465,6 +541,9 @@ class CosmosLivingUniverseEngine:
         self.boids: dict[str, list[LivingBoid]] = {}
         self.specimens: dict[str, ResearchSpecimen] = {}
         self.freeform_builds: dict[str, FreeformStructure] = {}
+        from .gem_cosmos_cern_reactor import CosmosCernReactorEngine
+
+        self.cern_reactor: CosmosCernReactorEngine = CosmosCernReactorEngine(seed=seed)
 
         self._seed_living_ecosystems()
         self._load_journal_if_present()
@@ -499,6 +578,14 @@ class CosmosLivingUniverseEngine:
             ],
             "earth_kedw": [
                 ("Mojave Golden Eagle", "aerial", 16.0, 2.1, [0.68, 0.52, 0.32]),
+            ],
+            "cern_lhc": [
+                ("ATLAS Cryo Inspection Drone", "aerial", 8.5, 0.9, [0.24, 0.78, 1.00]),
+                ("Point 1 Muon Telemetry Probe", "pollinator", 3.2, 0.45, [0.96, 0.36, 0.68]),
+            ],
+            "nuclear_reactor": [
+                ("Cherenkov Pool Optical Drone", "aquatic", 0.35, 0.85, [0.18, 0.72, 1.00]),
+                ("Containment Dosimetry Drone", "aerial", 9.5, 0.95, [0.86, 0.92, 1.00]),
             ],
         }
         for body_id, species_list in specs.items():
@@ -820,8 +907,12 @@ class CosmosLivingUniverseEngine:
             }
 
     def shader_uniform_vec4(self, body_id: str) -> tuple[float, float, float, float]:
-        """Pack (world_archetype, eclipse_phase, epoch_norm, life_density) for GLSL uniform u_cosmos_life."""
+        """Pack (world_archetype, param_y, param_z, param_w) for GLSL uniform u_cosmos_life."""
         bid = str(body_id or "").strip().lower()
+        if hasattr(self, "cern_reactor") and self.cern_reactor is not None:
+            cr_vec = self.cern_reactor.shader_uniform_vec4(bid)
+            if cr_vec is not None:
+                return cr_vec
         arch = float(COSMOS_WORLD_ARCHETYPES.get(bid, 0))
         ep = EPOCH_BY_ID.get(self.active_epoch_id, MESOZOIC_EPOCHS[-1])
         ep_norm = float(ep["epoch_norm"]) if bid == "planet_mesozoic" else 0.0

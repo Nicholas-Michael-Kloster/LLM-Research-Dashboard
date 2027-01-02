@@ -366,6 +366,24 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "cosmos_epoch", "epoch": arg or "cretaceous"}
     if cmd == "life":
         return {"action": "cosmos_life"}
+    if cmd in ("cern", "lhc", "atlas"):
+        return {"action": "cosmos_cern_visit"}
+    if cmd in ("collide", "higgs"):
+        return {"action": "cosmos_cern_collide", "channel": arg or "higgs_gg"}
+    if cmd == "beam":
+        return {"action": "cosmos_cern_beam", "value": arg}
+    if cmd in ("reactor", "nuclear", "pwr", "cherenkov"):
+        return {"action": "cosmos_reactor_visit"}
+    if cmd in ("rods", "rod"):
+        return {"action": "cosmos_reactor_control", "param": "rods", "value": arg}
+    if cmd == "boron":
+        return {"action": "cosmos_reactor_control", "param": "boron", "value": arg}
+    if cmd == "flow":
+        return {"action": "cosmos_reactor_control", "param": "flow", "value": arg}
+    if cmd == "scram":
+        return {"action": "cosmos_reactor_scram", "mode": arg or "scram"}
+    if cmd in ("unscram", "resetscram"):
+        return {"action": "cosmos_reactor_scram", "mode": "reset"}
     if cmd in ("walk", "hangout", "foot", "promenade"):
         return {"action": "mode", "mode": "hangout_walk", "site": arg}
     if cmd in ("fly", "cockpit", "launch", "solar"):

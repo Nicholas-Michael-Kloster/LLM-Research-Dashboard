@@ -67,7 +67,17 @@ COLONY_MODULE_KINDS: tuple[str, ...] = (
     "shield_emitter",
 )
 
-# Shader geometry kind indices mapped onto HANGOUT_FRAG_GLSL sdStudioProp (0..15)
+FACILITY_MODULE_KINDS: tuple[str, ...] = (
+    "cern_collider",
+    "nuclear_reactor",
+)
+
+ALL_COLONY_MODULE_KINDS: tuple[str, ...] = (
+    *COLONY_MODULE_KINDS,
+    *FACILITY_MODULE_KINDS,
+)
+
+# Shader geometry kind indices mapped onto HANGOUT_FRAG_GLSL sdStudioProp (0..17)
 COLONY_MODULE_SHADER_KIND: dict[str, int] = {
     "bio_dome": 0,
     "obsidian_spire": 1,
@@ -79,6 +89,8 @@ COLONY_MODULE_SHADER_KIND: dict[str, int] = {
     "quantum_beacon": 13,
     "lounge_plaza": 14,
     "shield_emitter": 15,
+    "cern_collider": 16,
+    "nuclear_reactor": 17,
 }
 
 # Deterministic closed-loop life-support contributions per colony module
@@ -93,6 +105,8 @@ MODULE_PHYSICS_DELTAS: dict[str, dict[str, float]] = {
     "lounge_plaza":    {"o2_prod": 6.0,  "o2_cons": 3.0, "power_kw": -10.0, "water_l": 10.0, "water_cons": 6.0,  "rad_shield": 5.0,  "pop_cap": 18},
     "bio_dome":        {"o2_prod": 24.0, "o2_cons": 4.0, "power_kw": -12.0, "water_l": 35.0, "water_cons": 12.0, "rad_shield": 6.0,  "pop_cap": 20},
     "shield_emitter":  {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": -25.0, "water_l": 0.0,  "water_cons": 1.0,  "rad_shield": 60.0, "pop_cap": 6},
+    "cern_collider":   {"o2_prod": 2.0,  "o2_cons": 2.0, "power_kw": -85.0, "water_l": 10.0, "water_cons": 12.0, "rad_shield": 18.0, "pop_cap": 28},
+    "nuclear_reactor": {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": 450.0, "water_l": 15.0, "water_cons": 14.0, "rad_shield": 22.0, "pop_cap": 12},
 }
 
 MODULE_COLORS_RGB: tuple[tuple[float, float, float], ...] = (
@@ -596,6 +610,24 @@ NAMED_OPEN_WORLD_BODIES: dict[str, OpenWorldBody] = {
         accent_rgb=[0.98, 0.48, 0.76], site_id="trappist_1e_promenade", landing_body_id="trappist_1e",
         landmark_id="trappist_1e",
     ),
+    "cern_lhc": _make_named_body(
+        "cern_lhc", "CERN LHC (Point 1 ATLAS & 27 km Superconducting Ring)", catalog_uid="SOL:EARTH-CERN-LHC", scale_id=1,
+        category="High-Energy Particle Physics Collider Facility", g_surf=9.80665, temp_k=288.0, pressure_bar=1.013, has_atmo=True,
+        atmo_desc="Meyrin Geneva surface N2/O2 + 1.9 K superfluid He-II cryostat ring", rad_msv=0.04, v_esc=11.186, dist_ly=0.0,
+        ra_deg=6.055, dec_deg=46.233, terrain_kind=9,
+        sky_rgb=[0.06, 0.14, 0.34], ground_rgb=[0.11, 0.14, 0.22], dust_rgb=[0.24, 0.72, 1.00],
+        accent_rgb=[0.24, 0.72, 1.00], site_id="trappist_1e_promenade", landing_body_id="earth",
+        landmark_id="earth",
+    ),
+    "nuclear_reactor": _make_named_body(
+        "nuclear_reactor", "Nuclear Reactor (PWR-3400 Core & Cherenkov Vault)", catalog_uid="SOL:EARTH-PWR-3400", scale_id=1,
+        category="Pressurized Water Nuclear Reactor & Cherenkov Facility", g_surf=9.80665, temp_k=292.0, pressure_bar=1.013, has_atmo=True,
+        atmo_desc="Containment dome N2/O2 + 15.5 MPa primary loop & Cherenkov pool", rad_msv=0.05, v_esc=11.186, dist_ly=0.0,
+        ra_deg=6.120, dec_deg=46.205, terrain_kind=9,
+        sky_rgb=[0.04, 0.12, 0.30], ground_rgb=[0.06, 0.16, 0.28], dust_rgb=[0.18, 0.68, 1.00],
+        accent_rgb=[0.18, 0.78, 1.00], site_id="trappist_1e_promenade", landing_body_id="earth",
+        landmark_id="earth",
+    ),
 }
 
 NAMED_BODY_ORDER: tuple[str, ...] = tuple(NAMED_OPEN_WORLD_BODIES.keys())
@@ -660,6 +692,21 @@ BODY_ALIASES: dict[str, str] = {
     "valkyrie_elysium": "valkyrie_elysium",
     "valkyrie_world": "valkyrie_elysium",
     "riviera": "valkyrie_elysium",
+    "cern": "cern_lhc",
+    "cern_lhc": "cern_lhc",
+    "lhc": "cern_lhc",
+    "atlas": "cern_lhc",
+    "collider": "cern_lhc",
+    "geneva": "cern_lhc",
+    "meyrin": "cern_lhc",
+    "point1": "cern_lhc",
+    "reactor": "nuclear_reactor",
+    "nuclear": "nuclear_reactor",
+    "nuclear_reactor": "nuclear_reactor",
+    "pwr": "nuclear_reactor",
+    "fission": "nuclear_reactor",
+    "cherenkov": "nuclear_reactor",
+    "power_plant": "nuclear_reactor",
     "m42": "orion_nebula_citadel",
     "sgr_a": "sgr_a_halo",
     "sgr_a_core": "sgr_a_halo",
@@ -1330,6 +1377,7 @@ class OpenWorldUniverseEngine:
         from .gem_cosmos_life import CosmosLivingUniverseEngine
 
         self.cosmos_life: CosmosLivingUniverseEngine = CosmosLivingUniverseEngine()
+        self.cern_reactor = self.cosmos_life.cern_reactor
 
         self._load_colonies()
         self._ensure_default_ai_directory()
@@ -1409,7 +1457,7 @@ class OpenWorldUniverseEngine:
                         if not isinstance(mraw, Mapping):
                             continue
                         kind = str(mraw.get("kind") or "habitat_dome")
-                        if kind not in COLONY_MODULE_KINDS:
+                        if kind not in ALL_COLONY_MODULE_KINDS:
                             kind = "habitat_dome"
                         lt = int(mraw.get("lamport_ts", 1))
                         max_lamport = max(max_lamport, lt)
@@ -1700,7 +1748,7 @@ class OpenWorldUniverseEngine:
             if target_body is None:
                 return {"ok": False, "error": f"Unknown body: {body}"}
             kind = str(module or "habitat_dome").strip().lower()
-            if kind not in COLONY_MODULE_KINDS:
+            if kind not in ALL_COLONY_MODULE_KINDS:
                 kind = "habitat_dome"
 
             cid = f"col_{target_body.body_id}"
@@ -1946,7 +1994,7 @@ class OpenWorldUniverseEngine:
                 if not mid:
                     continue
                 kind = str(mraw.get("kind") or "habitat_dome").strip().lower()
-                if kind not in COLONY_MODULE_KINDS:
+                if kind not in ALL_COLONY_MODULE_KINDS:
                     kind = "habitat_dome"
                 cand = ColonyModule(
                     module_id=mid,
@@ -2344,6 +2392,13 @@ class OpenWorldUniverseEngine:
                     except Exception:
                         pass
 
+            # Advance CERN LHC & Nuclear Reactor real-time physics seamlessly
+            if hasattr(self, "cern_reactor") and self.cern_reactor is not None:
+                try:
+                    self.cern_reactor.step_all(dt_s=max(0.01, min(1.0, float(dt))))
+                except Exception:
+                    pass
+
             snap = self.get_status()
             if hasattr(sim, "_open_world_snap"):
                 sim._open_world_snap = snap
@@ -2575,6 +2630,96 @@ class OpenWorldUniverseEngine:
             if cms:
                 clades = ", ".join((dos["biosphere"].get("dominant_clades") or ["Wild Exoplanet Life"])[:3])
                 cms.post_system_notice(f"[Cosmos Biosphere · {self.active_body.name}] {dos['living_organisms']} live organisms stepped (tick {res['tick']}): {clades}.")
+            return True
+
+        if act == "cosmos_cern_visit":
+            self.visit_body("cern_lhc")
+            st = self.cern_reactor.cern.get_status()
+            p = st["physics"]
+            if cms:
+                cms.post_system_notice(
+                    f"[CERN LHC · Point 1 ATLAS] {st['beam_mode']} | {p['beam_energy_tev']:.2f} TeV/beam (sqrt(s)={p['sqrt_s_tev']:.2f} TeV) | "
+                    f"B={p['dipole_field_t']:.2f} T | L={p['luminosity_1e34']:.2f}e34 cm^-2s^-1"
+                )
+            return True
+
+        if act == "cosmos_cern_collide":
+            ch = str(parsed.get("channel") or "higgs_gg").strip().lower()
+            res = self.cern_reactor.cern.trigger_collision(ch)
+            if cms:
+                if res.get("ok"):
+                    ev = res["event"]
+                    cms.post_system_notice(
+                        f"[ATLAS Point 1 Event {ev['event_id']}] {ev['channel']} | m_inv={ev['invariant_mass_gev']:.2f} GeV | "
+                        f"neutral_photon_trk={ev['neutral_photon_tracker_hits']} | A_tau={ev['metacog']['a_tau']} | sha384:{ev['sha384'][:12]}"
+                    )
+                else:
+                    cms.post_system_notice(str(res.get("error") or "Beam permit withdrawn."))
+            return True
+
+        if act == "cosmos_cern_beam":
+            val_s = str(parsed.get("value") or "").strip().lower()
+            if val_s in ("dump", "abort", "off"):
+                st = self.cern_reactor.cern.beam_dump()
+            elif val_s in ("restore", "on", "inject"):
+                st = self.cern_reactor.cern.restore_beams()
+            else:
+                try:
+                    st = self.cern_reactor.cern.configure(beam_energy_tev=float(val_s))
+                except ValueError:
+                    st = self.cern_reactor.cern.get_status()
+            p = st["physics"]
+            if cms:
+                cms.post_system_notice(
+                    f"[CERN LHC Beam] {st['beam_mode']} | E={p['beam_energy_tev']:.2f} TeV | B={p['dipole_field_t']:.2f} T | cryo={st['cryo_temp_k']:.2f} K"
+                )
+            return True
+
+        if act == "cosmos_reactor_visit":
+            self.visit_body("nuclear_reactor")
+            st = self.cern_reactor.reactor.get_status()
+            if cms:
+                cms.post_system_notice(
+                    f"[Nuclear Reactor PWR-3400] {st['reactor_state']} | {st['thermal_power_mwth']:.1f} MWth ({st['electric_power_mwe']:.1f} MWe) | "
+                    f"k_eff={st['k_eff']:.5f} | Cherenkov {st['cherenkov']['cone_angle_deg']:.1f} deg | DNBR={st['dnbr']:.2f}"
+                )
+            return True
+
+        if act == "cosmos_reactor_control":
+            param = str(parsed.get("param") or "rods").strip().lower()
+            val_s = str(parsed.get("value") or "").strip()
+            try:
+                val_f = float(val_s)
+            except ValueError:
+                val_f = None
+            if val_f is not None:
+                if param == "rods":
+                    self.cern_reactor.reactor.set_controls(rod_withdrawal=(val_f / 100.0 if val_f > 1.0 else val_f))
+                elif param == "boron":
+                    self.cern_reactor.reactor.set_controls(boron_ppm=val_f)
+                elif param == "flow":
+                    self.cern_reactor.reactor.set_controls(coolant_flow_frac=(val_f / 100.0 if val_f > 2.0 else val_f))
+            st = self.cern_reactor.reactor.step(dt_s=1.0)
+            if cms:
+                cms.post_system_notice(
+                    f"[PWR-3400 Control] {st['reactor_state']} | Power={st['power_pct']:.1f}% ({st['electric_power_mwe']:.0f} MWe) | "
+                    f"rods={st['rod_withdrawal']*100:.1f}% | rho={st['reactivity_pcm']:+.1f} pcm | T_fuel={st['t_fuel_k']:.0f} K"
+                )
+            return True
+
+        if act == "cosmos_reactor_scram":
+            mode = str(parsed.get("mode") or "scram").strip().lower()
+            if mode == "reset":
+                r = self.cern_reactor.reactor.reset_scram()
+                st = r["status"]
+            elif mode == "nominal":
+                st = self.cern_reactor.reactor.restore_nominal_critical()
+            else:
+                st = self.cern_reactor.reactor.scram("OPERATOR_COMMS_SCRAM")
+            if cms:
+                cms.post_system_notice(
+                    f"[PWR-3400 Safety] {st['reactor_state']} | scram={st['scram_active']} ({st['scram_reason']}) | Power={st['power_pct']:.2f}%"
+                )
             return True
 
         if act == "mode" and str(parsed.get("mode") or "") == "hangout_walk":

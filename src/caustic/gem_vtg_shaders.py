@@ -4814,8 +4814,8 @@ uniform vec4  u_ow_flags;
 // VTG v17.0: Layered Self-Evaluating Graphics & Floralverrse / K-PAX Botanical Uniforms
 uniform vec4  u_gfx_atmo;       // x=ozone, y=crepuscular, z=wet_fresnel, w=cloud_powder
 uniform vec4  u_floral_fx;      // x=floralverrse_active, y=wind_time, z=pollen_glow, w=kpax_twin_sun
-// Cosmos v18.0: Living Universe Archetypes, Eclipses of Time & Fauna Uniform
-uniform vec4  u_cosmos_life;    // x=archetype(1=Voynich,2=Hemocord,3=Mesozoic,4=Elysium), y=eclipse, z=epoch, w=life_density
+// Cosmos v18.0-v19.0: Living Universe Archetypes, CERN LHC & Nuclear Reactor Uniform
+uniform vec4  u_cosmos_life;    // x=archetype(1=Voynich,2=Hemocord,3=Mesozoic,4=Elysium,5=CERN_LHC,6=Nuclear_Reactor), y/z/w=live physics params
 
 const float PI = 3.14159265359;
 const float INV_PI = 0.31830988618;
@@ -4934,6 +4934,48 @@ vec3 evalMesozoicLagoon(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh, flo
     return resM;
 }
 
+// Cosmos v19.0: CERN LHC 27 km Superconducting Tunnel Floor & Counter-Rotating Proton Beam Conduits!
+vec3 evalCernColliderFloor(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh, float beamE, float lumiN, float permitF) {
+    float rDist = length(xz);
+    float ang = atan(xz.y, xz.x);
+    // Brushed CERN Meyrin cryogenic concrete floor with octagonal Point 1 ATLAS calibration rings
+    vec2 tile = abs(fract(xz * 0.25) - 0.5);
+    float seam = smoothstep(0.022, 0.005, min(tile.x, tile.y));
+    vec3 conc = mix(vec3(0.055, 0.068, 0.095), vec3(0.095, 0.115, 0.155), fbm3(xz * 0.35)) * (1.0 - 0.35 * seam);
+    // Twin counter-rotating 6.8 TeV proton beamline rings (Blue dipole Beam 1 + Nuclide Pink Beam 2)
+    float ring1 = smoothstep(0.38, 0.06, abs(rDist - 31.0));
+    float ring2 = smoothstep(0.38, 0.06, abs(rDist - 34.2));
+    float pulse1 = 0.55 + 0.45 * sin(ang * 12.0 - tNow * (3.5 + 4.0 * beamE));
+    float pulse2 = 0.55 + 0.45 * sin(ang * 12.0 + tNow * (3.5 + 4.0 * beamE));
+    vec3 b1Col = vec3(0.18, 0.68, 1.55) * ring1 * pulse1 * (0.35 + 1.25 * beamE) * permitF;
+    vec3 b2Col = vec3(1.48, 0.28, 0.68) * ring2 * pulse2 * (0.35 + 1.25 * beamE) * permitF;
+    // Cryogenic NbTi dipole stanchions at 8 octants + collision luminosity flash
+    float octSpoke = smoothstep(0.985, 0.998, abs(cos(ang * 4.0))) * smoothstep(26.0, 29.0, rDist) * smoothstep(46.0, 42.0, rDist);
+    vec3 dumpAlert = vec3(1.35, 0.24, 0.18) * (1.0 - permitF) * (0.5 + 0.5 * sin(tNow * 6.0)) * (ring1 + ring2);
+    float lit = 0.42 + 0.72 * max(sunDir.y, 0.0) * sh;
+    return conc * lit + b1Col + b2Col + vec3(0.36, 0.84, 1.25) * octSpoke * (0.45 + 0.65 * lumiN) + dumpAlert;
+}
+
+// Cosmos v19.0: Nuclear Reactor PWR-3400 Cherenkov Blue Core Pool & Moving Control-Rod Lattice!
+vec3 evalNuclearCherenkovPool(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh, float chGlow, float rodW, float scramF) {
+    float rP = length(xz);
+    // Deep demineralized cooling pool (n = 1.333) with subtle convective surface ripples
+    float rip = 0.5 + 0.5 * sin(xz.x * 1.9 + tNow * 1.4) * cos(xz.y * 1.7 - tNow * 1.1);
+    vec3 poolWater = mix(vec3(0.008, 0.032, 0.095), vec3(0.018, 0.088, 0.225), rip * 0.55 + 0.45);
+    // Submerged hexagonal PWR fuel-assembly grid glowing with Frank-Tamm 420 nm Cherenkov radiation!
+    vec2 hexP = xz * 0.52;
+    vec2 cell = fract(hexP) - 0.5;
+    float fuelPin = smoothstep(0.34, 0.08, length(cell));
+    float rodMask = smoothstep(0.14, 0.04, length(cell)) * (1.0 - rodW);
+    float coreRad = exp(-pow((rP - 33.0) * 0.12, 2.0)) + 0.38 * exp(-max(0.0, rP - 24.0) * 0.05);
+    float cherPow = clamp(chGlow, 0.05, 1.35) * (1.0 - 0.68 * scramF);
+    vec3 cherBlue = vec3(0.06, 0.58, 1.95) * fuelPin * coreRad * (0.55 + 1.45 * cherPow) * (1.0 - 0.72 * rodMask);
+    vec3 cherBloom = vec3(0.04, 0.36, 1.25) * coreRad * cherPow * (0.52 + 0.22 * rip);
+    vec3 scramGlow = vec3(1.45, 0.36, 0.14) * scramF * (0.45 + 0.55 * sin(tNow * 6.5)) * coreRad * 0.65;
+    float lit = 0.35 + 0.65 * max(sunDir.y, 0.0) * sh;
+    return poolWater * lit + cherBlue + cherBloom + scramGlow;
+}
+
 // Cosmos v18.0: Signature World Sky Archetypes (Voynich Sky-Rosettes, Hemocord Harmony Aurora, Mesozoic Eclipse & Dinosaurs, Valkyrie Elysium Riviera)
 vec3 evalCosmosSkyArchetype(vec3 skyIn, vec3 rd, vec3 sunDir, float tNow) {
     vec3 sky = skyIn;
@@ -5047,6 +5089,65 @@ vec3 evalCosmosSkyArchetype(vec3 skyIn, vec3 rd, vec3 sunDir, float tNow) {
         vec3 rivHor = vec3(1.24, 0.68, 0.52);
         vec3 rivGrad = mix(mix(rivTop, rivMid, smoothstep(0.55, 0.12, rd.y)), rivHor, pow(1.0 - max(rd.y, 0.0), 3.6));
         sky = mix(sky, rivGrad, 0.46);
+    }
+    // 5. CERN LHC: 27 km Superconducting Ring Arc + Point 1 ATLAS 8-Layer Toroidal Holo-Detector!
+    else if (arch >= 4.5 && arch < 5.5) {
+        float beamE = clamp(u_cosmos_life.y, 0.0, 1.0);
+        float lumiN = clamp(u_cosmos_life.z, 0.0, 1.0);
+        float permitF = clamp(u_cosmos_life.w, 0.0, 1.0);
+        sky = mix(sky, mix(vec3(0.014, 0.032, 0.095), vec3(0.08, 0.22, 0.48), owH), 0.52);
+        // Point 1 ATLAS 8-layer concentric detector projection in forward sky
+        vec3 aAxis = normalize(vec3(0.04, 0.34, 0.939));
+        vec3 aRight = normalize(cross(vec3(0.0, 1.0, 0.0), aAxis));
+        vec3 aUp = cross(aAxis, aRight);
+        float aDot = dot(rd, aAxis);
+        if (aDot > 0.30) {
+            vec2 ap = vec2(dot(rd, aRight), dot(rd, aUp)) / max(0.35, aDot);
+            float ar = length(ap);
+            float aa = atan(ap.y, ap.x);
+            // 4 Silicon tracker + 2 ECAL + HCAL + Muon octagonal ring shells
+            float rings = smoothstep(0.008, 0.002, abs(ar - 0.09))
+                        + smoothstep(0.008, 0.002, abs(ar - 0.17))
+                        + smoothstep(0.009, 0.002, abs(ar - 0.26))
+                        + smoothstep(0.010, 0.002, abs(ar - 0.36));
+            float octC = smoothstep(0.985, 0.998, abs(cos(aa * 4.0 + tNow * 0.12))) * smoothstep(0.08, 0.10, ar) * smoothstep(0.37, 0.35, ar);
+            // Animated 13.6 TeV collision event spray rays (diphoton golden + charged cyan/pink tracks)
+            float spray = smoothstep(0.992, 0.999, abs(cos(aa * 6.0 - tNow * 1.6))) * exp(-ar * 4.5) * (0.55 + 1.25 * lumiN) * permitF;
+            vec3 detCol = mix(vec3(0.24, 0.76, 1.55), vec3(1.48, 0.32, 0.72), 0.5 + 0.5 * sin(aa * 2.0 + tNow));
+            vec3 sprayCol = vec3(1.65, 1.28, 0.42);
+            sky += (detCol * (rings * 0.55 + octC * 0.42) * (0.45 + 0.85 * beamE) + sprayCol * spray) * smoothstep(0.02, 0.16, rd.y);
+        }
+    }
+    // 6. NUCLEAR REACTOR: Twin Hyperbolic Cooling Towers, Containment Dome & Cherenkov Cobalt Zenith!
+    else if (arch >= 5.5 && arch < 6.5) {
+        float chGlow = clamp(u_cosmos_life.y, 0.0, 1.3);
+        float scramF = clamp(u_cosmos_life.w, 0.0, 1.0);
+        vec3 rxZen = mix(vec3(0.010, 0.042, 0.145), vec3(0.14, 0.03, 0.02), scramF * 0.55);
+        vec3 rxHor = mix(vec3(0.08, 0.36, 0.78) * (0.5 + 0.7 * chGlow), vec3(0.88, 0.28, 0.14), scramF * 0.70);
+        sky = mix(sky, mix(rxZen, rxHor, owH), 0.54);
+        // Silhouetted twin hyperbolic cooling towers + central containment dome on forward horizon
+        if (rd.y >= -0.02 && rd.y < 0.32) {
+            float azR = atan(rd.x, rd.z);
+            // Left & right hyperbolic cooling towers at az = -0.34 and +0.34
+            float tL = abs(azR + 0.34);
+            float tR = abs(azR - 0.34);
+            float waistY = max(0.0, rd.y) / 0.13;
+            float hypW = 0.052 + 0.022 * pow(waistY - 0.72, 2.0);
+            float towerSil = max(
+                smoothstep(hypW + 0.004, hypW - 0.003, tL),
+                smoothstep(hypW + 0.004, hypW - 0.003, tR)
+            ) * smoothstep(0.14, 0.125, rd.y);
+            // Central cylindrical containment dome at az = 0.0
+            float domeH = 0.075 + 0.048 * sqrt(max(0.0, 1.0 - pow(min(1.0, abs(azR) / 0.085), 2.0)));
+            float domeSil = smoothstep(0.088, 0.080, abs(azR)) * smoothstep(domeH + 0.004, domeH - 0.003, rd.y);
+            sky = mix(sky, vec3(0.025, 0.036, 0.055), max(towerSil, domeSil) * 0.92);
+            // Illuminated clean water-vapor plumes drifting gently from both cooling towers
+            float pDrift = 0.025 * sin(tNow * 0.45 + rd.y * 12.0);
+            float plumeL = exp(-pow((azR + 0.34 - pDrift) * 18.0, 2.0)) * smoothstep(0.11, 0.16, rd.y) * smoothstep(0.30, 0.17, rd.y);
+            float plumeR = exp(-pow((azR - 0.34 - pDrift) * 18.0, 2.0)) * smoothstep(0.11, 0.16, rd.y) * smoothstep(0.30, 0.17, rd.y);
+            vec3 plumeCol = mix(vec3(0.45, 0.72, 1.08), vec3(1.15, 0.48, 0.32), scramF * 0.65);
+            sky += plumeCol * (plumeL + plumeR) * (0.28 + 0.42 * chGlow);
+        }
     }
 
     // Living Universe Ambient Sky-Flocks on Habitable Worlds (Glyph-Moths, Sky-Flocks, Shearwaters)
@@ -5292,6 +5393,37 @@ vec2 sdStudioProp(vec3 p, float kindId, float colIdx, float simTime) {
     } else if (kindId < 7.5) {
         // 7: Extra GEM-N Obsidian Glass Terminal Kiosk / Lounge Plaza
         return sdGemNKiosk(p);
+    } else if (kindId >= 15.5 && kindId < 16.5) {
+        // 16: CERN LHC Collider Ring & Point 1 ATLAS Superconducting Toroid (buildable on any planet!)
+        float dRing = sdTorus(p - vec3(0.0, 1.25, 0.0), vec2(3.65, 0.42));
+        float dBeam1 = sdTorus(p - vec3(0.0, 1.38, 0.0), vec2(3.65, 0.11));
+        float dBeam2 = sdTorus(p - vec3(0.0, 1.12, 0.0), vec2(3.65, 0.11));
+        // Point 1 ATLAS cylindrical cavern + rotating toroidal muon core at center
+        vec3 qa = p - vec3(0.0, 1.95, 0.0);
+        qa.xz = rot2(simTime * 0.55) * qa.xz;
+        float dDet = max(length(qa.xy) - 1.35, abs(qa.z) - 1.85);
+        float dCore = sdOctahedron(qa, 0.65);
+        vec2 r = vec2(min(dRing, dDet), 40.0);
+        if (dBeam1 < r.x) r = vec2(dBeam1, 42.0);
+        if (dBeam2 < r.x) r = vec2(dBeam2, 43.0);
+        if (dCore < r.x) r = vec2(dCore, 44.0);
+        return r;
+    } else if (kindId >= 16.5) {
+        // 17: Nuclear Reactor PWR Containment Dome, Cherenkov Core Pool & Cooling Stack (buildable anywhere!)
+        float dDomeCyl = max(length(p.xz) - 2.35, abs(p.y - 1.85) - 1.85);
+        float dDomeCap = max(length(p - vec3(0.0, 3.65, 0.0)) - 2.35, -(p.y - 3.65));
+        float dDome = min(dDomeCyl, dDomeCap);
+        // Glowing Cherenkov core collar ring + cooling tower beside dome
+        float dCher = sdTorus(p - vec3(0.0, 1.45, 0.0), vec2(2.42, 0.18));
+        vec3 qt = p - vec3(3.15, 0.0, -1.25);
+        float yT = clamp(qt.y / 4.8, 0.0, 1.0);
+        float radT = 0.72 + 0.34 * pow(yT - 0.68, 2.0);
+        float dTower = max(length(qt.xz) - radT, abs(qt.y - 2.4) - 2.4);
+        float dRim = sdTorus(qt - vec3(0.0, 4.78, 0.0), vec2(0.78, 0.08));
+        vec2 r = vec2(min(dDome, dTower), 40.0);
+        if (dCher < r.x) r = vec2(dCher, 42.0);
+        if (dRim < r.x) r = vec2(dRim, 44.0);
+        return r;
     } else {
         // 8..15: Compact Parametric Colony Module SDFs (Mesa-safe fast link, zero helper bloat)
         float mIdx = floor(kindId + 0.5);
@@ -6100,7 +6232,9 @@ vec3 evalHangoutSky(vec3 rd, float siteKind, vec3 sunDir) {
             vec3 archGlow = (archR < 1.5) ? vec3(0.58, 0.44, 0.22)
                           : ((archR < 2.5) ? mix(vec3(0.10, 0.38, 1.15), vec3(1.18, 0.22, 0.52), 0.5 + 0.5 * rd.x)
                           : ((archR < 3.5) ? vec3(0.75, 0.32, 0.12)
-                          : vec3(0.96, 0.46, 0.62)));
+                          : ((archR < 4.5) ? vec3(0.96, 0.46, 0.62)
+                          : ((archR < 5.5) ? vec3(0.18, 0.62, 1.28)
+                          : vec3(0.08, 0.54, 1.42)))));
             sky = mix(sky, sky * 0.65 + archGlow * 0.45, 0.28);
         }
     }
@@ -6215,6 +6349,12 @@ vec3 renderWalkableHangout(vec2 uv) {
             } else if (siteKind < 0.5 && rPl > 24.0 && u_cosmos_life.x >= 2.5 && u_cosmos_life.x < 3.5) {
                 // Planet Mesozoic: Prehistoric Fern Jungle & Eclipse-Reflected Primeval Lagoon!
                 col = evalMesozoicLagoon(pH.xz, sunDir, rd, u_time, sh, u_cosmos_life.y);
+            } else if (siteKind < 0.5 && rPl > 24.0 && u_cosmos_life.x >= 4.5 && u_cosmos_life.x < 5.5) {
+                // CERN LHC: 27 km Superconducting Tunnel Guides & Counter-Rotating Proton Beam Conduits!
+                col = evalCernColliderFloor(pH.xz, sunDir, rd, u_time, sh, u_cosmos_life.y, u_cosmos_life.z, u_cosmos_life.w);
+            } else if (siteKind < 0.5 && rPl > 24.0 && u_cosmos_life.x >= 5.5 && u_cosmos_life.x < 6.5) {
+                // Nuclear Reactor: PWR-3400 Cherenkov Blue Core Pool & Submerged Control-Rod Lattice!
+                col = evalNuclearCherenkovPool(pH.xz, sunDir, rd, u_time, sh, u_cosmos_life.y, u_cosmos_life.z, u_cosmos_life.w);
             } else if (siteKind < 0.5 && rPl > 24.0) {
                 // Multi-Octave Exoplanet Ocean Swell + Sunset Path Glints + Bioluminescent Coastal Surf Foam!
                 float wf = exp(-hitT * 0.011);
@@ -6587,11 +6727,15 @@ vec3 renderWalkableHangout(vec2 uv) {
                 vec3 pColA = (u_cosmos_life.x > 0.5 && u_cosmos_life.x < 1.5) ? vec3(1.38, 1.02, 0.34)
                            : ((u_cosmos_life.x >= 1.5 && u_cosmos_life.x < 2.5) ? vec3(0.24, 0.78, 1.48)
                            : ((u_cosmos_life.x >= 2.5 && u_cosmos_life.x < 3.5) ? vec3(0.34, 1.28, 0.62)
-                           : vec3(1.35, 0.88, 0.34)));
+                           : ((u_cosmos_life.x >= 4.5 && u_cosmos_life.x < 5.5) ? vec3(0.22, 0.76, 1.62)
+                           : ((u_cosmos_life.x >= 5.5 && u_cosmos_life.x < 6.5) ? vec3(0.10, 0.66, 1.95)
+                           : vec3(1.35, 0.88, 0.34)))));
                 vec3 pColB = (u_cosmos_life.x > 0.5 && u_cosmos_life.x < 1.5) ? vec3(0.24, 0.92, 0.96)
                            : ((u_cosmos_life.x >= 1.5 && u_cosmos_life.x < 2.5) ? vec3(1.42, 0.28, 0.58)
                            : ((u_cosmos_life.x >= 2.5 && u_cosmos_life.x < 3.5) ? vec3(1.35, 0.72, 0.28)
-                           : vec3(1.28, 0.42, 0.84)));
+                           : ((u_cosmos_life.x >= 4.5 && u_cosmos_life.x < 5.5) ? vec3(1.52, 0.34, 0.74)
+                           : ((u_cosmos_life.x >= 5.5 && u_cosmos_life.x < 6.5) ? vec3(0.62, 0.94, 1.65)
+                           : vec3(1.28, 0.42, 0.84)))));
                 vec3 pCol = (mod(fpm, 2.0) < 0.5) ? pColA : pColB;
                 col += pCol * exp(-(dP * dP) / 0.0022) * (0.65 + 0.35 * sin(u_time * 2.4 + fpm)) * 0.85;
             }

@@ -5873,21 +5873,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     st_cos = sub.add_parser(
         "cosmos",
-        help="Cosmos v18.0 Living Universe CLI (status|worlds|life|research|build|eclipse|proofs).",
+        help="Cosmos v19.0 Living Universe, CERN LHC & Nuclear Reactor CLI (status|worlds|life|research|build|eclipse|cern|collide|reactor|scram|proofs).",
     )
     st_cos.add_argument(
         "action",
         nargs="?",
         default="status",
-        choices=["status", "worlds", "life", "research", "build", "eclipse", "proofs"],
+        choices=["status", "worlds", "life", "research", "build", "eclipse", "cern", "collide", "reactor", "scram", "proofs"],
         help="Cosmos action.",
     )
-    st_cos.add_argument("--body", default="planet_voynich", help="Target world (planet_voynich, planet_hemocord, planet_mesozoic, valkyrie_elysium, floralverrse).")
+    st_cos.add_argument("--body", default="planet_voynich", help="Target world (planet_voynich, planet_hemocord, planet_mesozoic, valkyrie_elysium, floralverrse, cern_lhc, nuclear_reactor).")
     st_cos.add_argument("--kind", default="", help="Research target kind or freeform build kind.")
     st_cos.add_argument("--title", default="", help="Custom title for freeform build.")
     st_cos.add_argument("--epoch", default="", help="Mesozoic epoch (triassic|jurassic|cretaceous).")
     st_cos.add_argument("--eclipse", type=float, default=-1.0, help="Solar eclipse totality phase in [0.0, 1.0].")
-    st_cos.add_argument("--steps", type=int, default=4, help="Living ecosystem Boids steps to advance.")
+    st_cos.add_argument("--steps", type=int, default=4, help="Living ecosystem or reactor simulation steps to advance.")
+    st_cos.add_argument("--energy", type=float, default=-1.0, help="CERN LHC beam energy in TeV (0.45..7.0).")
+    st_cos.add_argument("--channel", default="higgs_gg", help="CERN ATLAS collision channel (higgs_gg|higgs_4l|z_mumu|ttbar_jets).")
+    st_cos.add_argument("--rods", type=float, default=-1.0, help="Nuclear reactor control-rod withdrawal fraction (0..1 or 0..100%%).")
+    st_cos.add_argument("--boron", type=float, default=-1.0, help="Nuclear reactor soluble boron shim (ppm).")
+    st_cos.add_argument("--flow", type=float, default=-1.0, help="Nuclear reactor primary coolant flow fraction (0.15..1.25).")
+    st_cos.add_argument("--reset", action="store_true", help="Reset SCRAM / restore beams to nominal.")
     st_cos.add_argument("--json", action="store_true")
 
     st_hlx = sub.add_parser(
@@ -11613,17 +11619,97 @@ def cmd_cosmos(args: argparse.Namespace) -> int:
     body = str(getattr(args, "body", "planet_voynich") or "planet_voynich").strip().lower()
 
     if act == "proofs":
-        rep = verify_sympy_cosmos_life_proofs()
+        from .gem_cosmos_cern_reactor import verify_sympy_cern_reactor_proofs
+
+        rep_life = verify_sympy_cosmos_life_proofs()
+        rep_cr = verify_sympy_cern_reactor_proofs()
+        merged_proofs = {**rep_life["proofs"], **rep_cr["proofs"]}
+        rep = {
+            **rep_life,
+            "v19_contract": rep_cr["contract"],
+            "proved_count": rep_life["proved_count"] + rep_cr["proved_count"],
+            "total_count": rep_life["total_count"] + rep_cr["total_count"],
+            "all_proved": bool(rep_life["all_proved"] and rep_cr["all_proved"]),
+            "proofs": merged_proofs,
+            "cern_reactor_sha384": rep_cr["sha384"],
+        }
         if as_json:
             print(json.dumps(rep, indent=2, ensure_ascii=True))
         else:
             print(
-                f"Cosmos Living Universe SymPy Proofs ({rep['proved_count']}/{rep['total_count']} M81-M84): "
+                f"Cosmos SymPy Proofs ({rep['proved_count']}/{rep['total_count']} M81-M90): "
                 f"all_proved={rep['all_proved']} | sha384={rep['sha384'][:16]}"
             )
         return 0 if rep["all_proved"] else 1
 
     eng = CosmosLivingUniverseEngine()
+    if act == "cern":
+        if bool(getattr(args, "reset", False)):
+            st = eng.cern_reactor.cern.restore_beams()
+        else:
+            ev_e = float(getattr(args, "energy", -1.0))
+            st = eng.cern_reactor.cern.configure(beam_energy_tev=(ev_e if ev_e > 0.0 else None))
+        if as_json:
+            print(json.dumps(st, indent=2, ensure_ascii=True))
+        else:
+            p = st["physics"]
+            print(
+                f"CERN LHC ({st['beam_mode']}): {p['beam_energy_tev']} TeV/beam (sqrt(s)={p['sqrt_s_tev']} TeV) | "
+                f"B={p['dipole_field_t']} T | L={p['luminosity_1e34']}e34 cm^-2s^-1 | cryo={st['cryo_temp_k']} K"
+            )
+        return 0
+    if act == "collide":
+        ch = str(getattr(args, "channel", "higgs_gg") or "higgs_gg")
+        res = eng.cern_reactor.cern.trigger_collision(ch)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            if res.get("ok"):
+                ev = res["event"]
+                print(
+                    f"CERN ATLAS {ev['event_id']} ({ev['channel']}): m_inv={ev['invariant_mass_gev']} GeV | "
+                    f"neutral_photon_trk={ev['neutral_photon_tracker_hits']} | sha384={ev['sha384'][:16]}"
+                )
+            else:
+                print(res.get("error", "Collision failed"))
+        return 0 if res.get("ok") else 1
+    if act == "reactor":
+        if bool(getattr(args, "reset", False)):
+            eng.cern_reactor.reactor.restore_nominal_critical()
+        rods_v = float(getattr(args, "rods", -1.0))
+        boron_v = float(getattr(args, "boron", -1.0))
+        flow_v = float(getattr(args, "flow", -1.0))
+        eng.cern_reactor.reactor.set_controls(
+            rod_withdrawal=(rods_v / 100.0 if rods_v > 1.0 else rods_v) if rods_v >= 0.0 else None,
+            boron_ppm=boron_v if boron_v >= 0.0 else None,
+            coolant_flow_frac=(flow_v / 100.0 if flow_v > 2.0 else flow_v) if flow_v >= 0.0 else None,
+        )
+        for _ in range(max(1, int(getattr(args, "steps", 4)))):
+            st = eng.cern_reactor.reactor.step(dt_s=0.5)
+        if as_json:
+            print(json.dumps(st, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Nuclear Reactor PWR-3400 ({st['reactor_state']}): {st['thermal_power_mwth']} MWth ({st['electric_power_mwe']} MWe) | "
+                f"k_eff={st['k_eff']} | rho={st['reactivity_pcm']:+.2f} pcm | T_fuel={st['t_fuel_k']} K | "
+                f"DNBR={st['dnbr']} | Cherenkov={st['cherenkov']['cone_angle_deg']} deg"
+            )
+        return 0
+    if act == "scram":
+        if bool(getattr(args, "reset", False)):
+            out = eng.cern_reactor.reactor.reset_scram()
+            st = out["status"]
+        else:
+            st = eng.cern_reactor.reactor.scram("CLI_OPERATOR_SCRAM")
+            st = eng.cern_reactor.reactor.step(dt_s=2.0)
+        if as_json:
+            print(json.dumps(st, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Nuclear Reactor SCRAM ({st['reactor_state']}): scram={st['scram_active']} ({st['scram_reason']}) | "
+                f"Power={st['power_pct']}% | decay_heat={st['decay_heat_mwth']} MWth"
+            )
+        return 0
     if act == "worlds":
         out = {bid: eng.get_world_dossier(bid) for bid in WORLD_BIOSPHERES}
         if as_json:

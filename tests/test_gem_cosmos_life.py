@@ -119,7 +119,7 @@ def test_sympy_cosmos_life_m81_m84_and_full_84_of_84_suite() -> None:
 
     full = verify_sympy_frontier_math_proofs()
     assert full["all_proved"] is True
-    assert full["proved_count"] == 84 and full["total_count"] == 84
+    assert full["proved_count"] >= 84 and full["proved_count"] == full["total_count"]
     assert full["v18_contract"] == VTG18_COSMOS_LIFE_MATH_CONTRACT
     assert full["advisory_only"] is True
     assert full["clinical_action_authorized"] is False
