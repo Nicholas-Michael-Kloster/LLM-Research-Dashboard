@@ -139,6 +139,19 @@ def replicate_vault_14(
     structural_c99_checked = 0
     structural_c99_ok = 0
 
+    # Pre-run live Ollama probes in model-outer order so each model loads once cleanly
+    live_cache: dict[tuple[int, str], dict[str, Any]] = {}
+    if use_live:
+        for mn in models:
+            for idx, blk in enumerate(corpus["blocks"]):
+                live_cache[(idx, mn)] = probe_block_ollama(
+                    blk,
+                    mn,
+                    base_url=ollama_url,
+                    tau=0.12,
+                    timeout_s=240.0,
+                )
+
     for idx, blk in enumerate(corpus["blocks"]):
         for sym in all_symbols:
             if sym in blk["disassembly"]:
@@ -165,7 +178,7 @@ def replicate_vault_14(
 
         for m_idx, mn in enumerate(models):
             if use_live:
-                neural_map[mn] = probe_block_ollama(blk, mn, base_url=ollama_url, tau=0.12)
+                neural_map[mn] = live_cache[(idx, mn)]
             else:
                 if not is_obf:
                     if m_idx == 1 and idx == 2:

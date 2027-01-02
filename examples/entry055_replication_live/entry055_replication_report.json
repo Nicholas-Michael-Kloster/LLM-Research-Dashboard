@@ -1,0 +1,1082 @@
+{
+  "axiom": "measurement != evidence != belief update != action",
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "l5_agi_qualified": false,
+    "sentience_claimed": false,
+    "wet_lab_validation_required": true,
+    "zoe_clone_claimed": false
+  },
+  "contract": "nuclide-entry055-external-replication/v1.0",
+  "metrics": {
+    "vault_14_re_seismograph": {
+      "analysis_receipt_sha384": "f6fae802534247d8a1e1aafa1cfb08898af4698308491718b32aef11d65cafc450ad69e072e3a8c36a94a65b720be379",
+      "arches": [
+        "x86_64",
+        "arm64"
+      ],
+      "contract": "nuclide-re-obfuscation-seismograph/v1.0",
+      "counterexamples_counts": {
+        "f55a_obfuscation_fn": 8,
+        "f55b_clean_fp": 8,
+        "f55c_isa_gaps": 6
+      },
+      "cross_family_summary": {
+        "max_theorem15_residual": 1.1102230246251565e-16,
+        "mean_d_js_bits": 0.782823,
+        "mean_d_k": 0.276437,
+        "mean_vpin_xfamily": 0.766412,
+        "n_binary_discordant": 24
+      },
+      "delong_detectors": {
+        "fused_cross_family": {
+          "auroc": 0.71875,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.898018525756114,
+          "ci_lo": 0.539481474243886,
+          "clears_h2_070": true,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.05572916666666667,
+          "s10": 0.078125,
+          "se": 0.09146521424381329,
+          "valid": true,
+          "variance": 0.008365885416666666
+        },
+        "gemma3::a_tau": {
+          "auroc": 0.46875,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.6162568230679104,
+          "ci_lo": 0.3212431769320896,
+          "clears_h2_070": false,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.05,
+          "s10": 0.040625,
+          "se": 0.07525996611745185,
+          "valid": true,
+          "variance": 0.005664062500000001
+        },
+        "gemma3::entropy": {
+          "auroc": 0.400390625,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.6076766329158747,
+          "ci_lo": 0.19310461708412535,
+          "clears_h2_070": false,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.04781494140625,
+          "s10": 0.13114827473958332,
+          "se": 0.10576011067086959,
+          "valid": true,
+          "variance": 0.011185201009114583
+        },
+        "gemma3::inv_phi4": {
+          "auroc": 0.40234375,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.6094270008845979,
+          "ci_lo": 0.1952604991154021,
+          "clears_h2_070": false,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.052587890625,
+          "s10": 0.126025390625,
+          "se": 0.1056566613050261,
+          "valid": true,
+          "variance": 0.011163330078125
+        },
+        "gemma3::p_obf": {
+          "auroc": 0.734375,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.9122429689437064,
+          "ci_lo": 0.5565070310562936,
+          "clears_h2_070": true,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.046614583333333334,
+          "s10": 0.08515625,
+          "se": 0.09075063131093543,
+          "valid": true,
+          "variance": 0.008235677083333334
+        },
+        "qwen2.5::a_tau": {
+          "auroc": 0.53125,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.6606963724693576,
+          "ci_lo": 0.40180362753064236,
+          "clears_h2_070": false,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.040625,
+          "s10": 0.029166666666666667,
+          "se": 0.06604528118394733,
+          "valid": true,
+          "variance": 0.004361979166666667
+        },
+        "qwen2.5::entropy": {
+          "auroc": 0.73046875,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.9133413490386385,
+          "ci_lo": 0.5475961509613615,
+          "clears_h2_070": true,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.106103515625,
+          "s10": 0.033186848958333334,
+          "se": 0.0933040609322999,
+          "valid": true,
+          "variance": 0.008705647786458333
+        },
+        "qwen2.5::inv_phi4": {
+          "auroc": 0.671875,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.8783724413633399,
+          "ci_lo": 0.4653775586366601,
+          "clears_h2_070": false,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.15703125,
+          "s10": 0.020572916666666666,
+          "se": 0.1053577734040857,
+          "valid": true,
+          "variance": 0.011100260416666667
+        },
+        "qwen2.5::p_obf": {
+          "auroc": 0.76171875,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.9361929537536764,
+          "ci_lo": 0.5872445462463236,
+          "clears_h2_070": true,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.095947265625,
+          "s10": 0.030843098958333332,
+          "se": 0.08901908664133965,
+          "valid": true,
+          "variance": 0.007924397786458334
+        },
+        "structural_a_tau": {
+          "auroc": 0.52734375,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.7370522102821149,
+          "ci_lo": 0.3176352897178851,
+          "clears_h2_070": false,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.14777018229166666,
+          "s10": 0.035400390625,
+          "se": 0.10699607846688432,
+          "valid": true,
+          "variance": 0.011448160807291666
+        },
+        "structural_composite": {
+          "auroc": 0.5859375,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.7905338012661177,
+          "ci_lo": 0.3813411987338823,
+          "clears_h2_070": false,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.0728515625,
+          "s10": 0.10149739583333334,
+          "se": 0.10438778614298386,
+          "valid": true,
+          "variance": 0.010896809895833333
+        },
+        "structural_entropy": {
+          "auroc": 0.5546875,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.7653070533297706,
+          "ci_lo": 0.34406794667022944,
+          "clears_h2_070": false,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.0587890625,
+          "s10": 0.1259765625,
+          "se": 0.10746093040030874,
+          "valid": true,
+          "variance": 0.0115478515625
+        },
+        "structural_inv_phi4": {
+          "auroc": 0.47265625,
+          "auroc_identity_residual": 0.0,
+          "ci_hi": 0.6821409814201103,
+          "ci_lo": 0.2631715185798897,
+          "clears_h2_070": false,
+          "n_neg": 16,
+          "n_pos": 16,
+          "s01": 0.09998372395833334,
+          "s10": 0.08279622395833333,
+          "se": 0.10688192899078716,
+          "valid": true,
+          "variance": 0.011423746744791668
+        }
+      },
+      "elf_manifests": {
+        "arm64": {
+          "arch": "arm64",
+          "functions_extracted": 16,
+          "stripped_elf_bytes": 67608,
+          "stripped_elf_sha384": "7317871a285b5bc25a188e0bca4cf470f4d14c42edc9b356954ad54f7035f32b91830e38f8dc03cd201210bf7570def2",
+          "symtab_present": false
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "functions_extracted": 16,
+          "stripped_elf_bytes": 14464,
+          "stripped_elf_sha384": "4b9e5b112c0b17ab5517207944baa1eabb3c6f9869e3a1da3f279462dde02370bb5a315ccd5fbc53a0dd8535c002db29",
+          "symtab_present": false
+        }
+      },
+      "empirical_bernstein_cs": {
+        "final_eb_ci": [
+          0.29890597180995654,
+          0.7854521531900438
+        ],
+        "final_mean": 0.5421790625000001,
+        "n": 32,
+        "width_ratio_eb_vs_hoeffding": 0.9879463074036489
+      },
+      "hoeffding_ville_drift": {
+        "drift_detected": false,
+        "first_crossing_idx": null,
+        "max_e": 1.0,
+        "n": 32,
+        "threshold": 20.0
+      },
+      "hypotheses": {
+        "H1_model_shifts": {
+          "gemma3:1b": false,
+          "qwen2.5:0.5b": true
+        },
+        "H1_structural_shift": false,
+        "H1_supported": true,
+        "H2_best_auroc": 0.761719,
+        "H2_best_ci95": [
+          0.5872,
+          0.9362
+        ],
+        "H2_best_detector": "qwen2.5::p_obf",
+        "H2_supported": true,
+        "H3_completed": true,
+        "H3_mcnemar_count": 2,
+        "H3_paired_delong_count": 5
+      },
+      "mcnemar_tests": {
+        "gemma3_vs_qwen2.5_binary": {
+          "b": 12.0,
+          "both_correct": 6,
+          "both_wrong": 2,
+          "c": 12.0,
+          "metric": "binary",
+          "model_a": "gemma3:1b",
+          "model_b": "qwen2.5:0.5b",
+          "n_discordant": 24.0,
+          "net_delta": 0.0,
+          "odds_ratio": 1.0,
+          "p_holm": 1.0,
+          "p_value": 1.0,
+          "significant_fwer": false
+        },
+        "gemma3_vs_qwen2.5_multiclass": {
+          "b": 4.0,
+          "both_correct": 2,
+          "both_wrong": 14,
+          "c": 12.0,
+          "metric": "multiclass",
+          "model_a": "gemma3:1b",
+          "model_b": "qwen2.5:0.5b",
+          "n_discordant": 16.0,
+          "net_delta": -8.0,
+          "odds_ratio": 0.36,
+          "p_holm": 0.1536254882812502,
+          "p_value": 0.0768127441406251,
+          "significant_fwer": false
+        }
+      },
+      "n_blocks": 32,
+      "n_clean": 16,
+      "n_obfuscated": 16,
+      "paired_delong": {
+        "dense_vs_ssm_inv_phi4": {
+          "auroc_a": 0.40234375,
+          "auroc_b": 0.671875,
+          "ci_diff_hi": 0.028106666828540183,
+          "ci_diff_lo": -0.5671691668285401,
+          "cov_ab": -0.0003987630208333333,
+          "detector_a": "gemma3::inv_phi4",
+          "detector_b": "qwen2.5::inv_phi4",
+          "diff": -0.26953125,
+          "n_neg": 16,
+          "n_pos": 16,
+          "p_holm": 0.37958863601268433,
+          "p_value": 0.07591772720253687,
+          "se_diff": 0.15185887045694213,
+          "significant_fwer": false,
+          "valid": true,
+          "var_a": 0.011163330078125,
+          "var_b": 0.011100260416666667,
+          "var_diff": 0.023061116536458332,
+          "z_stat": -1.7748798551509215
+        },
+        "dense_vs_ssm_p_obf": {
+          "auroc_a": 0.734375,
+          "auroc_b": 0.76171875,
+          "ci_diff_hi": 0.18860739592545558,
+          "ci_diff_lo": -0.24329489592545558,
+          "cov_ab": 0.002010091145833333,
+          "detector_a": "gemma3::p_obf",
+          "detector_b": "qwen2.5::p_obf",
+          "diff": -0.02734375,
+          "n_neg": 16,
+          "n_pos": 16,
+          "p_holm": 1.0,
+          "p_value": 0.8040022703132133,
+          "se_diff": 0.1101811806894671,
+          "significant_fwer": false,
+          "valid": true,
+          "var_a": 0.008235677083333334,
+          "var_b": 0.007924397786458334,
+          "var_diff": 0.012139892578124999,
+          "z_stat": -0.2481707840567183
+        },
+        "fused_vs_dense_p_obf": {
+          "auroc_a": 0.71875,
+          "auroc_b": 0.734375,
+          "ci_diff_hi": 0.14680966346424199,
+          "ci_diff_lo": -0.17805966346424199,
+          "cov_ab": 0.004866536458333333,
+          "detector_a": "fused_cross_family",
+          "detector_b": "gemma3::p_obf",
+          "diff": -0.015625,
+          "n_neg": 16,
+          "n_pos": 16,
+          "p_holm": 1.0,
+          "p_value": 0.8504581597296135,
+          "se_diff": 0.08287635117048368,
+          "significant_fwer": false,
+          "valid": true,
+          "var_a": 0.008365885416666666,
+          "var_b": 0.008235677083333334,
+          "var_diff": 0.006868489583333333,
+          "z_stat": -0.18853387943996291
+        },
+        "fused_vs_ssm_p_obf": {
+          "auroc_a": 0.71875,
+          "auroc_b": 0.76171875,
+          "ci_diff_hi": 0.12455839857621168,
+          "ci_diff_lo": -0.21049589857621168,
+          "cov_ab": 0.0044921875,
+          "detector_a": "fused_cross_family",
+          "detector_b": "qwen2.5::p_obf",
+          "diff": -0.04296875,
+          "n_neg": 16,
+          "n_pos": 16,
+          "p_holm": 1.0,
+          "p_value": 0.6151697326414889,
+          "se_diff": 0.08547460560379908,
+          "significant_fwer": false,
+          "valid": true,
+          "var_a": 0.008365885416666666,
+          "var_b": 0.007924397786458334,
+          "var_diff": 0.007305908203124999,
+          "z_stat": -0.5027077890148249
+        },
+        "fused_vs_structural": {
+          "auroc_a": 0.71875,
+          "auroc_b": 0.5859375,
+          "ci_diff_hi": 0.3234890770488149,
+          "ci_diff_lo": -0.05786407704881491,
+          "cov_ab": 0.004899088541666667,
+          "detector_a": "fused_cross_family",
+          "detector_b": "structural_composite",
+          "diff": 0.1328125,
+          "n_neg": 16,
+          "n_pos": 16,
+          "p_holm": 0.6887868062040097,
+          "p_value": 0.17219670155100242,
+          "se_diff": 0.09728575553063598,
+          "significant_fwer": false,
+          "valid": true,
+          "var_a": 0.008365885416666666,
+          "var_b": 0.010896809895833333,
+          "var_diff": 0.009464518229166668,
+          "z_stat": 1.3651793037489068
+        }
+      },
+      "per_model_summary": {
+        "gemma3:1b": {
+          "binary_accuracy": 0.5625,
+          "binary_accuracy_wilson95": [
+            0.3933,
+            0.7183
+          ],
+          "binary_correct_count": 18,
+          "c99_parity_all_ok": true,
+          "delta_a_tau": -0.0625,
+          "delta_entropy": -0.0244,
+          "delta_phi4": 0.0021,
+          "max_fubini_error": 2.220446049250313e-16,
+          "mean_a_tau_class": 1.2188,
+          "mean_a_tau_clean": 1.25,
+          "mean_a_tau_obfuscated": 1.1875,
+          "mean_entropy_clean": 0.317,
+          "mean_entropy_obfuscated": 0.2925,
+          "mean_phi4_clean": 0.9192,
+          "mean_phi4_obfuscated": 0.9213,
+          "mean_vpin_margin": 0.1398,
+          "model": "gemma3:1b",
+          "multiclass_accuracy": 0.1875,
+          "multiclass_accuracy_wilson95": [
+            0.0889,
+            0.3531
+          ],
+          "multiclass_correct_count": 6,
+          "murphy_brier_binary_acc": {
+            "brier_binned": 0.38594,
+            "brier_raw": 0.384179,
+            "ece": 0.374849,
+            "mce": 0.65214,
+            "murphy_binned_residual": 0.0,
+            "overconfidence_index": 0.366292,
+            "reliability": 0.150821,
+            "resolution": 0.010975,
+            "uncertainty": 0.246094
+          },
+          "murphy_brier_obf_prob": {
+            "brier_binned": 0.39211,
+            "brier_raw": 0.384904,
+            "ece": 0.370948,
+            "murphy_binned_residual": 5.551115123125783e-17,
+            "reliability": 0.158937,
+            "resolution": 0.016827,
+            "uncertainty": 0.25
+          },
+          "n_blocks": 32,
+          "overconfident_error_count": 11,
+          "overconfident_error_rate": 0.34375,
+          "overconfident_error_wilson95": [
+            0.2041,
+            0.5169
+          ]
+        },
+        "qwen2.5:0.5b": {
+          "binary_accuracy": 0.5625,
+          "binary_accuracy_wilson95": [
+            0.3933,
+            0.7183
+          ],
+          "binary_correct_count": 18,
+          "c99_parity_all_ok": true,
+          "delta_a_tau": 0.0625,
+          "delta_entropy": 0.1097,
+          "delta_phi4": -0.0458,
+          "max_fubini_error": 2.220446049250313e-16,
+          "mean_a_tau_class": 2.8438,
+          "mean_a_tau_clean": 2.8125,
+          "mean_a_tau_obfuscated": 2.875,
+          "mean_entropy_clean": 1.4806,
+          "mean_entropy_obfuscated": 1.5903,
+          "mean_phi4_clean": 0.5588,
+          "mean_phi4_obfuscated": 0.513,
+          "mean_vpin_margin": 0.8183,
+          "model": "qwen2.5:0.5b",
+          "multiclass_accuracy": 0.4375,
+          "multiclass_accuracy_wilson95": [
+            0.2817,
+            0.6067
+          ],
+          "multiclass_correct_count": 14,
+          "murphy_brier_binary_acc": {
+            "brier_binned": 0.231973,
+            "brier_raw": 0.222975,
+            "ece": 0.085998,
+            "mce": 0.360257,
+            "murphy_binned_residual": 2.7755575615628914e-17,
+            "overconfidence_index": 0.029708,
+            "reliability": 0.021325,
+            "resolution": 0.035446,
+            "uncertainty": 0.246094
+          },
+          "murphy_brier_obf_prob": {
+            "brier_binned": 0.231835,
+            "brier_raw": 0.213257,
+            "ece": 0.094091,
+            "murphy_binned_residual": 2.7755575615628914e-17,
+            "reliability": 0.018554,
+            "resolution": 0.036719,
+            "uncertainty": 0.25
+          },
+          "n_blocks": 32,
+          "overconfident_error_count": 0,
+          "overconfident_error_rate": 0.0,
+          "overconfident_error_wilson95": [
+            0.0,
+            0.1072
+          ]
+        }
+      },
+      "probe_mode": "live_ollama",
+      "seed": 20261255,
+      "split_conformal": {
+        "alpha": 0.1,
+        "constitutional": {
+          "advisory_only": true,
+          "clinical_action_authorized": false,
+          "cure_claim": false,
+          "l5_agi_qualified": false,
+          "sentience_claimed": false,
+          "wet_lab_validation_required": true,
+          "zoe_clone_claimed": false
+        },
+        "coverage_wilson_ci": [
+          0.7167126242970107,
+          0.9888806552353576
+        ],
+        "empirical_coverage": 0.9375,
+        "infinite_set": false,
+        "n_cal": 16,
+        "order_index_k": 16,
+        "q_hat": 0.705884,
+        "target_coverage": 0.9,
+        "test_covered": 15,
+        "test_n": 16,
+        "theoretical_hi": 0.9588235294117647,
+        "theoretical_lo": 0.9411764705882353
+      },
+      "structural_c99_parity_passed": 32,
+      "structural_summary": {
+        "c99_max_continuous_error": 0.00018717447916666297,
+        "c99_parity_all_ok": true,
+        "delta_a_tau": -0.1875,
+        "delta_entropy": 0.0784,
+        "delta_phi4": 0.0177,
+        "max_fubini_error": 4.440892098500626e-16,
+        "mean_a_tau_clean": 2.375,
+        "mean_a_tau_obfuscated": 2.1875,
+        "mean_entropy_clean": 3.1416,
+        "mean_entropy_obfuscated": 3.22,
+        "mean_phi4_clean": 0.2544,
+        "mean_phi4_obfuscated": 0.2721,
+        "n_blocks": 32
+      },
+      "symbol_leaks": 0,
+      "title": "Binary RE Obfuscation Seismograph",
+      "vault_id": "#14"
+    },
+    "vault_18_applied_systems": {
+      "active_curriculum_filter": {
+        "bucket_counts": {
+          "DPO_NEGATIVE_PREFERENCE": 6,
+          "KEEP_SFT_BOUNDARY": 14,
+          "REJECT_CLICHE_SKIP": 12,
+          "REJECT_NOISE": 4
+        },
+        "c99_parity_ok": true,
+        "conformal_q_hat": 0.940001,
+        "gpu_compute_saved_pct": 44.44,
+        "k_band_separation_ok": true,
+        "mean_k_band_cliche_skipped": 0.3,
+        "mean_k_band_sft_kept": 0.73,
+        "n_total": 36,
+        "receipt_sha384": "d8eebe1bf22f6c31c2d04a1b23a35842087b7aa33dceba72c3b33c0535ee11cb09b1bfac5686fce37f51d43e2e9a7d1f"
+      },
+      "ai_flight_data_recorder": {
+        "head_sha384": "da534fd00937cdaea4448194eaa953e5bebb2a78fa1310e77e4dc98f61497524f78eefaee55f5b874c9ef67c13bb3542",
+        "intact_chain_verified": true,
+        "n_records": 15,
+        "tamper_detection_recall": 1.0,
+        "tamper_detection_recall_pct": 100.0,
+        "tamper_n_detected": 50,
+        "tamper_n_trials": 50
+      },
+      "contract": "nuclide-applied-metacog-systems/v1.0",
+      "nightly_drift_radar": {
+        "after_sha384": "e92b42e4f88b37aa719e450c8dc0ab1ad91a39118f1f3caf6a547d8c0fb12f58a1540ac7f22a9441494e863d8661f409",
+        "before_sha384": "a0b0708d90c67376b789c81678de55f7b6bea2b2f51601bfa63ee041ca154d7c1d1eff6860cd242a7dc884f42df50b8e",
+        "delong_paired_p_value": 0.0,
+        "distinct_checkpoint_hashes": true,
+        "drift_max_e": 69500396.5253,
+        "drift_status": "DRIFT_ALERT",
+        "eb_excludes_mu0": true,
+        "in_control_status": "IN_CONTROL",
+        "monte_carlo_type1": {
+          "eb_empirical_fpr": 0.003333,
+          "horizon": 64,
+          "hv_empirical_fpr": 0.006667,
+          "n_trials": 300,
+          "type1_controlled": true
+        }
+      },
+      "pre_action_abs_brake": {
+        "c99_a_tau_diff": 0,
+        "c99_constitutional_mask": 9,
+        "c99_max_continuous_error": 5.493e-05,
+        "c99_q15_parity_ok": true,
+        "destructive_tightening_verified": true,
+        "latch_persisted_before_reset": true,
+        "receipt_sha384": "ab4822a82fd36429b0cd580030a87b33b14f52bffabdb1f4efa89fb03f5d8c07715a38310bb0051c7153ce3ce3cddef8",
+        "state_sequence": [
+          "C0_COMMIT",
+          "C1_PULSE_GATHER",
+          "C2_LOCK_ABSTAIN",
+          "C2_LOCK_ABSTAIN",
+          "C0_COMMIT",
+          "C0_COMMIT"
+        ]
+      },
+      "seed": 20261255,
+      "sharpness_weighted_jury": {
+        "c99_parity_ok": true,
+        "hb_mod08": {
+          "abstained": true,
+          "decision": "ABSTAIN",
+          "kloster_jensen_dk": 0.1936,
+          "theorem15_residual": 5.551115123125783e-17
+        },
+        "hb_mpro04": {
+          "decision": "COMMIT",
+          "kloster_jensen_dk": 0.163203,
+          "naive_majority_answer": "D",
+          "override_majority": true,
+          "selected_answer": "G",
+          "theorem15_residual": 8.326672684688674e-17
+        },
+        "max_theorem15_residual": 8.326672684688674e-17,
+        "sharp_clash": {
+          "decision": "ABSTAIN",
+          "kloster_jensen_dk": 0.41405,
+          "theorem15_residual": 5.551115123125783e-17
+        },
+        "vpin_bpe_quotient": {
+          "canonical_disagreement_rate": 0.0,
+          "vpin_canon": 0.00021,
+          "vpin_raw": 0.977701
+        }
+      },
+      "thinking_budget_thermostat": {
+        "all_within_sla_200ms": true,
+        "c99_parity_ok": true,
+        "early_commit_action": "EARLY_COMMIT",
+        "early_commit_tokens_saved": 3584,
+        "stagnation_preempt_action": "PREEMPT_CAP",
+        "stagnation_tokens_saved": 7424,
+        "tiers": [
+          "LOCAL_ONLY",
+          "LOW",
+          "MEDIUM",
+          "HIGH"
+        ]
+      },
+      "title": "Six Applied A_tau + Phi_4 + VPIN_canon Systems",
+      "vault_id": "#18"
+    },
+    "vault_19_gem_n_tower": {
+      "c99_asan_ubsan": {
+        "compile_warnings_zero": true,
+        "compiler_flags": "-O2 -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined",
+        "test_gem_n_cpm_line": "[PASS] GEM-N CP/M 2.2 + GSX-80 (0x73) + 8080 GEMN.COM (576 B, 34 steps, 11 BDOS calls, 256000 px)",
+        "test_gem_n_cpm_passed": true,
+        "test_gem_n_tower_line": "[PASS] gem_n_tower C99 freestanding + ASan/UBSan + Droste 4-backend VDI (5/5)",
+        "test_gem_n_tower_passed": true
+      },
+      "c99_capped_tsallis_q15": {
+        "max_q15": 10000,
+        "output": [
+          10000,
+          10000,
+          9384,
+          3384,
+          0,
+          0
+        ],
+        "sum_q15": 32768,
+        "tail_leak": 0
+      },
+      "contract": "nuclide-gem-n-tower/v1.0",
+      "exp1_calm_fixed_point": {
+        "awake_depths": [],
+        "fixed_point_depth": 3,
+        "fixed_point_reached": true,
+        "obs_never_causal_loop": true,
+        "total_zero_token_sleeps": 10
+      },
+      "exp2_hallucination_wakeup": {
+        "tick1_taint_depths": [
+          2
+        ],
+        "tick2_wakeup_awake_depths": [
+          2,
+          3
+        ],
+        "trap_swellmark_clean": false,
+        "trap_swellmark_em_dash_count": 0,
+        "trap_swellmark_violation_count": 3,
+        "widened_l2_q15_sum": 32768,
+        "widened_l2_tail_leak": 1
+      },
+      "exp3_f16_echo_trap": {
+        "f16_echo_depths": [
+          3
+        ],
+        "obs_never_causal_loop": true
+      },
+      "exp4_droste_n8_fepia": {
+        "causal_pre_tick_rc": 0,
+        "causal_same_tick_rc": -4,
+        "fepia_portal_depths": [
+          6,
+          7
+        ],
+        "fixed_point_depth": 4,
+        "metafile_gem_eof": true,
+        "obs_never_causal_loop": true,
+        "pt2_deck_sha384": "",
+        "pt2_slide_count": 8,
+        "svg_ellipse_count": 0
+      },
+      "exp5_cpm_universal_8080": {
+        "bdos_calls": 11,
+        "com_bytes": 576,
+        "com_sha384": "841fe0b1856d7388c54cf264022475469befec65fe36bdbb2b463232e4e43af3e8b1059361b1abe61f08ad0085cf79b5",
+        "gem_n_0x74_calls": 2,
+        "gsx_0x73_calls": 1,
+        "steps_executed": 34,
+        "tower_ram_bytes": 2536
+      },
+      "sympy_theorems": {
+        "passed": 4,
+        "statuses": [
+          "PROVED",
+          "PROVED",
+          "PROVED",
+          "PROVED"
+        ],
+        "theorems": [
+          "G1_halbwachs_pre_acyclicity",
+          "G2_fepia_contraction_horizon",
+          "G3_bandpass_fubini_and_capped_tsallis",
+          "G4_lyapunov_halt_and_f16_disagreement"
+        ],
+        "total": 4
+      },
+      "title": "Sovereign GEM-N Recursive Creative Intelligence Tower",
+      "vault_id": "#19"
+    },
+    "vault_9_bandpass_sampler": {
+      "benchmark_params": {
+        "alpha": 1.75,
+        "lam": 0.35,
+        "min_p": 0.05,
+        "tau_max": 0.25,
+        "tau_min": 0.04,
+        "top_p": 0.9
+      },
+      "benchmark_regimes": [
+        {
+          "id": "cliche_monopoly",
+          "k_band_capped_tsallis": {
+            "abstain_action": "SAMPLE",
+            "entropy_nats": 1.386294,
+            "k_band": 0.84,
+            "max_prob": 0.25,
+            "phi4": 0.353553,
+            "support_size": 4,
+            "tail_leak": 0.0
+          },
+          "min_p": {
+            "entropy_nats": 0.716771,
+            "k_band": 0.289711,
+            "max_prob": 0.800289,
+            "phi4": 0.800322,
+            "support_size": 4,
+            "tail_leak": 0.0
+          },
+          "raw_softmax": {
+            "a_tau_012": 1,
+            "a_tau_min": 4,
+            "cliche_capped_count": 1,
+            "entropy_nats": 1.002163,
+            "k_band": 0.275247,
+            "max_prob": 0.742324,
+            "phi4": 0.742357,
+            "sum_error": 0.0,
+            "support_size": 10,
+            "tail_leak": 0.072429
+          },
+          "title": "Cliche Monopoly (A_tau == 1 peak + viable alternatives)",
+          "top_p": {
+            "entropy_nats": 0.716771,
+            "k_band": 0.289711,
+            "max_prob": 0.800289,
+            "phi4": 0.800322,
+            "support_size": 4,
+            "tail_leak": 0.0
+          },
+          "vocab_size": 10
+        },
+        {
+          "id": "mesoscopic_sweet_spot",
+          "k_band_capped_tsallis": {
+            "abstain_action": "SAMPLE",
+            "entropy_nats": 1.386294,
+            "k_band": 0.84,
+            "max_prob": 0.25,
+            "phi4": 0.353553,
+            "support_size": 4,
+            "tail_leak": 0.0
+          },
+          "min_p": {
+            "entropy_nats": 1.630221,
+            "k_band": 0.751012,
+            "max_prob": 0.281849,
+            "phi4": 0.325677,
+            "support_size": 6,
+            "tail_leak": 0.017139
+          },
+          "raw_softmax": {
+            "a_tau_012": 5,
+            "a_tau_min": 5,
+            "cliche_capped_count": 1,
+            "entropy_nats": 1.760802,
+            "k_band": 0.729855,
+            "max_prob": 0.273342,
+            "phi4": 0.315848,
+            "sum_error": 0.0,
+            "support_size": 12,
+            "tail_leak": 0.046803
+          },
+          "title": "Mesoscopic Creative Band (5 viable ideas + noise tail)",
+          "top_p": {
+            "entropy_nats": 1.570451,
+            "k_band": 0.763236,
+            "max_prob": 0.286764,
+            "phi4": 0.331355,
+            "support_size": 5,
+            "tail_leak": 0.0
+          },
+          "vocab_size": 12
+        },
+        {
+          "id": "long_tail_noise",
+          "k_band_capped_tsallis": {
+            "abstain_action": "SAMPLE",
+            "entropy_nats": 1.386294,
+            "k_band": 0.84,
+            "max_prob": 0.25,
+            "phi4": 0.353553,
+            "support_size": 4,
+            "tail_leak": 0.0
+          },
+          "min_p": {
+            "entropy_nats": 1.505505,
+            "k_band": 0.679117,
+            "max_prob": 0.370883,
+            "phi4": 0.388173,
+            "support_size": 5,
+            "tail_leak": 0.0
+          },
+          "raw_softmax": {
+            "a_tau_012": 2,
+            "a_tau_min": 5,
+            "cliche_capped_count": 1,
+            "entropy_nats": 3.144484,
+            "k_band": 0.498865,
+            "max_prob": 0.264619,
+            "phi4": 0.276955,
+            "sum_error": 0.0,
+            "support_size": 205,
+            "tail_leak": 0.286516
+          },
+          "title": "Heavy Long-Tail Noise (200 sub-floor dust tokens)",
+          "top_p": {
+            "entropy_nats": 2.619672,
+            "k_band": 0.548633,
+            "max_prob": 0.293959,
+            "phi4": 0.307663,
+            "support_size": 103,
+            "tail_leak": 0.207408
+          },
+          "vocab_size": 205
+        },
+        {
+          "id": "bimodal_split",
+          "k_band_capped_tsallis": {
+            "abstain_action": "SAMPLE",
+            "entropy_nats": 1.386294,
+            "k_band": 0.84,
+            "max_prob": 0.25,
+            "phi4": 0.353553,
+            "support_size": 4,
+            "tail_leak": 0.0
+          },
+          "min_p": {
+            "entropy_nats": 1.257862,
+            "k_band": 0.49271,
+            "max_prob": 0.42381,
+            "phi4": 0.481938,
+            "support_size": 5,
+            "tail_leak": 0.0
+          },
+          "raw_softmax": {
+            "a_tau_012": 2,
+            "a_tau_min": 5,
+            "cliche_capped_count": 2,
+            "entropy_nats": 1.298597,
+            "k_band": 0.491309,
+            "max_prob": 0.420728,
+            "phi4": 0.478433,
+            "sum_error": 0.0,
+            "support_size": 8,
+            "tail_leak": 0.007273
+          },
+          "title": "Bimodal Epistemic Split (2 dominant modes + 3 nuances)",
+          "top_p": {
+            "entropy_nats": 1.111478,
+            "k_band": 0.48852,
+            "max_prob": 0.447009,
+            "phi4": 0.508302,
+            "support_size": 4,
+            "tail_leak": 0.0
+          },
+          "vocab_size": 8
+        },
+        {
+          "id": "flat_word_salad",
+          "k_band_capped_tsallis": {
+            "abstain_action": "ABSTAIN_AND_WIDEN",
+            "entropy_nats": 2.995732,
+            "k_band": 0.2,
+            "max_prob": 0.05,
+            "phi4": 0.105737,
+            "support_size": 20,
+            "tail_leak": 0.0
+          },
+          "min_p": {
+            "entropy_nats": 4.093512,
+            "k_band": 0.0,
+            "max_prob": 0.017507,
+            "phi4": 0.046502,
+            "support_size": 60,
+            "tail_leak": 1.0
+          },
+          "raw_softmax": {
+            "a_tau_012": 0,
+            "a_tau_min": 0,
+            "cliche_capped_count": 0,
+            "entropy_nats": 4.093512,
+            "k_band": 0.0,
+            "max_prob": 0.017507,
+            "phi4": 0.046502,
+            "sum_error": 0.0,
+            "support_size": 60,
+            "tail_leak": 1.0
+          },
+          "title": "Flat Word-Salad Floor Test (triggers ABSTAIN_AND_WIDEN)",
+          "top_p": {
+            "entropy_nats": 3.988217,
+            "k_band": 0.0,
+            "max_prob": 0.019345,
+            "phi4": 0.050315,
+            "support_size": 54,
+            "tail_leak": 1.0
+          },
+          "vocab_size": 60
+        }
+      ],
+      "benchmark_summary": {
+        "max_cliche_prob": {
+          "k_band_capped_tsallis": 0.25,
+          "min_p": 0.800289,
+          "top_p": 0.800289
+        },
+        "mean_k_band": {
+          "k_band_capped_tsallis": 0.84,
+          "min_p": 0.553137,
+          "raw_softmax": 0.498819,
+          "top_p": 0.522525
+        },
+        "mean_tail_leak": {
+          "k_band_capped_tsallis": 0.0,
+          "min_p": 0.004285,
+          "raw_softmax": 0.103255,
+          "top_p": 0.051852
+        },
+        "n_abstain_regimes": 1,
+        "n_regimes": 5,
+        "n_sampled_regimes": 4
+      },
+      "contract": "gem-creativity-bandpass/v1.0",
+      "flat_noise_abstain": {
+        "a_tau_min_raw": 0,
+        "abstain": true,
+        "action": "ABSTAIN_AND_WIDEN"
+      },
+      "peaked_solve": {
+        "abstain_action": "SAMPLE",
+        "k_band": 0.84,
+        "max_prob": 0.25,
+        "sum_error": 0.0,
+        "tail_leak": 0.0
+      },
+      "seed": 20261255,
+      "seeded_sample": {
+        "chosen_prob": 0.25,
+        "chosen_token": "delta",
+        "distribution": {
+          "alpha": 0.25,
+          "beta": 0.25,
+          "delta": 0.25,
+          "gamma": 0.25
+        },
+        "metrics": {
+          "a_tau_012": 4,
+          "a_tau_min": 4,
+          "cliche_capped_count": 4,
+          "entropy_nats": 1.386294,
+          "k_band": 0.84,
+          "max_prob": 0.25,
+          "phi4": 0.353553,
+          "support_size": 4,
+          "tail_leak": 0.0
+        },
+        "receipt_sha384": "fcd20a514be3a6292f443e0405f50a3d2c59a9b32cdc65f18106f141b8f838b05499747fba0abd22136e0c95ca210c5d"
+      },
+      "title": "Live K_band Creativity Bandpass Sampler",
+      "vault_id": "#9"
+    }
+  },
+  "metrics_sha384": "262d8594c1bf4bf29cd5646ab4e5357c1d6ed5968a42bceacc1367395a0c36826652ee0e49bc314d4292ff7efdc6336d",
+  "report_sha384": "e190a8ca85613a61e8708c88887e150bff104f346e88372243eaf151aa1802f0e16affc0d3cea60b97872f84db0848c2",
+  "seed": 20261255,
+  "timing_telemetry": {
+    "vault_14": {
+      "model_latency": {
+        "gemma3:1b": {
+          "mean_latency_s": 19.236
+        },
+        "qwen2.5:0.5b": {
+          "mean_latency_s": 5.353
+        }
+      },
+      "toolchains_detected": {
+        "arm64": true,
+        "x86_64": true
+      }
+    },
+    "vault_18": {
+      "c99_q15_c99_us": 8.729,
+      "c99_q15_python_us": 60.607,
+      "thermostat_50_call_max_ms": 0.8386,
+      "thermostat_50_call_p95_ms": 0.1974
+    },
+    "vault_19": {
+      "rome_os_live": true,
+      "sympy_version": "1.14.0",
+      "whitebox_8080_status": "ok"
+    },
+    "vault_9": {}
+  }
+}

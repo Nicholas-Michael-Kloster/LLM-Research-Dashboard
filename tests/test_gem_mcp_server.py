@@ -112,6 +112,20 @@ def test_mcp_optics_eval_and_direct_tool_calls(tmp_path: Path) -> None:
     r_sr = call_mcp_tool("gem_app_store", {"action": "restore", "app_id": "cisco", "store_root": sr})
     assert r_sr["isError"] is False and json.loads(r_sr["content"][0]["text"])["ok"] is True
 
+    # Embedded Braided Trillion Helix & B_2 Surpass Lattice MCP round-trip (#34)
+    r_ebh_s = call_mcp_tool("gem_embedded_braided_helix", {"action": "status"})
+    assert r_ebh_s["isError"] is False
+    ebh_s = json.loads(r_ebh_s["content"][0]["text"])
+    assert ebh_s["ok"] is True and ebh_s["surpass_achieved"] is True and ebh_s["virtual_braid_configs_7tier"] == 100_000_000_000_000
+
+    r_ebh_b2 = call_mcp_tool("gem_embedded_braided_helix", {"action": "verify_b2"})
+    assert r_ebh_b2["isError"] is False and json.loads(r_ebh_b2["content"][0]["text"])["all_ok"] is True
+
+    r_ebh_59 = call_mcp_tool("gem_embedded_braided_helix", {"action": "run_hyper59", "seed_idx": 777})
+    assert r_ebh_59["isError"] is False
+    ebh_59 = json.loads(r_ebh_59["content"][0]["text"])
+    assert ebh_59["passed"] is True and ebh_59["virtual_braid_exponent_10"] == 59 and ebh_59["coordinate_parity_ok"] is True
+
     # Unknown tool returns structured isError instead of crashing
     r_bad = call_mcp_tool("gem_does_not_exist", {})
     assert r_bad["isError"] is True
@@ -158,7 +172,7 @@ def test_mcp_stdio_framing_newline_and_content_length() -> None:
 def test_mcp_cli_and_live_subprocess_stdio(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["mcp", "list", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
-    assert len(listed) == len(list_mcp_tools()) == 33
+    assert len(listed) == len(list_mcp_tools()) == 34
 
     assert cli_main(["mcp", "print-config"]) == 0
     cfg = json.loads(capsys.readouterr().out)

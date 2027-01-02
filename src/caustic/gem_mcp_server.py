@@ -972,6 +972,52 @@ def _tool_gem_app_store(args: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": False, "error": f"Unknown gem_app_store action: {act!r}", "constitutional": constitutional_metadata()}
 
 
+def _tool_gem_embedded_braided_helix(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_embedded_braided_helix import (
+        benchmark_embedded_braided_helix,
+        run_embedded_braided_trillion_helix,
+        run_hyper59_embedded_braided_helix,
+    )
+    from .gem_surpass_lattice import verify_motto_identities
+
+    act = str(args.get("action") or "status").strip().lower()
+    if act == "verify_b2":
+        return verify_motto_identities()
+    if act == "status":
+        r7 = run_embedded_braided_trillion_helix()
+        return {
+            "ok": bool(r7.get("passed")),
+            "contract": r7["contract"],
+            "tiers_executed": r7["tiers_executed"],
+            "virtual_braid_configs_7tier": r7["virtual_braid_configs"],
+            "virtual_braid_configs_hyper59": "10^59",
+            "physical_mib_7tier": r7["physical_mib"],
+            "final_b2_state": r7["final_b2_state"],
+            "surpass_achieved": r7["surpass_achieved"],
+            "homeostasis_ratio": r7["homeostasis_ratio"],
+            "dense_oracle_max_abs_err": r7["dense_oracle_max_abs_err"],
+            "vdi_op_count": r7["vdi_op_count"],
+            "receipt_sha384": r7["receipt_sha384"],
+            "constitutional": constitutional_metadata(),
+        }
+    if act == "run_7tier":
+        fault = int(args.get("inject_fault_tier", 99))
+        return run_embedded_braided_trillion_helix(inject_fault_tier=fault)
+    if act == "run_hyper59":
+        fault_h = int(args.get("inject_fault_helix", 99))
+        seed_idx = int(args.get("seed_idx", 777))
+        return run_hyper59_embedded_braided_helix(seed_idx=seed_idx, inject_fault_helix=fault_h)
+    if act == "benchmark":
+        it7 = max(1, min(int(args.get("iters_7tier", 100)), 500))
+        it59 = max(1, min(int(args.get("iters_hyper59", 20)), 100))
+        return benchmark_embedded_braided_helix(iters_7tier=it7, iters_hyper59=it59)
+    return {
+        "ok": False,
+        "error": f"Unknown gem_embedded_braided_helix action: {act!r}",
+        "constitutional": constitutional_metadata(),
+    }
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -1601,6 +1647,27 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_app_store,
+    },
+    {
+        "name": "gem_embedded_braided_helix",
+        "description": "Execute zero-heap C99 7-tier (100T) and 29-stage (10^59) Embedded Braided Trillion Helix unifying Adapt-Advance-Surpass B_2 lattice, Operational Metacognition (A_tau/Phi_4/K_band), AES, VDI 3.1, and Presentation Team.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "verify_b2", "run_7tier", "run_hyper59", "benchmark"],
+                    "default": "status",
+                },
+                "seed_idx": {"type": "integer", "minimum": 0, "maximum": 999, "default": 777},
+                "inject_fault_tier": {"type": "integer", "minimum": 0, "maximum": 99, "default": 99},
+                "inject_fault_helix": {"type": "integer", "minimum": 0, "maximum": 99, "default": 99},
+                "iters_7tier": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100},
+                "iters_hyper59": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_embedded_braided_helix,
     },
 ]
 

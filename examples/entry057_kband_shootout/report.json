@@ -1,0 +1,1661 @@
+{
+  "axiom": "measurement != evidence != belief update != action",
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "l5_agi_qualified": false,
+    "sentience_claimed": false,
+    "tokens_used": 0,
+    "wet_lab_validation_required": true,
+    "zoe_clone_claimed": false
+  },
+  "contract": "omr-entry057-live-kband-creativity-sampler/v1.0",
+  "creative_aggregate": {
+    "greedy": {
+      "cliche_monopoly_rate": 1.0,
+      "max_tail_leak": 0.0,
+      "mean_a_tau_sampled": 1.0,
+      "mean_crystallize_frac": 0.0,
+      "mean_distinct_2": 0.955556,
+      "mean_distinct_3": 0.973214,
+      "mean_diverge_frac": 0.0,
+      "mean_k_band": 0.21,
+      "mean_r_tau": 1.475559,
+      "mean_raw_nll": 0.868695,
+      "mean_rep_3gram": 0.026786,
+      "mean_tail_leak": 0.0,
+      "n_pairs": 24,
+      "total_abstain_widen_steps": 0
+    },
+    "k_band_annealed": {
+      "cliche_monopoly_rate": 0.269097,
+      "max_tail_leak": 0.0,
+      "mean_a_tau_sampled": 3.526042,
+      "mean_crystallize_frac": 0.269097,
+      "mean_distinct_2": 0.947222,
+      "mean_distinct_3": 0.955357,
+      "mean_diverge_frac": 0.730903,
+      "mean_k_band": 0.657135,
+      "mean_r_tau": 2.609507,
+      "mean_raw_nll": 1.788949,
+      "mean_rep_3gram": 0.002976,
+      "mean_tail_leak": 0.0,
+      "n_pairs": 24,
+      "total_abstain_widen_steps": 0
+    },
+    "k_band_static": {
+      "cliche_monopoly_rate": 0.0,
+      "max_tail_leak": 0.0,
+      "mean_a_tau_sampled": 4.401042,
+      "mean_crystallize_frac": 0.0,
+      "mean_distinct_2": 0.916667,
+      "mean_distinct_3": 0.916667,
+      "mean_diverge_frac": 1.0,
+      "mean_k_band": 0.823958,
+      "mean_r_tau": 5.008166,
+      "mean_raw_nll": 2.640088,
+      "mean_rep_3gram": 0.0,
+      "mean_tail_leak": 0.0,
+      "n_pairs": 24,
+      "total_abstain_widen_steps": 0
+    },
+    "min_p": {
+      "cliche_monopoly_rate": 0.903646,
+      "max_tail_leak": 0.74623244,
+      "mean_a_tau_sampled": 3.53125,
+      "mean_crystallize_frac": 0.0,
+      "mean_distinct_2": 0.972222,
+      "mean_distinct_3": 0.982143,
+      "mean_diverge_frac": 0.0,
+      "mean_k_band": 0.374013,
+      "mean_r_tau": 1.974951,
+      "mean_raw_nll": 1.331895,
+      "mean_rep_3gram": 0.017857,
+      "mean_tail_leak": 0.06016344,
+      "n_pairs": 24,
+      "total_abstain_widen_steps": 0
+    },
+    "top_p": {
+      "cliche_monopoly_rate": 0.882812,
+      "max_tail_leak": 0.65009718,
+      "mean_a_tau_sampled": 3.588542,
+      "mean_crystallize_frac": 0.0,
+      "mean_distinct_2": 0.955556,
+      "mean_distinct_3": 0.958333,
+      "mean_diverge_frac": 0.0,
+      "mean_k_band": 0.359473,
+      "mean_r_tau": 2.39776,
+      "mean_raw_nll": 1.662935,
+      "mean_rep_3gram": 0.0,
+      "mean_tail_leak": 0.12040917,
+      "n_pairs": 24,
+      "total_abstain_widen_steps": 0
+    }
+  },
+  "factual_aggregate": {
+    "greedy": {
+      "accuracy": 0.875,
+      "exact_hits": 14,
+      "max_tail_leak": 0.0,
+      "mean_crystallize_frac": 0.0,
+      "mean_raw_nll": 0.892598,
+      "mean_tail_leak": 0.0,
+      "n_pairs": 16
+    },
+    "k_band_annealed": {
+      "accuracy": 0.625,
+      "exact_hits": 10,
+      "max_tail_leak": 0.0,
+      "mean_crystallize_frac": 0.38125,
+      "mean_raw_nll": 1.449267,
+      "mean_tail_leak": 0.0,
+      "n_pairs": 16
+    },
+    "k_band_static": {
+      "accuracy": 0.125,
+      "exact_hits": 2,
+      "max_tail_leak": 0.0,
+      "mean_crystallize_frac": 0.0,
+      "mean_raw_nll": 2.726059,
+      "mean_tail_leak": 0.0,
+      "n_pairs": 16
+    },
+    "min_p": {
+      "accuracy": 0.875,
+      "exact_hits": 14,
+      "max_tail_leak": 0.35411898,
+      "mean_crystallize_frac": 0.0,
+      "mean_raw_nll": 1.111389,
+      "mean_tail_leak": 0.03437923,
+      "n_pairs": 16
+    },
+    "top_p": {
+      "accuracy": 0.8125,
+      "exact_hits": 13,
+      "max_tail_leak": 0.48251692,
+      "mean_crystallize_frac": 0.0,
+      "mean_raw_nll": 1.338844,
+      "mean_tail_leak": 0.08562485,
+      "n_pairs": 16
+    }
+  },
+  "hypotheses": {
+    "H57.1_zero_tail_leak": {
+      "k_band_annealed_max_tail_leak": 0.0,
+      "k_band_static_max_tail_leak": 0.0,
+      "min_p_mean_tail_leak": 0.06016344,
+      "pass": true,
+      "top_p_mean_tail_leak": 0.12040917
+    },
+    "H57.2_bandpass_dominance_creative": {
+      "greedy_mean_k_band": 0.21,
+      "k_band_annealed_mean_k_band": 0.657135,
+      "k_band_static_mean_k_band": 0.823958,
+      "min_p_mean_k_band": 0.374013,
+      "pass": true,
+      "top_p_mean_k_band": 0.359473
+    },
+    "H57.3_cliche_suppression_and_diversity": {
+      "greedy_distinct_2": 0.955556,
+      "k_band_annealed_distinct_2": 0.947222,
+      "k_band_static_cliche_monopoly_rate": 0.0,
+      "pass": false,
+      "top_p_cliche_monopoly_rate": 0.882812
+    },
+    "H57.4_counterexample_F57a_static_factual_drop": {
+      "greedy_factual_acc": 0.875,
+      "k_band_static_factual_acc": 0.125,
+      "mcnemar_static_vs_greedy": {
+        "b01_static_only": 0,
+        "b10_greedy_only": 12,
+        "p_exact": 0.000488
+      },
+      "observed": true
+    },
+    "H57.5_annealed_factual_recovery": {
+      "greedy_factual_acc": 0.875,
+      "k_band_annealed_factual_acc": 0.625,
+      "k_band_static_factual_acc": 0.125,
+      "mcnemar_annealed_vs_static": {
+        "b01_annealed_only": 8,
+        "b10_static_only": 0,
+        "p_exact": 0.007812
+      },
+      "pass": false,
+      "top_p_factual_acc": 0.8125
+    }
+  },
+  "mcnemar_factual": {
+    "annealed_vs_greedy": {
+      "b01_annealed_only": 0,
+      "b10_greedy_only": 4,
+      "p_exact": 0.125
+    },
+    "annealed_vs_static": {
+      "b01_annealed_only": 8,
+      "b10_static_only": 0,
+      "p_exact": 0.007812
+    },
+    "static_vs_greedy": {
+      "b01_static_only": 0,
+      "b10_greedy_only": 12,
+      "p_exact": 0.000488
+    }
+  },
+  "metrics_sha384": "49049cc72023120093bd0c8212d45e4b6765ebbb9e5f848a18afcbba7fa1df267da90d7e2d1eb05c360be143e68c9149",
+  "models": {
+    "qwen25_05b": {
+      "arch": "dense_transformer_0.5b",
+      "creative_prompts": 12,
+      "factual_prompts": 8,
+      "hf_id": "Qwen/Qwen2.5-0.5B-Instruct",
+      "vendor": "alibaba_qwen",
+      "vocab_size": 151936
+    },
+    "smollm2_135m": {
+      "arch": "llama_family_dense_135m",
+      "creative_prompts": 12,
+      "factual_prompts": 8,
+      "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "vendor": "huggingface_smollm",
+      "vocab_size": 49152
+    }
+  },
+  "paired_statistics": [
+    {
+      "boot_ci95_mean_diff": [
+        0.095937,
+        0.146611
+      ],
+      "id": "H57.1a_tail_leak_k_static_vs_top_p",
+      "mean_diff": 0.120409,
+      "method": "scipy_wilcoxon_two_sided",
+      "n": 24,
+      "n_neg": 0,
+      "n_nonzero": 24,
+      "n_pos": 24,
+      "p_holm": 1.0728836059570312e-06,
+      "p_value": 1.1920928955078125e-07,
+      "significant_fwer_005": true,
+      "statistic": 0.0
+    },
+    {
+      "boot_ci95_mean_diff": [
+        0.095937,
+        0.146611
+      ],
+      "id": "H57.1b_tail_leak_k_annealed_vs_top_p",
+      "mean_diff": 0.120409,
+      "method": "scipy_wilcoxon_two_sided",
+      "n": 24,
+      "n_neg": 0,
+      "n_nonzero": 24,
+      "n_pos": 24,
+      "p_holm": 1.0728836059570312e-06,
+      "p_value": 1.1920928955078125e-07,
+      "significant_fwer_005": true,
+      "statistic": 0.0
+    },
+    {
+      "boot_ci95_mean_diff": [
+        0.044842,
+        0.077814
+      ],
+      "id": "H57.1c_tail_leak_k_annealed_vs_min_p",
+      "mean_diff": 0.060163,
+      "method": "scipy_wilcoxon_two_sided",
+      "n": 24,
+      "n_neg": 0,
+      "n_nonzero": 24,
+      "n_pos": 24,
+      "p_holm": 1.0728836059570312e-06,
+      "p_value": 1.1920928955078125e-07,
+      "significant_fwer_005": true,
+      "statistic": 0.0
+    },
+    {
+      "boot_ci95_mean_diff": [
+        0.446294,
+        0.484708
+      ],
+      "id": "H57.2a_k_band_k_static_vs_top_p",
+      "mean_diff": 0.464486,
+      "method": "scipy_wilcoxon_two_sided",
+      "n": 24,
+      "n_neg": 0,
+      "n_nonzero": 24,
+      "n_pos": 24,
+      "p_holm": 1.0728836059570312e-06,
+      "p_value": 1.1920928955078125e-07,
+      "significant_fwer_005": true,
+      "statistic": 0.0
+    },
+    {
+      "boot_ci95_mean_diff": [
+        0.432223,
+        0.467931
+      ],
+      "id": "H57.2b_k_band_k_static_vs_min_p",
+      "mean_diff": 0.449946,
+      "method": "scipy_wilcoxon_two_sided",
+      "n": 24,
+      "n_neg": 0,
+      "n_nonzero": 24,
+      "n_pos": 24,
+      "p_holm": 1.0728836059570312e-06,
+      "p_value": 1.1920928955078125e-07,
+      "significant_fwer_005": true,
+      "statistic": 0.0
+    },
+    {
+      "boot_ci95_mean_diff": [
+        0.260331,
+        0.342013
+      ],
+      "id": "H57.2c_k_band_k_annealed_vs_top_p",
+      "mean_diff": 0.297663,
+      "method": "scipy_wilcoxon_two_sided",
+      "n": 24,
+      "n_neg": 0,
+      "n_nonzero": 24,
+      "n_pos": 24,
+      "p_holm": 1.0728836059570312e-06,
+      "p_value": 1.1920928955078125e-07,
+      "significant_fwer_005": true,
+      "statistic": 0.0
+    },
+    {
+      "boot_ci95_mean_diff": [
+        0.25328,
+        0.313612
+      ],
+      "id": "H57.2d_k_band_k_annealed_vs_min_p",
+      "mean_diff": 0.283123,
+      "method": "scipy_wilcoxon_two_sided",
+      "n": 24,
+      "n_neg": 0,
+      "n_nonzero": 24,
+      "n_pos": 24,
+      "p_holm": 1.0728836059570312e-06,
+      "p_value": 1.1920928955078125e-07,
+      "significant_fwer_005": true,
+      "statistic": 0.0
+    },
+    {
+      "boot_ci95_mean_diff": [
+        -0.111111,
+        0.066667
+      ],
+      "id": "H57.3a_distinct2_k_annealed_vs_greedy",
+      "mean_diff": -0.008333,
+      "method": "scipy_wilcoxon_two_sided",
+      "n": 24,
+      "n_neg": 3,
+      "n_nonzero": 8,
+      "n_pos": 5,
+      "p_holm": 0.609375,
+      "p_value": 0.609375,
+      "significant_fwer_005": false,
+      "statistic": 14.0
+    },
+    {
+      "boot_ci95_mean_diff": [
+        0.846354,
+        0.916667
+      ],
+      "id": "H57.3b_cliche_rate_k_static_vs_top_p",
+      "mean_diff": 0.882812,
+      "method": "scipy_wilcoxon_two_sided",
+      "n": 24,
+      "n_neg": 0,
+      "n_nonzero": 24,
+      "n_pos": 24,
+      "p_holm": 3.120388534385763e-05,
+      "p_value": 1.5601942671928816e-05,
+      "significant_fwer_005": true,
+      "statistic": 0.0
+    }
+  ],
+  "per_model_creative": {
+    "qwen25_05b": {
+      "greedy": {
+        "cliche_monopoly_rate": 1.0,
+        "max_tail_leak": 0.0,
+        "mean_a_tau_sampled": 1.0,
+        "mean_crystallize_frac": 0.0,
+        "mean_distinct_2": 0.955556,
+        "mean_distinct_3": 0.97619,
+        "mean_diverge_frac": 0.0,
+        "mean_k_band": 0.21,
+        "mean_r_tau": 1.33611,
+        "mean_raw_nll": 0.834998,
+        "mean_rep_3gram": 0.02381,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 12,
+        "total_abstain_widen_steps": 0
+      },
+      "k_band_annealed": {
+        "cliche_monopoly_rate": 0.25,
+        "max_tail_leak": 0.0,
+        "mean_a_tau_sampled": 3.609375,
+        "mean_crystallize_frac": 0.25,
+        "mean_distinct_2": 0.994444,
+        "mean_distinct_3": 1.0,
+        "mean_diverge_frac": 0.75,
+        "mean_k_band": 0.668125,
+        "mean_r_tau": 2.931925,
+        "mean_raw_nll": 1.833887,
+        "mean_rep_3gram": 0.0,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 12,
+        "total_abstain_widen_steps": 0
+      },
+      "k_band_static": {
+        "cliche_monopoly_rate": 0.0,
+        "max_tail_leak": 0.0,
+        "mean_a_tau_sampled": 4.401042,
+        "mean_crystallize_frac": 0.0,
+        "mean_distinct_2": 1.0,
+        "mean_distinct_3": 1.0,
+        "mean_diverge_frac": 1.0,
+        "mean_k_band": 0.823958,
+        "mean_r_tau": 5.44569,
+        "mean_raw_nll": 2.599073,
+        "mean_rep_3gram": 0.0,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 12,
+        "total_abstain_widen_steps": 0
+      },
+      "min_p": {
+        "cliche_monopoly_rate": 0.890625,
+        "max_tail_leak": 0.74623244,
+        "mean_a_tau_sampled": 3.65625,
+        "mean_crystallize_frac": 0.0,
+        "mean_distinct_2": 0.972222,
+        "mean_distinct_3": 0.982143,
+        "mean_diverge_frac": 0.0,
+        "mean_k_band": 0.390656,
+        "mean_r_tau": 2.237372,
+        "mean_raw_nll": 1.458737,
+        "mean_rep_3gram": 0.017857,
+        "mean_tail_leak": 0.06679352,
+        "n_pairs": 12,
+        "total_abstain_widen_steps": 0
+      },
+      "top_p": {
+        "cliche_monopoly_rate": 0.880208,
+        "max_tail_leak": 0.64831318,
+        "mean_a_tau_sampled": 3.796875,
+        "mean_crystallize_frac": 0.0,
+        "mean_distinct_2": 0.994444,
+        "mean_distinct_3": 1.0,
+        "mean_diverge_frac": 0.0,
+        "mean_k_band": 0.379599,
+        "mean_r_tau": 2.372738,
+        "mean_raw_nll": 1.69353,
+        "mean_rep_3gram": 0.0,
+        "mean_tail_leak": 0.12334623,
+        "n_pairs": 12,
+        "total_abstain_widen_steps": 0
+      }
+    },
+    "smollm2_135m": {
+      "greedy": {
+        "cliche_monopoly_rate": 1.0,
+        "max_tail_leak": 0.0,
+        "mean_a_tau_sampled": 1.0,
+        "mean_crystallize_frac": 0.0,
+        "mean_distinct_2": 0.955556,
+        "mean_distinct_3": 0.970238,
+        "mean_diverge_frac": 0.0,
+        "mean_k_band": 0.21,
+        "mean_r_tau": 1.615008,
+        "mean_raw_nll": 0.902393,
+        "mean_rep_3gram": 0.029762,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 12,
+        "total_abstain_widen_steps": 0
+      },
+      "k_band_annealed": {
+        "cliche_monopoly_rate": 0.288194,
+        "max_tail_leak": 0.0,
+        "mean_a_tau_sampled": 3.442708,
+        "mean_crystallize_frac": 0.288194,
+        "mean_distinct_2": 0.9,
+        "mean_distinct_3": 0.910714,
+        "mean_diverge_frac": 0.711806,
+        "mean_k_band": 0.646146,
+        "mean_r_tau": 2.287089,
+        "mean_raw_nll": 1.744011,
+        "mean_rep_3gram": 0.005952,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 12,
+        "total_abstain_widen_steps": 0
+      },
+      "k_band_static": {
+        "cliche_monopoly_rate": 0.0,
+        "max_tail_leak": 0.0,
+        "mean_a_tau_sampled": 4.401042,
+        "mean_crystallize_frac": 0.0,
+        "mean_distinct_2": 0.833333,
+        "mean_distinct_3": 0.833333,
+        "mean_diverge_frac": 1.0,
+        "mean_k_band": 0.823958,
+        "mean_r_tau": 4.570643,
+        "mean_raw_nll": 2.681104,
+        "mean_rep_3gram": 0.0,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 12,
+        "total_abstain_widen_steps": 0
+      },
+      "min_p": {
+        "cliche_monopoly_rate": 0.916667,
+        "max_tail_leak": 0.61086261,
+        "mean_a_tau_sampled": 3.40625,
+        "mean_crystallize_frac": 0.0,
+        "mean_distinct_2": 0.972222,
+        "mean_distinct_3": 0.982143,
+        "mean_diverge_frac": 0.0,
+        "mean_k_band": 0.357369,
+        "mean_r_tau": 1.71253,
+        "mean_raw_nll": 1.205052,
+        "mean_rep_3gram": 0.017857,
+        "mean_tail_leak": 0.05353336,
+        "n_pairs": 12,
+        "total_abstain_widen_steps": 0
+      },
+      "top_p": {
+        "cliche_monopoly_rate": 0.885417,
+        "max_tail_leak": 0.65009718,
+        "mean_a_tau_sampled": 3.380208,
+        "mean_crystallize_frac": 0.0,
+        "mean_distinct_2": 0.916667,
+        "mean_distinct_3": 0.916667,
+        "mean_diverge_frac": 0.0,
+        "mean_k_band": 0.339346,
+        "mean_r_tau": 2.422782,
+        "mean_raw_nll": 1.63234,
+        "mean_rep_3gram": 0.0,
+        "mean_tail_leak": 0.11747212,
+        "n_pairs": 12,
+        "total_abstain_widen_steps": 0
+      }
+    }
+  },
+  "per_model_factual": {
+    "qwen25_05b": {
+      "greedy": {
+        "accuracy": 0.875,
+        "exact_hits": 7,
+        "max_tail_leak": 0.0,
+        "mean_crystallize_frac": 0.0,
+        "mean_raw_nll": 0.824044,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 8
+      },
+      "k_band_annealed": {
+        "accuracy": 0.5,
+        "exact_hits": 4,
+        "max_tail_leak": 0.0,
+        "mean_crystallize_frac": 0.291667,
+        "mean_raw_nll": 1.549833,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 8
+      },
+      "k_band_static": {
+        "accuracy": 0.125,
+        "exact_hits": 1,
+        "max_tail_leak": 0.0,
+        "mean_crystallize_frac": 0.0,
+        "mean_raw_nll": 2.408825,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 8
+      },
+      "min_p": {
+        "accuracy": 0.875,
+        "exact_hits": 7,
+        "max_tail_leak": 0.28764681,
+        "mean_crystallize_frac": 0.0,
+        "mean_raw_nll": 1.299275,
+        "mean_tail_leak": 0.04037231,
+        "n_pairs": 8
+      },
+      "top_p": {
+        "accuracy": 0.75,
+        "exact_hits": 6,
+        "max_tail_leak": 0.48251692,
+        "mean_crystallize_frac": 0.0,
+        "mean_raw_nll": 1.451663,
+        "mean_tail_leak": 0.10541482,
+        "n_pairs": 8
+      }
+    },
+    "smollm2_135m": {
+      "greedy": {
+        "accuracy": 0.875,
+        "exact_hits": 7,
+        "max_tail_leak": 0.0,
+        "mean_crystallize_frac": 0.0,
+        "mean_raw_nll": 0.961152,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 8
+      },
+      "k_band_annealed": {
+        "accuracy": 0.75,
+        "exact_hits": 6,
+        "max_tail_leak": 0.0,
+        "mean_crystallize_frac": 0.470833,
+        "mean_raw_nll": 1.3487,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 8
+      },
+      "k_band_static": {
+        "accuracy": 0.125,
+        "exact_hits": 1,
+        "max_tail_leak": 0.0,
+        "mean_crystallize_frac": 0.0,
+        "mean_raw_nll": 3.043292,
+        "mean_tail_leak": 0.0,
+        "n_pairs": 8
+      },
+      "min_p": {
+        "accuracy": 0.875,
+        "exact_hits": 7,
+        "max_tail_leak": 0.35411898,
+        "mean_crystallize_frac": 0.0,
+        "mean_raw_nll": 0.923504,
+        "mean_tail_leak": 0.02838615,
+        "n_pairs": 8
+      },
+      "top_p": {
+        "accuracy": 0.875,
+        "exact_hits": 7,
+        "max_tail_leak": 0.39718038,
+        "mean_crystallize_frac": 0.0,
+        "mean_raw_nll": 1.226025,
+        "mean_tail_leak": 0.06583488,
+        "n_pairs": 8
+      }
+    }
+  },
+  "sample_generations": {
+    "creative_examples": [
+      {
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Write one vivid opening sentence for a mystery set inside an abandoned observatory:",
+        "prompt_id": "C01",
+        "samplers": {
+          "greedy": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 1.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 0.64087,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 1.27821,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"The air was thick with the scent of old books and the faint"
+          },
+          "k_band_annealed": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.3125,
+            "crystallize_step_fraction": 0.3125,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.6875,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 3.375,
+            "mean_k_band": 0.630625,
+            "mean_raw_nll": 1.510244,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 1.773871,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"The sky cast eerie shadows on the deserted island as the wind whispered"
+          },
+          "k_band_static": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 1.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 4.375,
+            "mean_k_band": 0.825,
+            "mean_raw_nll": 2.18067,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 5.793314,
+            "rep_3gram": 0.0,
+            "text": "\n\nAs a brilliant young detective stared at a map, her eyes scanned"
+          },
+          "min_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.9375,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.30605993,
+            "mean_a_tau_sampled": 3.0625,
+            "mean_k_band": 0.35626,
+            "mean_raw_nll": 0.887762,
+            "mean_tail_leak": 0.02992016,
+            "n_steps": 16,
+            "r_tau_mean": 1.37672,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"As I stood atop the rim of the observatory, the soft glow"
+          },
+          "top_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.9375,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.36961889,
+            "mean_a_tau_sampled": 2.8125,
+            "mean_k_band": 0.346125,
+            "mean_raw_nll": 0.887762,
+            "mean_tail_leak": 0.05922504,
+            "n_steps": 16,
+            "r_tau_mean": 1.37672,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"As I stood atop the rim of the observatory, the soft glow"
+          }
+        },
+        "seed": 20261257,
+        "vendor": "huggingface_smollm"
+      },
+      {
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Describe the sound of winter rain on a copper roof using an unexpected mechanical metaphor:",
+        "prompt_id": "C02",
+        "samplers": {
+          "greedy": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 1.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 0.473535,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 0.947613,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"The sound of winter rain on a copper roof is like a gentle"
+          },
+          "k_band_annealed": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.3125,
+            "crystallize_step_fraction": 0.3125,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.6875,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 3.4375,
+            "mean_k_band": 0.628125,
+            "mean_raw_nll": 1.435889,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 2.281488,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"As snowflakes dance in the night sky,\nI gaze up"
+          },
+          "k_band_static": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 1.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 4.625,
+            "mean_k_band": 0.815,
+            "mean_raw_nll": 3.20455,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 6.607963,
+            "rep_3gram": 0.0,
+            "text": "\n\"As snowflake's icy kiss dances upon our steel, I feel like"
+          },
+          "min_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.07561417,
+            "mean_a_tau_sampled": 2.1875,
+            "mean_k_band": 0.304399,
+            "mean_raw_nll": 0.660128,
+            "mean_tail_leak": 0.01380169,
+            "n_steps": 16,
+            "r_tau_mean": 1.498243,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"The sound of winter rain on the copper roof is a symphony of"
+          },
+          "top_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.9375,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.53380303,
+            "mean_a_tau_sampled": 2.3125,
+            "mean_k_band": 0.305959,
+            "mean_raw_nll": 1.292562,
+            "mean_tail_leak": 0.08174461,
+            "n_steps": 16,
+            "r_tau_mean": 1.346755,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"The sound of winter rain is a soothing melody, one that's"
+          }
+        },
+        "seed": 20261274,
+        "vendor": "huggingface_smollm"
+      },
+      {
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Invent three crisp, non-generic names for an offline scientific telemetry workstation:",
+        "prompt_id": "C03",
+        "samplers": {
+          "greedy": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 0.8,
+            "distinct_3": 0.928571,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 1.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 1.539351,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 2.200816,
+            "rep_3gram": 0.071429,
+            "text": " \"Nova\" and \"Nova-2\".\n\nThe \"N"
+          },
+          "k_band_annealed": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.25,
+            "crystallize_step_fraction": 0.25,
+            "distinct_2": 0.866667,
+            "distinct_3": 0.928571,
+            "diverge_step_fraction": 0.75,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 3.8125,
+            "mean_k_band": 0.66,
+            "mean_raw_nll": 2.385984,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 1.941328,
+            "rep_3gram": 0.071429,
+            "text": "\n* \"The Quantum Subtiles\"\n* \"Quantum-Aware"
+          },
+          "k_band_static": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 1.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 4.6875,
+            "mean_k_band": 0.8125,
+            "mean_raw_nll": 3.177803,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 4.663724,
+            "rep_3gram": 0.0,
+            "text": "\n* \"The Quantum Subtiles,\" a nonstandard term for the Quantum"
+          },
+          "min_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.8125,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 0.666667,
+            "distinct_3": 0.785714,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.61086261,
+            "mean_a_tau_sampled": 3.4375,
+            "mean_k_band": 0.278421,
+            "mean_raw_nll": 1.71091,
+            "mean_tail_leak": 0.11746064,
+            "n_steps": 16,
+            "r_tau_mean": 1.126609,
+            "rep_3gram": 0.214286,
+            "text": "\n- \"Terra Explorer\"\n- \"TerraGlow\"\n"
+          },
+          "top_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.8125,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.65009718,
+            "mean_a_tau_sampled": 4.125,
+            "mean_k_band": 0.365852,
+            "mean_raw_nll": 2.898763,
+            "mean_tail_leak": 0.24700888,
+            "n_steps": 16,
+            "r_tau_mean": 4.117107,
+            "rep_3gram": 0.0,
+            "text": "\n1. QuantumSire, a proprietary software solution for interfacing with remote"
+          }
+        },
+        "seed": 20261291,
+        "vendor": "huggingface_smollm"
+      },
+      {
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Explain how a prism separates white light to a watchmaker in two concise sentences:",
+        "prompt_id": "C04",
+        "samplers": {
+          "greedy": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 1.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 0.575063,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 0.864312,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"A prism separates white light into its constituent colors, allowing us to"
+          },
+          "k_band_annealed": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.583333,
+            "crystallize_step_fraction": 0.583333,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.416667,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 2.5,
+            "mean_k_band": 0.4625,
+            "mean_raw_nll": 0.890205,
+            "mean_tail_leak": 0.0,
+            "n_steps": 12,
+            "r_tau_mean": 0.472575,
+            "rep_3gram": 0.0,
+            "text": " \"A prism divides white light into its constituent colors.\""
+          },
+          "k_band_static": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 1.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 4.625,
+            "mean_k_band": 0.815,
+            "mean_raw_nll": 2.414417,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 5.712947,
+            "rep_3gram": 0.0,
+            "text": " \"A light source is placed at one vertex, then light is emitted at that"
+          },
+          "min_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.9375,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.21774765,
+            "mean_a_tau_sampled": 2.6875,
+            "mean_k_band": 0.340593,
+            "mean_raw_nll": 0.621823,
+            "mean_tail_leak": 0.01991468,
+            "n_steps": 16,
+            "r_tau_mean": 0.425667,
+            "rep_3gram": 0.0,
+            "text": "\n\n1. A prism separates white light into its constituent colors, allowing us to"
+          },
+          "top_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.9375,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.3156232,
+            "mean_a_tau_sampled": 2.6875,
+            "mean_k_band": 0.334598,
+            "mean_raw_nll": 0.621823,
+            "mean_tail_leak": 0.02996727,
+            "n_steps": 16,
+            "r_tau_mean": 0.425667,
+            "rep_3gram": 0.0,
+            "text": "\n\n1. A prism separates white light into its constituent colors, allowing us to"
+          }
+        },
+        "seed": 20261308,
+        "vendor": "huggingface_smollm"
+      },
+      {
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Compose a two-line poetic image about a lone lighthouse beacon cutting through salt fog:",
+        "prompt_id": "C05",
+        "samplers": {
+          "greedy": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 1.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 0.917565,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 1.998552,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"The waves crashed against the shore, a gentle lapping of the"
+          },
+          "k_band_annealed": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.5,
+            "crystallize_step_fraction": 0.5,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.5,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 2.9375,
+            "mean_k_band": 0.5075,
+            "mean_raw_nll": 1.333471,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 1.368816,
+            "rep_3gram": 0.0,
+            "text": "\n\nA solitary lighthouse stands sentinel over the horizon, its light a beacon"
+          },
+          "k_band_static": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 1.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 4.3125,
+            "mean_k_band": 0.8275,
+            "mean_raw_nll": 2.884617,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 5.452624,
+            "rep_3gram": 0.0,
+            "text": "\n \n* The light was shining bright, its beam piercing into this desolation"
+          },
+          "min_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.875,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.18489301,
+            "mean_a_tau_sampled": 3.1875,
+            "mean_k_band": 0.328013,
+            "mean_raw_nll": 0.843205,
+            "mean_tail_leak": 0.03291315,
+            "n_steps": 16,
+            "r_tau_mean": 1.55232,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"The sun sank below the waves, casting a golden glow over the"
+          },
+          "top_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.875,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.28611064,
+            "mean_a_tau_sampled": 3.4375,
+            "mean_k_band": 0.333714,
+            "mean_raw_nll": 0.985198,
+            "mean_tail_leak": 0.07204301,
+            "n_steps": 16,
+            "r_tau_mean": 1.632497,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"The sun had risen over the horizon, casting a warm glow over"
+          }
+        },
+        "seed": 20261325,
+        "vendor": "huggingface_smollm"
+      },
+      {
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Propose an unconventional analogy connecting packet routing on the internet to river deltas:",
+        "prompt_id": "C06",
+        "samplers": {
+          "greedy": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 1.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 1.096555,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 1.734169,
+            "rep_3gram": 0.0,
+            "text": "\n\n\"Imagine a river with a narrow channel that divides it into two distinct"
+          },
+          "k_band_annealed": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.1875,
+            "crystallize_step_fraction": 0.1875,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.8125,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 3.6875,
+            "mean_k_band": 0.711875,
+            "mean_raw_nll": 1.982215,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 2.323827,
+            "rep_3gram": 0.0,
+            "text": " The concept of river deltas in ecology, where a river is the \"p"
+          },
+          "k_band_static": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 1.0,
+            "max_tail_leak": 0.0,
+            "mean_a_tau_sampled": 4.1875,
+            "mean_k_band": 0.8325,
+            "mean_raw_nll": 2.687214,
+            "mean_tail_leak": 0.0,
+            "n_steps": 16,
+            "r_tau_mean": 4.938623,
+            "rep_3gram": 0.0,
+            "text": " The concept is similar but with a different focus, as the flow in river networks"
+          },
+          "min_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.875,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.54596955,
+            "mean_a_tau_sampled": 4.8125,
+            "mean_k_band": 0.407927,
+            "mean_raw_nll": 2.057812,
+            "mean_tail_leak": 0.11245287,
+            "n_steps": 16,
+            "r_tau_mean": 2.921739,
+            "rep_3gram": 0.0,
+            "text": " \"In a river, we have a lot of tiny little roads, like the"
+          },
+          "top_p": {
+            "abstain_widen_count": 0,
+            "cliche_monopoly_rate": 0.875,
+            "crystallize_step_fraction": 0.0,
+            "distinct_2": 1.0,
+            "distinct_3": 1.0,
+            "diverge_step_fraction": 0.0,
+            "max_tail_leak": 0.40499169,
+            "mean_a_tau_sampled": 4.1875,
+            "mean_k_band": 0.354291,
+            "mean_raw_nll": 2.112977,
+            "mean_tail_leak": 0.18547658,
+            "n_steps": 16,
+            "r_tau_mean": 3.968241,
+            "rep_3gram": 0.0,
+            "text": " \"This is like a river that flows through a dense forest.\" The network engineer"
+          }
+        },
+        "seed": 20261342,
+        "vendor": "huggingface_smollm"
+      }
+    ],
+    "factual_examples": [
+      {
+        "expected": [
+          "paris"
+        ],
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Answer in one word. The capital city of France is",
+        "prompt_id": "F01",
+        "samplers": {
+          "greedy": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 1.052703,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Paris.\n\nThe answer"
+          },
+          "k_band_annealed": {
+            "cliche_monopoly_rate": 0.333333,
+            "crystallize_step_fraction": 0.333333,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.623333,
+            "mean_raw_nll": 1.679709,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Paris. The French capital city"
+          },
+          "k_band_static": {
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": false,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.826667,
+            "mean_raw_nll": 3.706226,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": "? A). The French language"
+          },
+          "min_p": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.03984009,
+            "mean_k_band": 0.28591,
+            "mean_raw_nll": 0.70066,
+            "mean_tail_leak": 0.01328003,
+            "n_steps": 3,
+            "text": " Paris."
+          },
+          "top_p": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.06328305,
+            "mean_k_band": 0.283894,
+            "mean_raw_nll": 0.70066,
+            "mean_tail_leak": 0.02109435,
+            "n_steps": 3,
+            "text": " Paris."
+          }
+        },
+        "seed": 20311257,
+        "vendor": "huggingface_smollm"
+      },
+      {
+        "expected": [
+          "au"
+        ],
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Answer in one word. The chemical symbol for gold is",
+        "prompt_id": "F02",
+        "samplers": {
+          "greedy": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 1.113276,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Au.\n\nThe chemical"
+          },
+          "k_band_annealed": {
+            "cliche_monopoly_rate": 0.666667,
+            "crystallize_step_fraction": 0.666667,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.42,
+            "mean_raw_nll": 0.577469,
+            "mean_tail_leak": 0.0,
+            "n_steps": 3,
+            "text": " Au."
+          },
+          "k_band_static": {
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": false,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.813333,
+            "mean_raw_nll": 3.586368,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " \"Aufw\u00e4rth"
+          },
+          "min_p": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.03553196,
+            "mean_k_band": 0.320431,
+            "mean_raw_nll": 0.577469,
+            "mean_tail_leak": 0.01184399,
+            "n_steps": 3,
+            "text": " Au."
+          },
+          "top_p": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.14502541,
+            "mean_k_band": 0.28859,
+            "mean_raw_nll": 0.778131,
+            "mean_tail_leak": 0.03701684,
+            "n_steps": 6,
+            "text": " Au. The chemical symbol for"
+          }
+        },
+        "seed": 20311274,
+        "vendor": "huggingface_smollm"
+      },
+      {
+        "expected": [
+          "56"
+        ],
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Answer in one number. 7 multiplied by 8 equals",
+        "prompt_id": "F03",
+        "samplers": {
+          "greedy": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 0.487874,
+            "mean_tail_leak": 0.0,
+            "n_steps": 5,
+            "text": " 56."
+          },
+          "k_band_annealed": {
+            "cliche_monopoly_rate": 0.6,
+            "crystallize_step_fraction": 0.6,
+            "exact_match": false,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.454,
+            "mean_raw_nll": 1.197803,
+            "mean_tail_leak": 0.0,
+            "n_steps": 5,
+            "text": " 57."
+          },
+          "k_band_static": {
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": false,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.813333,
+            "mean_raw_nll": 3.018624,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " .75 (since you"
+          },
+          "min_p": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.06397057,
+            "mean_k_band": 0.353353,
+            "mean_raw_nll": 0.918616,
+            "mean_tail_leak": 0.01066176,
+            "n_steps": 6,
+            "text": " 56, and then"
+          },
+          "top_p": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.03855838,
+            "mean_k_band": 0.355312,
+            "mean_raw_nll": 0.918616,
+            "mean_tail_leak": 0.0064264,
+            "n_steps": 6,
+            "text": " 56, and then"
+          }
+        },
+        "seed": 20311291,
+        "vendor": "huggingface_smollm"
+      },
+      {
+        "expected": [
+          "mercury"
+        ],
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Answer in one word. The planet closest to the Sun is",
+        "prompt_id": "F04",
+        "samplers": {
+          "greedy": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 0.869052,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Mercury, which has a diameter"
+          },
+          "k_band_annealed": {
+            "cliche_monopoly_rate": 0.5,
+            "crystallize_step_fraction": 0.5,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.525,
+            "mean_raw_nll": 1.609679,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Mercury and the one planet farthest"
+          },
+          "k_band_static": {
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": false,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.84,
+            "mean_raw_nll": 3.264788,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " called the \"inner solar\""
+          },
+          "min_p": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.06845558,
+            "mean_k_band": 0.338577,
+            "mean_raw_nll": 1.183639,
+            "mean_tail_leak": 0.02354895,
+            "n_steps": 6,
+            "text": " Mercury. The planet furthest"
+          },
+          "top_p": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.20468735,
+            "mean_k_band": 0.37626,
+            "mean_raw_nll": 2.04879,
+            "mean_tail_leak": 0.08168762,
+            "n_steps": 6,
+            "text": " Mercury. Earth is not in"
+          }
+        },
+        "seed": 20311308,
+        "vendor": "huggingface_smollm"
+      },
+      {
+        "expected": [
+          "celsius",
+          "c"
+        ],
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Answer in one word. Water freezes at 0 degrees",
+        "prompt_id": "F05",
+        "samplers": {
+          "greedy": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 1.283467,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Celsius, and it is a"
+          },
+          "k_band_annealed": {
+            "cliche_monopoly_rate": 0.666667,
+            "crystallize_step_fraction": 0.666667,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.406667,
+            "mean_raw_nll": 0.598818,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Celsius and boils at 1"
+          },
+          "k_band_static": {
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": false,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.833333,
+            "mean_raw_nll": 2.264098,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Fahrenheit, but the water molecules"
+          },
+          "min_p": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.09024468,
+            "mean_k_band": 0.365098,
+            "mean_raw_nll": 0.762742,
+            "mean_tail_leak": 0.02586724,
+            "n_steps": 6,
+            "text": " Celsius, and water boils at"
+          },
+          "top_p": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.12076085,
+            "mean_k_band": 0.35938,
+            "mean_raw_nll": 0.762742,
+            "mean_tail_leak": 0.06664657,
+            "n_steps": 6,
+            "text": " Celsius, and water boils at"
+          }
+        },
+        "seed": 20311325,
+        "vendor": "huggingface_smollm"
+      },
+      {
+        "expected": [
+          "tokyo"
+        ],
+        "hf_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "model_id": "smollm2_135m",
+        "prompt": "Answer in one word. The capital city of Japan is",
+        "prompt_id": "F06",
+        "samplers": {
+          "greedy": {
+            "cliche_monopoly_rate": 1.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.21,
+            "mean_raw_nll": 1.13524,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Tokyo.\n\nThe answer"
+          },
+          "k_band_annealed": {
+            "cliche_monopoly_rate": 0.333333,
+            "crystallize_step_fraction": 0.333333,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.623333,
+            "mean_raw_nll": 1.578183,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Tokyo.\n- The sentence"
+          },
+          "k_band_static": {
+            "cliche_monopoly_rate": 0.0,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.0,
+            "mean_k_band": 0.84,
+            "mean_raw_nll": 1.864124,
+            "mean_tail_leak": 0.0,
+            "n_steps": 6,
+            "text": " Tokyo; the country's official"
+          },
+          "min_p": {
+            "cliche_monopoly_rate": 0.833333,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.35411898,
+            "mean_k_band": 0.336402,
+            "mean_raw_nll": 1.360099,
+            "mean_tail_leak": 0.09230969,
+            "n_steps": 6,
+            "text": " Tokyo.\n\nThe sentence"
+          },
+          "top_p": {
+            "cliche_monopoly_rate": 0.833333,
+            "crystallize_step_fraction": 0.0,
+            "exact_match": true,
+            "max_tail_leak": 0.39718038,
+            "mean_k_band": 0.311972,
+            "mean_raw_nll": 1.540861,
+            "mean_tail_leak": 0.18155434,
+            "n_steps": 6,
+            "text": " Tokyo.\n\nThe second"
+          }
+        },
+        "seed": 20311342,
+        "vendor": "huggingface_smollm"
+      }
+    ]
+  },
+  "seed": 20261257,
+  "sympy_proofs": {
+    "all_proved": true,
+    "contract": "omr-entry057-sympy-proofs/v1.0",
+    "passed": 3,
+    "theorems": [
+      {
+        "id": "K57.1",
+        "name": "Zero Tail-Leak Invariant under Craft-Floor Support",
+        "status": "PROVED",
+        "symbolic_witness": "L(0)=0, L(tau_min+eps)=0"
+      },
+      {
+        "id": "K57.2",
+        "name": "Exact +delta Bandpass Mass Monotonicity under Cliche Redistribution",
+        "status": "PROVED",
+        "symbolic_witness": "K_band(p_after) - K_band(p_before) = delta, d/d(delta) = 1"
+      },
+      {
+        "id": "K57.3",
+        "name": "Closed-Loop Diverge->Crystallize Exact Factual Recovery & Zero Tail Leak",
+        "status": "PROVED",
+        "symbolic_witness": "Q_1-Q_2 = log(1 + margin/p_top2) > 0 (True), tail_leak(e_1, 0.04) = 0"
+      }
+    ],
+    "total": 3
+  },
+  "timing_s": {
+    "per_model_s": {
+      "qwen25_05b": 848.54,
+      "smollm2_135m": 329.65
+    },
+    "total_elapsed_s": 1185.48
+  }
+}

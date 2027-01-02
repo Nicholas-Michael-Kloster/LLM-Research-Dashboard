@@ -243,6 +243,101 @@ class TestStandaloneLauncherAndDistArtifacts(unittest.TestCase):
         self.assertTrue(rep["checks"]["appimage"]["ok"])
         self.assertTrue(rep["checks"]["standalone"]["ok"])
 
+    def test_install_gem_linux_fail_closed_and_verified_offline_install(self) -> None:
+        dist_dir = REPO_ROOT / "dist"
+        installer = REPO_ROOT / "scripts" / "install_gem_linux.sh"
+        self.assertTrue(installer.is_file(), f"Missing installer script: {installer}")
+        if not (dist_dir / "SHA384SUMS.release.txt.sig").is_file():
+            self.skipTest("dist/SHA384SUMS.release.txt.sig not signed yet")
+
+        with tempfile.TemporaryDirectory(prefix="test_gem_installer_") as td:
+            tmp = Path(td)
+            install_bin = tmp / "bin"
+            clean_env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp / "home")}
+
+            # 1. Valid offline install of static ELF64 binaries + AppImage verify-only under stripped env
+            res_ok = subprocess.run(
+                [
+                    "bash",
+                    str(installer),
+                    "--artifact",
+                    "static",
+                    "--local-dir",
+                    str(dist_dir),
+                    "--install-dir",
+                    str(install_bin),
+                ],
+                env=clean_env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(res_ok.returncode, 0, f"Installer failed: {res_ok.stderr}\n{res_ok.stdout}")
+            self.assertTrue((install_bin / "gem-dashboard").is_file())
+            self.assertTrue((install_bin / "gem-store").is_file())
+            self.assertTrue(os.access(install_bin / "gem-dashboard", os.X_OK))
+
+            res_app = subprocess.run(
+                [
+                    "bash",
+                    str(installer),
+                    "--artifact",
+                    "appimage",
+                    "--local-dir",
+                    str(dist_dir),
+                    "--verify-only",
+                ],
+                env=clean_env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(res_app.returncode, 0, f"AppImage verify-only failed: {res_app.stderr}")
+
+            # 2. Tampered manifest must fail closed
+            tamper_dir = tmp / "tamper_manifest"
+            tamper_dir.mkdir()
+            shutil.copy2(dist_dir / "SHA384SUMS.release.txt", tamper_dir / "SHA384SUMS.release.txt")
+            shutil.copy2(dist_dir / "SHA384SUMS.release.txt.sig", tamper_dir / "SHA384SUMS.release.txt.sig")
+            shutil.copy2(dist_dir / "GEM-2.10.0-x86_64.AppImage", tamper_dir / "GEM-2.10.0-x86_64.AppImage")
+            with (tamper_dir / "SHA384SUMS.release.txt").open("ab") as fh:
+                fh.write(b" ")
+            res_bad_man = subprocess.run(
+                ["bash", str(installer), "--artifact", "appimage", "--local-dir", str(tamper_dir), "--verify-only"],
+                env=clean_env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(res_bad_man.returncode, 0)
+
+            # 3. Missing .sig must fail closed
+            (tamper_dir / "SHA384SUMS.release.txt.sig").unlink()
+            res_nosig = subprocess.run(
+                ["bash", str(installer), "--artifact", "appimage", "--local-dir", str(tamper_dir), "--verify-only"],
+                env=clean_env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(res_nosig.returncode, 0)
+
+            # 4. Tampered artifact binary with valid signed manifest must fail closed
+            tamper_bin = tmp / "tamper_bin"
+            tamper_bin.mkdir()
+            shutil.copy2(dist_dir / "SHA384SUMS.release.txt", tamper_bin / "SHA384SUMS.release.txt")
+            shutil.copy2(dist_dir / "SHA384SUMS.release.txt.sig", tamper_bin / "SHA384SUMS.release.txt.sig")
+            (tamper_bin / "GEM-2.10.0-x86_64.AppImage").write_bytes(b"corrupted-payload")
+            res_bad_bin = subprocess.run(
+                ["bash", str(installer), "--artifact", "appimage", "--local-dir", str(tamper_bin), "--verify-only"],
+                env=clean_env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(res_bad_bin.returncode, 0)
+            self.assertIn("SHA-384 mismatch", res_bad_bin.stderr)
+
     def test_zero_em_dashes_in_m2_files(self) -> None:
         owned = [
             REPO_ROOT / "src" / "caustic" / "gem_store_launcher.py",
@@ -250,6 +345,7 @@ class TestStandaloneLauncherAndDistArtifacts(unittest.TestCase):
             REPO_ROOT / "packaging" / "linux" / "appimage_runtime.go",
             REPO_ROOT / "scripts" / "build_linux_packages.py",
             REPO_ROOT / "scripts" / "verify_linux_hermetic.py",
+            REPO_ROOT / "scripts" / "install_gem_linux.sh",
             REPO_ROOT / ".github" / "workflows" / "release.yml",
             REPO_ROOT / "tests" / "test_linux_hermetic_packaging.py",
         ]

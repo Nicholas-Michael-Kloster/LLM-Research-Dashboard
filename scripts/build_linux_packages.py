@@ -472,14 +472,34 @@ def build_appimage(
         shutil.rmtree(stage, ignore_errors=True)
 
 
-def seal_release_checksums(out_dir: Path) -> Path:
-    """Write and verify SHA384SUMS.release.txt for all files in out_dir."""
-    files = sorted(p for p in out_dir.iterdir() if p.is_file() and p.name != "SHA384SUMS.release.txt")
+def seal_release_checksums(out_dir: Path, *, repo_root: Path = REPO_ROOT, require_sign: bool = False) -> Path:
+    """Write and verify SHA384SUMS.release.txt (and detached Ed25519 .sig if signing key exists)."""
+    skip_names = {"SHA384SUMS.release.txt", "SHA384SUMS.release.txt.sig", "release_signing_ed25519.pub"}
+    files = sorted(p for p in out_dir.iterdir() if p.is_file() and p.name not in skip_names)
     lines = [f"{_sha384(p)}  {p.name}" for p in files]
     sums_path = out_dir / "SHA384SUMS.release.txt"
     sums_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     if shutil.which("sha384sum"):
         subprocess.run(["sha384sum", "-c", sums_path.name], cwd=str(out_dir), check=True)
+
+    pub_src = repo_root / "src" / "caustic" / "data" / "release_signing_ed25519.pub"
+    if pub_src.is_file():
+        shutil.copy2(pub_src, out_dir / "release_signing_ed25519.pub")
+
+    sys.path.insert(0, str(repo_root / "src"))
+    from caustic.gem_release_signing import (
+        DEFAULT_PRIVATE_KEY_PATH,
+        sign_detached_ed25519_file,
+        verify_detached_ed25519_file,
+    )
+
+    if DEFAULT_PRIVATE_KEY_PATH.is_file():
+        sign_detached_ed25519_file(sums_path, privkey_path=DEFAULT_PRIVATE_KEY_PATH)
+        ver = verify_detached_ed25519_file(sums_path)
+        if not ver.get("ok"):
+            raise RuntimeError(f"Detached Ed25519 self-check failed for {sums_path}: {ver.get('error')}")
+    elif require_sign:
+        raise FileNotFoundError(f"Private signing key required but missing: {DEFAULT_PRIVATE_KEY_PATH}")
     return sums_path
 
 
@@ -489,6 +509,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", default=str(DIST_DIR), help="Output directory (default: dist/).")
     ap.add_argument("--skip-wheel", action="store_true", help="Skip python3 -m build (.whl/.tar.gz).")
     ap.add_argument("--keep-existing", action="store_true", help="Do not clean existing files in --out-dir first.")
+    ap.add_argument("--require-sign", action="store_true", help="Fail if local Ed25519 private signing key is absent.")
     args = ap.parse_args(argv)
 
     repo_root = Path(args.repo_root).resolve()
@@ -510,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
     if shutil.which("mksquashfs"):
         build_appimage(out_dir, repo_root=repo_root)
 
-    sums_path = seal_release_checksums(out_dir)
+    sums_path = seal_release_checksums(out_dir, repo_root=repo_root, require_sign=args.require_sign)
     files = sorted(p for p in out_dir.iterdir() if p.is_file() and p.name != sums_path.name)
     for p in files:
         print(f"built {p.name} ({p.stat().st_size:,} bytes)")
