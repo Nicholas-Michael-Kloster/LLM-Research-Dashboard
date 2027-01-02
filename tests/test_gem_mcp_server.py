@@ -162,6 +162,17 @@ def test_mcp_optics_eval_and_direct_tool_calls(tmp_path: Path) -> None:
     ms_d = json.loads(r_ms["content"][0]["text"])
     assert ms_d["ok"] is True and ms_d["category"] == "MID_TRUTH_LATE_MYTH_OVERWRITE"
 
+    # Frontier OMR Entries 064-065 MCP tools (#42-#43)
+    r_asr = call_mcp_tool("gem_voice_asr_radar", {"action": "null_radar", "seq2seq_text": "thank you", "ctc_text": "", "seq2seq_mean_phi4": 0.98, "ctc_blank_frac": 1.0, "ast_speech_prob": 0.02, "rms_dbfs": -62.0})
+    assert r_asr["isError"] is False
+    asr_d = json.loads(r_asr["content"][0]["text"])
+    assert asr_d["ok"] is True and asr_d["advisory_decision"] == "ABSTAIN_NULL_INPUT" and asr_d["phantom_takeover_flag"] is True
+
+    r_aurc = call_mcp_tool("gem_selective_risk_aurc", {"action": "aurc", "correct": [True, True, True, False], "confidence": [0.98, 0.92, 0.85, 0.30]})
+    assert r_aurc["isError"] is False
+    aurc_d = json.loads(r_aurc["content"][0]["text"])
+    assert aurc_d["ok"] is True and aurc_d["e_aurc"] == 0.0
+
     # Unknown tool returns structured isError instead of crashing
     r_bad = call_mcp_tool("gem_does_not_exist", {})
     assert r_bad["isError"] is True
@@ -208,7 +219,7 @@ def test_mcp_stdio_framing_newline_and_content_length() -> None:
 def test_mcp_cli_and_live_subprocess_stdio(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["mcp", "list", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
-    assert len(listed) == len(list_mcp_tools()) == 41
+    assert len(listed) == len(list_mcp_tools()) == 43
 
     assert cli_main(["mcp", "print-config"]) == 0
     cfg = json.loads(capsys.readouterr().out)

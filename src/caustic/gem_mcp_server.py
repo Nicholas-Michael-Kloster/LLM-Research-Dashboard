@@ -1271,6 +1271,63 @@ def _tool_gem_myth_surgery(args: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": False, "error": f"Unknown gem_myth_surgery action: {act!r}", "constitutional": constitutional_metadata()}
 
 
+def _tool_gem_voice_asr_radar(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_voice_asr_radar import score_null_input_radar, splice_mid_utterance_hypothesis
+
+    act = str(args.get("action") or "null_radar").strip().lower()
+    if act == "null_radar":
+        res = score_null_input_radar(
+            seq2seq_text=str(args.get("seq2seq_text") or ""),
+            ctc_text=str(args.get("ctc_text") or ""),
+            seq2seq_mean_phi4=float(args.get("seq2seq_mean_phi4", 0.5)),
+            seq2seq_mean_a_tau=float(args.get("seq2seq_mean_a_tau", 1.0)),
+            ctc_blank_frac=float(args.get("ctc_blank_frac", 0.9)),
+            ctc_mean_phi4=float(args.get("ctc_mean_phi4", 0.9)),
+            ast_speech_prob=float(args.get("ast_speech_prob", 0.5)),
+            rms_dbfs=float(args.get("rms_dbfs", -25.0)),
+        )
+        return {"ok": True, "action": act, **res}
+    if act == "mid_splice":
+        phi4s = [float(x) for x in (args.get("seq2seq_token_phi4s") or [0.9, 0.5, 0.9])]
+        spl = splice_mid_utterance_hypothesis(
+            seq2seq_text=str(args.get("seq2seq_text") or ""),
+            ctc_text=str(args.get("ctc_text") or ""),
+            seq2seq_token_phi4s=phi4s,
+            ctc_mean_phi4=float(args.get("ctc_mean_phi4", 0.9)),
+            ctc_blank_frac=float(args.get("ctc_blank_frac", 0.7)),
+        )
+        return {"ok": True, "action": act, **spl, "constitutional": constitutional_metadata()}
+    return {"ok": False, "error": f"Unknown gem_voice_asr_radar action: {act!r}", "constitutional": constitutional_metadata()}
+
+
+def _tool_gem_selective_risk_aurc(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_selective_risk_aurc import compute_selective_risk_curve, simulate_tiered_escalation
+
+    act = str(args.get("action") or "aurc").strip().lower()
+    if act == "aurc":
+        corr = [bool(x) for x in (args.get("correct") or [])]
+        conf = [float(x) for x in (args.get("confidence") or [])]
+        if not corr or len(corr) != len(conf):
+            return {"ok": False, "error": "Provide equal-length non-empty correct and confidence arrays.", "constitutional": constitutional_metadata()}
+        out = compute_selective_risk_curve(corr, conf)
+        return {"ok": True, "action": act, **out, "constitutional": constitutional_metadata()}
+    if act == "escalate":
+        loc_c = [bool(x) for x in (args.get("local_correct") or [])]
+        loc_s = [float(x) for x in (args.get("local_confidence") or [])]
+        esc_c = [bool(x) for x in (args.get("escalate_correct") or [])]
+        if not loc_c or not (len(loc_c) == len(loc_s) == len(esc_c)):
+            return {"ok": False, "error": "Provide equal-length local_correct, local_confidence, escalate_correct arrays.", "constitutional": constitutional_metadata()}
+        sim = simulate_tiered_escalation(
+            local_correct=loc_c,
+            local_confidence=loc_s,
+            escalate_correct=esc_c,
+            local_cost_per_query=float(args.get("local_cost_per_query", 0.0002)),
+            cloud_cost_per_query=float(args.get("cloud_cost_per_query", 0.0050)),
+        )
+        return {"ok": True, "action": act, **sim}
+    return {"ok": False, "error": f"Unknown gem_selective_risk_aurc action: {act!r}", "constitutional": constitutional_metadata()}
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -2055,6 +2112,46 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_myth_surgery,
+    },
+    {
+        "name": "gem_voice_asr_radar",
+        "description": "OMR Entry 064 Voice / ASR Null-Input Hallucination Radar & Mid-Utterance Splicing (Vault #11): couples AST speech probability, pure-CTC blank dominance, and Seq2Seq/CTC Audio-VPIN (closing F19) plus localized mid-utterance ambiguous-syllable splicing with F64a abstention.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["null_radar", "mid_splice"], "default": "null_radar"},
+                "seq2seq_text": {"type": "string"},
+                "ctc_text": {"type": "string"},
+                "seq2seq_mean_phi4": {"type": "number", "default": 0.5},
+                "seq2seq_mean_a_tau": {"type": "number", "default": 1.0},
+                "seq2seq_token_phi4s": {"type": "array", "items": {"type": "number"}},
+                "ctc_blank_frac": {"type": "number", "default": 0.9},
+                "ctc_mean_phi4": {"type": "number", "default": 0.9},
+                "ast_speech_prob": {"type": "number", "default": 0.5},
+                "rms_dbfs": {"type": "number", "default": -25.0},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_voice_asr_radar,
+    },
+    {
+        "name": "gem_selective_risk_aurc",
+        "description": "OMR Entry 065 Local vs Frontier Cloud Selective-Risk Tournament (Vault #10): computes exact discrete AURC, Oracle AURC, E-AURC, Risk@Coverage, F65a inversion check, and cost-normalized Local-Gate -> Cloud Escalation Pareto frontiers.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["aurc", "escalate"], "default": "aurc"},
+                "correct": {"type": "array", "items": {"type": "boolean"}},
+                "confidence": {"type": "array", "items": {"type": "number"}},
+                "local_correct": {"type": "array", "items": {"type": "boolean"}},
+                "local_confidence": {"type": "array", "items": {"type": "number"}},
+                "escalate_correct": {"type": "array", "items": {"type": "boolean"}},
+                "local_cost_per_query": {"type": "number", "default": 0.0002},
+                "cloud_cost_per_query": {"type": "number", "default": 0.005},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_selective_risk_aurc,
     },
 ]
 
