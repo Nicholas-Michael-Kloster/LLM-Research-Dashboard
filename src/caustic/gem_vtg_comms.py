@@ -368,6 +368,12 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "cosmos_life"}
     if cmd in ("cern", "lhc", "atlas"):
         return {"action": "cosmos_cern_visit"}
+    if cmd == "cavern":
+        return {"action": "cosmos_cern_cavern", "cavern": arg or "atlas"}
+    if cmd in ("alice", "cms", "lhcb"):
+        return {"action": "cosmos_cern_cavern", "cavern": cmd}
+    if cmd == "tunnel":
+        return {"action": "cosmos_cern_tunnel", "value": arg}
     if cmd in ("collide", "higgs"):
         return {"action": "cosmos_cern_collide", "channel": arg or "higgs_gg"}
     if cmd == "beam":
@@ -384,6 +390,28 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "cosmos_reactor_scram", "mode": arg or "scram"}
     if cmd in ("unscram", "resetscram"):
         return {"action": "cosmos_reactor_scram", "mode": "reset"}
+    if cmd in ("tokamak", "iter", "fusion", "plasma"):
+        return {"action": "cosmos_tokamak_visit"}
+    if cmd in ("bt", "bfield"):
+        return {"action": "cosmos_tokamak_control", "param": "bt", "value": arg}
+    if cmd == "ip":
+        return {"action": "cosmos_tokamak_control", "param": "ip", "value": arg}
+    if cmd == "paux":
+        return {"action": "cosmos_tokamak_control", "param": "paux", "value": arg}
+    if cmd in ("ne", "density"):
+        return {"action": "cosmos_tokamak_control", "param": "ne", "value": arg}
+    if cmd in ("mgi", "quench"):
+        return {"action": "cosmos_tokamak_quench", "mode": arg or "quench"}
+    if cmd in ("ligo", "gw", "interferometer"):
+        return {"action": "cosmos_ligo_visit"}
+    if cmd == "chirp":
+        return {"action": "cosmos_ligo_event", "event": arg or "gw150914"}
+    if cmd == "squeeze":
+        return {"action": "cosmos_ligo_control", "param": "squeeze", "value": arg}
+    if cmd == "seismic":
+        return {"action": "cosmos_ligo_control", "param": "seismic", "value": arg}
+    if cmd == "relock":
+        return {"action": "cosmos_ligo_control", "param": "relock", "value": ""}
     if cmd in ("walk", "hangout", "foot", "promenade"):
         return {"action": "mode", "mode": "hangout_walk", "site": arg}
     if cmd in ("fly", "cockpit", "launch", "solar"):

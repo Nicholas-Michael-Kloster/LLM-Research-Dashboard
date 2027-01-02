@@ -57,6 +57,8 @@ COSMOS_WORLD_ARCHETYPES: dict[str, int] = {
     "valkyrie_elysium": 4,
     "cern_lhc": 5,
     "nuclear_reactor": 6,
+    "iter_tokamak": 7,
+    "ligo_observatory": 8,
 }
 
 # Deep-Time Geological Epochs for Planet Mesozoic & Eclipses of Time scrubber
@@ -280,13 +282,13 @@ WORLD_BIOSPHERES: dict[str, dict[str, Any]] = {
         ],
     },
     "cern_lhc": {
-        "title": "CERN LHC (Point 1 ATLAS & 27 km Superconducting Ring)",
+        "title": "CERN LHC (4 Detector Caverns: ATLAS, ALICE, CMS, LHCb & 27 km Ring)",
         "archetype": 5,
         "life_density": 0.85,
         "dominant_clades": [
-            "ATLAS Cryogenic Superfluid He-II Inspection Drones",
-            "Point 1 8-Layer Silicon & Muon Calibration Probes",
-            "27 km Superconducting Dipole Beam-Halo Telemetry Nodes",
+            "Point 1 ATLAS & Point 5 CMS 3.8 T Solenoid Inspection Drones",
+            "Point 2 ALICE Pb-Pb Quark-Gluon Plasma Cryo Probes",
+            "Point 8 LHCb VELO & 27 km Superconducting Tunnel Monitors",
         ],
         "science_targets": [
             {
@@ -351,6 +353,67 @@ WORLD_BIOSPHERES: dict[str, dict[str, Any]] = {
             },
         ],
     },
+    "iter_tokamak": {
+        "title": "ITER Tokamak (D-T Magnetic Fusion Reactor & Tritium Blanket)",
+        "archetype": 7,
+        "life_density": 0.80,
+        "dominant_clades": [
+            "Nb3Sn Toroidal Field Coil Cryostat Inspection Drones",
+            "Divertor Tungsten Monoblock IR Thermal Monitors",
+            "Lithium-6 Tritium Breeding Blanket Neutronics Probes",
+        ],
+        "science_targets": [
+            {
+                "kind": "iter_lawson_burn",
+                "title": "ITER D-T H-Mode Burning Plasma (Q >= 10) & Grad-Shafranov Equilibrium",
+                "metrics": {
+                    "r0_m": 6.2,
+                    "a_m": 2.0,
+                    "b_toroidal_t": 5.3,
+                    "i_plasma_ma": 15.0,
+                    "q_95": 3.0,
+                    "fusion_power_mwth": 500.0,
+                },
+                "finding": "5.3 T Nb3Sn toroidal coils and 15 MA plasma current confine 15 keV D-T plasma inside nested Grad-Shafranov flux surfaces at Q >= 10 with MGI disruption quench protection.",
+            },
+            {
+                "kind": "tritium_breeding_blanket",
+                "title": "Li-6 Tritium Fuel-Cycle Self-Sufficiency (TBR > 1.0) Assay",
+                "metrics": {
+                    "dt_alpha_mev": 3.52,
+                    "dt_neutron_mev": 14.07,
+                    "tbr_nominal": 1.15,
+                    "greenwald_fraction": 0.85,
+                    "troyon_beta_n": 1.80,
+                },
+                "finding": "14.07 MeV fusion neutrons breed replacement tritium in lithium-6 blankets (TBR > 1.0) while 3.52 MeV He-4 alphas self-heat the core.",
+            },
+        ],
+    },
+    "ligo_observatory": {
+        "title": "LIGO 4 km Laser Interferometer Gravitational-Wave Observatory",
+        "archetype": 8,
+        "life_density": 0.78,
+        "dominant_clades": [
+            "4 km Ultra-High-Vacuum Beam-Tube Acoustic Drones",
+            "Quadruple-Pendulum Test-Mass Seismic Isolation Monitors",
+            "1064 nm Quantum Squeezed-Light Optical Cavity Probes",
+        ],
+        "science_targets": [
+            {
+                "kind": "ligo_bbh_chirp",
+                "title": "GW150914 / GW170817 Peters-Mathews Quadrupole Inspiral & Ringdown",
+                "metrics": {
+                    "arm_length_m": 4000.0,
+                    "effective_arm_km": 1145.9,
+                    "fabry_perot_finesse": 450.0,
+                    "squeezing_db": 6.0,
+                    "gw150914_peak_strain": 1.2e-21,
+                },
+                "finding": "4 km Fabry-Perot arms and 6 dB quantum squeezed 1064 nm laser light resolve attometer spacetime strain ripples from binary black hole and neutron star mergers.",
+            },
+        ],
+    },
 }
 
 DEFAULT_BIOSPHERE_TARGET: dict[str, Any] = {
@@ -376,6 +439,8 @@ FREEFORM_BUILD_KINDS: tuple[str, ...] = (
     "quantum_field_lab",
     "cern_beamline_station",
     "cherenkov_reactor_core",
+    "iter_tokamak_chamber",
+    "ligo_laser_arm",
 )
 
 
@@ -586,6 +651,14 @@ class CosmosLivingUniverseEngine:
             "nuclear_reactor": [
                 ("Cherenkov Pool Optical Drone", "aquatic", 0.35, 0.85, [0.18, 0.72, 1.00]),
                 ("Containment Dosimetry Drone", "aerial", 9.5, 0.95, [0.86, 0.92, 1.00]),
+            ],
+            "iter_tokamak": [
+                ("Nb3Sn Cryostat Inspection Drone", "aerial", 9.0, 0.95, [0.96, 0.32, 0.82]),
+                ("Divertor IR Bolometry Probe", "pollinator", 3.5, 0.45, [0.28, 0.82, 1.00]),
+            ],
+            "ligo_observatory": [
+                ("4 km Vacuum-Tube Metrology Drone", "aerial", 8.0, 0.90, [0.24, 0.92, 0.78]),
+                ("Test-Mass Optical Alignment Probe", "pollinator", 2.8, 0.40, [0.38, 0.78, 1.00]),
             ],
         }
         for body_id, species_list in specs.items():

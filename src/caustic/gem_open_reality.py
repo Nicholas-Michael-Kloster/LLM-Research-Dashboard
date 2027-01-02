@@ -84,6 +84,8 @@ OPEN_REALITY_WONDER_DELTAS: dict[str, dict[str, float]] = {
     "holo_boutique":       {"o2_prod": 8.0,  "o2_cons": 2.0, "power_kw": -5.0,  "water_l": 10.0, "water_cons": 4.0,  "rad_shield": 9.0,  "pop_cap": 20, "wonder": 19.0},
     "cern_collider":       {"o2_prod": 2.0,  "o2_cons": 2.0, "power_kw": -85.0, "water_l": 10.0, "water_cons": 12.0, "rad_shield": 18.0, "pop_cap": 28, "wonder": 28.0},
     "nuclear_reactor":     {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": 450.0, "water_l": 15.0, "water_cons": 14.0, "rad_shield": 22.0, "pop_cap": 12, "wonder": 26.0},
+    "tokamak_fusion":      {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": 520.0, "water_l": 12.0, "water_cons": 10.0, "rad_shield": 26.0, "pop_cap": 16, "wonder": 30.0},
+    "ligo_interferometer": {"o2_prod": 4.0,  "o2_cons": 1.0, "power_kw": -32.0, "water_l": 8.0,  "water_cons": 4.0,  "rad_shield": 14.0, "pop_cap": 14, "wonder": 27.0},
 }
 
 OPEN_REALITY_STRUCTURE_KINDS: tuple[str, ...] = (
@@ -172,6 +174,32 @@ FACILITY_BLUEPRINTS: dict[str, dict[str, Any]] = {
             ("shield_emitter", 0.0, -9.5),
             ("hydroponics_bay", -10.0, 9.5),
             ("comm_relay", 10.0, 9.5),
+        ],
+    },
+    "iter_fusion_tokamak_complex": {
+        "id": "iter_fusion_tokamak_complex",
+        "title": "ITER D-T Fusion Tokamak Complex",
+        "curator": "Tetra & Zoe",
+        "description": "500 MWth Q >= 10 Nb3Sn burning-plasma tokamak paired with tritium-breeding hydroponic cryo bay, shielding, and observatory spire.",
+        "structures": [
+            ("tokamak_fusion", 0.0, 0.0),
+            ("shield_emitter", -10.0, -7.5),
+            ("observatory_spire", 10.5, -7.5),
+            ("hydroponics_bay", -9.5, 9.0),
+            ("comm_relay", 9.5, 9.0),
+        ],
+    },
+    "ligo_gravitational_observatory": {
+        "id": "ligo_gravitational_observatory",
+        "title": "LIGO 4 km Gravitational-Wave Observatory",
+        "curator": "Sage & Lumen",
+        "description": "Perpendicular 4 km Fabry-Perot 1064 nm laser interferometer with seismic shielding, quantum optical lab spire, and deep-space relay.",
+        "structures": [
+            ("ligo_interferometer", 0.0, 0.0),
+            ("observatory_spire", -11.0, -8.5),
+            ("quantum_beacon", 11.0, -8.5),
+            ("shield_emitter", 0.0, 11.0),
+            ("comm_relay", 10.0, 9.0),
         ],
     },
 }
@@ -346,11 +374,11 @@ FOUNDING_REALITY_WORLDS: tuple[dict[str, Any], ...] = (
     },
     {
         "body_id": "cern_lhc",
-        "name": "CERN LHC (Point 1 ATLAS & 27 km Ring)",
+        "name": "CERN LHC (4 Caverns & 27 km Tunnel)",
         "category": "Particle Collider Facility",
         "g_earth": 1.0,
         "temp_k": 288.0,
-        "atmo_desc": "1.9 K Superfluid He-II Dipoles · 13.6 TeV Proton Ring",
+        "atmo_desc": "1.9 K Superfluid He-II Dipoles · ATLAS / ALICE QGP / CMS 3.8 T / LHCb",
         "dist_ly": 0.0,
         "sky_rgb": [0.06, 0.14, 0.34],
         "ground_rgb": [0.11, 0.14, 0.22],
@@ -370,6 +398,34 @@ FOUNDING_REALITY_WORLDS: tuple[dict[str, Any], ...] = (
         "ground_rgb": [0.06, 0.16, 0.28],
         "accent_rgb": [0.18, 0.78, 1.00],
         "biome": "nuclear_cherenkov_core",
+        "is_custom_reality": False,
+    },
+    {
+        "body_id": "iter_tokamak",
+        "name": "ITER Tokamak (D-T Magnetic Fusion)",
+        "category": "Magnetic Fusion Facility",
+        "g_earth": 1.0,
+        "temp_k": 293.0,
+        "atmo_desc": "5.3 T Nb3Sn Coils · 15 MA D-T Burning Plasma (Q >= 10) · Li-6 Blanket",
+        "dist_ly": 0.0,
+        "sky_rgb": [0.14, 0.06, 0.28],
+        "ground_rgb": [0.10, 0.08, 0.18],
+        "accent_rgb": [0.96, 0.34, 0.78],
+        "biome": "iter_tokamak_chamber",
+        "is_custom_reality": False,
+    },
+    {
+        "body_id": "ligo_observatory",
+        "name": "LIGO Observatory (4 km Interferometer)",
+        "category": "Gravitational-Wave Observatory",
+        "g_earth": 1.0,
+        "temp_k": 289.0,
+        "atmo_desc": "4 km UHV Fabry-Perot Arms · 1064 nm 6 dB Squeezed-Light Strain",
+        "dist_ly": 0.0,
+        "sky_rgb": [0.03, 0.10, 0.20],
+        "ground_rgb": [0.06, 0.10, 0.14],
+        "accent_rgb": [0.22, 0.92, 0.78],
+        "biome": "ligo_interferometer_arms",
         "is_custom_reality": False,
     },
 )
@@ -417,11 +473,21 @@ _BODY_ALIASES_LOCAL: dict[str, str] = {
     "cern": "cern_lhc",
     "lhc": "cern_lhc",
     "atlas": "cern_lhc",
+    "alice": "cern_lhc",
+    "cms": "cern_lhc",
+    "lhcb": "cern_lhc",
+    "tunnel": "cern_lhc",
     "collider": "cern_lhc",
     "reactor": "nuclear_reactor",
     "nuclear": "nuclear_reactor",
     "pwr": "nuclear_reactor",
     "cherenkov": "nuclear_reactor",
+    "tokamak": "iter_tokamak",
+    "iter": "iter_tokamak",
+    "fusion": "iter_tokamak",
+    "ligo": "ligo_observatory",
+    "gw": "ligo_observatory",
+    "interferometer": "ligo_observatory",
 }
 
 
@@ -1807,6 +1873,10 @@ class OpenRealityEngine:
                     matched_kind = "cern_collider"
                 elif "nuclear" in low or "reactor" in low or "pwr" in low or "fission" in low:
                     matched_kind = "nuclear_reactor"
+                elif "tokamak" in low or "iter" in low or "fusion" in low:
+                    matched_kind = "tokamak_fusion"
+                elif "ligo" in low or "interferometer" in low or "gravitational" in low:
+                    matched_kind = "ligo_interferometer"
                 else:
                     matched_kind = "crystal_palace"
 
@@ -1816,17 +1886,28 @@ class OpenRealityEngine:
                 if b_res.get("ok"):
                     executed_action = {"type": "build", "structure": b_res["structure"]}
                     action_note = f"I just built a {matched_kind.replace('_', ' ').title()} for you on {self.custom_worlds[target_bid]['name']}!"
-            elif any(tok in low for tok in ("collide", "higgs", "collision", "beam")):
-                ch = "higgs_4l" if "4l" in low else ("z_mumu" if "z" in low else "higgs_gg")
+            elif any(tok in low for tok in ("collide", "higgs", "collision", "beam", "alice", "cms", "lhcb", "qgp")):
+                ch = "pbpb_qgp" if ("alice" in low or "qgp" in low) else ("cms_higgs_gg" if "cms" in low else ("bs_mumu" if "lhcb" in low else ("higgs_4l" if "4l" in low else ("z_mumu" if "z" in low else "higgs_gg"))))
                 c_res = self.cern_reactor.cern.trigger_collision(ch)
                 if c_res.get("ok"):
                     ev = c_res["event"]
                     executed_action = {"type": "cern_collide", "event": ev}
-                    action_note = f"Triggered a Point 1 ATLAS {ev['channel']} collision (m_inv={ev['invariant_mass_gev']:.1f} GeV, 0 neutral tracker hits)!"
+                    action_note = f"Triggered {ev['cavern_point']} {ev['cavern_id'].upper()} {ev['channel']} collision (m_inv={ev['invariant_mass_gev']:.2f} GeV, B={ev['b_solenoid_t']} T)!"
             elif "scram" in low:
                 r_st = self.cern_reactor.reactor.scram(f"CHAT_SCRAM_{cit.name.upper()}")
                 executed_action = {"type": "reactor_scram", "reactor": r_st}
                 action_note = f"Executed immediate PWR-3400 SCRAM! Shutdown rods dropped and core safely transitioning to decay heat."
+            elif any(tok in low for tok in ("mgi", "quench", "tokamak", "iter")):
+                t_st = self.cern_reactor.tokamak.trigger_mgi_quench(f"CHAT_MGI_{cit.name.upper()}") if ("mgi" in low or "quench" in low) else self.cern_reactor.tokamak.step(1.0)
+                executed_action = {"type": "tokamak", "tokamak": t_st}
+                action_note = f"ITER Tokamak {t_st['plasma_state']}: P_fus={t_st['physics']['fusion_power_mwth']} MWth, Q={t_st['physics']['fusion_gain_q']}, q_95={t_st['physics']['q_95']}."
+            elif any(tok in low for tok in ("ligo", "chirp", "gw150914", "gw170817", "gw190521", "gravitational")):
+                evk = "gw170817" if "170817" in low else ("gw190521" if "190521" in low else ("gw230529" in low and "gw230529" or "gw150914"))
+                l_res = self.cern_reactor.ligo.inject_event(evk)
+                if l_res.get("ok"):
+                    d = l_res["detection"]
+                    executed_action = {"type": "ligo_chirp", "detection": d}
+                    action_note = f"LIGO locked {d['event_id']} chirp: M_c={d['chirp_mass_msun']} Msun, strain={d['peak_strain_1e21']}e-21, SNR={d['matched_filter_snr']}!"
             elif any(tok in low for tok in ("wingwoman", "wingman", "follow me", "come with", "join me", "fly with")):
                 target_bid = sender.body_id if sender is not None else cit.body_id
                 self.travel_to_world(cit.citizen_id, target_bid)
@@ -2215,45 +2296,69 @@ _COSMOS_HTML = """<!DOCTYPE html>
       <div class="card tabs-card">
         <div class="seg-tabs" role="tablist" aria-label="Cosmos Studio Panels">
           <button class="seg-tab active" data-tab="universe" role="tab" aria-selected="true" type="button">Universe</button>
-          <button class="seg-tab" data-tab="physics" role="tab" aria-selected="false" type="button">CERN + Reactor</button>
+          <button class="seg-tab" data-tab="physics" role="tab" aria-selected="false" type="button">Physics Lab</button>
           <button class="seg-tab" data-tab="salon" role="tab" aria-selected="false" type="button">Style Salon</button>
           <button class="seg-tab" data-tab="chat" role="tab" aria-selected="false" type="button">AI Chat</button>
           <button class="seg-tab" data-tab="events" role="tab" aria-selected="false" type="button">Festivals</button>
         </div>
       </div>
 
-      <!-- TAB 1B: CERN LHC & NUCLEAR REACTOR PHYSICS CONSOLE -->
+      <!-- TAB 1B: 4-FACILITY FRONTIER PHYSICS CONSOLE (CERN 4-IP, PWR-3400, ITER FUSION, LIGO 4KM) -->
       <section id="pane-physics" class="rail-pane hidden">
-        <div class="card physics-card">
+        <div class="card subtabs-card">
+          <div class="seg-tabs" role="tablist" aria-label="Frontier Physics Facilities">
+            <button class="seg-tab fac-tab active" data-fac="cern" type="button">CERN 4-IP</button>
+            <button class="seg-tab fac-tab" data-fac="reactor" type="button">PWR-3400</button>
+            <button class="seg-tab fac-tab" data-fac="tokamak" type="button">ITER Fusion</button>
+            <button class="seg-tab fac-tab" data-fac="ligo" type="button">LIGO 4km</button>
+          </div>
+        </div>
+
+        <div id="fac-cern" class="card physics-card fac-pane">
           <div class="card-head">
-            <h3>CERN LHC &middot; Point 1 ATLAS</h3>
+            <h3 id="hdr-cern-cavern">CERN LHC &middot; Point 1 ATLAS</h3>
             <span class="mono-tag" id="lbl-cern-mode">STABLE_BEAMS</span>
+          </div>
+          <div class="quick-prompts">
+            <button class="chip-prompt btn-cavern" data-cavern="atlas" type="button">P1 ATLAS (2.0T)</button>
+            <button class="chip-prompt btn-cavern" data-cavern="alice" type="button">P2 ALICE QGP</button>
+            <button class="chip-prompt btn-cavern" data-cavern="cms" type="button">P5 CMS (3.8T)</button>
+            <button class="chip-prompt btn-cavern" data-cavern="lhcb" type="button">P8 LHCb</button>
           </div>
           <div class="metric-grid" id="cern-metrics">
             <div class="metric-cell"><span class="m-lbl">Beam / sqrt(s)</span><span class="m-val" id="m-cern-e">6.8 / 13.6 TeV</span></div>
-            <div class="metric-cell"><span class="m-lbl">Dipole Field</span><span class="m-val" id="m-cern-b">8.09 T</span></div>
-            <div class="metric-cell"><span class="m-lbl">Luminosity</span><span class="m-val" id="m-cern-l">4.07e34</span></div>
+            <div class="metric-cell"><span class="m-lbl">Dipole / Cavern B</span><span class="m-val" id="m-cern-b">8.09 T / 2.0 T</span></div>
+            <div class="metric-cell"><span class="m-lbl">Luminosity / Sector</span><span class="m-val" id="m-cern-l">4.07e34 · S1</span></div>
             <div class="metric-cell"><span class="m-lbl">Last Event Mass</span><span class="m-val" id="m-cern-m">125.1 GeV</span></div>
           </div>
           <div class="slider-row">
             <label for="rng-cern-energy">Beam Energy (TeV): <span id="val-cern-energy">6.80</span></label>
             <input id="rng-cern-energy" type="range" min="0.45" max="7.00" step="0.05" value="6.80">
           </div>
+          <div class="slider-row">
+            <label for="rng-cern-sector">27 km Ring Sector (1..8): <span id="val-cern-sector">1 (0.0 km)</span></label>
+            <input id="rng-cern-sector" type="range" min="1" max="8" step="1" value="1">
+          </div>
           <div class="quick-prompts">
             <button class="chip-prompt btn-collide" data-channel="higgs_gg" type="button">H -&gt; gg</button>
             <button class="chip-prompt btn-collide" data-channel="higgs_4l" type="button">H -&gt; 4l</button>
-            <button class="chip-prompt btn-collide" data-channel="z_mumu" type="button">Z -&gt; mumu</button>
-            <button class="chip-prompt btn-collide" data-channel="ttbar_jets" type="button">ttbar</button>
+            <button class="chip-prompt btn-collide" data-channel="pbpb_qgp" type="button">Pb-Pb QGP</button>
+            <button class="chip-prompt btn-collide" data-channel="cms_higgs_gg" type="button">CMS H-&gt;gg</button>
+            <button class="chip-prompt btn-collide" data-channel="bs_mumu" type="button">Bs -&gt; mumu</button>
           </div>
           <div class="row">
-            <button id="btn-cern-visit" class="btn btn-blue" type="button">View CERN Ring</button>
+            <button id="btn-cern-visit" class="btn btn-blue" type="button">View Ring</button>
+            <button id="btn-cern-tunnel" class="btn btn-ghost" type="button">3D Tunnel: OFF</button>
             <button id="btn-cern-dump" class="btn btn-red" type="button">Beam Dump</button>
             <button id="btn-cern-restore" class="btn btn-ghost" type="button">Restore</button>
+          </div>
+          <div class="row">
+            <button id="btn-bp-cern" class="btn btn-ghost" type="button">Deploy CERN Campus</button>
           </div>
           <div class="world-telemetry" id="cern-event-line">LCB C_68: LOCKED_CLEAN &middot; 0 Neutral Photon Silicon Hits</div>
         </div>
 
-        <div class="card physics-card">
+        <div id="fac-reactor" class="card physics-card fac-pane hidden">
           <div class="card-head">
             <h3>Nuclear Reactor &middot; PWR-3400</h3>
             <span class="mono-tag" id="lbl-rx-state">CRITICAL_POWER</span>
@@ -2283,10 +2388,81 @@ _COSMOS_HTML = """<!DOCTYPE html>
             <button id="btn-rx-nominal" class="btn btn-ghost" type="button">Nominal</button>
           </div>
           <div class="row">
-            <button id="btn-bp-cern" class="btn btn-ghost" type="button">Deploy CERN Campus</button>
             <button id="btn-bp-rx" class="btn btn-ghost" type="button">Deploy Nuclear Plant</button>
           </div>
-          <div class="world-telemetry" id="rx-safety-line">6-Group Keepin U-235 &middot; ITER Q=10 Comparator &middot; Simulation Only</div>
+          <div class="world-telemetry" id="rx-safety-line">6-Group Keepin U-235 &middot; 420 nm Cherenkov Core &middot; Simulation Only</div>
+        </div>
+
+        <div id="fac-tokamak" class="card physics-card fac-pane hidden">
+          <div class="card-head">
+            <h3>ITER Tokamak &middot; D-T Fusion</h3>
+            <span class="mono-tag" id="lbl-tk-state">H_MODE_BURNING</span>
+          </div>
+          <div class="metric-grid" id="tk-metrics">
+            <div class="metric-cell"><span class="m-lbl">Fusion / Gain Q</span><span class="m-val" id="m-tk-pow">502 MWth / Q=10.0</span></div>
+            <div class="metric-cell"><span class="m-lbl">B_T / Plasma I_p</span><span class="m-val" id="m-tk-mag">5.30 T / 15.0 MA</span></div>
+            <div class="metric-cell"><span class="m-lbl">q_95 / f_GW / b_N</span><span class="m-val" id="m-tk-mhd">3.00 / 0.85 / 1.80</span></div>
+            <div class="metric-cell"><span class="m-lbl">TBR / tau_E / T_i</span><span class="m-val" id="m-tk-tbr">1.15 / 2.64 s / 15.2 keV</span></div>
+          </div>
+          <div class="slider-row">
+            <label for="rng-tk-bt">Toroidal Field B_T (T): <span id="val-tk-bt">5.30</span></label>
+            <input id="rng-tk-bt" type="range" min="2.5" max="8.0" step="0.1" value="5.3">
+          </div>
+          <div class="slider-row">
+            <label for="rng-tk-ip">Plasma Current I_p (MA): <span id="val-tk-ip">15.0</span></label>
+            <input id="rng-tk-ip" type="range" min="6.0" max="17.5" step="0.5" value="15.0">
+          </div>
+          <div class="slider-row">
+            <label for="rng-tk-ne">Fuel Density n_e (10^20 m^-3): <span id="val-tk-ne">1.01</span></label>
+            <input id="rng-tk-ne" type="range" min="0.30" max="1.45" step="0.02" value="1.01">
+          </div>
+          <div class="slider-row">
+            <label for="rng-tk-paux">Aux Heating P_aux (MW): <span id="val-tk-paux">50</span></label>
+            <input id="rng-tk-paux" type="range" min="10" max="100" step="2" value="50">
+          </div>
+          <div class="row">
+            <button id="btn-tk-visit" class="btn btn-blue" type="button">View Tokamak</button>
+            <button id="btn-tk-step" class="btn btn-ghost" type="button">Step +2s</button>
+            <button id="btn-tk-mgi" class="btn btn-red" type="button">MGI Quench</button>
+            <button id="btn-tk-restore" class="btn btn-ghost" type="button">Ignite Burn</button>
+          </div>
+          <div class="row">
+            <button id="btn-bp-tk" class="btn btn-ghost" type="button">Deploy ITER Complex</button>
+          </div>
+          <div class="world-telemetry" id="tk-safety-line">Grad-Shafranov Solovev Equilibrium &middot; Li-6 TBR &gt; 1.0 &middot; MGI Guard Active</div>
+        </div>
+
+        <div id="fac-ligo" class="card physics-card fac-pane hidden">
+          <div class="card-head">
+            <h3>LIGO 4 km &middot; Laser Interferometer</h3>
+            <span class="mono-tag" id="lbl-lg-state">CHIRP_DETECTED</span>
+          </div>
+          <div class="metric-grid" id="lg-metrics">
+            <div class="metric-cell"><span class="m-lbl">Event / Chirp M_c</span><span class="m-val" id="m-lg-ev">GW150914 / 28.7 Msun</span></div>
+            <div class="metric-cell"><span class="m-lbl">Strain h / Delta L</span><span class="m-val" id="m-lg-h">1.21e-21 / 4.85 am</span></div>
+            <div class="metric-cell"><span class="m-lbl">Finesse / L_eff</span><span class="m-val" id="m-lg-opt">450 / 1146 km</span></div>
+            <div class="metric-cell"><span class="m-lbl">Squeeze / SNR</span><span class="m-val" id="m-lg-snr">6.0 dB / SNR 58.0</span></div>
+          </div>
+          <div class="quick-prompts">
+            <button class="chip-prompt btn-ligo-ev" data-event="gw150914" type="button">GW150914 (BBH)</button>
+            <button class="chip-prompt btn-ligo-ev" data-event="gw170817" type="button">GW170817 (BNS)</button>
+            <button class="chip-prompt btn-ligo-ev" data-event="gw190521" type="button">GW190521 (IMBH)</button>
+            <button class="chip-prompt btn-ligo-ev" data-event="gw230529" type="button">GW230529 (NSBH)</button>
+          </div>
+          <div class="slider-row">
+            <label for="rng-lg-sq">Quantum Squeezing (dB): <span id="val-lg-sq">6.0</span></label>
+            <input id="rng-lg-sq" type="range" min="0" max="10" step="0.5" value="6.0">
+          </div>
+          <div class="slider-row">
+            <label for="rng-lg-seis">Ground Microseism (um/s, lock &lt; 2.5): <span id="val-lg-seis">0.42</span></label>
+            <input id="rng-lg-seis" type="range" min="0.10" max="4.00" step="0.08" value="0.42">
+          </div>
+          <div class="row">
+            <button id="btn-lg-visit" class="btn btn-blue" type="button">View LIGO</button>
+            <button id="btn-lg-relock" class="btn btn-ghost" type="button">Relock Arms</button>
+            <button id="btn-bp-lg" class="btn btn-ghost" type="button">Deploy LIGO Site</button>
+          </div>
+          <div class="world-telemetry" id="lg-safety-line">1064 nm Fabry-Perot 750 kW Arms &middot; Heisenberg Squeeze &middot; Simulation Only</div>
         </div>
       </section>
 
@@ -2605,7 +2781,7 @@ _COSMOS_JS = """
 
   function switchTab(tab) {
     activeTab = tab;
-    document.querySelectorAll(".seg-tab").forEach((b) => {
+    document.querySelectorAll(".seg-tab:not(.fac-tab)").forEach((b) => {
       const on = b.dataset.tab === tab;
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
@@ -2614,6 +2790,21 @@ _COSMOS_JS = """
       const el = $(`pane-${k}`);
       if (el) el.classList.toggle("hidden", k !== tab);
     });
+  }
+
+  function switchFacility(fac, syncWorld) {
+    document.querySelectorAll(".fac-tab").forEach((b) => {
+      b.classList.toggle("active", b.dataset.fac === fac);
+    });
+    ["cern", "reactor", "tokamak", "ligo"].forEach((k) => {
+      const el = $(`fac-${k}`);
+      if (el) el.classList.toggle("hidden", k !== fac);
+    });
+    if (syncWorld) {
+      const bmap = { cern: "cern_lhc", reactor: "nuclear_reactor", tokamak: "iter_tokamak", ligo: "ligo_observatory" };
+      if (bmap[fac]) activeBody = bmap[fac];
+      if (lastData) render(lastData);
+    }
   }
 
   function fillSelect(id, options, selected) {
@@ -2683,70 +2874,272 @@ _COSMOS_JS = """
       const cern = cr.cern;
       const phys = cern.physics || {};
       const ev = cern.last_event || {};
+      const cav = cern.cavern_info || { id: "atlas", point: "Point 1", accent_hex: "#38BDF8" };
       const permit = !!cern.beam_permit;
       const ph = (data.tick_count || 0) * 0.28;
-      // 27 km LHC Superconducting Ring (left-center) + Point 1 ATLAS 8-Layer Detector (right-center)
-      const lx = w * 0.30, ly = cy, lR = 112;
-      ctx.strokeStyle = permit ? "rgba(56,189,248,0.85)" : "rgba(251,113,133,0.75)";
-      ctx.lineWidth = 6;
-      ctx.beginPath(); ctx.arc(lx, ly, lR, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = permit ? "rgba(244,114,182,0.78)" : "rgba(251,113,133,0.45)";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(lx, ly, lR - 9, 0, Math.PI * 2); ctx.stroke();
-      // Counter-rotating proton bunches (Beam 1 Blue CW, Beam 2 Pink CCW)
-      for (let b = 0; b < 8; b++) {
-        const a1 = ph + (b * Math.PI) / 4;
-        const a2 = -ph + (b * Math.PI) / 4;
-        ctx.fillStyle = permit ? "#38BDF8" : "#F87171";
-        ctx.beginPath(); ctx.arc(lx + Math.cos(a1) * lR, ly + Math.sin(a1) * lR, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = permit ? "#F472B6" : "#FCA5A5";
-        ctx.beginPath(); ctx.arc(lx + Math.cos(a2) * (lR - 9), ly + Math.sin(a2) * (lR - 9), 3.5, 0, Math.PI * 2); ctx.fill();
+
+      if (cern.tunnel_walk_mode) {
+        // First-Person 3D Perspective 27 km Cryogenic NbTi Dipole Tunnel Walk-Through!
+        const vx = w * 0.50, vy = cy - 6;
+        for (let k = 11; k >= 1; k--) {
+          const t = k / 11.0;
+          const rr = 34 + t * 235;
+          ctx.strokeStyle = permit ? `rgba(56,189,248,${(0.16 + 0.58 * t).toFixed(2)})` : `rgba(251,113,133,${(0.22 + 0.55 * t).toFixed(2)})`;
+          ctx.lineWidth = 1.2 + 2.6 * t;
+          ctx.beginPath(); ctx.arc(vx, vy + 24 * t, rr, Math.PI * 0.92, Math.PI * 2.08); ctx.stroke();
+        }
+        // Floor perspective deck + twin superconducting NbTi blue/pink beamlines receding to vanishing point
+        ctx.strokeStyle = "rgba(148,163,184,0.42)"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(w * 0.14, h); ctx.lineTo(vx - 30, vy + 22); ctx.lineTo(vx + 30, vy + 22); ctx.lineTo(w * 0.86, h); ctx.stroke();
+        ctx.strokeStyle = permit ? "#38BDF8" : "#F87171"; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(w * 0.28, h); ctx.lineTo(vx - 11, vy + 18); ctx.stroke();
+        ctx.strokeStyle = permit ? "#F472B6" : "#FCA5A5"; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(w * 0.72, h); ctx.lineTo(vx + 11, vy + 18); ctx.stroke();
+        // Vanishing point glow & crisp translucent HUD banners (zero beamline overlap!)
+        const vGrad = ctx.createRadialGradient(vx, vy + 12, 4, vx, vy + 12, 72);
+        vGrad.addColorStop(0, permit ? "rgba(56,189,248,0.85)" : "rgba(251,113,133,0.85)");
+        vGrad.addColorStop(1, "rgba(4,7,15,0)");
+        ctx.fillStyle = vGrad; ctx.beginPath(); ctx.arc(vx, vy + 12, 72, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "rgba(6,10,20,0.84)"; ctx.fillRect(108, 14, 684, 28);
+        ctx.fillStyle = "rgba(6,10,20,0.86)"; ctx.fillRect(108, h - 38, 684, 28);
+        ctx.fillStyle = "#F8FAFC"; ctx.font = "13px monospace";
+        ctx.fillText(`27 KM LHC CRYOGENIC TUNNEL WALK-THROUGH · SECTOR ${cern.tunnel_sector ?? 1}/8 (${Number(cern.tunnel_km ?? 0).toFixed(2)} km)`, 126, 33);
+        ctx.fillStyle = "#38BDF8"; ctx.font = "11px monospace";
+        ctx.fillText(`1,232 NbTi Dipoles @ ${cern.cryo_temp_k ?? 1.9} K He-II · B=${phys.dipole_field_t ?? 8.09} T · Nearest IP: ${cav.point} ${(cav.id || "atlas").toUpperCase()}`, 146, h - 19);
+      } else {
+        // Left: 27 km LHC Ring with ALL 4 Detector Caverns (P1 ATLAS, P2 ALICE, P5 CMS, P8 LHCb)
+        const lx = w * 0.28, ly = cy, lR = 110;
+        ctx.strokeStyle = permit ? "rgba(56,189,248,0.85)" : "rgba(251,113,133,0.75)";
+        ctx.lineWidth = 5.5;
+        ctx.beginPath(); ctx.arc(lx, ly, lR, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = permit ? "rgba(244,114,182,0.78)" : "rgba(251,113,133,0.45)";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(lx, ly, lR - 8, 0, Math.PI * 2); ctx.stroke();
+        for (let b = 0; b < 8; b++) {
+          const a1 = ph + (b * Math.PI) / 4;
+          const a2 = -ph + (b * Math.PI) / 4;
+          ctx.fillStyle = permit ? "#38BDF8" : "#F87171";
+          ctx.beginPath(); ctx.arc(lx + Math.cos(a1) * lR, ly + Math.sin(a1) * lR, 3.6, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = permit ? "#F472B6" : "#FCA5A5";
+          ctx.beginPath(); ctx.arc(lx + Math.cos(a2) * (lR - 8), ly + Math.sin(a2) * (lR - 8), 3.0, 0, Math.PI * 2); ctx.fill();
+        }
+        // Plot all 4 LHC Detector Cavern nodes around the ring
+        const cNodes = [
+          { id: "atlas", lbl: "P1 ATLAS", ang: -Math.PI * 0.5, col: "#38BDF8" },
+          { id: "alice", lbl: "P2 ALICE", ang: -Math.PI * 0.25, col: "#F59E0B" },
+          { id: "cms",   lbl: "P5 CMS",   ang:  Math.PI * 0.5, col: "#F472B6" },
+          { id: "lhcb",  lbl: "P8 LHCb",  ang: -Math.PI * 0.75, col: "#A855F7" },
+        ];
+        cNodes.forEach((cn) => {
+          const nx = lx + Math.cos(cn.ang) * lR, ny = ly + Math.sin(cn.ang) * lR;
+          const isAct = (cern.active_cavern || "atlas") === cn.id;
+          ctx.fillStyle = isAct ? "#FFFFFF" : cn.col;
+          ctx.beginPath(); ctx.arc(nx, ny, isAct ? 7.5 : 5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = cn.col; ctx.lineWidth = isAct ? 2.5 : 1.2; ctx.stroke();
+          ctx.fillStyle = isAct ? "#FFFFFF" : "#CBD5E1"; ctx.font = isAct ? "bold 11px monospace" : "10px monospace";
+          ctx.fillText(cn.lbl, nx + (Math.cos(cn.ang) < -0.1 ? -54 : 10), ny + (Math.sin(cn.ang) > 0.3 ? 16 : -8));
+        });
+        ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
+        ctx.fillText("27 km LHC RING · 4 CAVERNS", lx - 88, ly - lR - 24);
+        ctx.fillStyle = "#94A3B8"; ctx.font = "11px monospace";
+        ctx.fillText(`${phys.beam_energy_tev ?? 6.8} TeV/beam · B=${phys.dipole_field_t ?? 8.09} T`, lx - 82, ly + lR + 30);
+
+        // Right: Active Cavern Specialized Physics Display (ATLAS / ALICE QGP / CMS 3.8T / LHCb Forward VELO)
+        const ax = w * 0.72, ay = cy;
+        if ((cern.active_cavern || "atlas") === "lhcb") {
+          // Point 8 LHCb Single-Arm Forward Dipole Spectrometer (2 < eta < 5) + VELO Displaced Vertex!
+          ctx.strokeStyle = "rgba(168,85,247,0.55)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(ax - 125, ay); ctx.lineTo(ax + 125, ay - 95); ctx.lineTo(ax + 125, ay + 95); ctx.closePath(); ctx.stroke();
+          // VELO Vertex box & 4 T*m dipole magnet planes
+          ctx.fillStyle = "rgba(56,189,248,0.18)"; ctx.fillRect(ax - 118, ay - 22, 34, 44);
+          ctx.fillStyle = "rgba(244,114,182,0.18)"; ctx.fillRect(ax - 30, ay - 62, 48, 124);
+          ctx.strokeStyle = "#F472B6"; ctx.strokeRect(ax - 30, ay - 62, 48, 124);
+          // Displaced B_s^0 flight line + forward muon tracks bending in dipole
+          ctx.strokeStyle = "#FBBF24"; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(ax - 112, ay); ctx.lineTo(ax - 74, ay - 4); ctx.stroke();
+          ctx.fillStyle = "#FBBF24"; ctx.beginPath(); ctx.arc(ax - 74, ay - 4, 4.5, 0, Math.PI * 2); ctx.fill();
+          (ev.tracks || []).forEach((tr, ti) => {
+            const dy = (ti % 2 === 0 ? -1 : 1) * (32 + ti * 14);
+            ctx.strokeStyle = tr.color || "#38BDF8"; ctx.lineWidth = 2.4;
+            ctx.beginPath(); ctx.moveTo(ax - 74, ay - 4); ctx.quadraticCurveTo(ax - 4, ay + dy * 0.4, ax + 120, ay + dy); ctx.stroke();
+          });
+          const ex = ev.physics_extras || {};
+          ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
+          ctx.fillText(`POINT 8 LHCB · ${(ev.channel || "bs_mumu").toUpperCase()} (${ev.invariant_mass_gev ?? 5.37} GeV)`, ax - 122, ay - 134);
+          ctx.fillStyle = "#C084FC"; ctx.font = "11px monospace";
+          ctx.fillText(`VELO Displaced Vertex: ${ex.velo_displaced_vertex_mm ?? 5.05} mm · 4.0 T*m Forward Dipole`, ax - 140, ay + 146);
+        } else {
+          // Transverse 8-Layer Cylindrical Detector (ATLAS 2.0T, ALICE Pb-Pb QGP 0.5T, CMS 3.8T Solenoid)
+          const isAlice = cern.active_cavern === "alice";
+          const isCms = cern.active_cavern === "cms";
+          const radii = [20, 32, 46, 62, 78, 94, 112, 128];
+          if (isAlice) {
+            const qGrad = ctx.createRadialGradient(ax, ay, 4, ax, ay, 54);
+            qGrad.addColorStop(0, "rgba(251,191,36,0.88)");
+            qGrad.addColorStop(0.5, "rgba(249,115,22,0.45)");
+            qGrad.addColorStop(1, "rgba(4,7,15,0)");
+            ctx.fillStyle = qGrad; ctx.beginPath(); ctx.arc(ax, ay, 54, 0, Math.PI * 2); ctx.fill();
+          }
+          radii.forEach((rr, i) => {
+            ctx.strokeStyle = isCms
+              ? (i < 4 ? "rgba(244,114,182,0.52)" : "rgba(56,189,248,0.48)")
+              : (isAlice ? "rgba(251,191,36,0.42)" : (i < 4 ? "rgba(56,189,248,0.45)" : (i < 6 ? "rgba(251,191,36,0.55)" : (i === 6 ? "rgba(244,114,182,0.48)" : "rgba(226,232,240,0.42)"))));
+            ctx.lineWidth = i === 5 || i === 7 ? 2.0 : 1.2;
+            ctx.beginPath(); ctx.arc(ax, ay, rr, 0, Math.PI * 2); ctx.stroke();
+          });
+          (ev.tracks || []).forEach((tr) => {
+            const ang = Number(tr.phi_rad || 0);
+            const q = Number(tr.charge || 0);
+            const maxLayer = Math.max(...(tr.layers || [6]));
+            const rEnd = radii[Math.min(7, Math.max(0, maxLayer - 1))];
+            const rStart = q === 0 ? radii[4] : 4;
+            ctx.strokeStyle = tr.color || "#38BDF8";
+            ctx.lineWidth = q === 0 ? 3.2 : (isAlice ? 1.6 : 2.2);
+            ctx.beginPath();
+            if (q === 0) {
+              ctx.setLineDash([4, 4]);
+              ctx.moveTo(ax, ay); ctx.lineTo(ax + Math.cos(ang) * rStart, ay + Math.sin(ang) * rStart); ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.beginPath();
+              ctx.moveTo(ax + Math.cos(ang) * rStart, ay + Math.sin(ang) * rStart);
+              ctx.lineTo(ax + Math.cos(ang) * rEnd, ay + Math.sin(ang) * rEnd);
+              ctx.stroke();
+            } else {
+              const bend = q * (isCms ? 0.30 : (isAlice ? 0.12 : 0.16));
+              const mx = ax + Math.cos(ang + bend) * (rEnd * 0.55);
+              const my = ay + Math.sin(ang + bend) * (rEnd * 0.55);
+              ctx.moveTo(ax, ay);
+              ctx.quadraticCurveTo(mx, my, ax + Math.cos(ang + bend * 1.4) * rEnd, ay + Math.sin(ang + bend * 1.4) * rEnd);
+              ctx.stroke();
+            }
+          });
+          const ex = ev.physics_extras || {};
+          ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
+          ctx.fillText(`${(cav.point || "Point 1").toUpperCase()} ${(cav.id || "atlas").toUpperCase()} · ${(ev.channel || "higgs_gg").toUpperCase()} (${ev.invariant_mass_gev ?? 125.1} GeV)`, ax - 134, ay - 140);
+          ctx.fillStyle = cav.accent_hex || "#38BDF8"; ctx.font = "11px monospace";
+          ctx.fillText(
+            isAlice
+              ? `Pb-Pb QGP T=${ex.qgp_temp_mev ?? 312} MeV · eps_Bj=${ex.bjorken_energy_density_gev_fm3 ?? 14.4} GeV/fm^3 · v2=${ex.elliptic_flow_v2 ?? 0.072}`
+              : (isCms
+                  ? `3.8 T NbTi Solenoid (1.9x ATLAS Curvature) · PbWO4 ECAL · 0 Neutral Trk Hits`
+                  : `0 Neutral Tracker Hits · B=${ev.b_solenoid_t ?? 2.0} T · LCB C_68 ${cern.lcb_c68_gate || "CLEAN"}`),
+            ax - 142,
+            ay + 148
+          );
+        }
+      }
+    } else if (cur.body_id === "iter_tokamak" && cr.tokamak) {
+      const tk = cr.tokamak;
+      const p = tk.physics || {};
+      const qn = !!tk.mgi_quench_active;
+      const qVal = Number(p.fusion_gain_q ?? 10.0);
+      const glow = qn ? 0.15 : Math.min(1.2, 0.35 + qVal / 14.0);
+      // Left: Solovev Grad-Shafranov D-Shaped Poloidal Cross-Section + Li-6 Blanket + Divertor X-Point
+      const px = w * 0.28, py = cy;
+      ctx.strokeStyle = "rgba(148,163,184,0.45)"; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(px, py, 94, 134, 0, 0, Math.PI * 2); ctx.stroke();
+      for (let s = 4; s >= 1; s--) {
+        const sc = s / 4.0;
+        const shShift = (1.0 - sc) * 16.0;
+        ctx.strokeStyle = qn ? `rgba(251,113,133,${(0.35 + 0.4 * sc).toFixed(2)})` : `rgba(244,114,182,${(0.28 + 0.65 * (1 - sc * 0.5)).toFixed(2)})`;
+        ctx.fillStyle = qn ? "rgba(251,113,133,0.12)" : `rgba(192,38,211,${(0.10 + 0.14 * glow).toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let a = 0; a <= 64; a++) {
+          const th = (a / 64) * Math.PI * 2;
+          const rr = px + shShift + 68 * sc * Math.cos(th + 0.33 * Math.sin(th));
+          const zz = py - 108 * sc * Math.sin(th);
+          if (a === 0) ctx.moveTo(rr, zz); else ctx.lineTo(rr, zz);
+        }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      // Divertor X-point target at bottom
+      ctx.strokeStyle = "#38BDF8"; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(px - 34, py + 124); ctx.lineTo(px + 34, py + 124); ctx.stroke();
+      ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
+      ctx.fillText("GRAD-SHAFRANOV D-CROSS SECTION", px - 108, py - 144);
+      ctx.fillStyle = "#F472B6"; ctx.font = "11px monospace";
+      ctx.fillText(`Shift=${p.shafranov_shift_m ?? 0.34} m · Li-6 TBR=${p.tritium_breeding_ratio ?? 1.15}`, px - 104, py + 150);
+
+      // Right: Top-Down 18 Nb3Sn TF Coils & Burning D-T Torus
+      const tx = w * 0.72, ty = cy, rMaj = 96;
+      const tGrad = ctx.createRadialGradient(tx, ty, 38, tx, ty, 132);
+      tGrad.addColorStop(0, "rgba(6,10,20,0.95)");
+      tGrad.addColorStop(0.55, qn ? "rgba(251,113,133,0.68)" : `rgba(236,72,153,${Math.min(0.9, 0.35 + 0.45 * glow).toFixed(2)})`);
+      tGrad.addColorStop(0.75, qn ? "rgba(248,113,113,0.25)" : "rgba(56,189,248,0.48)");
+      tGrad.addColorStop(1, "rgba(6,10,20,0)");
+      ctx.fillStyle = tGrad; ctx.beginPath(); ctx.arc(tx, ty, 132, 0, Math.PI * 2); ctx.fill();
+      // 18 radial Nb3Sn toroidal field coils
+      ctx.strokeStyle = "rgba(148,163,184,0.62)"; ctx.lineWidth = 2.2;
+      for (let c = 0; c < 18; c++) {
+        const ca = (c / 18) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(tx + Math.cos(ca) * 44, ty + Math.sin(ca) * 44);
+        ctx.lineTo(tx + Math.cos(ca) * 134, ty + Math.sin(ca) * 134);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#0A0E18"; ctx.beginPath(); ctx.arc(tx, ty, 42, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#38BDF8"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
+      ctx.fillText(`ITER D-T TORUS · ${p.fusion_power_mwth ?? 502} MWth (Q=${Number(p.fusion_gain_q ?? 10.0).toFixed(2)})`, tx - 128, ty - 144);
+      ctx.fillStyle = qn ? "#FB7185" : "#38BDF8"; ctx.font = "11px monospace";
+      ctx.fillText(
+        qn
+          ? `MGI QUENCH ACTIVE: ${tk.quench_reason || "INTERLOCK"}`
+          : `B_T=${p.b_toroidal_t ?? 5.3} T · I_p=${p.i_plasma_ma ?? 15.0} MA · q_95=${p.q_95 ?? 3.0} · f_GW=${p.greenwald_fraction ?? 0.85}`,
+        tx - 148,
+        ty + 150
+      );
+    } else if (cur.body_id === "ligo_observatory" && cr.ligo) {
+      const lg = cr.ligo;
+      const d = lg.last_detection || {};
+      const locked = !!lg.interferometer_locked;
+      // Left: 4 km Perpendicular Fabry-Perot Laser Interferometer + Quadrupole Spacetime Ripples
+      const bx = w * 0.12, by = cy + 24;
+      for (let r = 1; r <= 4; r++) {
+        ctx.strokeStyle = locked ? `rgba(45,212,191,${(0.42 - r * 0.08).toFixed(2)})` : "rgba(251,113,133,0.35)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.ellipse(bx + 76, by - 66, r * 34, r * 23, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.strokeStyle = locked ? "#2DD4BF" : "#FB7185"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + 178, by); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by - 142); ctx.stroke();
+      // Beam splitter + End Test Masses (ETMX, ETMY)
+      ctx.fillStyle = "#38BDF8"; ctx.fillRect(bx - 7, by - 7, 14, 14);
+      ctx.fillStyle = "#E2E8F0"; ctx.fillRect(bx + 176, by - 12, 8, 24); ctx.fillRect(bx - 12, by - 148, 24, 8);
+      ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
+      ctx.fillText("LIGO 4 KM FABRY-PEROT ARMS", bx - 16, by - 164);
+      ctx.fillStyle = "#2DD4BF"; ctx.font = "11px monospace";
+      ctx.fillText(`1064 nm · F=${lg.finesse ?? 450} · L_eff=${d.effective_arm_km ?? 1146} km · ${lg.squeezing_db ?? 6} dB`, bx - 52, by + 30);
+
+      // Right: Live Matched-Filter Gravitational-Wave Chirp Strain Oscilloscope h(t)
+      const ox = w * 0.49, oy = cy - 90, ow = w * 0.46, oh = 190;
+      ctx.fillStyle = "rgba(8,14,26,0.88)"; ctx.fillRect(ox, oy, ow, oh);
+      ctx.strokeStyle = locked ? "rgba(45,212,191,0.55)" : "#FB7185"; ctx.lineWidth = 1.6;
+      ctx.strokeRect(ox, oy, ow, oh);
+      ctx.strokeStyle = "rgba(148,163,184,0.22)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(ox, oy + oh * 0.5); ctx.lineTo(ox + ow, oy + oh * 0.5); ctx.stroke();
+      const wf = d.waveform_norm || [];
+      if (wf.length > 2) {
+        ctx.strokeStyle = locked ? "#2DD4BF" : "#FB7185"; ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        wf.forEach((v, idx) => {
+          const x = ox + 8 + (idx / (wf.length - 1)) * (ow - 16);
+          const y = oy + oh * 0.5 - Number(v) * (oh * 0.42);
+          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
       }
       ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
-      ctx.fillText("27 km LHC RING · 1.9 K NbTi", lx - 92, ly - lR - 14);
-      ctx.fillStyle = "#94A3B8"; ctx.font = "11px monospace";
-      ctx.fillText(`${phys.beam_energy_tev || 6.8} TeV/beam · B=${phys.dipole_field_t || 8.09} T`, lx - 84, ly + lR + 22);
-
-      // Point 1 ATLAS 8-Layer Cylindrical Detector
-      const ax = w * 0.72, ay = cy;
-      const radii = [20, 32, 46, 62, 78, 94, 112, 130];
-      radii.forEach((rr, i) => {
-        ctx.strokeStyle = i < 4 ? "rgba(56,189,248,0.45)" : (i < 6 ? "rgba(251,191,36,0.55)" : (i === 6 ? "rgba(244,114,182,0.48)" : "rgba(226,232,240,0.42)"));
-        ctx.lineWidth = i === 5 || i === 7 ? 2.0 : 1.2;
-        ctx.beginPath(); ctx.arc(ax, ay, rr, 0, Math.PI * 2); ctx.stroke();
-      });
-      // Render physics-corrected event tracks (neutral photons start at L5 ECAL, 0 silicon tracker hits!)
-      (ev.tracks || []).forEach((tr) => {
-        const ang = Number(tr.phi_rad || 0);
-        const q = Number(tr.charge || 0);
-        const maxLayer = Math.max(...(tr.layers || [6]));
-        const rEnd = radii[Math.min(7, Math.max(0, maxLayer - 1))];
-        const rStart = q === 0 ? radii[4] : 4;
-        ctx.strokeStyle = tr.color || "#38BDF8";
-        ctx.lineWidth = q === 0 ? 3.2 : 2.2;
-        ctx.beginPath();
-        if (q === 0) {
-          // Dashed neutral flight through silicon tracker (0 hits!) + solid ECAL shower deposit
-          ctx.setLineDash([4, 4]);
-          ctx.moveTo(ax, ay); ctx.lineTo(ax + Math.cos(ang) * rStart, ay + Math.sin(ang) * rStart); ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.beginPath();
-          ctx.moveTo(ax + Math.cos(ang) * rStart, ay + Math.sin(ang) * rStart);
-          ctx.lineTo(ax + Math.cos(ang) * rEnd, ay + Math.sin(ang) * rEnd);
-          ctx.stroke();
-        } else {
-          const bend = q * 0.16;
-          const mx = ax + Math.cos(ang + bend) * (rEnd * 0.55);
-          const my = ay + Math.sin(ang + bend) * (rEnd * 0.55);
-          ctx.moveTo(ax, ay);
-          ctx.quadraticCurveTo(mx, my, ax + Math.cos(ang + bend * 1.4) * rEnd, ay + Math.sin(ang + bend * 1.4) * rEnd);
-          ctx.stroke();
-        }
-      });
-      ctx.fillStyle = "#F8FAFC"; ctx.font = "12px monospace";
-      ctx.fillText(`POINT 1 ATLAS · ${(ev.channel || "higgs_gg").toUpperCase()} (${ev.invariant_mass_gev || 125.1} GeV)`, ax - 118, ay - 142);
-      ctx.fillStyle = "#38BDF8"; ctx.font = "11px monospace";
-      ctx.fillText(`0 Neutral Tracker Hits · LCB C_68 ${cern.lcb_c68_gate || "CLEAN"}`, ax - 122, ay + 150);
+      ctx.fillText(`${d.event_id || "GW150914"} · ${d.kind || "Binary Merger"}`, ox + 6, oy - 12);
+      ctx.fillStyle = locked ? "#2DD4BF" : "#FB7185"; ctx.font = "11px monospace";
+      ctx.fillText(
+        locked
+          ? `M_c=${d.chirp_mass_msun ?? 28.7} Msun · h=${d.peak_strain_1e21 ?? 1.21}e-21 · dL=${d.delta_l_attometers ?? 4.85} am · SNR=${d.matched_filter_snr ?? 58}`
+          : `SEISMIC LOCK LOSS (${lg.lock_loss_reason}) · Click Relock Arms`,
+        ox + 4,
+        oy + oh + 22
+      );
     } else if (cur.body_id === "nuclear_reactor" && cr.reactor) {
       const rx = cr.reactor;
       const ch = rx.cherenkov || {};
@@ -2914,7 +3307,15 @@ _COSMOS_JS = """
       b.type = "button";
       b.className = "world-chip" + (w.body_id === activeBody ? " active" : "");
       b.textContent = `${w.name} (${(w.colony && w.colony.structure_count) || 0})`;
-      b.addEventListener("click", () => { activeBody = w.body_id; render(lastData); });
+      b.addEventListener("click", () => {
+        activeBody = w.body_id;
+        const fmap = { cern_lhc: "cern", nuclear_reactor: "reactor", iter_tokamak: "tokamak", ligo_observatory: "ligo" };
+        if (fmap[w.body_id]) {
+          switchTab("physics");
+          switchFacility(fmap[w.body_id], false);
+        }
+        render(lastData);
+      });
       ws.appendChild(b);
     });
 
@@ -3053,22 +3454,27 @@ _COSMOS_JS = """
       ml.appendChild(row);
     });
 
-    // Update CERN LHC & Nuclear Reactor live physics console telemetry
+    // Update all 4 Frontier Physics Facility panels (CERN 4-IP, PWR-3400, ITER Tokamak, LIGO 4km)
     const crData = data.cern_reactor || {};
     if (crData.cern) {
       const ce = crData.cern;
       const cp = ce.physics || {};
       const ev = ce.last_event || {};
+      const cav = ce.cavern_info || { id: "atlas", point: "Point 1" };
+      if ($("hdr-cern-cavern")) $("hdr-cern-cavern").textContent = `CERN LHC · ${cav.point} ${(cav.id || "atlas").toUpperCase()}`;
       if ($("lbl-cern-mode")) $("lbl-cern-mode").textContent = ce.beam_mode || "STABLE_BEAMS";
-      if ($("m-cern-e")) $("m-cern-e").textContent = `${cp.beam_energy_tev || 6.8} / ${cp.sqrt_s_tev || 13.6} TeV`;
-      if ($("m-cern-b")) $("m-cern-b").textContent = `${cp.dipole_field_t || 8.09} T (${ce.cryo_temp_k || 1.9} K)`;
-      if ($("m-cern-l")) $("m-cern-l").textContent = `${cp.luminosity_1e34 || 4.07}e34 cm^-2s^-1`;
-      if ($("m-cern-m")) $("m-cern-m").textContent = `${ev.invariant_mass_gev || 125.1} GeV (${ev.channel || "higgs_gg"})`;
-      if ($("val-cern-energy")) $("val-cern-energy").textContent = Number(cp.beam_energy_tev || 6.8).toFixed(2);
-      if ($("rng-cern-energy")) $("rng-cern-energy").value = String(cp.beam_energy_tev || 6.8);
+      if ($("m-cern-e")) $("m-cern-e").textContent = `${cp.beam_energy_tev ?? 6.8} / ${cp.sqrt_s_tev ?? 13.6} TeV`;
+      if ($("m-cern-b")) $("m-cern-b").textContent = `${cp.dipole_field_t ?? 8.09} T / ${ce.solenoid_b_t ?? 2.0} T`;
+      if ($("m-cern-l")) $("m-cern-l").textContent = `${cp.luminosity_1e34 ?? 4.07}e34 · S${ce.tunnel_sector ?? 1}`;
+      if ($("m-cern-m")) $("m-cern-m").textContent = `${ev.invariant_mass_gev ?? 125.1} GeV (${ev.channel || "higgs_gg"})`;
+      if ($("val-cern-energy")) $("val-cern-energy").textContent = Number(cp.beam_energy_tev ?? 6.8).toFixed(2);
+      if ($("rng-cern-energy")) $("rng-cern-energy").value = String(cp.beam_energy_tev ?? 6.8);
+      if ($("val-cern-sector")) $("val-cern-sector").textContent = `${ce.tunnel_sector ?? 1} (${Number(ce.tunnel_km ?? 0).toFixed(2)} km)`;
+      if ($("rng-cern-sector")) $("rng-cern-sector").value = String(ce.tunnel_sector ?? 1);
+      if ($("btn-cern-tunnel")) $("btn-cern-tunnel").textContent = ce.tunnel_walk_mode ? "3D Tunnel: ON" : "3D Tunnel: OFF";
       if ($("cern-event-line")) {
         $("cern-event-line").textContent =
-          `LCB C_68: ${ce.lcb_c68_gate || "CLEAN"} · Stored ${cp.stored_beam_energy_mj || 390} MJ · Neutral Photon Trk Hits: ${ev.neutral_photon_tracker_hits ?? 0} · Higgs: ${ce.higgs_candidates || 0}`;
+          `LCB C_68: ${ce.lcb_c68_gate || "CLEAN"} · Stored ${cp.stored_beam_energy_mj ?? 390} MJ · Neutral Trk: ${ev.neutral_photon_tracker_hits ?? 0} · Tunnel ${ce.tunnel_walk_mode ? "WALK" : "RING"}`;
       }
     }
     if (crData.reactor) {
@@ -3089,7 +3495,47 @@ _COSMOS_JS = """
       if ($("rx-safety-line")) {
         $("rx-safety-line").textContent = rx.scram_active
           ? `SCRAM ACTIVE (${rx.scram_reason}) · Decay Heat ${rx.decay_heat_mwth} MWth · Press Nominal to restore`
-          : `6-Group U-235 · T_mod ${rx.t_mod_k} K · ITER Q=${fus.fusion_gain_q || 10} · A_tau=${(rx.metacog && rx.metacog.a_tau) || 5}`;
+          : `6-Group U-235 · T_mod ${rx.t_mod_k} K · ITER Q=${fus.fusion_gain_q ?? 10} · A_tau=${(rx.metacog && rx.metacog.a_tau) ?? 5}`;
+      }
+    }
+    if (crData.tokamak) {
+      const tk = crData.tokamak;
+      const tp = tk.physics || {};
+      if ($("lbl-tk-state")) $("lbl-tk-state").textContent = tk.plasma_state || "H_MODE_BURNING";
+      if ($("m-tk-pow")) $("m-tk-pow").textContent = `${tp.fusion_power_mwth ?? 502} MWth / Q=${Number(tp.fusion_gain_q ?? 10.0).toFixed(2)}`;
+      if ($("m-tk-mag")) $("m-tk-mag").textContent = `${Number(tp.b_toroidal_t ?? 5.3).toFixed(2)} T / ${Number(tp.i_plasma_ma ?? 15.0).toFixed(1)} MA`;
+      if ($("m-tk-mhd")) $("m-tk-mhd").textContent = `${Number(tp.q_95 ?? 3.0).toFixed(2)} / ${Number(tp.greenwald_fraction ?? 0.85).toFixed(2)} / ${Number(tp.beta_n ?? 1.8).toFixed(2)}`;
+      if ($("m-tk-tbr")) $("m-tk-tbr").textContent = `${Number(tp.tritium_breeding_ratio ?? 1.15).toFixed(2)} / ${Number(tp.tau_e_s ?? 2.64).toFixed(2)} s / ${Number(tp.t_ion_kev ?? 15.2).toFixed(1)} keV`;
+      if ($("val-tk-bt")) $("val-tk-bt").textContent = Number(tp.b_toroidal_t ?? 5.3).toFixed(2);
+      if ($("rng-tk-bt")) $("rng-tk-bt").value = String(tp.b_toroidal_t ?? 5.3);
+      if ($("val-tk-ip")) $("val-tk-ip").textContent = Number(tp.i_plasma_ma ?? 15.0).toFixed(1);
+      if ($("rng-tk-ip")) $("rng-tk-ip").value = String(tp.i_plasma_ma ?? 15.0);
+      if ($("val-tk-ne")) $("val-tk-ne").textContent = Number(tp.n_e_20_m3 ?? 1.01).toFixed(2);
+      if ($("rng-tk-ne")) $("rng-tk-ne").value = String(tp.n_e_20_m3 ?? 1.01);
+      if ($("val-tk-paux")) $("val-tk-paux").textContent = String(Math.round(Number(tp.p_aux_mw ?? 50)));
+      if ($("rng-tk-paux")) $("rng-tk-paux").value = String(Math.round(Number(tp.p_aux_mw ?? 50)));
+      if ($("tk-safety-line")) {
+        $("tk-safety-line").textContent = tk.mgi_quench_active
+          ? `MGI QUENCH ACTIVE (${tk.quench_reason}) · Press Ignite Burn to re-establish plasma`
+          : `Solovev Shift ${tp.shafranov_shift_m ?? 0.34} m · Divertor ${tp.divertor_heat_mw_m2 ?? 6.7} MW/m^2 · Li-6 Self-Sufficient: ${tp.tritium_self_sufficient ? "YES" : "NO"}`;
+      }
+    }
+    if (crData.ligo) {
+      const lg = crData.ligo;
+      const ld = lg.last_detection || {};
+      if ($("lbl-lg-state")) $("lbl-lg-state").textContent = lg.lock_state || "CHIRP_DETECTED";
+      if ($("m-lg-ev")) $("m-lg-ev").textContent = `${ld.event_id || "GW150914"} / ${ld.chirp_mass_msun ?? 28.7} Msun`;
+      if ($("m-lg-h")) $("m-lg-h").textContent = `${ld.peak_strain_1e21 ?? 1.21}e-21 / ${ld.delta_l_attometers ?? 4.85} am`;
+      if ($("m-lg-opt")) $("m-lg-opt").textContent = `${lg.finesse ?? 450} / ${ld.effective_arm_km ?? 1146} km`;
+      if ($("m-lg-snr")) $("m-lg-snr").textContent = `${Number(lg.squeezing_db ?? 6.0).toFixed(1)} dB / SNR ${ld.matched_filter_snr ?? 58}`;
+      if ($("val-lg-sq")) $("val-lg-sq").textContent = Number(lg.squeezing_db ?? 6.0).toFixed(1);
+      if ($("rng-lg-sq")) $("rng-lg-sq").value = String(lg.squeezing_db ?? 6.0);
+      if ($("val-lg-seis")) $("val-lg-seis").textContent = Number(lg.seismic_um_s ?? 0.42).toFixed(2);
+      if ($("rng-lg-seis")) $("rng-lg-seis").value = String(lg.seismic_um_s ?? 0.42);
+      if ($("lg-safety-line")) {
+        $("lg-safety-line").textContent = lg.interferometer_locked
+          ? `1064 nm · ${lg.circulating_arm_kw ?? 750} kW Arms · ${ld.sky_note || "Locked observing"}`
+          : `SEISMIC LOCK LOSS (${lg.lock_loss_reason}) · Press Relock Arms`;
       }
     }
 
@@ -3101,8 +3547,11 @@ _COSMOS_JS = """
     render(data);
   }
 
-  document.querySelectorAll(".seg-tab").forEach((b) => {
+  document.querySelectorAll(".seg-tab:not(.fac-tab)").forEach((b) => {
     b.addEventListener("click", () => switchTab(b.dataset.tab));
+  });
+  document.querySelectorAll(".fac-tab").forEach((b) => {
+    b.addEventListener("click", () => switchFacility(b.dataset.fac, true));
   });
 
   $("btn-click-build").addEventListener("click", () => {
@@ -3223,12 +3672,125 @@ _COSMOS_JS = """
     await refresh();
   });
 
-  // CERN LHC & Nuclear Reactor interactive controls
+  // CERN 4-Cavern LHC, PWR-3400, ITER Tokamak Fusion & LIGO 4 km interactive controls
   if ($("btn-cern-visit")) {
     $("btn-cern-visit").addEventListener("click", () => { activeBody = "cern_lhc"; render(lastData); });
   }
+  document.querySelectorAll(".btn-cavern").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const cid = b.dataset.cavern || "atlas";
+      await api("/api/cern/cavern", { cavern: cid, tunnel_walk: false });
+      activeBody = "cern_lhc";
+      showToast(`Switched LHC to ${cid.toUpperCase()} experimental cavern!`);
+      await refresh();
+    });
+  });
+  if ($("btn-cern-tunnel")) {
+    $("btn-cern-tunnel").addEventListener("click", async () => {
+      const curOn = !!(lastData && lastData.cern_reactor && lastData.cern_reactor.cern && lastData.cern_reactor.cern.tunnel_walk_mode);
+      await api("/api/cern/cavern", { tunnel_walk: !curOn });
+      activeBody = "cern_lhc";
+      showToast(!curOn ? "Entered 27 km LHC Cryogenic Tunnel Walk-Through!" : "Returned to 4-Cavern LHC Ring View!");
+      await refresh();
+    });
+  }
+  if ($("rng-cern-sector")) {
+    $("rng-cern-sector").addEventListener("change", async (ev) => {
+      const sec = Number(ev.target.value || 1);
+      await api("/api/cern/cavern", { sector: sec, tunnel_walk: true });
+      activeBody = "cern_lhc";
+      showToast(`Moved through LHC Tunnel to Sector ${sec}/8!`);
+      await refresh();
+    });
+  }
   if ($("btn-rx-visit")) {
     $("btn-rx-visit").addEventListener("click", () => { activeBody = "nuclear_reactor"; render(lastData); });
+  }
+  if ($("btn-tk-visit")) {
+    $("btn-tk-visit").addEventListener("click", () => { activeBody = "iter_tokamak"; render(lastData); });
+  }
+  async function syncTokamakControls() {
+    const bt = Number(($("rng-tk-bt") && $("rng-tk-bt").value) || 5.3);
+    const ip = Number(($("rng-tk-ip") && $("rng-tk-ip").value) || 15.0);
+    const ne = Number(($("rng-tk-ne") && $("rng-tk-ne").value) || 1.01);
+    const paux = Number(($("rng-tk-paux") && $("rng-tk-paux").value) || 50);
+    await api("/api/tokamak/control", { b_toroidal_t: bt, i_plasma_ma: ip, n_e_20_m3: ne, p_aux_mw: paux });
+    activeBody = "iter_tokamak";
+    await refresh();
+  }
+  ["rng-tk-bt", "rng-tk-ip", "rng-tk-ne", "rng-tk-paux"].forEach((id) => {
+    if ($(id)) $(id).addEventListener("change", syncTokamakControls);
+  });
+  if ($("btn-tk-step")) {
+    $("btn-tk-step").addEventListener("click", async () => {
+      await api("/api/tokamak/step", { dt_s: 2.0 });
+      activeBody = "iter_tokamak";
+      await refresh();
+    });
+  }
+  if ($("btn-tk-mgi")) {
+    $("btn-tk-mgi").addEventListener("click", async () => {
+      await api("/api/tokamak/quench", { action: "quench" });
+      activeBody = "iter_tokamak";
+      showToast("ITER Massive Gas Injection (MGI) disruption quench engaged!");
+      await refresh();
+    });
+  }
+  if ($("btn-tk-restore")) {
+    $("btn-tk-restore").addEventListener("click", async () => {
+      await api("/api/tokamak/quench", { action: "restore" });
+      activeBody = "iter_tokamak";
+      showToast("ITER 500 MWth Q >= 10 D-T burning plasma restored!");
+      await refresh();
+    });
+  }
+  if ($("btn-lg-visit")) {
+    $("btn-lg-visit").addEventListener("click", () => { activeBody = "ligo_observatory"; render(lastData); });
+  }
+  document.querySelectorAll(".btn-ligo-ev").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const evk = b.dataset.event || "gw150914";
+      const res = await api("/api/ligo/event", { event: evk });
+      activeBody = "ligo_observatory";
+      if (res.ok && res.detection) {
+        showToast(`LIGO ${res.detection.event_id}: M_c=${res.detection.chirp_mass_msun} Msun, SNR=${res.detection.matched_filter_snr}!`);
+      } else {
+        showToast(res.error || "LIGO interferometer unlocked");
+      }
+      await refresh();
+    });
+  });
+  async function syncLigoControls() {
+    const sq = Number(($("rng-lg-sq") && $("rng-lg-sq").value) || 6.0);
+    const seis = Number(($("rng-lg-seis") && $("rng-lg-seis").value) || 0.42);
+    await api("/api/ligo/config", { squeezing_db: sq, seismic_um_s: seis });
+    activeBody = "ligo_observatory";
+    await refresh();
+  }
+  ["rng-lg-sq", "rng-lg-seis"].forEach((id) => {
+    if ($(id)) $(id).addEventListener("change", syncLigoControls);
+  });
+  if ($("btn-lg-relock")) {
+    $("btn-lg-relock").addEventListener("click", async () => {
+      await api("/api/ligo/relock", {});
+      activeBody = "ligo_observatory";
+      showToast("LIGO 4 km Fabry-Perot arms relocked!");
+      await refresh();
+    });
+  }
+  if ($("btn-bp-tk")) {
+    $("btn-bp-tk").addEventListener("click", async () => {
+      const res = await api("/api/facility/deploy", { blueprint_id: "iter_fusion_tokamak_complex", body_id: activeBody });
+      if (res.ok) showToast(`Deployed ${res.blueprint_title} (+${res.built_count} structures)!`);
+      await refresh();
+    });
+  }
+  if ($("btn-bp-lg")) {
+    $("btn-bp-lg").addEventListener("click", async () => {
+      const res = await api("/api/facility/deploy", { blueprint_id: "ligo_gravitational_observatory", body_id: activeBody });
+      if (res.ok) showToast(`Deployed ${res.blueprint_title} (+${res.built_count} structures)!`);
+      await refresh();
+    });
   }
   if ($("rng-cern-energy")) {
     $("rng-cern-energy").addEventListener("change", async (ev) => {
@@ -3506,6 +4068,48 @@ class OpenRealityStudioServer:
                             crab_cavities_on=data.get("crab_cavities_on"),
                         ),
                     }
+                elif parsed.path == "/api/cern/cavern":
+                    if data.get("cavern") is not None:
+                        srv_ref.engine.cern_reactor.cern.select_cavern(str(data.get("cavern")), auto_collide=True)
+                    if data.get("tunnel_walk") is not None or data.get("sector") is not None:
+                        srv_ref.engine.cern_reactor.cern.set_tunnel_walk(
+                            data.get("tunnel_walk"),
+                            sector=data.get("sector"),
+                            km=data.get("km"),
+                        )
+                    out = {"ok": True, "cern": srv_ref.engine.cern_reactor.cern.get_status()}
+                elif parsed.path == "/api/tokamak/control":
+                    st_t = srv_ref.engine.cern_reactor.tokamak.set_controls(
+                        b_toroidal_t=data.get("b_toroidal_t"),
+                        i_plasma_ma=data.get("i_plasma_ma"),
+                        n_e_20_m3=data.get("n_e_20_m3"),
+                        p_aux_mw=data.get("p_aux_mw"),
+                        li6_blanket_cov=data.get("li6_blanket_cov"),
+                    )
+                    out = {"ok": True, "tokamak": st_t}
+                elif parsed.path == "/api/tokamak/step":
+                    st_t = srv_ref.engine.cern_reactor.tokamak.step(dt_s=float(data.get("dt_s", 2.0)))
+                    out = {"ok": True, "tokamak": st_t}
+                elif parsed.path == "/api/tokamak/quench":
+                    act_t = str(data.get("action", "quench")).strip().lower()
+                    st_t = (
+                        srv_ref.engine.cern_reactor.tokamak.restore_burning_plasma()
+                        if act_t in ("restore", "reset", "ignite")
+                        else srv_ref.engine.cern_reactor.tokamak.trigger_mgi_quench(str(data.get("reason", "UI_MGI_QUENCH")))
+                    )
+                    out = {"ok": True, "tokamak": st_t}
+                elif parsed.path == "/api/ligo/config":
+                    st_l = srv_ref.engine.cern_reactor.ligo.configure(
+                        squeezing_db=data.get("squeezing_db"),
+                        finesse=data.get("finesse"),
+                        laser_power_w=data.get("laser_power_w"),
+                        seismic_um_s=data.get("seismic_um_s"),
+                    )
+                    out = {"ok": True, "ligo": st_l}
+                elif parsed.path == "/api/ligo/event":
+                    out = srv_ref.engine.cern_reactor.ligo.inject_event(str(data.get("event", "gw150914")))
+                elif parsed.path == "/api/ligo/relock":
+                    out = {"ok": True, "ligo": srv_ref.engine.cern_reactor.ligo.relock()}
                 elif parsed.path == "/api/cern/collide":
                     out = srv_ref.engine.cern_reactor.cern.trigger_collision(
                         channel=str(data.get("channel", "higgs_gg"))

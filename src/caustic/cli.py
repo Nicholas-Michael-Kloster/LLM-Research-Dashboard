@@ -5873,27 +5873,36 @@ def build_parser() -> argparse.ArgumentParser:
 
     st_cos = sub.add_parser(
         "cosmos",
-        help="Cosmos v19.0 Living Universe, CERN LHC & Nuclear Reactor CLI (status|worlds|life|research|build|eclipse|cern|collide|reactor|scram|proofs).",
+        help="Cosmos v20.0 Living Universe & 4-Facility Frontier Physics CLI (status|worlds|life|research|build|eclipse|cern|cavern|tunnel|collide|reactor|scram|tokamak|mgi|ligo|chirp|proofs).",
     )
     st_cos.add_argument(
         "action",
         nargs="?",
         default="status",
-        choices=["status", "worlds", "life", "research", "build", "eclipse", "cern", "collide", "reactor", "scram", "proofs"],
+        choices=["status", "worlds", "life", "research", "build", "eclipse", "cern", "cavern", "tunnel", "collide", "reactor", "scram", "tokamak", "mgi", "ligo", "chirp", "proofs"],
         help="Cosmos action.",
     )
-    st_cos.add_argument("--body", default="planet_voynich", help="Target world (planet_voynich, planet_hemocord, planet_mesozoic, valkyrie_elysium, floralverrse, cern_lhc, nuclear_reactor).")
+    st_cos.add_argument("--body", default="planet_voynich", help="Target world (planet_voynich, planet_hemocord, planet_mesozoic, valkyrie_elysium, floralverrse, cern_lhc, nuclear_reactor, iter_tokamak, ligo_observatory).")
     st_cos.add_argument("--kind", default="", help="Research target kind or freeform build kind.")
     st_cos.add_argument("--title", default="", help="Custom title for freeform build.")
     st_cos.add_argument("--epoch", default="", help="Mesozoic epoch (triassic|jurassic|cretaceous).")
     st_cos.add_argument("--eclipse", type=float, default=-1.0, help="Solar eclipse totality phase in [0.0, 1.0].")
     st_cos.add_argument("--steps", type=int, default=4, help="Living ecosystem or reactor simulation steps to advance.")
     st_cos.add_argument("--energy", type=float, default=-1.0, help="CERN LHC beam energy in TeV (0.45..7.0).")
-    st_cos.add_argument("--channel", default="higgs_gg", help="CERN ATLAS collision channel (higgs_gg|higgs_4l|z_mumu|ttbar_jets).")
+    st_cos.add_argument("--cavern", default="atlas", help="CERN LHC cavern (atlas|alice|cms|lhcb).")
+    st_cos.add_argument("--sector", type=int, default=0, help="CERN LHC 27 km tunnel sector (1..8).")
+    st_cos.add_argument("--channel", default="higgs_gg", help="CERN collision channel (higgs_gg|higgs_4l|z_mumu|ttbar_jets|pbpb_qgp|jpsi_ee|cms_higgs_gg|cms_z_mumu|bs_mumu|b0_kstar_mumu).")
     st_cos.add_argument("--rods", type=float, default=-1.0, help="Nuclear reactor control-rod withdrawal fraction (0..1 or 0..100%%).")
     st_cos.add_argument("--boron", type=float, default=-1.0, help="Nuclear reactor soluble boron shim (ppm).")
     st_cos.add_argument("--flow", type=float, default=-1.0, help="Nuclear reactor primary coolant flow fraction (0.15..1.25).")
-    st_cos.add_argument("--reset", action="store_true", help="Reset SCRAM / restore beams to nominal.")
+    st_cos.add_argument("--bt", type=float, default=-1.0, help="ITER Tokamak toroidal magnetic field B_T in Tesla (2.0..8.0).")
+    st_cos.add_argument("--ip", type=float, default=-1.0, help="ITER Tokamak plasma current I_p in MA (3.0..18.0).")
+    st_cos.add_argument("--paux", type=float, default=-1.0, help="ITER Tokamak auxiliary heating power P_aux in MW (5..120).")
+    st_cos.add_argument("--ne", type=float, default=-1.0, help="ITER Tokamak electron density in 10^20 m^-3 (0.15..1.60).")
+    st_cos.add_argument("--event", default="gw150914", help="LIGO gravitational-wave merger event (gw150914|gw170817|gw190521|gw230529).")
+    st_cos.add_argument("--squeeze", type=float, default=-1.0, help="LIGO quantum squeezed-light injection in dB (0..10).")
+    st_cos.add_argument("--seismic", type=float, default=-1.0, help="LIGO ground microseism velocity in um/s (0.05..8.0).")
+    st_cos.add_argument("--reset", action="store_true", help="Reset SCRAM / MGI quench / LIGO lock / restore beams to nominal.")
     st_cos.add_argument("--json", action="store_true")
 
     st_hlx = sub.add_parser(
@@ -11620,24 +11629,28 @@ def cmd_cosmos(args: argparse.Namespace) -> int:
 
     if act == "proofs":
         from .gem_cosmos_cern_reactor import verify_sympy_cern_reactor_proofs
+        from .gem_cosmos_fusion_ligo import verify_sympy_fusion_ligo_proofs
 
         rep_life = verify_sympy_cosmos_life_proofs()
         rep_cr = verify_sympy_cern_reactor_proofs()
-        merged_proofs = {**rep_life["proofs"], **rep_cr["proofs"]}
+        rep_fl = verify_sympy_fusion_ligo_proofs()
+        merged_proofs = {**rep_life["proofs"], **rep_cr["proofs"], **rep_fl["proofs"]}
         rep = {
             **rep_life,
             "v19_contract": rep_cr["contract"],
-            "proved_count": rep_life["proved_count"] + rep_cr["proved_count"],
-            "total_count": rep_life["total_count"] + rep_cr["total_count"],
-            "all_proved": bool(rep_life["all_proved"] and rep_cr["all_proved"]),
+            "v20_contract": rep_fl["contract"],
+            "proved_count": rep_life["proved_count"] + rep_cr["proved_count"] + rep_fl["proved_count"],
+            "total_count": rep_life["total_count"] + rep_cr["total_count"] + rep_fl["total_count"],
+            "all_proved": bool(rep_life["all_proved"] and rep_cr["all_proved"] and rep_fl["all_proved"]),
             "proofs": merged_proofs,
             "cern_reactor_sha384": rep_cr["sha384"],
+            "fusion_ligo_sha384": rep_fl["sha384"],
         }
         if as_json:
             print(json.dumps(rep, indent=2, ensure_ascii=True))
         else:
             print(
-                f"Cosmos SymPy Proofs ({rep['proved_count']}/{rep['total_count']} M81-M90): "
+                f"Cosmos SymPy Proofs ({rep['proved_count']}/{rep['total_count']} M81-M98): "
                 f"all_proved={rep['all_proved']} | sha384={rep['sha384'][:16]}"
             )
         return 0 if rep["all_proved"] else 1
@@ -11710,6 +11723,79 @@ def cmd_cosmos(args: argparse.Namespace) -> int:
                 f"Power={st['power_pct']}% | decay_heat={st['decay_heat_mwth']} MWth"
             )
         return 0
+    if act == "cavern":
+        cid = str(getattr(args, "cavern", "atlas") or "atlas")
+        st = eng.cern_reactor.cern.select_cavern(cid, auto_collide=True)
+        if as_json:
+            print(json.dumps(st, indent=2, ensure_ascii=True))
+        else:
+            ev = st["last_event"]
+            cav = st["cavern_info"]
+            print(f"CERN {cav['point']} {cid.upper()} (B={st['solenoid_b_t']} T): {ev['channel']} m_inv={ev['invariant_mass_gev']} GeV")
+        return 0
+    if act == "tunnel":
+        sec = int(getattr(args, "sector", 0) or 0)
+        st = eng.cern_reactor.cern.set_tunnel_walk(True, sector=(sec if sec > 0 else None))
+        if as_json:
+            print(json.dumps(st, indent=2, ensure_ascii=True))
+        else:
+            print(f"CERN LHC 27 km Tunnel: walk_mode={st['tunnel_walk_mode']} | Sector {st['tunnel_sector']}/8 ({st['tunnel_km']} km)")
+        return 0
+    if act == "tokamak":
+        if bool(getattr(args, "reset", False)):
+            st = eng.cern_reactor.tokamak.restore_burning_plasma()
+        else:
+            bt_v = float(getattr(args, "bt", -1.0))
+            ip_v = float(getattr(args, "ip", -1.0))
+            paux_v = float(getattr(args, "paux", -1.0))
+            ne_v = float(getattr(args, "ne", -1.0))
+            st = eng.cern_reactor.tokamak.set_controls(
+                b_toroidal_t=(bt_v if bt_v > 0.0 else None),
+                i_plasma_ma=(ip_v if ip_v > 0.0 else None),
+                p_aux_mw=(paux_v if paux_v > 0.0 else None),
+                n_e_20_m3=(ne_v if ne_v > 0.0 else None),
+            )
+        if as_json:
+            print(json.dumps(st, indent=2, ensure_ascii=True))
+        else:
+            p = st["physics"]
+            print(f"ITER Tokamak ({st['plasma_state']}): P_fus={p['fusion_power_mwth']} MWth Q={p['fusion_gain_q']} q_95={p['q_95']} f_GW={p['greenwald_fraction']} TBR={p['tritium_breeding_ratio']}")
+        return 0
+    if act == "mgi":
+        st = eng.cern_reactor.tokamak.restore_burning_plasma() if bool(getattr(args, "reset", False)) else eng.cern_reactor.tokamak.trigger_mgi_quench("CLI_MGI_QUENCH")
+        if as_json:
+            print(json.dumps(st, indent=2, ensure_ascii=True))
+        else:
+            print(f"ITER MGI ({st['plasma_state']}): quench={st['mgi_quench_active']} ({st['quench_reason']})")
+        return 0
+    if act == "ligo":
+        if bool(getattr(args, "reset", False)):
+            st = eng.cern_reactor.ligo.relock()
+        else:
+            sq_v = float(getattr(args, "squeeze", -1.0))
+            se_v = float(getattr(args, "seismic", -1.0))
+            st = eng.cern_reactor.ligo.configure(
+                squeezing_db=(sq_v if sq_v >= 0.0 else None),
+                seismic_um_s=(se_v if se_v >= 0.0 else None),
+            )
+        if as_json:
+            print(json.dumps(st, indent=2, ensure_ascii=True))
+        else:
+            d = st["last_detection"]
+            print(f"LIGO 4 km ({st['lock_state']}): {d['event_id']} M_c={d['chirp_mass_msun']} Msun h={d['peak_strain_1e21']}e-21 Squeeze={st['squeezing_db']} dB SNR={d['matched_filter_snr']}")
+        return 0
+    if act == "chirp":
+        evk = str(getattr(args, "event", "gw150914") or "gw150914")
+        res = eng.cern_reactor.ligo.inject_event(evk)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            if res.get("ok"):
+                d = res["detection"]
+                print(f"LIGO Chirp {d['event_id']}: M_c={d['chirp_mass_msun']} Msun h={d['peak_strain_1e21']}e-21 dL={d['delta_l_attometers']} am SNR={d['matched_filter_snr']}")
+            else:
+                print(res.get("error", "LIGO unlocked"))
+        return 0 if res.get("ok") else 1
     if act == "worlds":
         out = {bid: eng.get_world_dossier(bid) for bid in WORLD_BIOSPHERES}
         if as_json:

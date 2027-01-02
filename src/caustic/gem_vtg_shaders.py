@@ -4934,26 +4934,66 @@ vec3 evalMesozoicLagoon(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh, flo
     return resM;
 }
 
-// Cosmos v19.0: CERN LHC 27 km Superconducting Tunnel Floor & Counter-Rotating Proton Beam Conduits!
-vec3 evalCernColliderFloor(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh, float beamE, float lumiN, float permitF) {
+// Cosmos v19.0 + v20.0: CERN LHC 27 km Superconducting Tunnel Floor & All 4 Detector Caverns (ATLAS, ALICE QGP, CMS 3.8T, LHCb)!
+vec3 evalCernColliderFloor(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh, float beamE, float lumiN, float permitF, float cavFrac) {
     float rDist = length(xz);
     float ang = atan(xz.y, xz.x);
-    // Brushed CERN Meyrin cryogenic concrete floor with octagonal Point 1 ATLAS calibration rings
     vec2 tile = abs(fract(xz * 0.25) - 0.5);
     float seam = smoothstep(0.022, 0.005, min(tile.x, tile.y));
     vec3 conc = mix(vec3(0.055, 0.068, 0.095), vec3(0.095, 0.115, 0.155), fbm3(xz * 0.35)) * (1.0 - 0.35 * seam);
-    // Twin counter-rotating 6.8 TeV proton beamline rings (Blue dipole Beam 1 + Nuclide Pink Beam 2)
+    // Cavern color tuning: ATLAS (Blue/Pink), ALICE QGP (Amber/Gold), CMS 3.8T (Magenta/Cyan), LHCb (Violet/Blue)
+    vec3 c1 = (cavFrac > 0.07 && cavFrac < 0.17) ? vec3(1.55, 0.86, 0.22)
+            : ((cavFrac >= 0.17 && cavFrac < 0.27) ? vec3(1.55, 0.28, 0.76)
+            : ((cavFrac >= 0.27) ? vec3(0.76, 0.42, 1.65) : vec3(0.18, 0.68, 1.55)));
+    vec3 c2 = (cavFrac > 0.07 && cavFrac < 0.17) ? vec3(1.45, 0.36, 0.18) : vec3(1.48, 0.28, 0.68);
     float ring1 = smoothstep(0.38, 0.06, abs(rDist - 31.0));
     float ring2 = smoothstep(0.38, 0.06, abs(rDist - 34.2));
     float pulse1 = 0.55 + 0.45 * sin(ang * 12.0 - tNow * (3.5 + 4.0 * beamE));
     float pulse2 = 0.55 + 0.45 * sin(ang * 12.0 + tNow * (3.5 + 4.0 * beamE));
-    vec3 b1Col = vec3(0.18, 0.68, 1.55) * ring1 * pulse1 * (0.35 + 1.25 * beamE) * permitF;
-    vec3 b2Col = vec3(1.48, 0.28, 0.68) * ring2 * pulse2 * (0.35 + 1.25 * beamE) * permitF;
-    // Cryogenic NbTi dipole stanchions at 8 octants + collision luminosity flash
+    vec3 b1Col = c1 * ring1 * pulse1 * (0.35 + 1.25 * beamE) * permitF;
+    vec3 b2Col = c2 * ring2 * pulse2 * (0.35 + 1.25 * beamE) * permitF;
+    // Cryogenic NbTi dipole stanchions + optional 27 km tunnel floor guide rails
     float octSpoke = smoothstep(0.985, 0.998, abs(cos(ang * 4.0))) * smoothstep(26.0, 29.0, rDist) * smoothstep(46.0, 42.0, rDist);
+    float tunRail = smoothstep(0.35, 0.08, abs(abs(xz.x) - 4.2)) * step(0.03, mod(cavFrac + 0.005, 0.10));
     vec3 dumpAlert = vec3(1.35, 0.24, 0.18) * (1.0 - permitF) * (0.5 + 0.5 * sin(tNow * 6.0)) * (ring1 + ring2);
     float lit = 0.42 + 0.72 * max(sunDir.y, 0.0) * sh;
-    return conc * lit + b1Col + b2Col + vec3(0.36, 0.84, 1.25) * octSpoke * (0.45 + 0.65 * lumiN) + dumpAlert;
+    return conc * lit + b1Col + b2Col + c1 * (octSpoke * (0.45 + 0.65 * lumiN) + tunRail * 0.55) + dumpAlert;
+}
+
+// Cosmos v20.0: ITER Tokamak D-T Fusion Cryostat Floor & Toroidal Plasma Induction Channels!
+vec3 evalIterTokamakFloor(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh, float qNorm, float btNorm, float quenchF) {
+    float rT = length(xz);
+    float ang = atan(xz.y, xz.x);
+    vec2 tile = abs(fract(xz * 0.28) - 0.5);
+    float seam = smoothstep(0.024, 0.006, min(tile.x, tile.y));
+    vec3 hall = mix(vec3(0.052, 0.045, 0.088), vec3(0.095, 0.075, 0.145), fbm3(xz * 0.30)) * (1.0 - 0.35 * seam);
+    // Glowing toroidal divertor trench & 18 Nb3Sn TF coil radial busbars
+    float torusGlow = exp(-pow((rT - 32.5) * 0.42, 2.0));
+    float swirl = 0.58 + 0.42 * sin(ang * 9.0 - tNow * (2.6 + 3.0 * btNorm) + rT * 0.6);
+    float tfSpokes = smoothstep(0.96, 0.995, abs(cos(ang * 9.0))) * smoothstep(25.0, 29.0, rT) * smoothstep(42.0, 36.0, rT);
+    vec3 plasCol = mix(vec3(1.48, 0.26, 0.88), vec3(0.32, 0.82, 1.65), 0.5 + 0.5 * sin(ang * 3.0 + tNow));
+    vec3 mgiCol = vec3(1.55, 0.26, 0.16) * quenchF * (0.5 + 0.5 * sin(tNow * 7.0)) * torusGlow;
+    float lit = 0.38 + 0.68 * max(sunDir.y, 0.0) * sh;
+    return hall * lit + plasCol * torusGlow * swirl * (0.35 + 1.15 * qNorm) * (1.0 - 0.82 * quenchF)
+         + vec3(0.34, 0.78, 1.35) * tfSpokes * (0.4 + 0.6 * btNorm) + mgiCol;
+}
+
+// Cosmos v20.0: LIGO 4 km Perpendicular Fabry-Perot Laser Arms & Spacetime Strain Quadrupole Floor!
+vec3 evalLigoInterferometerFloor(vec2 xz, vec3 sunDir, vec3 rd, float tNow, float sh, float strainN, float sqNorm, float lockF) {
+    float rL = length(xz);
+    float ang = atan(xz.y, xz.x);
+    vec3 desert = mix(vec3(0.042, 0.056, 0.072), vec3(0.078, 0.092, 0.112), fbm3(xz * 0.22));
+    // Perpendicular 4 km ultra-high-vacuum X-arm and Z-arm 1064 nm Fabry-Perot laser tubes
+    float armX = smoothstep(0.62, 0.08, abs(xz.y)) * step(0.0, xz.x);
+    float armZ = smoothstep(0.62, 0.08, abs(xz.x)) * step(0.0, xz.y);
+    float laserPulse = 0.68 + 0.32 * sin(rL * 1.4 - tNow * 6.0);
+    vec3 armCol = mix(vec3(0.18, 0.96, 0.82), vec3(0.32, 0.72, 1.60), sqNorm) * (armX + armZ) * laserPulse * lockF;
+    // Propagating Einstein quadrupole strain ripple rings cos(2*theta) * sin(k*r - w*t)
+    float quadRip = cos(2.0 * ang) * sin(rL * 0.55 - tNow * 3.8) * exp(-abs(rL - 33.0) * 0.06);
+    vec3 ripCol = vec3(0.24, 0.78, 1.45) * max(0.0, quadRip) * (0.45 + 0.95 * strainN) * lockF;
+    vec3 unlockCol = vec3(1.45, 0.30, 0.20) * (1.0 - lockF) * (armX + armZ) * (0.5 + 0.5 * sin(tNow * 6.0));
+    float lit = 0.36 + 0.68 * max(sunDir.y, 0.0) * sh;
+    return desert * lit + armCol * 1.15 + ripCol + unlockCol;
 }
 
 // Cosmos v19.0: Nuclear Reactor PWR-3400 Cherenkov Blue Core Pool & Moving Control-Rod Lattice!
@@ -5090,13 +5130,14 @@ vec3 evalCosmosSkyArchetype(vec3 skyIn, vec3 rd, vec3 sunDir, float tNow) {
         vec3 rivGrad = mix(mix(rivTop, rivMid, smoothstep(0.55, 0.12, rd.y)), rivHor, pow(1.0 - max(rd.y, 0.0), 3.6));
         sky = mix(sky, rivGrad, 0.46);
     }
-    // 5. CERN LHC: 27 km Superconducting Ring Arc + Point 1 ATLAS 8-Layer Toroidal Holo-Detector!
+    // 5. CERN LHC: 27 km Superconducting Ring + 4 Detector Caverns (ATLAS, ALICE QGP, CMS 3.8T, LHCb) + Tunnel Arches!
     else if (arch >= 4.5 && arch < 5.5) {
         float beamE = clamp(u_cosmos_life.y, 0.0, 1.0);
         float lumiN = clamp(u_cosmos_life.z, 0.0, 1.0);
         float permitF = clamp(u_cosmos_life.w, 0.0, 1.0);
+        float cavFrac = max(0.0, arch - 5.0);
+        float tunOn = step(0.03, mod(cavFrac + 0.005, 0.10));
         sky = mix(sky, mix(vec3(0.014, 0.032, 0.095), vec3(0.08, 0.22, 0.48), owH), 0.52);
-        // Point 1 ATLAS 8-layer concentric detector projection in forward sky
         vec3 aAxis = normalize(vec3(0.04, 0.34, 0.939));
         vec3 aRight = normalize(cross(vec3(0.0, 1.0, 0.0), aAxis));
         vec3 aUp = cross(aAxis, aRight);
@@ -5105,17 +5146,20 @@ vec3 evalCosmosSkyArchetype(vec3 skyIn, vec3 rd, vec3 sunDir, float tNow) {
             vec2 ap = vec2(dot(rd, aRight), dot(rd, aUp)) / max(0.35, aDot);
             float ar = length(ap);
             float aa = atan(ap.y, ap.x);
-            // 4 Silicon tracker + 2 ECAL + HCAL + Muon octagonal ring shells
             float rings = smoothstep(0.008, 0.002, abs(ar - 0.09))
                         + smoothstep(0.008, 0.002, abs(ar - 0.17))
                         + smoothstep(0.009, 0.002, abs(ar - 0.26))
                         + smoothstep(0.010, 0.002, abs(ar - 0.36));
             float octC = smoothstep(0.985, 0.998, abs(cos(aa * 4.0 + tNow * 0.12))) * smoothstep(0.08, 0.10, ar) * smoothstep(0.37, 0.35, ar);
-            // Animated 13.6 TeV collision event spray rays (diphoton golden + charged cyan/pink tracks)
             float spray = smoothstep(0.992, 0.999, abs(cos(aa * 6.0 - tNow * 1.6))) * exp(-ar * 4.5) * (0.55 + 1.25 * lumiN) * permitF;
-            vec3 detCol = mix(vec3(0.24, 0.76, 1.55), vec3(1.48, 0.32, 0.72), 0.5 + 0.5 * sin(aa * 2.0 + tNow));
-            vec3 sprayCol = vec3(1.65, 1.28, 0.42);
-            sky += (detCol * (rings * 0.55 + octC * 0.42) * (0.45 + 0.85 * beamE) + sprayCol * spray) * smoothstep(0.02, 0.16, rd.y);
+            vec3 cBase = (cavFrac > 0.07 && cavFrac < 0.17) ? vec3(1.65, 0.78, 0.18)
+                       : ((cavFrac >= 0.17 && cavFrac < 0.27) ? vec3(1.58, 0.28, 0.76)
+                       : ((cavFrac >= 0.27) ? vec3(0.72, 0.44, 1.68) : vec3(0.24, 0.76, 1.55)));
+            vec3 detCol = mix(cBase, vec3(1.48, 0.32, 0.72), 0.5 + 0.5 * sin(aa * 2.0 + tNow));
+            vec3 sprayCol = (cavFrac > 0.07 && cavFrac < 0.17) ? vec3(1.85, 0.65, 0.18) : vec3(1.65, 1.28, 0.42);
+            // Tunnel walk-through concentric dipole arch ribs when tunnel_walk_mode is active
+            float archRibs = smoothstep(0.88, 0.98, sin(ar * 32.0 - tNow * 2.8)) * smoothstep(0.18, 0.55, ar) * tunOn;
+            sky += (detCol * (rings * 0.55 + octC * 0.42 + archRibs * 0.48) * (0.45 + 0.85 * beamE) + sprayCol * spray) * smoothstep(0.02, 0.16, rd.y);
         }
     }
     // 6. NUCLEAR REACTOR: Twin Hyperbolic Cooling Towers, Containment Dome & Cherenkov Cobalt Zenith!
@@ -5147,6 +5191,53 @@ vec3 evalCosmosSkyArchetype(vec3 skyIn, vec3 rd, vec3 sunDir, float tNow) {
             float plumeR = exp(-pow((azR - 0.34 - pDrift) * 18.0, 2.0)) * smoothstep(0.11, 0.16, rd.y) * smoothstep(0.30, 0.17, rd.y);
             vec3 plumeCol = mix(vec3(0.45, 0.72, 1.08), vec3(1.15, 0.48, 0.32), scramF * 0.65);
             sky += plumeCol * (plumeL + plumeR) * (0.28 + 0.42 * chGlow);
+        }
+    }
+    // 7. ITER TOKAMAK: Glowing D-Shaped Burning D-T Plasma Torus & 18 Nb3Sn TF Coils!
+    else if (arch >= 6.5 && arch < 7.5) {
+        float qNorm = clamp(u_cosmos_life.y, 0.0, 1.2);
+        float btNorm = clamp(u_cosmos_life.z, 0.0, 1.0);
+        float quenchF = clamp(u_cosmos_life.w, 0.0, 1.0);
+        vec3 tkZen = mix(vec3(0.032, 0.014, 0.088), vec3(0.14, 0.025, 0.02), quenchF * 0.65);
+        vec3 tkHor = mix(vec3(0.42, 0.12, 0.48) * (0.55 + 0.55 * qNorm), vec3(0.85, 0.22, 0.16), quenchF * 0.75);
+        sky = mix(sky, mix(tkZen, tkHor, owH), 0.54);
+        vec3 tAxis = normalize(vec3(0.02, 0.32, 0.947));
+        vec3 tR = normalize(cross(vec3(0.0, 1.0, 0.0), tAxis));
+        vec3 tU = cross(tAxis, tR);
+        float tDot = dot(rd, tAxis);
+        if (tDot > 0.30) {
+            vec2 tp = vec2(dot(rd, tR), dot(rd, tU)) / max(0.35, tDot);
+            float tr = length(vec2(tp.x * 0.85, tp.y * 1.18));
+            float ta = atan(tp.y, tp.x);
+            // Nested Solovev Grad-Shafranov magnetic flux surfaces + toroidal burning ring
+            float torusBand = exp(-pow((tr - 0.22) * 14.0, 2.0));
+            float coreFlux = exp(-pow((tr - 0.22) * 32.0, 2.0)) * (0.75 + 0.25 * sin(ta * 6.0 - tNow * 3.2));
+            float coils18 = smoothstep(0.95, 0.995, abs(cos(ta * 9.0))) * smoothstep(0.12, 0.16, tr) * smoothstep(0.34, 0.30, tr);
+            vec3 plasmaCol = mix(vec3(1.55, 0.28, 0.92), vec3(0.36, 0.84, 1.75), 0.45 + 0.45 * sin(ta * 3.0 + tNow * 1.8));
+            vec3 mgiAlert = vec3(1.65, 0.32, 0.18) * quenchF * (0.5 + 0.5 * sin(tNow * 6.5));
+            sky += (plasmaCol * (torusBand * 0.65 + coreFlux * 0.95) * (0.35 + 0.95 * qNorm) * (1.0 - 0.78 * quenchF)
+                 + vec3(0.36, 0.74, 1.25) * coils18 * (0.35 + 0.65 * btNorm) + mgiAlert * torusBand) * smoothstep(0.02, 0.16, rd.y);
+        }
+    }
+    // 8. LIGO OBSERVATORY: Einstein Spacetime Quadrupole Wavefront & Binary Inspiral Horizon!
+    else if (arch >= 7.5 && arch < 8.5) {
+        float strainN = clamp(u_cosmos_life.y, 0.0, 1.2);
+        float sqNorm = clamp(u_cosmos_life.z, 0.0, 1.0);
+        float lockF = clamp(u_cosmos_life.w, 0.0, 1.0);
+        sky = mix(sky, mix(vec3(0.008, 0.024, 0.048), vec3(0.04, 0.16, 0.24), owH), 0.52);
+        vec3 lAxis = normalize(vec3(-0.04, 0.34, 0.939));
+        vec3 lR = normalize(cross(vec3(0.0, 1.0, 0.0), lAxis));
+        vec3 lU = cross(lAxis, lR);
+        float lDot = dot(rd, lAxis);
+        if (lDot > 0.30) {
+            vec2 lp = vec2(dot(rd, lR), dot(rd, lU)) / max(0.35, lDot);
+            float lr = length(lp);
+            float la = atan(lp.y, lp.x);
+            // Twin inspiraling binary black holes + spiral quadrupole strain waves
+            float spiral = smoothstep(0.45, 0.98, cos(2.0 * la - lr * 26.0 + tNow * 3.8)) * exp(-lr * 3.4) * smoothstep(0.03, 0.09, lr);
+            float crossAxis = (smoothstep(0.006, 0.001, abs(lp.x)) + smoothstep(0.006, 0.001, abs(lp.y))) * smoothstep(0.38, 0.06, lr);
+            vec3 gwCol = mix(vec3(0.18, 0.94, 0.80), vec3(0.34, 0.72, 1.65), sqNorm);
+            sky += (gwCol * (spiral * (0.45 + 0.95 * strainN) + crossAxis * 0.42) * lockF) * smoothstep(0.02, 0.16, rd.y);
         }
     }
 
@@ -5408,12 +5499,11 @@ vec2 sdStudioProp(vec3 p, float kindId, float colIdx, float simTime) {
         if (dBeam2 < r.x) r = vec2(dBeam2, 43.0);
         if (dCore < r.x) r = vec2(dCore, 44.0);
         return r;
-    } else if (kindId >= 16.5) {
+    } else if (kindId >= 16.5 && kindId < 17.5) {
         // 17: Nuclear Reactor PWR Containment Dome, Cherenkov Core Pool & Cooling Stack (buildable anywhere!)
         float dDomeCyl = max(length(p.xz) - 2.35, abs(p.y - 1.85) - 1.85);
         float dDomeCap = max(length(p - vec3(0.0, 3.65, 0.0)) - 2.35, -(p.y - 3.65));
         float dDome = min(dDomeCyl, dDomeCap);
-        // Glowing Cherenkov core collar ring + cooling tower beside dome
         float dCher = sdTorus(p - vec3(0.0, 1.45, 0.0), vec2(2.42, 0.18));
         vec3 qt = p - vec3(3.15, 0.0, -1.25);
         float yT = clamp(qt.y / 4.8, 0.0, 1.0);
@@ -5423,6 +5513,28 @@ vec2 sdStudioProp(vec3 p, float kindId, float colIdx, float simTime) {
         vec2 r = vec2(min(dDome, dTower), 40.0);
         if (dCher < r.x) r = vec2(dCher, 42.0);
         if (dRim < r.x) r = vec2(dRim, 44.0);
+        return r;
+    } else if (kindId >= 17.5 && kindId < 18.5) {
+        // 18: ITER Tokamak D-T Fusion Torus Vessel & Solenoid Core (buildable anywhere!)
+        float dCryo = max(length(p.xz) - 3.35, abs(p.y - 1.65) - 1.65);
+        float dPlasma = sdTorus(p - vec3(0.0, 1.95, 0.0), vec2(2.45, 0.62));
+        float dSol = max(length(p.xz) - 0.72, abs(p.y - 2.05) - 2.05);
+        float dRingTop = sdTorus(p - vec3(0.0, 3.25, 0.0), vec2(2.85, 0.14));
+        vec2 r = vec2(min(dCryo, dSol), 40.0);
+        if (dPlasma < r.x) r = vec2(dPlasma, 43.0);
+        if (dRingTop < r.x) r = vec2(dRingTop, 42.0);
+        return r;
+    } else if (kindId >= 18.5) {
+        // 19: LIGO 4 km Laser Interferometer L-Arm Vacuum Chamber & Beam Splitter (buildable anywhere!)
+        float dHub = max(length(p.xz) - 1.45, abs(p.y - 1.15) - 1.15);
+        float dArmX = sdRoundBox(p - vec3(2.4, 0.72, 0.0), vec3(2.2, 0.24, 0.24), 0.08);
+        float dArmZ = sdRoundBox(p - vec3(0.0, 0.72, 2.4), vec3(0.24, 0.24, 2.2), 0.08);
+        float dLaser = min(
+            sdRoundBox(p - vec3(2.4, 1.05, 0.0), vec3(2.2, 0.06, 0.06), 0.02),
+            sdRoundBox(p - vec3(0.0, 1.05, 2.4), vec3(0.06, 0.06, 2.2), 0.02)
+        );
+        vec2 r = vec2(min(dHub, min(dArmX, dArmZ)), 40.0);
+        if (dLaser < r.x) r = vec2(dLaser, 44.0);
         return r;
     } else {
         // 8..15: Compact Parametric Colony Module SDFs (Mesa-safe fast link, zero helper bloat)
@@ -6350,11 +6462,17 @@ vec3 renderWalkableHangout(vec2 uv) {
                 // Planet Mesozoic: Prehistoric Fern Jungle & Eclipse-Reflected Primeval Lagoon!
                 col = evalMesozoicLagoon(pH.xz, sunDir, rd, u_time, sh, u_cosmos_life.y);
             } else if (siteKind < 0.5 && rPl > 24.0 && u_cosmos_life.x >= 4.5 && u_cosmos_life.x < 5.5) {
-                // CERN LHC: 27 km Superconducting Tunnel Guides & Counter-Rotating Proton Beam Conduits!
-                col = evalCernColliderFloor(pH.xz, sunDir, rd, u_time, sh, u_cosmos_life.y, u_cosmos_life.z, u_cosmos_life.w);
+                // CERN LHC: 27 km Superconducting Tunnel Guides & 4 Detector Cavern Beam Conduits!
+                col = evalCernColliderFloor(pH.xz, sunDir, rd, u_time, sh, u_cosmos_life.y, u_cosmos_life.z, u_cosmos_life.w, max(0.0, u_cosmos_life.x - 5.0));
             } else if (siteKind < 0.5 && rPl > 24.0 && u_cosmos_life.x >= 5.5 && u_cosmos_life.x < 6.5) {
                 // Nuclear Reactor: PWR-3400 Cherenkov Blue Core Pool & Submerged Control-Rod Lattice!
                 col = evalNuclearCherenkovPool(pH.xz, sunDir, rd, u_time, sh, u_cosmos_life.y, u_cosmos_life.z, u_cosmos_life.w);
+            } else if (siteKind < 0.5 && rPl > 24.0 && u_cosmos_life.x >= 6.5 && u_cosmos_life.x < 7.5) {
+                // ITER Tokamak: Toroidal Magnetic Confinement Cryostat Floor & Burning D-T Induction Trench!
+                col = evalIterTokamakFloor(pH.xz, sunDir, rd, u_time, sh, u_cosmos_life.y, u_cosmos_life.z, u_cosmos_life.w);
+            } else if (siteKind < 0.5 && rPl > 24.0 && u_cosmos_life.x >= 7.5 && u_cosmos_life.x < 8.5) {
+                // LIGO Observatory: 4 km Perpendicular Fabry-Perot Laser Arms & Spacetime Quadrupole Floor!
+                col = evalLigoInterferometerFloor(pH.xz, sunDir, rd, u_time, sh, u_cosmos_life.y, u_cosmos_life.z, u_cosmos_life.w);
             } else if (siteKind < 0.5 && rPl > 24.0) {
                 // Multi-Octave Exoplanet Ocean Swell + Sunset Path Glints + Bioluminescent Coastal Surf Foam!
                 float wf = exp(-hitT * 0.011);

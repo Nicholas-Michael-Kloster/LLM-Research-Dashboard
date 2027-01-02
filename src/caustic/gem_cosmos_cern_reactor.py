@@ -61,6 +61,11 @@ from typing import Any, Mapping
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
 from .gem_cern_hci_engine import HELIOS_DETECTOR_SPEC, LARMOR_PT_CONSTANT
+from .gem_cosmos_fusion_ligo import (
+    COSMOS_FUSION_LIGO_CONTRACT,
+    LigoObservatoryEngine,
+    TokamakFusionEngine,
+)
 
 COSMOS_CERN_REACTOR_CONTRACT: str = "nuclide-cosmos-cern-reactor/v19.0"
 VTG19_CERN_REACTOR_MATH_CONTRACT: str = "gem-vtg19-cern-reactor-math/v19.0"
@@ -305,7 +310,90 @@ def compute_tokamak_fusion_comparison(
 # 1. CERN LHC & Point 1 ATLAS Interactive Physics Twin
 # ---------------------------------------------------------------------------
 
-CERN_CHANNELS: tuple[str, ...] = ("higgs_gg", "higgs_4l", "z_mumu", "ttbar_jets")
+CERN_CHANNELS: tuple[str, ...] = (
+    "higgs_gg",
+    "higgs_4l",
+    "z_mumu",
+    "ttbar_jets",
+    "pbpb_qgp",
+    "jpsi_ee",
+    "cms_higgs_gg",
+    "cms_z_mumu",
+    "bs_mumu",
+    "b0_kstar_mumu",
+)
+
+CERN_CAVERNS: dict[str, dict[str, Any]] = {
+    "atlas": {
+        "id": "atlas",
+        "point": "Point 1",
+        "name": "ATLAS General-Purpose Toroid & Solenoid",
+        "ring_angle_deg": 0.0,
+        "sector": 1,
+        "ring_km": 0.0,
+        "magnet_b_t": 2.00,
+        "magnet_desc": "2.0 T Central Solenoid + 8-Coil Air-Core Toroid",
+        "beam_species": "pp (13.6 TeV)",
+        "default_channel": "higgs_gg",
+        "channels": ["higgs_gg", "higgs_4l", "z_mumu", "ttbar_jets"],
+        "accent_hex": "#38BDF8",
+    },
+    "alice": {
+        "id": "alice",
+        "point": "Point 2",
+        "name": "ALICE Heavy-Ion Quark-Gluon Plasma Detector",
+        "ring_angle_deg": 45.0,
+        "sector": 2,
+        "ring_km": 3.332,
+        "magnet_b_t": 0.50,
+        "magnet_desc": "0.5 T L3 Warm Solenoid + Large TPC & Forward Muon Arm",
+        "beam_species": "Pb-Pb Heavy Ion (sqrt(s_NN) = 5.36 TeV)",
+        "default_channel": "pbpb_qgp",
+        "channels": ["pbpb_qgp", "jpsi_ee"],
+        "accent_hex": "#F59E0B",
+    },
+    "cms": {
+        "id": "cms",
+        "point": "Point 5",
+        "name": "CMS Compact Muon 3.8 T Superconducting Solenoid",
+        "ring_angle_deg": 180.0,
+        "sector": 5,
+        "ring_km": 13.329,
+        "magnet_b_t": 3.80,
+        "magnet_desc": "3.8 T NbTi Superconducting Solenoid + PbWO4 Crystal ECAL",
+        "beam_species": "pp (13.6 TeV)",
+        "default_channel": "cms_higgs_gg",
+        "channels": ["cms_higgs_gg", "cms_z_mumu", "higgs_4l"],
+        "accent_hex": "#F472B6",
+    },
+    "lhcb": {
+        "id": "lhcb",
+        "point": "Point 8",
+        "name": "LHCb Forward B-Physics & CP-Violation Spectrometer",
+        "ring_angle_deg": 315.0,
+        "sector": 8,
+        "ring_km": 23.327,
+        "magnet_b_t": 1.10,
+        "magnet_desc": "4.0 T*m Warm Forward Dipole (2 < eta < 5) + VELO Silicon Vertex",
+        "beam_species": "pp Forward Flavor (13.6 TeV)",
+        "default_channel": "bs_mumu",
+        "channels": ["bs_mumu", "b0_kstar_mumu"],
+        "accent_hex": "#A855F7",
+    },
+}
+
+_CHANNEL_TO_CAVERN: dict[str, str] = {
+    "higgs_gg": "atlas",
+    "higgs_4l": "atlas",
+    "z_mumu": "atlas",
+    "ttbar_jets": "atlas",
+    "pbpb_qgp": "alice",
+    "jpsi_ee": "alice",
+    "cms_higgs_gg": "cms",
+    "cms_z_mumu": "cms",
+    "bs_mumu": "lhcb",
+    "b0_kstar_mumu": "lhcb",
+}
 
 
 @dataclass
@@ -320,11 +408,16 @@ class CernCollisionEvent:
     neutral_photon_tracker_hits: int
     metacog: dict[str, Any]
     timestamp_ms: int
+    cavern_id: str = "atlas"
+    cavern_point: str = "Point 1"
+    physics_extras: dict[str, Any] = field(default_factory=dict)
     sha384: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "event_id": self.event_id,
+            "cavern_id": self.cavern_id,
+            "cavern_point": self.cavern_point,
             "channel": self.channel,
             "sqrt_s_tev": round(float(self.sqrt_s_tev), 3),
             "invariant_mass_gev": round(float(self.invariant_mass_gev), 3),
@@ -332,6 +425,7 @@ class CernCollisionEvent:
             "tracks": list(self.tracks),
             "layer_hits": list(self.layer_hits),
             "neutral_photon_tracker_hits": int(self.neutral_photon_tracker_hits),
+            "physics_extras": dict(self.physics_extras),
             "metacog": dict(self.metacog),
             "timestamp_ms": int(self.timestamp_ms),
             "sha384": self.sha384,
@@ -339,7 +433,7 @@ class CernCollisionEvent:
 
 
 class CernLhcEngine:
-    """Interactive CERN LHC 27 km Superconducting Ring + Point 1 ATLAS Detector Twin."""
+    """Interactive CERN LHC 27 km Superconducting Ring + All 4 Detector Caverns (ATLAS, ALICE, CMS, LHCb)."""
 
     def __init__(self, *, seed: int = 20270401) -> None:
         self._lock = threading.RLock()
@@ -350,7 +444,11 @@ class CernLhcEngine:
         self.beta_star_m: float = 0.30
         self.crab_cavities_on: bool = True
         self.cryo_temp_k: float = LHC_CRYO_NOMINAL_K
+        self.active_cavern: str = "atlas"
         self.solenoid_b_t: float = ATLAS_SOLENOID_T
+        self.tunnel_walk_mode: bool = False
+        self.tunnel_sector: int = 1
+        self.tunnel_km: float = 0.0
         self.beam_mode: str = "STABLE_BEAMS"  # INJECTION | RAMP | SQUEEZE | STABLE_BEAMS | BEAM_DUMP
         self.pre_beam_mode: str = "STABLE_BEAMS"  # Halbwachs pre(state)
         self.beam_permit: bool = True
@@ -360,6 +458,42 @@ class CernLhcEngine:
         self.higgs_candidates: int = 0
         self.events: list[CernCollisionEvent] = []
         self.trigger_collision("higgs_gg")
+
+    def select_cavern(self, cavern_id: str, *, auto_collide: bool = True) -> dict[str, Any]:
+        """Switch active LHC experimental cavern (Point 1 ATLAS, Point 2 ALICE, Point 5 CMS, Point 8 LHCb)."""
+        with self._lock:
+            cid = str(cavern_id or "atlas").strip().lower()
+            if cid in ("point1", "p1", "ip1"):
+                cid = "atlas"
+            elif cid in ("point2", "p2", "ip2", "qgp", "pbpb"):
+                cid = "alice"
+            elif cid in ("point5", "p5", "ip5"):
+                cid = "cms"
+            elif cid in ("point8", "p8", "ip8", "bphysics"):
+                cid = "lhcb"
+            cav = CERN_CAVERNS.get(cid) or CERN_CAVERNS["atlas"]
+            self.active_cavern = cav["id"]
+            self.solenoid_b_t = float(cav["magnet_b_t"])
+            self.tunnel_sector = int(cav["sector"])
+            self.tunnel_km = float(cav["ring_km"])
+            if auto_collide and self.beam_permit:
+                self.trigger_collision(cav["default_channel"])
+            return self.get_status()
+
+    def set_tunnel_walk(self, enabled: bool | None = None, *, sector: int | None = None, km: float | None = None) -> dict[str, Any]:
+        """Toggle 27 km LHC cryogenic dipole tunnel walk-through mode and advance ring sector position."""
+        with self._lock:
+            if enabled is not None:
+                self.tunnel_walk_mode = bool(enabled)
+            if sector is not None:
+                sec = int(_clamp(sector, 1, 8))
+                self.tunnel_sector = sec
+                self.tunnel_km = round(((sec - 1) / 8.0) * (LHC_CIRCUMFERENCE_M / 1000.0), 3)
+            if km is not None:
+                k = float(km) % (LHC_CIRCUMFERENCE_M / 1000.0)
+                self.tunnel_km = round(k, 3)
+                self.tunnel_sector = int(_clamp(int((k / (LHC_CIRCUMFERENCE_M / 1000.0)) * 8.0) + 1, 1, 8))
+            return self.get_status()
 
     def configure(
         self,
@@ -423,7 +557,7 @@ class CernLhcEngine:
             return self.get_status()
 
     def trigger_collision(self, channel: str = "higgs_gg") -> dict[str, Any]:
-        """Simulate a physics-corrected Point 1 ATLAS collision event with exact 4-momentum mass."""
+        """Simulate a physics-corrected LHC cavern collision event (ATLAS, ALICE Pb-Pb QGP, CMS 3.8T, LHCb)."""
         with self._lock:
             if not self.beam_permit:
                 return {"ok": False, "error": f"Beam permit withdrawn ({self.interlock_reason}); restore beams first.", "status": self.get_status()}
@@ -431,10 +565,22 @@ class CernLhcEngine:
             if ch not in CERN_CHANNELS:
                 ch = "higgs_gg"
 
+            cav_id = _CHANNEL_TO_CAVERN.get(ch, self.active_cavern)
+            cav = CERN_CAVERNS.get(cav_id) or CERN_CAVERNS["atlas"]
+            self.active_cavern = cav["id"]
+            self.solenoid_b_t = float(cav["magnet_b_t"])
+            self.tunnel_sector = int(cav["sector"])
+            self.tunnel_km = float(cav["ring_km"])
             b_sol = self.solenoid_b_t
+
             tracks: list[dict[str, Any]] = []
             layer_hits = [0] * 8
             neutral_tracker_hits = 0
+            physics_extras: dict[str, Any] = {
+                "cavern_name": cav["name"],
+                "magnet_desc": cav["magnet_desc"],
+                "beam_species": cav["beam_species"],
+            }
 
             def _add_particle(pid: str, q: int, pt_gev: float, phi: float, eta: float, mass_gev: float) -> tuple[float, float, float, float]:
                 nonlocal neutral_tracker_hits
@@ -443,7 +589,7 @@ class CernLhcEngine:
                 pz = pt_gev * math.sinh(eta)
                 p_mag = math.sqrt(px * px + py * py + pz * pz)
                 energy = math.sqrt(p_mag * p_mag + mass_gev * mass_gev)
-                # Exact Larmor radius R_L = p_T / (0.299792458 * |q| * B) for charged particles; infinite for neutral
+                # Exact Larmor radius R_L = p_T / (0.299792458 * |q| * B) for charged particles; 0 for neutral
                 r_larmor_m = (pt_gev / (LARMOR_PT_CONSTANT * abs(q) * max(0.1, b_sol))) if q != 0 else 0.0
                 hit_layers: list[int] = []
                 if q == 0:
@@ -474,7 +620,9 @@ class CernLhcEngine:
 
             four_vecs: list[tuple[float, float, float, float]] = []
             phi0 = self._rng.uniform(0.0, math.tau)
-            if ch == "higgs_gg":
+            sqrt_s_ev = 2.0 * self.beam_energy_tev
+
+            if ch in ("higgs_gg", "cms_higgs_gg"):
                 # H -> gamma gamma (m_H = 125.10 GeV, exact massless back-to-back: m = 2 * pT * cosh(eta))
                 m_target = 125.10 + self._rng.gauss(0.0, 0.55)
                 eta_g = self._rng.uniform(-0.85, 0.85)
@@ -482,23 +630,89 @@ class CernLhcEngine:
                 four_vecs.append(_add_particle("gamma", 0, pt_g, phi0, eta_g, 0.0))
                 four_vecs.append(_add_particle("gamma", 0, pt_g, (phi0 + math.pi) % math.tau, -eta_g, 0.0))
                 self.higgs_candidates += 1
+                if ch == "cms_higgs_gg":
+                    physics_extras["ecal_crystal"] = "PbWO4 (75,848 crystals)"
+                    physics_extras["cms_vs_atlas_b_ratio"] = round(3.80 / 2.00, 2)
             elif ch == "higgs_4l":
-                # H -> ZZ* -> mu+ mu- e+ e- (golden 4-lepton Higgs channel calibrated to m_4l ~ 125.1 GeV)
                 m_target = 125.10 + self._rng.gauss(0.0, 0.75)
-                # Exact 2+2 lepton pair split summing to target invariant mass m_target
                 p1 = 0.25 * m_target
                 four_vecs.append(_add_particle("mu+", +1, p1 * 1.12, phi0, 0.18, 0.10566))
                 four_vecs.append(_add_particle("mu-", -1, p1 * 1.08, (phi0 + math.pi) % math.tau, -0.18, 0.10566))
                 four_vecs.append(_add_particle("e+", +1, p1 * 0.88, (phi0 + 0.5 * math.pi) % math.tau, 0.14, 0.000511))
                 four_vecs.append(_add_particle("e-", -1, p1 * 0.86, (phi0 + 1.5 * math.pi) % math.tau, -0.14, 0.000511))
                 self.higgs_candidates += 1
-            elif ch == "z_mumu":
+            elif ch in ("z_mumu", "cms_z_mumu"):
                 m_z = 91.1876 + self._rng.gauss(0.0, 1.2)
                 eta_m = self._rng.uniform(-0.7, 0.7)
                 m_mu = 0.10566
                 pt_m = math.sqrt(max(1.0, (0.5 * m_z) ** 2 - m_mu * m_mu)) / math.cosh(eta_m)
                 four_vecs.append(_add_particle("mu+", +1, pt_m, phi0, eta_m, m_mu))
                 four_vecs.append(_add_particle("mu-", -1, pt_m, (phi0 + math.pi) % math.tau, -eta_m, m_mu))
+                if ch == "cms_z_mumu":
+                    physics_extras["cms_larmor_tighter_factor"] = 1.90
+            elif ch == "pbpb_qgp":
+                # Point 2 ALICE Heavy-Ion Pb-Pb Quark-Gluon Plasma (sqrt(s_NN) = 5.36 TeV, Z=82, A=208)
+                sqrt_s_ev = round(2.0 * self.beam_energy_tev * (82.0 / 208.0), 3)
+                n_hadrons = 18
+                for k in range(n_hadrons):
+                    ang = (phi0 + (k / float(n_hadrons)) * math.tau + 0.14 * math.sin(2.0 * k)) % math.tau
+                    q_h = +1 if (k % 2 == 0) else -1
+                    pt_h = 1.4 + 2.8 * ((k * 37 % 11) / 10.0)
+                    eta_h = -0.8 + 1.6 * (k / float(max(1, n_hadrons - 1)))
+                    pid_h = "pi+" if q_h > 0 else ("K-" if k % 3 == 0 else "pi-")
+                    four_vecs.append(_add_particle(pid_h, q_h, pt_h, ang, eta_h, 0.13957))
+                physics_extras.update({
+                    "qgp_temp_mev": 312.0,
+                    "qcd_crossover_tc_mev": 156.5,
+                    "bjorken_energy_density_gev_fm3": 14.4,
+                    "elliptic_flow_v2": 0.072,
+                    "jet_quenching_r_aa": 0.28,
+                    "pb_participants_npart": 382,
+                })
+            elif ch == "jpsi_ee":
+                # ALICE J/psi -> e+ e- (m = 3.0969 GeV) QGP Debye screening probe
+                sqrt_s_ev = round(2.0 * self.beam_energy_tev * (82.0 / 208.0), 3)
+                m_jpsi = 3.0969 + self._rng.gauss(0.0, 0.03)
+                eta_e = self._rng.uniform(-0.6, 0.6)
+                pt_e = 0.5 * m_jpsi / math.cosh(eta_e)
+                four_vecs.append(_add_particle("e+", +1, pt_e, phi0, eta_e, 0.000511))
+                four_vecs.append(_add_particle("e-", -1, pt_e, (phi0 + math.pi) % math.tau, -eta_e, 0.000511))
+                physics_extras.update({"debye_screening_r_aa": 0.41, "qgp_temp_mev": 298.0})
+            elif ch == "bs_mumu":
+                # Point 8 LHCb ultra-rare B_s^0 -> mu+ mu- (m = 5.3669 GeV, forward 2 < eta < 5, VELO displaced vertex!)
+                m_bs = 5.3669 + self._rng.gauss(0.0, 0.025)
+                m_mu = 0.10566
+                # Forward boost along +z (eta ~ 3.2): two forward muons opening slightly in phi/eta so exact m_inv == m_bs
+                eta_c = 3.10
+                p_star = math.sqrt(max(0.1, (0.5 * m_bs) ** 2 - m_mu * m_mu))
+                # Transverse split in center-of-mass boosted along z gives exact invariant mass m_bs!
+                pt_m = p_star
+                four_vecs.append(_add_particle("mu+", +1, pt_m, phi0, eta_c, m_mu))
+                four_vecs.append(_add_particle("mu-", -1, pt_m, (phi0 + math.pi) % math.tau, eta_c, m_mu))
+                gamma_bs = math.cosh(eta_c)
+                c_tau_um = 455.0
+                decay_len_mm = round(math.sqrt(max(0.0, gamma_bs * gamma_bs - 1.0)) * c_tau_um * 1.0e-3, 3)
+                physics_extras.update({
+                    "forward_eta_window": "2.0 < eta < 5.0",
+                    "velo_displaced_vertex_mm": decay_len_mm,
+                    "bs_boost_gamma": round(gamma_bs, 2),
+                    "branching_ratio_sm": 3.09e-9,
+                    "dipole_bending_tm": 4.0,
+                })
+            elif ch == "b0_kstar_mumu":
+                # Point 8 LHCb B^0 -> K*0 mu+ mu- (m = 5.2796 GeV) CP-violation / flavor probe
+                m_b0 = 5.2796 + self._rng.gauss(0.0, 0.03)
+                eta_c = 2.95
+                pt_leg = 0.25 * m_b0
+                four_vecs.append(_add_particle("mu+", +1, pt_leg * 1.08, phi0, eta_c, 0.10566))
+                four_vecs.append(_add_particle("mu-", -1, pt_leg * 1.05, (phi0 + math.pi) % math.tau, eta_c, 0.10566))
+                four_vecs.append(_add_particle("K+", +1, pt_leg * 0.94, (phi0 + 0.5 * math.pi) % math.tau, eta_c, 0.49368))
+                four_vecs.append(_add_particle("pi-", -1, pt_leg * 0.92, (phi0 + 1.5 * math.pi) % math.tau, eta_c, 0.13957))
+                physics_extras.update({
+                    "forward_eta_window": "2.0 < eta < 5.0",
+                    "velo_displaced_vertex_mm": round(math.sinh(eta_c) * 0.456, 3),
+                    "dipole_bending_tm": 4.0,
+                })
             else:
                 # t tbar -> b bbar + W+ W- jets + prompt lepton
                 four_vecs.append(_add_particle("b_jet", +1, 78.4, phi0, 0.35, 4.18))
@@ -518,14 +732,17 @@ class CernLhcEngine:
             mc = _operational_metacognition_vector([float(h) + 0.15 for h in layer_hits], tau=0.12)
 
             ev = CernCollisionEvent(
-                event_id=f"atlas_p1_evt_{self.total_collisions:05d}",
+                event_id=f"{cav['id']}_{cav['point'].lower().replace(' ', '')}_evt_{self.total_collisions:05d}",
+                cavern_id=cav["id"],
+                cavern_point=cav["point"],
                 channel=ch,
-                sqrt_s_tev=2.0 * self.beam_energy_tev,
+                sqrt_s_tev=sqrt_s_ev,
                 invariant_mass_gev=m_inv,
                 b_solenoid_t=b_sol,
                 tracks=tracks,
                 layer_hits=layer_hits,
                 neutral_photon_tracker_hits=neutral_tracker_hits,
+                physics_extras=physics_extras,
                 metacog=mc,
                 timestamp_ms=int(time.time() * 1000),
             )
@@ -554,8 +771,15 @@ class CernLhcEngine:
                 crab_cavities_on=self.crab_cavities_on,
             )
             last_ev = self.events[-1].to_dict() if self.events else None
+            cav = CERN_CAVERNS.get(self.active_cavern) or CERN_CAVERNS["atlas"]
             return {
-                "facility": "CERN LHC (Point 1 ATLAS & 27 km Superconducting Ring)",
+                "facility": f"CERN LHC ({cav['point']} {cav['id'].upper()} & 27 km Superconducting Ring)",
+                "active_cavern": cav["id"],
+                "cavern_info": dict(cav),
+                "caverns": list(CERN_CAVERNS.values()),
+                "tunnel_walk_mode": bool(self.tunnel_walk_mode),
+                "tunnel_sector": int(self.tunnel_sector),
+                "tunnel_km": round(self.tunnel_km, 3),
                 "beam_mode": self.beam_mode,
                 "pre_beam_mode": self.pre_beam_mode,
                 "beam_permit": bool(self.beam_permit),
@@ -913,7 +1137,7 @@ class NuclearReactorEngine:
 # ---------------------------------------------------------------------------
 
 class CosmosCernReactorEngine:
-    """Unified controller wiring CERN LHC & Nuclear Reactor into Cosmos 3D & Open Reality."""
+    """Unified 4-Facility Frontier Physics controller (CERN 4-Cavern LHC, PWR-3400, ITER Tokamak, LIGO)."""
 
     def __init__(
         self,
@@ -925,15 +1149,19 @@ class CosmosCernReactorEngine:
         self.state_path = Path(state_path) if state_path is not None else COSMOS_CERN_REACTOR_STATE_PATH
         self.cern = CernLhcEngine(seed=seed)
         self.reactor = NuclearReactorEngine()
+        self.tokamak = TokamakFusionEngine()
+        self.ligo = LigoObservatoryEngine()
 
     def step_all(self, dt_s: float = 0.25) -> dict[str, Any]:
         with self._lock:
             c = self.cern.step(dt_s=dt_s)
             r = self.reactor.step(dt_s=dt_s)
-            return {"ok": True, "cern": c, "reactor": r}
+            t = self.tokamak.step(dt_s=dt_s)
+            l = self.ligo.step(dt_s=dt_s)
+            return {"ok": True, "cern": c, "reactor": r, "tokamak": t, "ligo": l}
 
     def shader_uniform_vec4(self, body_id: str) -> tuple[float, float, float, float] | None:
-        """Pack u_cosmos_life for cern_lhc (arch=5) or nuclear_reactor (arch=6)."""
+        """Pack u_cosmos_life for cern_lhc (5.x), nuclear_reactor (6), iter_tokamak (7), ligo_observatory (8)."""
         bid = str(body_id or "").strip().lower()
         if bid == "cern_lhc":
             e_norm = _clamp(self.cern.beam_energy_tev / LHC_BEAM_ENERGY_MAX_TEV, 0.0, 1.0)
@@ -945,13 +1173,29 @@ class CosmosCernReactorEngine:
             )
             lumi_norm = _clamp(phys["luminosity_1e34"] / 5.0, 0.0, 1.0) if self.cern.beam_permit else 0.0
             permit_flag = 1.0 if self.cern.beam_permit else 0.0
-            return (5.0, e_norm, lumi_norm, permit_flag)
+            cav_off = {"atlas": 0.0, "alice": 0.10, "cms": 0.20, "lhcb": 0.30}.get(self.cern.active_cavern, 0.0)
+            walk_off = 0.05 if self.cern.tunnel_walk_mode else 0.0
+            return (round(5.0 + cav_off + walk_off, 2), e_norm, lumi_norm, permit_flag)
         if bid == "nuclear_reactor":
             st = self.reactor.get_status()
             glow_norm = _clamp(float(st["cherenkov"]["glow_intensity_norm"]), 0.0, 1.2)
             rod_w = _clamp(self.reactor.rod_withdrawal, 0.0, 1.0)
             scram_flag = 1.0 if self.reactor.scram_active else 0.0
             return (6.0, glow_norm, rod_w, scram_flag)
+        if bid == "iter_tokamak":
+            st = self.tokamak.get_status()
+            p = st["physics"]
+            q_norm = _clamp(float(p["fusion_gain_q"]) / 15.0, 0.0, 1.2)
+            bt_norm = _clamp(float(p["b_toroidal_t"]) / 8.0, 0.0, 1.0)
+            quench_flag = 1.0 if st["mgi_quench_active"] else 0.0
+            return (7.0, q_norm, bt_norm, quench_flag)
+        if bid == "ligo_observatory":
+            st = self.ligo.get_status()
+            last = st["last_detection"]
+            strain_norm = _clamp(float(last.get("peak_strain_1e21", 1.0)) / 1.5, 0.1, 1.2)
+            sq_norm = _clamp(float(st["squeezing_db"]) / 10.0, 0.0, 1.0)
+            lock_flag = 1.0 if st["interferometer_locked"] else 0.0
+            return (8.0, strain_norm, sq_norm, lock_flag)
         return None
 
     def save_state(self) -> str:
@@ -968,8 +1212,11 @@ class CosmosCernReactorEngine:
         with self._lock:
             rep: dict[str, Any] = {
                 "contract": COSMOS_CERN_REACTOR_CONTRACT,
+                "v20_contract": COSMOS_FUSION_LIGO_CONTRACT,
                 "cern": self.cern.get_status(),
                 "reactor": self.reactor.get_status(),
+                "tokamak": self.tokamak.get_status(),
+                "ligo": self.ligo.get_status(),
                 "unclassified_public_sources_only": True,
                 "simulation_only": True,
                 **constitutional_metadata(),

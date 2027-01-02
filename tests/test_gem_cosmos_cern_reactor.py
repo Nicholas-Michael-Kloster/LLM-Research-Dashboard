@@ -1,4 +1,4 @@
-"""Verification suite for Cosmos v19.0: CERN LHC (Point 1 ATLAS) & Nuclear Reactor PWR-3400."""
+"""Verification suite for Cosmos v19.0 + v20.0: 4-Cavern CERN LHC, PWR-3400, ITER Tokamak Fusion & LIGO 4 km."""
 from __future__ import annotations
 
 import json
@@ -56,6 +56,100 @@ def test_cern_lhc_physics_atlas_collisions_and_quench_interlock() -> None:
     assert restored["beam_mode"] == "STABLE_BEAMS"
     assert restored["live_lhc_contact"] is False
     assert restored["simulation_only"] is True
+
+    # v20.0: All 4 LHC Detector Caverns (ATLAS, ALICE Pb-Pb QGP, CMS 3.8T, LHCb VELO) + 27 km Tunnel Walk-Through
+    st_alice = eng.select_cavern("alice")
+    assert st_alice["active_cavern"] == "alice"
+    assert st_alice["solenoid_b_t"] == pytest.approx(0.5, abs=1e-3)
+    assert st_alice["last_event"]["channel"] == "pbpb_qgp"
+    assert st_alice["last_event"]["physics_extras"]["qgp_temp_mev"] > 200.0
+
+    st_cms = eng.select_cavern("cms")
+    assert st_cms["active_cavern"] == "cms"
+    assert st_cms["solenoid_b_t"] == pytest.approx(3.8, abs=1e-3)
+    assert 120.0 <= st_cms["last_event"]["invariant_mass_gev"] <= 130.0
+    # Verify CMS 3.8T bends identical Z->mumu muons 1.9x tighter than ATLAS 2.0T
+    r_cms_z = eng.trigger_collision("cms_z_mumu")["event"]["tracks"][0]["larmor_radius_m"]
+    r_atl_z = eng.trigger_collision("z_mumu")["event"]["tracks"][0]["larmor_radius_m"]
+    assert r_cms_z < r_atl_z
+
+    st_lhcb = eng.select_cavern("lhcb")
+    assert st_lhcb["active_cavern"] == "lhcb"
+    assert 5.0 <= st_lhcb["last_event"]["invariant_mass_gev"] <= 5.7
+    assert st_lhcb["last_event"]["physics_extras"]["velo_displaced_vertex_mm"] > 2.0
+
+    st_tun = eng.set_tunnel_walk(True, sector=5)
+    assert st_tun["tunnel_walk_mode"] is True
+    assert st_tun["tunnel_sector"] == 5
+    assert st_tun["tunnel_km"] > 10.0
+
+
+def test_iter_tokamak_fusion_and_ligo_4km_observatory() -> None:
+    from caustic.gem_cosmos_fusion_ligo import LigoObservatoryEngine, TokamakFusionEngine
+
+    tk = TokamakFusionEngine()
+    st0 = tk.get_status()
+    p0 = st0["physics"]
+    assert st0["plasma_state"] == "H_MODE_BURNING"
+    assert 450.0 <= p0["fusion_power_mwth"] <= 560.0
+    assert 9.0 <= p0["fusion_gain_q"] <= 12.0
+    assert 2.8 <= p0["q_95"] <= 3.2
+    assert p0["greenwald_fraction"] < 1.0
+    assert p0["tritium_breeding_ratio"] > 1.0
+    assert p0["tritium_self_sufficient"] is True
+
+    # Stepping stays in stable burning H-mode
+    st1 = tk.step(2.0)
+    assert st1["mgi_quench_active"] is False
+    assert st1["plasma_state"] in ("H_MODE_BURNING", "IGNITION_APPROACH")
+
+    # Exceeding Greenwald limit trips Halbwachs AUTO_MGI_GREENWALD disruption quench
+    stq = tk.set_controls(n_e_20_m3=1.35)
+    assert stq["mgi_quench_active"] is True
+    assert "GREENWALD" in stq["quench_reason"]
+    assert stq["physics"]["fusion_power_mwth"] == 0.0
+
+    # Restore burning plasma cleanly
+    strst = tk.restore_burning_plasma()
+    assert strst["mgi_quench_active"] is False
+    assert strst["plasma_state"] == "H_MODE_BURNING"
+    assert strst["live_tokamak_contact"] is False
+    assert strst["simulation_only"] is True
+
+    # LIGO 4 km Laser Interferometer + 4 canonical astrophysical mergers + seismic lock-loss
+    lg = LigoObservatoryEngine()
+    for evk, lo_mc, hi_mc in (
+        ("gw150914", 26.0, 31.0),
+        ("gw170817", 1.10, 1.25),
+        ("gw190521", 60.0, 70.0),
+        ("gw230529", 1.80, 2.10),
+    ):
+        res = lg.inject_event(evk)
+        assert res["ok"] is True
+        d = res["detection"]
+        assert lo_mc <= d["chirp_mass_msun"] <= hi_mc
+        assert d["peak_strain_h"] > 1.0e-23
+        assert d["delta_l_attometers"] > 0.1
+        assert d["effective_arm_km"] > 1000.0
+        assert len(d["waveform_norm"]) >= 64
+        assert len(d["sha384"]) == 96
+
+    # Higher quantum squeezing strictly boosts matched-filter SNR
+    snr_0 = lg.configure(squeezing_db=0.0)["last_detection"]["matched_filter_snr"]
+    snr_8 = lg.configure(squeezing_db=8.0)
+    d8 = lg.inject_event("gw150914")["detection"]
+    d0 = lg.configure(squeezing_db=0.0) and lg.inject_event("gw150914")["detection"]
+    assert d8["matched_filter_snr"] > d0["matched_filter_snr"]
+
+    # High microseism trips Halbwachs SEISMIC_LOCK_LOSS interlock
+    sl = lg.configure(seismic_um_s=3.4)
+    assert sl["interferometer_locked"] is False
+    assert sl["lock_state"] == "SEISMIC_LOCK_LOSS"
+    assert lg.inject_event("gw150914")["ok"] is False
+    rl = lg.relock()
+    assert rl["interferometer_locked"] is True
+    assert rl["live_ligo_contact"] is False
+    assert rl["simulation_only"] is True
 
 
 def test_nuclear_reactor_point_kinetics_doppler_cherenkov_and_scram() -> None:
@@ -119,11 +213,15 @@ def test_nuclear_reactor_point_kinetics_doppler_cherenkov_and_scram() -> None:
     assert st4["thermal_power_mwth"] == pytest.approx(3400.0, abs=1.0)
 
 
-def test_sympy_m85_m90_and_full_90_of_90_suite() -> None:
+def test_sympy_m85_m98_and_full_98_of_98_suite() -> None:
     from caustic.gem_aerospace_math import verify_sympy_frontier_math_proofs
     from caustic.gem_cosmos_cern_reactor import (
         VTG19_CERN_REACTOR_MATH_CONTRACT,
         verify_sympy_cern_reactor_proofs,
+    )
+    from caustic.gem_cosmos_fusion_ligo import (
+        VTG20_FUSION_LIGO_MATH_CONTRACT,
+        verify_sympy_fusion_ligo_proofs,
     )
 
     rep = verify_sympy_cern_reactor_proofs()
@@ -131,20 +229,29 @@ def test_sympy_m85_m90_and_full_90_of_90_suite() -> None:
     assert rep["all_proved"] is True
     assert rep["proved_count"] == 6 and rep["total_count"] == 6
     assert len(rep["sha384"]) == 96
+
+    rep20 = verify_sympy_fusion_ligo_proofs()
+    assert rep20["contract"] == VTG20_FUSION_LIGO_MATH_CONTRACT
+    assert rep20["all_proved"] is True
+    assert rep20["proved_count"] == 8 and rep20["total_count"] == 8
+    assert len(rep20["sha384"]) == 96
     for thm in (
-        "M85_cern_lhc_magnetic_rigidity_and_synchrotron_scaling",
-        "M86_cern_higgs_four_momentum_lorentz_invariance",
-        "M87_nuclear_reactor_inhour_equation_and_prompt_jump",
-        "M88_nuclear_negative_doppler_thermal_feedback_hurwitz",
-        "M89_cherenkov_frank_tamm_threshold_and_cone_angle",
-        "M90_rankine_carnot_bound_and_scram_exponential_decay",
+        "M91_iter_tokamak_lawson_power_balance_and_q_gain",
+        "M92_tokamak_kruskal_shafranov_greenwald_invariant",
+        "M93_grad_shafranov_solovev_nested_flux_equilibrium",
+        "M94_tritium_breeding_fuel_cycle_self_sufficiency",
+        "M95_lhc_4cavern_cms_larmor_lhcb_vertex_alice_bjorken",
+        "M96_ligo_quadrupole_chirp_mass_and_inspiral_rate",
+        "M97_ligo_fabry_perot_airy_finesse_and_phase_gain",
+        "M98_ligo_quantum_squeezed_light_heisenberg_invariance",
     ):
-        assert rep["proofs"][thm]["proved"] is True
+        assert rep20["proofs"][thm]["proved"] is True
 
     full = verify_sympy_frontier_math_proofs()
     assert full["all_proved"] is True
-    assert full["proved_count"] == 90 and full["total_count"] == 90
+    assert full["proved_count"] == 98 and full["total_count"] == 98
     assert full["v19_contract"] == VTG19_CERN_REACTOR_MATH_CONTRACT
+    assert full["v20_contract"] == VTG20_FUSION_LIGO_MATH_CONTRACT
     assert full["advisory_only"] is True
     assert full["clinical_action_authorized"] is False
     assert full["cure_claim"] is False
@@ -169,25 +276,30 @@ def test_cosmos_3d_worlds_shaders_comms_and_open_reality_api(tmp_path: Path) -> 
     from caustic.gem_vtg_shaders import HANGOUT_FRAG_GLSL, SHADER_CORPUS_NAMES
 
     # 1. Worlds, aliases, colony modules, and shader invariants
-    for bid in ("cern_lhc", "nuclear_reactor"):
+    for bid in ("cern_lhc", "nuclear_reactor", "iter_tokamak", "ligo_observatory"):
         assert bid in NAMED_OPEN_WORLD_BODIES
         assert NAMED_OPEN_WORLD_BODIES[bid].landable is True
         assert NAMED_OPEN_WORLD_BODIES[bid].walkable is True
     assert BODY_ALIASES["cern"] == "cern_lhc"
-    assert BODY_ALIASES["lhc"] == "cern_lhc"
+    assert BODY_ALIASES["alice"] == "cern_lhc"
+    assert BODY_ALIASES["cms"] == "cern_lhc"
+    assert BODY_ALIASES["lhcb"] == "cern_lhc"
     assert BODY_ALIASES["reactor"] == "nuclear_reactor"
-    assert BODY_ALIASES["nuclear"] == "nuclear_reactor"
+    assert BODY_ALIASES["tokamak"] == "iter_tokamak"
+    assert BODY_ALIASES["iter"] == "iter_tokamak"
+    assert BODY_ALIASES["ligo"] == "ligo_observatory"
 
-    assert "cern_collider" in ALL_COLONY_MODULE_KINDS
-    assert "nuclear_reactor" in ALL_COLONY_MODULE_KINDS
+    for mk in ("cern_collider", "nuclear_reactor", "tokamak_fusion", "ligo_interferometer"):
+        assert mk in ALL_COLONY_MODULE_KINDS
+        assert mk in ALLOWED_BUILD_KINDS
     assert len(COLONY_MODULE_KINDS) == 10
     assert COLONY_MODULE_SHADER_KIND["cern_collider"] == 16
     assert COLONY_MODULE_SHADER_KIND["nuclear_reactor"] == 17
-    assert "cern_collider" in ALLOWED_BUILD_KINDS
-    assert "nuclear_reactor" in ALLOWED_BUILD_KINDS
+    assert COLONY_MODULE_SHADER_KIND["tokamak_fusion"] == 18
+    assert COLONY_MODULE_SHADER_KIND["ligo_interferometer"] == 19
 
     assert len(SHADER_CORPUS_NAMES) == 10
-    for sym in ("evalCernColliderFloor", "evalNuclearCherenkovPool"):
+    for sym in ("evalCernColliderFloor", "evalNuclearCherenkovPool", "evalIterTokamakFloor", "evalLigoInterferometerFloor"):
         assert sym in HANGOUT_FRAG_GLSL
 
     # Zero U+2014 em dashes and gem_flight_sim < 9500 lines
@@ -195,19 +307,35 @@ def test_cosmos_3d_worlds_shaders_comms_and_open_reality_api(tmp_path: Path) -> 
     sim_lines = len((repo_root / "src" / "caustic" / "gem_flight_sim.py").read_text(encoding="utf-8").splitlines())
     assert sim_lines < 9500
     assert "\u2014" not in (repo_root / "src" / "caustic" / "gem_cosmos_cern_reactor.py").read_text(encoding="utf-8")
+    assert "\u2014" not in (repo_root / "src" / "caustic" / "gem_cosmos_fusion_ligo.py").read_text(encoding="utf-8")
 
-    # 2. OpenWorldEngine + u_cosmos_life archetypes 5 & 6 + slash commands
+    # 2. OpenWorldEngine + u_cosmos_life archetypes 5, 6, 7, 8 + slash commands
     ow = OpenWorldUniverseEngine(colonies_path=tmp_path / "ow_col.json")
     assert ow.visit_body("cern")["ok"] is True
-    assert ow.cosmos_life.shader_uniform_vec4("cern_lhc")[0] == 5.0
+    assert 5.0 <= ow.cosmos_life.shader_uniform_vec4("cern_lhc")[0] < 5.5
     assert ow.visit_body("nuclear")["ok"] is True
     assert ow.cosmos_life.shader_uniform_vec4("nuclear_reactor")[0] == 6.0
+    assert ow.visit_body("tokamak")["ok"] is True
+    assert ow.cosmos_life.shader_uniform_vec4("iter_tokamak")[0] == 7.0
+    assert ow.visit_body("ligo")["ok"] is True
+    assert ow.cosmos_life.shader_uniform_vec4("ligo_observatory")[0] == 8.0
 
     assert parse_comms_slash_command("/cern")["action"] == "cosmos_cern_visit"
+    assert parse_comms_slash_command("/alice")["action"] == "cosmos_cern_cavern"
+    assert parse_comms_slash_command("/cms")["action"] == "cosmos_cern_cavern"
+    assert parse_comms_slash_command("/lhcb")["action"] == "cosmos_cern_cavern"
+    assert parse_comms_slash_command("/tunnel 4")["action"] == "cosmos_cern_tunnel"
     assert parse_comms_slash_command("/collide higgs_4l")["action"] == "cosmos_cern_collide"
     assert parse_comms_slash_command("/reactor")["action"] == "cosmos_reactor_visit"
     assert parse_comms_slash_command("/rods 63")["action"] == "cosmos_reactor_control"
     assert parse_comms_slash_command("/scram")["action"] == "cosmos_reactor_scram"
+    assert parse_comms_slash_command("/tokamak")["action"] == "cosmos_tokamak_visit"
+    assert parse_comms_slash_command("/bt 6.0")["action"] == "cosmos_tokamak_control"
+    assert parse_comms_slash_command("/mgi")["action"] == "cosmos_tokamak_quench"
+    assert parse_comms_slash_command("/ligo")["action"] == "cosmos_ligo_visit"
+    assert parse_comms_slash_command("/chirp gw170817")["action"] == "cosmos_ligo_event"
+    assert parse_comms_slash_command("/squeeze 8")["action"] == "cosmos_ligo_control"
+    assert parse_comms_slash_command("/relock")["action"] == "cosmos_ligo_control"
 
     # 3. Open Reality Command Deck + live authenticated API
     eng = OpenRealityEngine(
@@ -216,12 +344,16 @@ def test_cosmos_3d_worlds_shaders_comms_and_open_reality_api(tmp_path: Path) -> 
     )
     rs = eng.reality_summary()
     wids = {w["body_id"] for w in rs["worlds"]}
-    assert "cern_lhc" in wids and "nuclear_reactor" in wids
+    assert {"cern_lhc", "nuclear_reactor", "iter_tokamak", "ligo_observatory"}.issubset(wids)
     assert "cern_reactor" in rs and rs["cern_reactor"]["cern"]["physics"]["sqrt_s_tev"] == pytest.approx(13.6, abs=0.01)
+    assert rs["cern_reactor"]["tokamak"]["physics"]["fusion_gain_q"] >= 9.0
+    assert rs["cern_reactor"]["ligo"]["arm_length_m"] == 4000.0
 
-    # Blue Blood AI chat can trigger live ATLAS collisions and build nuclear reactors
+    # Blue Blood AI chat can trigger live ATLAS collisions, LIGO chirps, and ITER MGI
     chat_col = eng.chat_with_blue_blood("bb_zoe", "Trigger a Higgs collision at CERN!", use_ollama=False)
     assert chat_col["ok"] is True and chat_col["executed_action"]["type"] == "cern_collide"
+    chat_gw = eng.chat_with_blue_blood("bb_sage", "Inject GW170817 chirp at LIGO!", use_ollama=False)
+    assert chat_gw["ok"] is True and chat_gw["executed_action"]["type"] == "ligo_chirp"
 
     # State save enforces 0600 permissions
     sha = eng.cern_reactor.save_state()
@@ -233,7 +365,9 @@ def test_cosmos_3d_worlds_shaders_comms_and_open_reality_api(tmp_path: Path) -> 
         with urllib.request.urlopen(url, timeout=4.0) as resp:
             assert resp.status == 200
             html_body = resp.read().decode("utf-8")
-            assert "CERN + Reactor" in html_body
+            assert "Physics Lab" in html_body
+            assert "ITER Fusion" in html_body
+            assert "LIGO 4km" in html_body
             assert "PWR-3400" in html_body
             assert "\u2014" not in html_body
 
@@ -250,23 +384,44 @@ def test_cosmos_3d_worlds_shaders_comms_and_open_reality_api(tmp_path: Path) -> 
         c_out = _post("/api/cern/collide", {"channel": "higgs_4l"})
         assert c_out["ok"] is True and c_out["event"]["channel"] == "higgs_4l"
 
+        cav_out = _post("/api/cern/cavern", {"cavern": "alice", "tunnel_walk": True, "sector": 2})
+        assert cav_out["ok"] is True and cav_out["cern"]["active_cavern"] == "alice" and cav_out["cern"]["tunnel_walk_mode"] is True
+
         r_out = _post("/api/reactor/control", {"rod_withdrawal": 0.63, "step_s": 1.0})
         assert r_out["ok"] is True and r_out["reactor"]["thermal_power_mwth"] > 3400.0
 
         sc_out = _post("/api/reactor/scram", {"action": "scram"})
         assert sc_out["ok"] is True and sc_out["reactor"]["scram_active"] is True
 
-        bp_out = _post("/api/facility/deploy", {"blueprint_id": "cern_atlas_campus", "body_id": "cern_lhc"})
+        tk_out = _post("/api/tokamak/control", {"b_toroidal_t": 5.5, "p_aux_mw": 50.0})
+        assert tk_out["ok"] is True and tk_out["tokamak"]["physics"]["b_toroidal_t"] == pytest.approx(5.5, abs=0.01)
+
+        mgi_out = _post("/api/tokamak/quench", {"action": "quench"})
+        assert mgi_out["ok"] is True and mgi_out["tokamak"]["mgi_quench_active"] is True
+
+        lg_out = _post("/api/ligo/event", {"event": "gw170817"})
+        assert lg_out["ok"] is True and lg_out["detection"]["event_id"] == "GW170817"
+
+        bp_out = _post("/api/facility/deploy", {"blueprint_id": "iter_fusion_tokamak_complex", "body_id": "iter_tokamak"})
         assert bp_out["ok"] is True and bp_out["built_count"] == 5
+
+        bp_lg = _post("/api/facility/deploy", {"blueprint_id": "ligo_gravitational_observatory", "body_id": "ligo_observatory"})
+        assert bp_lg["ok"] is True and bp_lg["built_count"] == 5
     finally:
         srv.stop()
 
     # 4. CLI end-to-end checks
     for argv in (
         ["cosmos", "cern", "--json"],
-        ["cosmos", "collide", "--channel", "higgs_gg", "--json"],
+        ["cosmos", "cavern", "--cavern", "cms", "--json"],
+        ["cosmos", "tunnel", "--sector", "4", "--json"],
+        ["cosmos", "collide", "--channel", "pbpb_qgp", "--json"],
         ["cosmos", "reactor", "--rods", "62", "--steps", "2", "--json"],
         ["cosmos", "scram", "--json"],
+        ["cosmos", "tokamak", "--bt", "5.3", "--json"],
+        ["cosmos", "mgi", "--json"],
+        ["cosmos", "ligo", "--squeeze", "6.0", "--json"],
+        ["cosmos", "chirp", "--event", "gw170817", "--json"],
         ["cosmos", "proofs", "--json"],
     ):
         p = subprocess.run(
@@ -279,4 +434,4 @@ def test_cosmos_3d_worlds_shaders_comms_and_open_reality_api(tmp_path: Path) -> 
         data = json.loads(p.stdout)
         assert isinstance(data, dict)
         if argv[1] == "proofs":
-            assert data["all_proved"] is True and data["proved_count"] == 10
+            assert data["all_proved"] is True and data["proved_count"] == 18

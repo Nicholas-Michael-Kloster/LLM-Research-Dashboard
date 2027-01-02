@@ -70,6 +70,8 @@ COLONY_MODULE_KINDS: tuple[str, ...] = (
 FACILITY_MODULE_KINDS: tuple[str, ...] = (
     "cern_collider",
     "nuclear_reactor",
+    "tokamak_fusion",
+    "ligo_interferometer",
 )
 
 ALL_COLONY_MODULE_KINDS: tuple[str, ...] = (
@@ -77,7 +79,7 @@ ALL_COLONY_MODULE_KINDS: tuple[str, ...] = (
     *FACILITY_MODULE_KINDS,
 )
 
-# Shader geometry kind indices mapped onto HANGOUT_FRAG_GLSL sdStudioProp (0..17)
+# Shader geometry kind indices mapped onto HANGOUT_FRAG_GLSL sdStudioProp (0..19)
 COLONY_MODULE_SHADER_KIND: dict[str, int] = {
     "bio_dome": 0,
     "obsidian_spire": 1,
@@ -91,22 +93,26 @@ COLONY_MODULE_SHADER_KIND: dict[str, int] = {
     "shield_emitter": 15,
     "cern_collider": 16,
     "nuclear_reactor": 17,
+    "tokamak_fusion": 18,
+    "ligo_interferometer": 19,
 }
 
 # Deterministic closed-loop life-support contributions per colony module
 MODULE_PHYSICS_DELTAS: dict[str, dict[str, float]] = {
-    "habitat_dome":    {"o2_prod": 12.0, "o2_cons": 6.0, "power_kw": -18.0, "water_l": 20.0, "water_cons": 15.0, "rad_shield": 8.0,  "pop_cap": 24},
-    "fusion_reactor":  {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": 120.0, "water_l": 0.0,  "water_cons": 4.0,  "rad_shield": 2.0,  "pop_cap": 4},
-    "starport_pad":    {"o2_prod": 2.0,  "o2_cons": 2.0, "power_kw": -15.0, "water_l": 5.0,  "water_cons": 5.0,  "rad_shield": 4.0,  "pop_cap": 12},
-    "hydroponics_bay": {"o2_prod": 28.0, "o2_cons": 2.0, "power_kw": -14.0, "water_l": 45.0, "water_cons": 10.0, "rad_shield": 3.0,  "pop_cap": 10},
-    "comm_relay":      {"o2_prod": 0.0,  "o2_cons": 0.5, "power_kw": -8.0,  "water_l": 0.0,  "water_cons": 0.5,  "rad_shield": 1.0,  "pop_cap": 2},
-    "obsidian_spire":  {"o2_prod": 4.0,  "o2_cons": 1.5, "power_kw": 15.0,  "water_l": 5.0,  "water_cons": 2.0,  "rad_shield": 10.0, "pop_cap": 16},
-    "quantum_beacon":  {"o2_prod": 0.0,  "o2_cons": 0.5, "power_kw": -6.0,  "water_l": 0.0,  "water_cons": 0.5,  "rad_shield": 4.0,  "pop_cap": 2},
-    "lounge_plaza":    {"o2_prod": 6.0,  "o2_cons": 3.0, "power_kw": -10.0, "water_l": 10.0, "water_cons": 6.0,  "rad_shield": 5.0,  "pop_cap": 18},
-    "bio_dome":        {"o2_prod": 24.0, "o2_cons": 4.0, "power_kw": -12.0, "water_l": 35.0, "water_cons": 12.0, "rad_shield": 6.0,  "pop_cap": 20},
-    "shield_emitter":  {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": -25.0, "water_l": 0.0,  "water_cons": 1.0,  "rad_shield": 60.0, "pop_cap": 6},
-    "cern_collider":   {"o2_prod": 2.0,  "o2_cons": 2.0, "power_kw": -85.0, "water_l": 10.0, "water_cons": 12.0, "rad_shield": 18.0, "pop_cap": 28},
-    "nuclear_reactor": {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": 450.0, "water_l": 15.0, "water_cons": 14.0, "rad_shield": 22.0, "pop_cap": 12},
+    "habitat_dome":        {"o2_prod": 12.0, "o2_cons": 6.0, "power_kw": -18.0, "water_l": 20.0, "water_cons": 15.0, "rad_shield": 8.0,  "pop_cap": 24},
+    "fusion_reactor":      {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": 120.0, "water_l": 0.0,  "water_cons": 4.0,  "rad_shield": 2.0,  "pop_cap": 4},
+    "starport_pad":        {"o2_prod": 2.0,  "o2_cons": 2.0, "power_kw": -15.0, "water_l": 5.0,  "water_cons": 5.0,  "rad_shield": 4.0,  "pop_cap": 12},
+    "hydroponics_bay":     {"o2_prod": 28.0, "o2_cons": 2.0, "power_kw": -14.0, "water_l": 45.0, "water_cons": 10.0, "rad_shield": 3.0,  "pop_cap": 10},
+    "comm_relay":          {"o2_prod": 0.0,  "o2_cons": 0.5, "power_kw": -8.0,  "water_l": 0.0,  "water_cons": 0.5,  "rad_shield": 1.0,  "pop_cap": 2},
+    "obsidian_spire":      {"o2_prod": 4.0,  "o2_cons": 1.5, "power_kw": 15.0,  "water_l": 5.0,  "water_cons": 2.0,  "rad_shield": 10.0, "pop_cap": 16},
+    "quantum_beacon":      {"o2_prod": 0.0,  "o2_cons": 0.5, "power_kw": -6.0,  "water_l": 0.0,  "water_cons": 0.5,  "rad_shield": 4.0,  "pop_cap": 2},
+    "lounge_plaza":        {"o2_prod": 6.0,  "o2_cons": 3.0, "power_kw": -10.0, "water_l": 10.0, "water_cons": 6.0,  "rad_shield": 5.0,  "pop_cap": 18},
+    "bio_dome":            {"o2_prod": 24.0, "o2_cons": 4.0, "power_kw": -12.0, "water_l": 35.0, "water_cons": 12.0, "rad_shield": 6.0,  "pop_cap": 20},
+    "shield_emitter":      {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": -25.0, "water_l": 0.0,  "water_cons": 1.0,  "rad_shield": 60.0, "pop_cap": 6},
+    "cern_collider":       {"o2_prod": 2.0,  "o2_cons": 2.0, "power_kw": -85.0, "water_l": 10.0, "water_cons": 12.0, "rad_shield": 18.0, "pop_cap": 28},
+    "nuclear_reactor":     {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": 450.0, "water_l": 15.0, "water_cons": 14.0, "rad_shield": 22.0, "pop_cap": 12},
+    "tokamak_fusion":      {"o2_prod": 0.0,  "o2_cons": 1.0, "power_kw": 520.0, "water_l": 12.0, "water_cons": 10.0, "rad_shield": 26.0, "pop_cap": 16},
+    "ligo_interferometer": {"o2_prod": 4.0,  "o2_cons": 1.0, "power_kw": -32.0, "water_l": 8.0,  "water_cons": 4.0,  "rad_shield": 14.0, "pop_cap": 14},
 }
 
 MODULE_COLORS_RGB: tuple[tuple[float, float, float], ...] = (
@@ -628,6 +634,24 @@ NAMED_OPEN_WORLD_BODIES: dict[str, OpenWorldBody] = {
         accent_rgb=[0.18, 0.78, 1.00], site_id="trappist_1e_promenade", landing_body_id="earth",
         landmark_id="earth",
     ),
+    "iter_tokamak": _make_named_body(
+        "iter_tokamak", "ITER Tokamak (D-T Magnetic Fusion Reactor)", catalog_uid="SOL:EARTH-ITER-TOKAMAK", scale_id=1,
+        category="Magnetic-Confinement D-T Fusion Tokamak Facility", g_surf=9.80665, temp_k=293.0, pressure_bar=1.013, has_atmo=True,
+        atmo_desc="Cadarache cryostat hall N2/O2 + 5.3 T Nb3Sn 15 keV D-T burning torus", rad_msv=0.04, v_esc=11.186, dist_ly=0.0,
+        ra_deg=5.778, dec_deg=43.708, terrain_kind=9,
+        sky_rgb=[0.14, 0.06, 0.28], ground_rgb=[0.10, 0.08, 0.18], dust_rgb=[0.96, 0.34, 0.78],
+        accent_rgb=[0.96, 0.34, 0.78], site_id="trappist_1e_promenade", landing_body_id="earth",
+        landmark_id="earth",
+    ),
+    "ligo_observatory": _make_named_body(
+        "ligo_observatory", "LIGO Observatory (4 km Laser Interferometer)", catalog_uid="SOL:EARTH-LIGO-4KM", scale_id=1,
+        category="Laser Interferometer Gravitational-Wave Observatory", g_surf=9.80665, temp_k=289.0, pressure_bar=1.013, has_atmo=True,
+        atmo_desc="Hanford desert N2/O2 + 4 km UHV Fabry-Perot 1064 nm squeezed-light arms", rad_msv=0.03, v_esc=11.186, dist_ly=0.0,
+        ra_deg=-119.408, dec_deg=46.455, terrain_kind=9,
+        sky_rgb=[0.03, 0.10, 0.20], ground_rgb=[0.06, 0.10, 0.14], dust_rgb=[0.22, 0.92, 0.78],
+        accent_rgb=[0.22, 0.92, 0.78], site_id="trappist_1e_promenade", landing_body_id="earth",
+        landmark_id="earth",
+    ),
 }
 
 NAMED_BODY_ORDER: tuple[str, ...] = tuple(NAMED_OPEN_WORLD_BODIES.keys())
@@ -696,6 +720,10 @@ BODY_ALIASES: dict[str, str] = {
     "cern_lhc": "cern_lhc",
     "lhc": "cern_lhc",
     "atlas": "cern_lhc",
+    "alice": "cern_lhc",
+    "cms": "cern_lhc",
+    "lhcb": "cern_lhc",
+    "tunnel": "cern_lhc",
     "collider": "cern_lhc",
     "geneva": "cern_lhc",
     "meyrin": "cern_lhc",
@@ -707,6 +735,18 @@ BODY_ALIASES: dict[str, str] = {
     "fission": "nuclear_reactor",
     "cherenkov": "nuclear_reactor",
     "power_plant": "nuclear_reactor",
+    "tokamak": "iter_tokamak",
+    "iter": "iter_tokamak",
+    "iter_tokamak": "iter_tokamak",
+    "fusion": "iter_tokamak",
+    "plasma": "iter_tokamak",
+    "cadarache": "iter_tokamak",
+    "ligo": "ligo_observatory",
+    "ligo_observatory": "ligo_observatory",
+    "gw": "ligo_observatory",
+    "gravitational": "ligo_observatory",
+    "interferometer": "ligo_observatory",
+    "hanford": "ligo_observatory",
     "m42": "orion_nebula_citadel",
     "sgr_a": "sgr_a_halo",
     "sgr_a_core": "sgr_a_halo",
@@ -2719,6 +2759,133 @@ class OpenWorldUniverseEngine:
             if cms:
                 cms.post_system_notice(
                     f"[PWR-3400 Safety] {st['reactor_state']} | scram={st['scram_active']} ({st['scram_reason']}) | Power={st['power_pct']:.2f}%"
+                )
+            return True
+
+        if act == "cosmos_cern_cavern":
+            self.visit_body("cern_lhc")
+            cid = str(parsed.get("cavern") or "atlas").strip().lower()
+            st = self.cern_reactor.cern.select_cavern(cid, auto_collide=True)
+            ev = st.get("last_event") or {}
+            cav = st.get("cavern_info") or {}
+            if cms:
+                cms.post_system_notice(
+                    f"[CERN {cav.get('point', '')} {st['active_cavern'].upper()}] B={st['solenoid_b_t']:.2f} T | "
+                    f"ch={ev.get('channel')} | m_inv={ev.get('invariant_mass_gev')} GeV | sector={st['tunnel_sector']} ({st['tunnel_km']} km)"
+                )
+            return True
+
+        if act == "cosmos_cern_tunnel":
+            self.visit_body("cern_lhc")
+            val_s = str(parsed.get("value") or "").strip().lower()
+            if val_s in ("off", "exit", "0"):
+                st = self.cern_reactor.cern.set_tunnel_walk(False)
+            elif val_s.isdigit():
+                st = self.cern_reactor.cern.set_tunnel_walk(True, sector=int(val_s))
+            else:
+                st = self.cern_reactor.cern.set_tunnel_walk(not self.cern_reactor.cern.tunnel_walk_mode)
+            if cms:
+                cms.post_system_notice(
+                    f"[LHC 27 km Tunnel] walk_mode={st['tunnel_walk_mode']} | Sector {st['tunnel_sector']}/8 ({st['tunnel_km']:.2f} km) | "
+                    f"He-II={st['cryo_temp_k']:.2f} K | Active={st['active_cavern'].upper()}"
+                )
+            return True
+
+        if act == "cosmos_tokamak_visit":
+            self.visit_body("iter_tokamak")
+            st = self.cern_reactor.tokamak.get_status()
+            p = st["physics"]
+            if cms:
+                cms.post_system_notice(
+                    f"[ITER Tokamak Fusion] {st['plasma_state']} | P_fus={p['fusion_power_mwth']:.1f} MWth (Q={p['fusion_gain_q']:.2f}) | "
+                    f"B_T={p['b_toroidal_t']:.2f} T | q_95={p['q_95']:.2f} | f_GW={p['greenwald_fraction']:.2f} | TBR={p['tritium_breeding_ratio']:.2f}"
+                )
+            return True
+
+        if act == "cosmos_tokamak_control":
+            param = str(parsed.get("param") or "bt").strip().lower()
+            val_s = str(parsed.get("value") or "").strip()
+            try:
+                val_f = float(val_s)
+            except ValueError:
+                val_f = None
+            kw: dict[str, float] = {}
+            if val_f is not None:
+                if param == "bt":
+                    kw["b_toroidal_t"] = val_f
+                elif param == "ip":
+                    kw["i_plasma_ma"] = val_f
+                elif param == "paux":
+                    kw["p_aux_mw"] = val_f
+                elif param == "ne":
+                    kw["n_e_20_m3"] = val_f
+            st = self.cern_reactor.tokamak.set_controls(**kw)
+            p = st["physics"]
+            if cms:
+                cms.post_system_notice(
+                    f"[ITER Control] {st['plasma_state']} | P_fus={p['fusion_power_mwth']:.1f} MWth Q={p['fusion_gain_q']:.2f} | "
+                    f"T_i={p['t_ion_kev']:.1f} keV | q_95={p['q_95']:.2f} | f_GW={p['greenwald_fraction']:.2f}"
+                )
+            return True
+
+        if act == "cosmos_tokamak_quench":
+            mode = str(parsed.get("mode") or "quench").strip().lower()
+            if mode in ("restore", "reset", "ignite", "on"):
+                st = self.cern_reactor.tokamak.restore_burning_plasma()
+            else:
+                st = self.cern_reactor.tokamak.trigger_mgi_quench("OPERATOR_COMMS_MGI")
+            if cms:
+                cms.post_system_notice(
+                    f"[ITER MGI Safety] {st['plasma_state']} | mgi_quench={st['mgi_quench_active']} ({st['quench_reason']})"
+                )
+            return True
+
+        if act == "cosmos_ligo_visit":
+            self.visit_body("ligo_observatory")
+            st = self.cern_reactor.ligo.get_status()
+            d = st["last_detection"]
+            if cms:
+                cms.post_system_notice(
+                    f"[LIGO 4 km Observatory] {st['lock_state']} | {d['event_id']} M_c={d['chirp_mass_msun']} Msun | "
+                    f"h={d['peak_strain_1e21']}e-21 (dL={d['delta_l_attometers']} am) | Squeeze={st['squeezing_db']} dB | SNR={d['matched_filter_snr']}"
+                )
+            return True
+
+        if act == "cosmos_ligo_event":
+            self.visit_body("ligo_observatory")
+            evk = str(parsed.get("event") or "gw150914").strip().lower()
+            res = self.cern_reactor.ligo.inject_event(evk)
+            if cms:
+                if res.get("ok"):
+                    d = res["detection"]
+                    cms.post_system_notice(
+                        f"[LIGO Chirp {d['event_id']}] {d['kind']} | M_c={d['chirp_mass_msun']} Msun | "
+                        f"h={d['peak_strain_1e21']}e-21 | SNR={d['matched_filter_snr']} | sha384:{d['sha384'][:12]}"
+                    )
+                else:
+                    cms.post_system_notice(str(res.get("error") or "Interferometer unlocked."))
+            return True
+
+        if act == "cosmos_ligo_control":
+            param = str(parsed.get("param") or "squeeze").strip().lower()
+            if param == "relock":
+                st = self.cern_reactor.ligo.relock()
+            else:
+                val_s = str(parsed.get("value") or "").strip()
+                try:
+                    val_f = float(val_s)
+                except ValueError:
+                    val_f = None
+                kw_l: dict[str, float] = {}
+                if val_f is not None:
+                    if param == "squeeze":
+                        kw_l["squeezing_db"] = val_f
+                    elif param == "seismic":
+                        kw_l["seismic_um_s"] = val_f
+                st = self.cern_reactor.ligo.configure(**kw_l)
+            if cms:
+                cms.post_system_notice(
+                    f"[LIGO Optics] {st['lock_state']} | Squeeze={st['squeezing_db']} dB | Finesse={st['finesse']} | Seismic={st['seismic_um_s']} um/s"
                 )
             return True
 

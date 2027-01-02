@@ -78,6 +78,8 @@ COLONY_MODULE_KINDS: tuple[str, ...] = (
 
 ALLOWED_BUILD_KINDS: tuple[str, ...] = (
     *COLONY_MODULE_KINDS,
+    "tokamak_fusion",
+    "ligo_interferometer",
     "crystal_palace",
     "starlight_garden",
     "observatory_spire",
