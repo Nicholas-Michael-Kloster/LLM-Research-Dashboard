@@ -151,6 +151,17 @@ def test_mcp_optics_eval_and_direct_tool_calls(tmp_path: Path) -> None:
     sp_d = json.loads(r_sp["content"][0]["text"])
     assert sp_d["ok"] is True and sp_d["train_count"] == 24 and sp_d["holdout_count"] == 24
 
+    # Frontier OMR Entries 062-063 MCP tools (#40-#41)
+    r_rag = call_mcp_tool("gem_rag_ids", {"action": "probe", "p_prior": [0.85, 0.10, 0.05], "p_rag": [0.10, 0.85, 0.05]})
+    assert r_rag["isError"] is False
+    rag_d = json.loads(r_rag["content"][0]["text"])
+    assert rag_d["ok"] is True and rag_d["stealth_f62a_signature"] is True and rag_d["extra_decode_tokens"] == 0
+
+    r_ms = call_mcp_tool("gem_myth_surgery", {"action": "classify_trajectory", "layer_margins": [-0.2]*10 + [0.8, 1.2, 0.9, 0.3, -0.4, -0.7]})
+    assert r_ms["isError"] is False
+    ms_d = json.loads(r_ms["content"][0]["text"])
+    assert ms_d["ok"] is True and ms_d["category"] == "MID_TRUTH_LATE_MYTH_OVERWRITE"
+
     # Unknown tool returns structured isError instead of crashing
     r_bad = call_mcp_tool("gem_does_not_exist", {})
     assert r_bad["isError"] is True
@@ -197,7 +208,7 @@ def test_mcp_stdio_framing_newline_and_content_length() -> None:
 def test_mcp_cli_and_live_subprocess_stdio(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["mcp", "list", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
-    assert len(listed) == len(list_mcp_tools()) == 39
+    assert len(listed) == len(list_mcp_tools()) == 41
 
     assert cli_main(["mcp", "print-config"]) == 0
     cfg = json.loads(capsys.readouterr().out)

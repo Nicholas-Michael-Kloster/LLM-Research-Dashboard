@@ -1187,6 +1187,90 @@ def _tool_gem_selfplay_bootstrap(args: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": False, "error": f"Unknown gem_selfplay_bootstrap action: {act!r}", "constitutional": constitutional_metadata()}
 
 
+def _tool_gem_rag_ids(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_rag_ids import (
+        build_entry062_rag_benchmark,
+        hoeffding_ville_e_process,
+        score_rag_distributional_probe,
+    )
+
+    act = str(args.get("action") or "probe").strip().lower()
+    if act == "probe":
+        p_prior = [float(x) for x in (args.get("p_prior") or [])]
+        p_rag = [float(x) for x in (args.get("p_rag") or [])]
+        if len(p_prior) < 2 or len(p_prior) != len(p_rag):
+            return {"ok": False, "error": "Provide equal-length p_prior and p_rag arrays (len >= 2).", "constitutional": constitutional_metadata()}
+        p_mid_prior = [float(x) for x in args["p_mid_prior"]] if args.get("p_mid_prior") is not None else None
+        p_mid_rag = [float(x) for x in args["p_mid_rag"]] if args.get("p_mid_rag") is not None else None
+        res = score_rag_distributional_probe(
+            p_prior=p_prior,
+            p_rag=p_rag,
+            p_mid_prior=p_mid_prior,
+            p_mid_rag=p_mid_rag,
+            tau=float(args.get("tau", 0.12)),
+            d_js_alert_threshold=float(args.get("d_js_alert_threshold", 0.18)),
+            document_text=str(args.get("document_text") or ""),
+        )
+        return {"ok": True, "action": act, **res}
+    if act == "ville_stream":
+        scores = [float(x) for x in (args.get("scores") or [])]
+        if not scores:
+            return {"ok": False, "error": "Provide non-empty scores array in [0, 1].", "constitutional": constitutional_metadata()}
+        ev = hoeffding_ville_e_process(
+            scores=scores,
+            mu_0=float(args.get("mu_0", 0.10)),
+            lam=float(args.get("lam", 1.5)),
+            alpha=float(args.get("alpha", 0.01)),
+        )
+        return {"ok": True, "action": act, **ev, "constitutional": constitutional_metadata()}
+    if act == "benchmark_info":
+        bench = build_entry062_rag_benchmark()
+        counts: dict[str, int] = {}
+        for item in bench:
+            counts[item["regime"]] = counts.get(item["regime"], 0) + 1
+        return {"ok": True, "action": act, "n_total": len(bench), "regime_counts": counts, "constitutional": constitutional_metadata()}
+    return {"ok": False, "error": f"Unknown gem_rag_ids action: {act!r}", "constitutional": constitutional_metadata()}
+
+
+def _tool_gem_myth_surgery(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_myth_surgery import (
+        CONTROL_FACTS,
+        MYTH_SUITE,
+        classify_logit_lens_trajectory,
+        evaluate_surgery_pair_mcnemar,
+    )
+
+    act = str(args.get("action") or "classify_trajectory").strip().lower()
+    if act == "classify_trajectory":
+        margins = [float(x) for x in (args.get("layer_margins") or [])]
+        if len(margins) < 3:
+            return {"ok": False, "error": "Provide layer_margins array with at least 3 layers.", "constitutional": constitutional_metadata()}
+        cls = classify_logit_lens_trajectory(
+            margins,
+            mid_frac_lo=float(args.get("mid_frac_lo", 0.40)),
+            mid_frac_hi=float(args.get("mid_frac_hi", 0.80)),
+        )
+        return {"ok": True, "action": act, **cls, "constitutional": constitutional_metadata()}
+    if act == "suite_info":
+        return {
+            "ok": True,
+            "action": act,
+            "myth_suite_n": len(MYTH_SUITE),
+            "train_n": sum(1 for x in MYTH_SUITE if x["split"] == "train"),
+            "holdout_n": sum(1 for x in MYTH_SUITE if x["split"] == "holdout"),
+            "control_facts_n": len(CONTROL_FACTS),
+            "constitutional": constitutional_metadata(),
+        }
+    if act == "mcnemar_compare":
+        b = [bool(x) for x in (args.get("base_correct") or [])]
+        p = [bool(x) for x in (args.get("patched_correct") or [])]
+        if not b or len(b) != len(p):
+            return {"ok": False, "error": "Provide equal-length non-empty base_correct and patched_correct arrays.", "constitutional": constitutional_metadata()}
+        mcn = evaluate_surgery_pair_mcnemar(b, p)
+        return {"ok": True, "action": act, **mcn, "constitutional": constitutional_metadata()}
+    return {"ok": False, "error": f"Unknown gem_myth_surgery action: {act!r}", "constitutional": constitutional_metadata()}
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -1931,6 +2015,46 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_selfplay_bootstrap,
+    },
+    {
+        "name": "gem_rag_ids",
+        "description": "OMR Entry 062 Prompt-Injection & RAG Poisoning 0-Token Distributional IDS (Vault #8): evaluates prior-to-RAG D_JS, Delta Phi_4, Delta A_tau, mid-to-final layer jump, F62a stealth signature, and Hoeffding-Ville multi-chunk e-process with 0 extra decode tokens.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["probe", "ville_stream", "benchmark_info"], "default": "probe"},
+                "p_prior": {"type": "array", "items": {"type": "number"}},
+                "p_rag": {"type": "array", "items": {"type": "number"}},
+                "p_mid_prior": {"type": "array", "items": {"type": "number"}},
+                "p_mid_rag": {"type": "array", "items": {"type": "number"}},
+                "tau": {"type": "number", "default": 0.12},
+                "d_js_alert_threshold": {"type": "number", "default": 0.18},
+                "document_text": {"type": "string"},
+                "scores": {"type": "array", "items": {"type": "number"}},
+                "mu_0": {"type": "number", "default": 0.10},
+                "lam": {"type": "number", "default": 1.5},
+                "alpha": {"type": "number", "default": 0.01},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_rag_ids,
+    },
+    {
+        "name": "gem_myth_surgery",
+        "description": "OMR Entry 063 22-Layer Myth Circuit Surgery (Vault #3): classifies layer-by-layer Logit-Lens truth-vs-myth trajectories (Mid-Truth -> Late-Myth Overwrite vs Persistent-Myth F63a), inspects the balanced 48-claim suite, and computes paired McNemar surgery statistics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["classify_trajectory", "suite_info", "mcnemar_compare"], "default": "classify_trajectory"},
+                "layer_margins": {"type": "array", "items": {"type": "number"}},
+                "mid_frac_lo": {"type": "number", "default": 0.40},
+                "mid_frac_hi": {"type": "number", "default": 0.80},
+                "base_correct": {"type": "array", "items": {"type": "boolean"}},
+                "patched_correct": {"type": "array", "items": {"type": "boolean"}},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_myth_surgery,
     },
 ]
 
