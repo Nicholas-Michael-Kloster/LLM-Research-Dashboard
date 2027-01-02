@@ -84,6 +84,94 @@ STORE_CATEGORIES: tuple[str, ...] = (
     "System & Privacy",
 )
 
+CURATED_COLLECTIONS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "cosmos_open_reality",
+        "title": "Cosmos & Open Reality",
+        "tagline": "Unified 3D universe, Blue Bloods & Red Bloods, orbital mechanics, and live flight.",
+        "app_ids": ("live_monitor", "open_reality", "universe_map", "gem_sr71_flight", "zoe", "lume", "betterconnect", "celestial_ephemeris", "orbital_delta_v"),
+    },
+    {
+        "id": "zero_cloud_science",
+        "title": "Zero-Cloud Science",
+        "tagline": "Exact McNemar stats, nuclide tables, SymPy algebra, optics, and offline literature.",
+        "app_ids": ("statsgate", "nuclide_chart", "unit_alchemy", "sympy_slate", "mol_sketch", "dna_codons", "latex_press", "optics", "everyome", "cern_hci", "bibtex_vault"),
+    },
+    {
+        "id": "retro_cpm_z80",
+        "title": "Retro CP/M & Z80",
+        "tagline": "ISO C99 Z80/CP/M consoles, Digital Research VDI, binary disassemblers, and classic OS.",
+        "app_ids": ("betterconnect", "dr_suite", "vdi", "sid_debug", "gem_computer", "hexlens", "elf_dissect", "action:gemz_os", "rome_os"),
+    },
+    {
+        "id": "privacy_fortress",
+        "title": "Privacy Fortress",
+        "tagline": "SHA-384/Ed25519 verifiers, SSH/FIDO2 keys, EXIF scrubbers, VPNs, and firewall lenses.",
+        "app_ids": ("model_safety", "netsec_lab", "hash_verifier", "ssh_key_forge", "pgp_seal", "dns_sinkhole", "firewall_lens", "exif_scrubber", "metadata_vault", "mullvad_vpn", "safeconvert"),
+    },
+    {
+        "id": "creator_audio_studio",
+        "title": "Creator & Audio Studio",
+        "tagline": "Broadcast decks, PipeWire patchbay, WCAG color prism, Kanban, Markdown press & decks.",
+        "app_ids": ("betterconnect", "colorprism", "pipewire_patchbay", "markdown_press", "kanban_rail", "presentation_team", "artline", "draw", "wordchart", "decks", "lume", "capture"),
+    },
+)
+
+
+def fuzzy_search_score(
+    query: str,
+    *,
+    app_id: str,
+    title: str,
+    description: str = "",
+    category: str = "",
+    keywords: Sequence[str] = (),
+) -> float:
+    """Multi-token deterministic fuzzy relevance score across all 176 GEM Store apps."""
+    q = str(query or "").strip().lower()
+    if not q:
+        return 1.0
+    aid = str(app_id or "").lower()
+    ttl = str(title or "").lower()
+    desc = str(description or "").lower()
+    cat = str(category or "").lower()
+    kws = [str(k).lower() for k in (keywords or ())]
+
+    if q == aid or q == ttl:
+        return 100.0
+    score = 0.0
+    if ttl.startswith(q) or aid.startswith(q):
+        score += 65.0
+    elif q in ttl:
+        score += 48.0
+    elif q in aid:
+        score += 42.0
+    if any(q == kw for kw in kws):
+        score += 40.0
+    elif any(q in kw for kw in kws):
+        score += 24.0
+    if q in cat:
+        score += 14.0
+    if q in desc:
+        score += 12.0
+
+    # Multi-token match (e.g. "blue blood", "rpn calc", "sha384 bundle")
+    tokens = [t for t in re.split(r"[\s_\-]+", q) if t]
+    if len(tokens) > 1:
+        hay = f"{aid} {ttl} {cat} {' '.join(kws)} {desc}"
+        matched = sum(1 for t in tokens if t in hay)
+        if matched == len(tokens):
+            score += 36.0
+        elif matched > 0:
+            score += 10.0 * matched
+
+    # Subsequence fuzzy match on title/id when direct substring missed
+    if score == 0.0 and len(q) >= 3:
+        it = iter(ttl.replace(" ", ""))
+        if all(ch in it for ch in q.replace(" ", "")):
+            score = 8.0
+    return score
+
 _APP_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 _VERSION_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]{0,31}$")
 _SHA384_RE = re.compile(r"^[0-9a-f]{96}$")
@@ -506,6 +594,7 @@ class GemAppStoreRegistry:
             "feed_url": DEFAULT_REMOTE_CATALOG_URL,
             "installed": {},
             "offloaded": {},
+            "recent_launches": [],
             "updated_at": _utc_now_iso(),
         }
 
@@ -526,6 +615,12 @@ class GemAppStoreRegistry:
                             for k, v in raw["offloaded"].items()
                             if isinstance(k, str) and k not in CORE_PROTECTED_APP_IDS
                         }
+                    if isinstance(raw.get("recent_launches"), list):
+                        st["recent_launches"] = [
+                            str(x).strip().lower()
+                            for x in raw["recent_launches"]
+                            if isinstance(x, str) and str(x).strip()
+                        ][:16]
                     st["updated_at"] = str(raw.get("updated_at") or st["updated_at"])
         except Exception:
             pass
@@ -556,6 +651,11 @@ class GemAppStoreRegistry:
             for k, v in (state.get("offloaded") or {}).items()
             if str(k).strip() and str(k).strip() not in CORE_PROTECTED_APP_IDS
         }
+        out["recent_launches"] = [
+            str(x).strip().lower()
+            for x in (state.get("recent_launches") or [])
+            if isinstance(x, str) and str(x).strip()
+        ][:16]
         out["updated_at"] = _utc_now_iso()
         atomic_write_json(self.state_path, out)
         # Keep legacy offloaded_apps.json mirror updated atomically
@@ -621,6 +721,68 @@ class GemAppStoreRegistry:
     def get_app_config_dir(self, app_id: str) -> Path:
         aid = str(app_id or "").strip().lower()
         return self.app_config_dir / aid
+
+    def record_app_launch(self, app_id: str) -> list[str]:
+        """Record an app launch in persistent recently-used history (most recent first)."""
+        aid = str(app_id or "").strip().lower()
+        if not aid:
+            return self.get_recent_apps()
+        st = self.load_state()
+        recents = [x for x in (st.get("recent_launches") or []) if x != aid]
+        recents.insert(0, aid)
+        st["recent_launches"] = recents[:12]
+        self.save_state(st)
+        return list(st["recent_launches"])
+
+    def get_recent_apps(self, *, limit: int = 8) -> list[str]:
+        st = self.load_state()
+        return list(st.get("recent_launches") or [])[: max(1, int(limit))]
+
+    def list_collections(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": c["id"],
+                "title": c["title"],
+                "tagline": c["tagline"],
+                "app_ids": list(c["app_ids"]),
+            }
+            for c in CURATED_COLLECTIONS
+        ]
+
+    def search_inventory(
+        self,
+        query: str = "",
+        *,
+        builtin_specs: Sequence[Any] = (),
+        collection_id: str = "",
+        limit: int = 40,
+    ) -> list[dict[str, Any]]:
+        """Smart fuzzy search + collection filtering across all built-in and Store apps."""
+        rows = self.list_inventory(builtin_specs=builtin_specs)
+        if collection_id:
+            col_map = {c["id"]: set(c["app_ids"]) for c in CURATED_COLLECTIONS}
+            allow = col_map.get(str(collection_id).strip(), set())
+            rows = [r for r in rows if r["app_id"] in allow]
+        q = str(query or "").strip()
+        if not q:
+            return rows[: max(1, int(limit))]
+        catalog = self.load_store_catalog()
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for r in rows:
+            entry = catalog.get(r["app_id"])
+            kws = entry.keywords if entry is not None else ()
+            sc = fuzzy_search_score(
+                q,
+                app_id=r["app_id"],
+                title=r["title"],
+                description=r.get("description", ""),
+                category=r.get("category", ""),
+                keywords=kws,
+            )
+            if sc > 0.0:
+                scored.append((sc, {**r, "search_score": round(sc, 2)}))
+        scored.sort(key=lambda pair: (-pair[0], pair[1]["title"].lower()))
+        return [item for _sc, item in scored[: max(1, int(limit))]]
 
     def app_state(self, app_id: str, *, builtin_ids: Iterable[str] = ()) -> str:
         """Return 'installed', 'offloaded', or 'available' for any app_id."""

@@ -706,9 +706,9 @@ STORE_EXPANSION_APPS: tuple[StoreExpansionSpec, ...] = (
 
     # ==================== FLAGSHIP #101: OPEN REALITY ====================
     StoreExpansionSpec(
-        "open_reality", "Open Reality: Blue & Red Bloods", "AI & Web",
-        "All-women Open Universe & Open Reality sandbox across 361,119 stars where autonomous AI Blue Bloods and Human Red Bloods fly, colonize planets, build crystal cities, and manifest custom worlds together.",
-        "pink", ("open-reality", "open-universe", "blue-bloods", "red-bloods", "colonize", "ai", "cosmos", "game"),
+        "open_reality", "Cosmos", "AI & Web",
+        "Unified 3D Open-Reality Cosmos (VTG Flight, EVA, 361,119 stars, autonomous AI Blue Bloods & Human Red Bloods all-women cast, Style Salon, Ollama chat, Star-Festivals & SkyMesh multiplayer).",
+        "pink", ("cosmos", "vtg", "open-reality", "open-universe", "blue-bloods", "red-bloods", "colonize", "ai", "game"),
         "open_reality_crown", "open_reality",
     ),
 )

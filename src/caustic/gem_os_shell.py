@@ -1061,19 +1061,20 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
     ),
     GemAppSpec(
         id="live_monitor",
-        label="VTG Cosmos",
+        label="Cosmos",
         page=2,
         accent="blue",
         category="app",
         keywords=(
-            "vtg", "cosmos", "game", "flight", "simulator", "visual", "telemetry", "graphics",
+            "cosmos", "open-reality", "open-universe", "blue-bloods", "red-bloods", "colonize",
+            "vtg", "game", "flight", "simulator", "visual", "telemetry", "graphics",
             "orbit", "earth", "mars", "space", "docking", "multiplayer", "starlight",
             "globe", "radar", "beacons", "cpm", "core3", "silicon", "live",
             "monitor", "resources", "cpu", "ram", "disk", "network", "floppy",
             "vault", "thermal", "dri",
         ),
-        cli_hint="gem-vtg",
-        description="GEM-N VTG v12.0 3D Flight Simulator, CWH Orbital Docking, 41-Craft CAD Fleet & Shared Human+AI Cosmos (launches standalone native OpenGL 4.6 app).",
+        cli_hint="cosmos",
+        description="Cosmos: Unified 3D Open-Reality Universe (VTG Flight, EVA, 361,119 Stars, Blue Bloods AI & Red Bloods Human all-women cast, colonization & SkyMesh multiplayer).",
         supports_popout=True,
     ),
     GemAppSpec(
@@ -1840,7 +1841,7 @@ def default_canvas_layout() -> dict[str, Any]:
         "snap_grid": 24,
         "tile_positions": {},
         "app_labels": {
-            "live_monitor": "VTG Cosmos",
+            "live_monitor": "Cosmos",
         },
     }
 

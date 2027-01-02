@@ -2,7 +2,7 @@
   "contract": "gem-app-store-catalog/v1.0",
   "epoch": 9,
   "publisher": "Nuclide Research",
-  "updated_at": "2027-01-01T23:44:29Z",
+  "updated_at": "2027-01-02T00:22:10Z",
   "constitutional": {
     "advisory_only": true,
     "clinical_action_authorized": false,
@@ -3300,20 +3300,21 @@
     },
     {
       "app_id": "open_reality",
-      "title": "Open Reality: Blue & Red Bloods",
+      "title": "Cosmos",
       "version": "1.0.0",
       "category": "AI & Web",
-      "description": "All-women Open Universe & Open Reality sandbox across 361,119 stars where autonomous AI Blue Bloods and Human Red Bloods fly, colonize planets, build crystal cities, and manifest custom worlds together.",
+      "description": "Unified 3D Open-Reality Cosmos (VTG Flight, EVA, 361,119 stars, autonomous AI Blue Bloods & Human Red Bloods all-women cast, Style Salon, Ollama chat, Star-Festivals & SkyMesh multiplayer).",
       "accent": "pink",
       "publisher": "Nuclide Research",
       "keywords": [
+        "cosmos",
+        "vtg",
         "open-reality",
         "open-universe",
         "blue-bloods",
         "red-bloods",
         "colonize",
         "ai",
-        "cosmos",
         "game"
       ],
       "entry_kind": "command",
@@ -5188,5 +5189,5 @@
       "default_on_canvas": false
     }
   ],
-  "catalog_sha384": "f5ca5bdd633c3377dbc5513131452daf93aeda9ac8e70873c04f157da629602c616ae8833481b777ab408f766827f92b"
+  "catalog_sha384": "3ae0a99244efa786ea6330cb3c633edacf37d628906827674e98815efca4e2444b158c0ad86589ee90c94606a4b251a4"
 }

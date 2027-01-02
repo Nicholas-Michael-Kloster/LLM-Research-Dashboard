@@ -76,6 +76,12 @@ COLONY_MODULE_KINDS: tuple[str, ...] = (
 
 ALLOWED_BUILD_KINDS: tuple[str, ...] = (
     *COLONY_MODULE_KINDS,
+    "crystal_palace",
+    "starlight_garden",
+    "observatory_spire",
+    "aurora_amphitheater",
+    "nebula_cafe",
+    "holo_boutique",
     "fire_bowl",
     "holo_orrery",
     "quantum_crystal",
@@ -517,6 +523,22 @@ class SharedCosmosMultiplayerHub:
     def attach_open_world(self, open_world: Any) -> None:
         with self._lock:
             self.open_world = open_world
+
+    def attach_open_reality(self, reality_engine: Any) -> None:
+        """Bind OpenRealityEngine (Blue Bloods & Red Bloods) into unified Cosmos multiplayer."""
+        with self._lock:
+            self.open_reality = reality_engine
+
+    def sync_open_reality_peers(self) -> int:
+        """Synchronize living Blue Blood & Red Blood citizens with the active Cosmos OpenWorld engine."""
+        with self._lock:
+            ore = getattr(self, "open_reality", None)
+            ow = getattr(self, "open_world", None)
+            if ore is None:
+                return 0
+            if ow is not None and hasattr(ow, "sync_open_reality_citizens"):
+                return int(ow.sync_open_reality_citizens())
+            return len(getattr(ore, "citizens", {}) or {})
 
     def peers_dict(self) -> dict[str, dict[str, Any]]:
         with self._lock:
@@ -1221,7 +1243,7 @@ def render_multiplayer_browser_html(token: str) -> str:
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Nuclide Research ||| · GEM-N VTG Shared Cosmos Multiplayer</title>
+<title>Cosmos &middot; Open Reality Multiplayer &middot; Nuclide Research |||</title>
 <style>
 *{{box-sizing:border-box;margin:0;padding:0}}
 body{{background:#0B0B0D;color:#F1F4F9;font-family:system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;padding:14px}}

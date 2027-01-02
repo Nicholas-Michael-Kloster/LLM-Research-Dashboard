@@ -9400,8 +9400,8 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM-N VTG v13.0 (SR-71A Blackbird + 240 Hz Real 6-DOF + KEDW + 54/54 SymPy)")
-    win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
+    win.set_title("Nuclide Research ||| · Cosmos (Open Reality · Blue Bloods & Red Bloods · 3D Flight & 361,119 Stars)")
+    win.set_wmclass("com.nuclide.cosmos", "Cosmos")
     req_w, req_h = max(960, int(width)), max(600, int(height))
     win.set_default_size(req_w, req_h + 76 if screenshot_out else req_h)
     if screenshot_out:

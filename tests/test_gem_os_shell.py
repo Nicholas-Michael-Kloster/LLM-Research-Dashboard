@@ -528,7 +528,7 @@ def test_editable_canvas_move_apps_custom_cards_freeform_and_backdrops(tmp_path:
     assert all(z["id"] != custom_id for z in lay["zones"])
     lay = reset_canvas_layout(prefs)
     assert lay["mode"] == "cards" and lay["bg_color"] == "" and lay["app_labels"] == {
-        "live_monitor": "VTG Cosmos",
+        "live_monitor": "Cosmos",
     }
 
     # 3. Live GTK3 CausticWindow edit mode, drag payload dispatch, freeform mode, & preferences.json persistence

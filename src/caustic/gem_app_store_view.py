@@ -33,10 +33,12 @@ from typing import Any, Callable, Iterable
 
 from .gem_app_store_registry import (
     CORE_PROTECTED_APP_IDS,
+    CURATED_COLLECTIONS,
     DEFAULT_STORE_ROOT,
     STORE_CATEGORIES,
     GemAppStoreRegistry,
     StoreAppEntry,
+    fuzzy_search_score,
 )
 from .gem_icon_packs import render_packed_app_icon
 
@@ -386,6 +388,7 @@ class GemAppStoreView:
 
         self._active_section = "explore"
         self._catalog_cat_filter = "All"
+        self._active_collection = ""
         self._nav_btns: dict[str, Any] = {}
         self._nav_labels: dict[str, Any] = {}
         self._open_popovers: list[Any] = []
@@ -569,6 +572,10 @@ class GemAppStoreView:
             return
         if state == "offloaded" or app_id in self._current_offloaded():
             self._do_restore(app_id, label)
+        try:
+            self._registry.record_app_launch(app_id)
+        except Exception:
+            pass
         if self._on_open_app is not None:
             self._on_open_app(app_id)
 
@@ -828,13 +835,12 @@ class GemAppStoreView:
         if self._active_section == "explore" and not q:
             hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             hero.get_style_context().add_class("gem-store-hero")
-            ht = Gtk.Label(label="GEM App Center · Install Optional Apps or Offload Anytime", xalign=0)
+            ht = Gtk.Label(label="GEM App Center · 176 Apps, Curated Collections & Cosmos", xalign=0)
             ht.get_style_context().add_class("gem-store-hero-title")
             hs = Gtk.Label(
                 label=(
                     "Optional apps stay strictly inside App Center until you click Install (never filling up your Canvas). "
-                    "Offloading hides an app from your Canvas, Dock, and Show Apps and reclaims memory/code payloads "
-                    "while keeping your local data intact so you can reinstall anytime."
+                    "Explore curated collections, fuzzy search across all 176 apps, or offload anytime with user data preserved."
                 ),
                 xalign=0,
             )
@@ -844,6 +850,39 @@ class GemAppStoreView:
             hero.pack_start(ht, False, False, 0)
             hero.pack_start(hs, False, False, 0)
             self.content_box.pack_start(hero, False, False, 0)
+
+            # Curated Collections selector strip
+            col_flow = Gtk.FlowBox()
+            col_flow.set_selection_mode(Gtk.SelectionMode.NONE)
+            col_flow.set_column_spacing(6)
+            col_flow.set_row_spacing(6)
+            col_flow.set_max_children_per_line(6)
+            for cid, ctitle in [("", "All Featured")] + [(c["id"], c["title"]) for c in CURATED_COLLECTIONS]:
+                cb = Gtk.Button(label=ctitle)
+                cb.set_can_focus(False)
+                cb.get_style_context().add_class("gem-store-nav")
+                if self._active_collection == cid:
+                    cb.get_style_context().add_class("gem-store-nav-active")
+                cb.connect("clicked", lambda _b, k=cid: (setattr(self, "_active_collection", k), self.refresh()))
+                col_flow.add(cb)
+            self.content_box.pack_start(col_flow, False, False, 2)
+
+            # Recently Launched quick-reopen strip (when user has launch history)
+            recents = self._registry.get_recent_apps(limit=6)
+            by_id_rec = {it.id: it for it in all_items}
+            recent_hits = [by_id_rec[rid] for rid in recents if rid in by_id_rec]
+            if recent_hits:
+                rec_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                rlbl = Gtk.Label(label="Recent:", xalign=0)
+                rlbl.get_style_context().add_class("gem-os-settings-kicker")
+                rec_row.pack_start(rlbl, False, False, 0)
+                for rit in recent_hits[:5]:
+                    rb = Gtk.Button(label=rit.label)
+                    rb.set_can_focus(False)
+                    rb.get_style_context().add_class("gem-store-offload-btn")
+                    rb.connect("clicked", lambda _b, aid=rit.id, lbl=rit.label, st=rit.state: self._do_open(aid, lbl, state=st))
+                    rec_row.pack_start(rb, False, False, 0)
+                self.content_box.pack_start(rec_row, False, False, 2)
 
         if self._active_section == "catalog" and not q:
             hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -886,23 +925,42 @@ class GemAppStoreView:
                 pill_flow.add(pb)
             self.content_box.pack_start(pill_flow, False, False, 2)
 
-        # Filter cards for current section or search query
+        # Filter cards for current section or smart fuzzy search query
         if q:
-            items = [
-                it for it in all_items
-                if q in it.label.lower()
-                or q in it.id.lower()
-                or q in it.description.lower()
-                or any(q in kw.lower() for kw in it.keywords)
+            scored_items = [
+                (
+                    fuzzy_search_score(
+                        q,
+                        app_id=it.id,
+                        title=it.label,
+                        description=it.description,
+                        category=it.category,
+                        keywords=it.keywords,
+                    ),
+                    it,
+                )
+                for it in all_items
             ]
+            scored_items = [(sc, it) for sc, it in scored_items if sc > 0.0]
+            scored_items.sort(key=lambda pair: (-pair[0], pair[1].label.lower()))
+            items = [it for _sc, it in scored_items]
         elif self._active_section == "explore":
             by_id = {it.id: it for it in all_items}
-            featured = [by_id[aid] for aid in FEATURED_APP_IDS if aid in by_id]
-            # Surface top featured optional store-only apps first so users discover new catalog additions immediately
-            featured_avail = [it for it in featured if it.state == "available"][:9]
-            seen_avail = {it.id for it in featured_avail}
-            other_avail = [it for it in available_items if it.id not in seen_avail]
-            items = featured_avail + other_avail[: max(0, 9 - len(featured_avail))] + [it for it in featured if it.state != "available"]
+            if self._active_collection:
+                col_ids = next((c["app_ids"] for c in CURATED_COLLECTIONS if c["id"] == self._active_collection), ())
+                items = [by_id[aid] for aid in col_ids if aid in by_id]
+            else:
+                featured = [by_id[aid] for aid in ("open_reality", *FEATURED_APP_IDS) if aid in by_id]
+                seen_f: set[str] = set()
+                dedup_f = []
+                for it in featured:
+                    if it.id not in seen_f:
+                        seen_f.add(it.id)
+                        dedup_f.append(it)
+                featured_avail = [it for it in dedup_f if it.state == "available"][:9]
+                seen_avail = {it.id for it in featured_avail}
+                other_avail = [it for it in available_items if it.id not in seen_avail]
+                items = featured_avail + other_avail[: max(0, 9 - len(featured_avail))] + [it for it in dedup_f if it.state != "available"]
         elif self._active_section == "catalog":
             filtered_avail = (
                 available_items

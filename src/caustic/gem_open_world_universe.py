@@ -1136,6 +1136,15 @@ class UniverseCatalogResolver:
 
         return results
 
+    def register_custom_body(self, body: OpenWorldBody) -> OpenWorldBody:
+        """Register a custom Open Reality world so resolve() and visit_body() locate it seamlessly."""
+        with self._lock:
+            self._dynamic_cache[body.body_id.lower()] = body
+            self._dynamic_cache[_slugify_id(body.body_id)] = body
+            self._dynamic_cache[body.name.lower()] = body
+            self._dynamic_cache[body.catalog_uid.lower()] = body
+        return body
+
     def resolve(self, target: str) -> OpenWorldBody | None:
         raw = str(target or "").strip()
         if not raw:
@@ -1229,6 +1238,8 @@ class OpenWorldUniverseEngine:
         self._last_banner: str = ""
         self._attached_sim: Any = None
         self._synced_colonies_at_load: int = 0
+        self.open_reality: Any = None
+        self._reality_tick_accum_s: float = 0.0
 
         self._load_colonies()
         self._ensure_default_ai_directory()
@@ -1386,6 +1397,153 @@ class OpenWorldUniverseEngine:
 
     def search_bodies(self, query: str = "", scale: int | None = None, limit: int = 24) -> list[dict[str, Any]]:
         return [b.to_dict() for b in self.catalog.search(query, scale=scale, limit=limit)]
+
+    def resolve_body(self, target: str) -> OpenWorldBody | None:
+        return self.catalog.resolve(target)
+
+    def register_custom_world(self, world: Mapping[str, Any]) -> OpenWorldBody:
+        """Register a custom manifested Open Reality world directly in the 3D Cosmos catalog."""
+        bid = _slugify_id(str(world.get("body_id") or world.get("name") or "cosmos_world"))
+        name = str(world.get("name") or bid.replace("_", " ").title())
+        g_earth = max(0.05, min(3.5, float(world.get("g_earth", 0.8))))
+        sky = list(world.get("sky_rgb") or [0.16, 0.24, 0.56])[:3]
+        ground = list(world.get("ground_rgb") or [0.14, 0.20, 0.34])[:3]
+        accent = list(world.get("accent_rgb") or [0.24, 0.72, 1.0])[:3]
+        dust = [min(1.0, c * 1.15) for c in accent]
+        body = OpenWorldBody(
+            body_id=bid,
+            name=name,
+            catalog_uid=f"COSMOS:REALITY:{bid.upper()}",
+            catalog_source="COSMOS_OPEN_REALITY",
+            scale_id=3,
+            category=str(world.get("category") or "Open Reality World"),
+            g_surf_m_s2=round(g_earth * G0_SI, 5),
+            g_earth=round(g_earth, 4),
+            temp_k=float(world.get("temp_k", 292.0)),
+            pressure_bar=1.0,
+            has_atmo=True,
+            atmo_desc=str(world.get("atmo_desc") or "Breathable Open-Reality Aurora Atmosphere"),
+            radiation_msv_day=0.25,
+            v_esc_kms=round(math.sqrt(max(0.1, g_earth)) * 10.5, 3),
+            dist_ly=float(world.get("dist_ly", 420.0)),
+            ra_deg=42.0,
+            dec_deg=18.0,
+            terrain_kind=3,
+            sky_rgb=sky,
+            ground_rgb=ground,
+            dust_rgb=dust,
+            accent_rgb=accent,
+            site_id="trappist_1e_promenade",
+            landing_body_id="trappist_1e",
+        )
+        return self.catalog.register_custom_body(body)
+
+    def place_colony_module(
+        self,
+        *,
+        body_id: str | None = None,
+        kind: str = "habitat_dome",
+        x: float | None = None,
+        y: float = 0.0,
+        z: float | None = None,
+        owner_peer: str = "",
+        owner_callsign: str = "",
+        colony_name: str | None = None,
+        module_id: str | None = None,
+        persist: bool = True,
+    ) -> dict[str, Any]:
+        """Unified Open Reality + Open World colony builder delegating to CRDT colonize_body."""
+        return self.colonize_body(
+            body=body_id,
+            name=colony_name,
+            module=kind,
+            x=x,
+            y=y,
+            z=z,
+            builder=owner_callsign or owner_peer or self.local_callsign,
+            module_id=module_id,
+            persist=persist,
+        )
+
+    def attach_open_reality(self, reality_engine: Any) -> "OpenWorldUniverseEngine":
+        """Bind OpenRealityEngine so VTG Cosmos & Open Reality operate as ONE unified Cosmos."""
+        with self._lock:
+            self.open_reality = reality_engine
+            for w in (getattr(reality_engine, "custom_worlds", {}) or {}).values():
+                try:
+                    self.register_custom_world(w)
+                except Exception:
+                    pass
+            self.sync_open_reality_citizens()
+        return self
+
+    def get_open_reality(self) -> Any:
+        """Return the unified OpenRealityEngine bound to this Cosmos instance (creating lazily if needed)."""
+        with self._lock:
+            if self.open_reality is None:
+                from .gem_open_reality import OpenRealityEngine
+
+                self.open_reality = OpenRealityEngine(open_world=self)
+                self.attach_open_reality(self.open_reality)
+            return self.open_reality
+
+    def sync_open_reality_citizens(self) -> int:
+        """Project living Blue Blood (AI) and Red Blood (Human) women into the unified Galactic Directory."""
+        with self._lock:
+            ore = self.open_reality
+            if ore is None:
+                return 0
+            now = _now_ms()
+            count = 0
+            for cit in list((getattr(ore, "citizens", {}) or {}).values()):
+                pid = str(getattr(cit, "citizen_id", ""))
+                if not pid or pid == self.local_peer_id:
+                    continue
+                bid = str(getattr(cit, "body_id", "trappist_1e"))
+                res_b = self.catalog.resolve(bid)
+                canon_bid = res_b.body_id if res_b is not None else bid
+                is_blue = str(getattr(cit, "bloodline", "blue_blood")) == "blue_blood"
+                act = str(getattr(cit, "activity", "exploring"))
+                on_foot = act not in ("warping", "flying")
+                self.remote_players[pid] = EVAPose(
+                    peer_id=pid,
+                    callsign=str(getattr(cit, "name", pid)).upper()[:16],
+                    kind="ai_agent" if is_blue else "human",
+                    on_foot=on_foot,
+                    body_id=canon_bid,
+                    colony_id=f"col_{canon_bid}",
+                    sector=canon_bid,
+                    aircraft_id=str(getattr(cit, "aircraft_id", "sr71")),
+                    emote="wave" if act in ("hosting_lounge", "celebrating") else ("build" if act == "building" else "idle"),
+                    x=_clamp(float(getattr(cit, "x", 0.0)), -46.0, 46.0),
+                    y=0.0,
+                    z=_clamp(float(getattr(cit, "z", 0.0)), -46.0, 46.0),
+                    yaw=float(getattr(cit, "yaw", 0.0)),
+                    grounded=on_foot,
+                    parked_jet={"aircraft_id": str(getattr(cit, "aircraft_id", "sr71")), "x": -13.5, "y": 0.0, "z": -3.0, "yaw": 0.42},
+                    hlc_ms=now,
+                    accent_hex=str(getattr(cit, "accent_hex", "#38BDF8" if is_blue else "#FB7185")),
+                )
+                count += 1
+            return count
+
+    def cosmos_summary(self) -> dict[str, Any]:
+        """Unified Cosmos summary combining VTG Open-World physics/CRDT and Open Reality civilizations."""
+        st = self.get_status()
+        ore = self.get_open_reality()
+        rs = ore.reality_summary()
+        return {
+            "cosmos_title": "Cosmos",
+            "unified_cosmos": True,
+            "open_world": st,
+            "open_reality": rs,
+            "all_women_cast": rs.get("all_women_cast", True),
+            "blue_blood_count": rs.get("blue_blood_count", 0),
+            "red_blood_count": rs.get("red_blood_count", 0),
+            "total_catalog_stars": st.get("catalog_total", UNIVERSE_CATALOG_TOTAL_OBJECTS),
+            "active_worlds_count": rs.get("active_worlds_count", 0),
+            "colony_count": st.get("colony_count", 0),
+        }
 
     def visit_body(self, target: str) -> dict[str, Any]:
         with self._lock:
@@ -2035,6 +2193,12 @@ class OpenWorldUniverseEngine:
                 sim._mp_hub.attach_open_world(self)
             if hasattr(sim, "_phone_srv") and sim._phone_srv is not None and hasattr(sim._phone_srv, "attach_open_world"):
                 sim._phone_srv.attach_open_world(self)
+            try:
+                ore = self.get_open_reality()
+                if hasattr(sim, "_mp_hub") and sim._mp_hub is not None and hasattr(sim._mp_hub, "attach_open_reality"):
+                    sim._mp_hub.attach_open_reality(ore)
+            except Exception:
+                pass
             return self
 
     def step_frame(self, sim: Any, dt: float) -> dict[str, Any]:
@@ -2078,6 +2242,17 @@ class OpenWorldUniverseEngine:
                 for pinfo in (peer_iter or []):
                     if isinstance(pinfo, Mapping) and str(pinfo.get("peer_id") or "") != self.local_peer_id:
                         self.update_remote_eva_pose(pinfo)
+
+            # Advance unified Open Reality Blue Bloods living civilization smoothly
+            if self.open_reality is not None:
+                self._reality_tick_accum_s += max(0.0, float(dt))
+                if self._reality_tick_accum_s >= 6.0:
+                    self._reality_tick_accum_s = 0.0
+                    try:
+                        self.open_reality.tick_living_universe(steps=1)
+                        self.sync_open_reality_citizens()
+                    except Exception:
+                        pass
 
             snap = self.get_status()
             if hasattr(sim, "_open_world_snap"):
@@ -2167,6 +2342,89 @@ class OpenWorldUniverseEngine:
             )
             if cms:
                 cms.post_system_notice(f"Pilots ({len(pls)}): {summary}")
+            return True
+
+        if act == "cosmos_status":
+            ore = self.get_open_reality()
+            rs = ore.reality_summary()
+            if cms:
+                cms.post_system_notice(
+                    f"Cosmos Open Reality: {rs['blue_blood_count']} Blue Bloods (AI) & {rs['red_blood_count']} Red Bloods (Human), "
+                    f"{rs['active_worlds_count']} worlds, {rs['total_structures']} structures across {rs['total_catalog_stars']:,} stars."
+                )
+            return True
+
+        if act == "cosmos_citizens":
+            ore = self.get_open_reality()
+            self.sync_open_reality_citizens()
+            bid = self.active_body.body_id
+            here = [c for c in ore.citizens.values() if c.body_id == bid or _slugify_id(c.body_id) == bid]
+            shown = here if here else list(ore.citizens.values())[:6]
+            txt = ", ".join(f"{c.name} ({'Blue' if c.bloodline == 'blue_blood' else 'Red'})" for c in shown[:8])
+            if cms:
+                cms.post_system_notice(f"Cosmos Citizens on {self.active_body.name}: {txt}")
+            return True
+
+        if act == "cosmos_manifest":
+            ore = self.get_open_reality()
+            wname = str(parsed.get("name") or "").strip() or "Starlight Oasis"
+            res = ore.manifest_reality_world(name=wname, creator_id="rb_player_1")
+            if res.get("ok"):
+                w = res["world"]
+                self.register_custom_world(w)
+                self.visit_body(w["body_id"])
+                self.sync_open_reality_citizens()
+                if cms:
+                    cms.post_system_notice(f"Manifested new Cosmos world: {w['name']} ({w['atmo_desc']}).")
+            return True
+
+        if act == "cosmos_build":
+            ore = self.get_open_reality()
+            kind = str(parsed.get("kind") or "crystal_palace").strip().lower()
+            res = ore.colonize_and_build(citizen_id="rb_player_1", body_id=self.active_body.body_id, structure_kind=kind)
+            if res.get("ok"):
+                sk = getattr(sim, "_skymesh", None)
+                if sk is not None and hasattr(sk, "send_colony_sync"):
+                    for ch in self.export_colony_sync_chunks(f"col_{self.active_body.body_id}"):
+                        sk.send_colony_sync(ch)
+                if cms:
+                    m = res["colony_metrics"]
+                    cms.post_system_notice(f"Built {kind} on {m['world_name']} ({m['tier']}, wonder {m['wonder_score']}).")
+            elif cms:
+                cms.post_system_notice(str(res.get("error") or "Could not build structure."))
+            return True
+
+        if act == "cosmos_festival":
+            ore = self.get_open_reality()
+            theme = str(parsed.get("theme") or "").strip()
+            res = ore.trigger_star_festival(body_id=self.active_body.body_id, theme=theme)
+            if cms and res.get("ok"):
+                fest = res["festival"]
+                cms.post_system_notice(f"Star-Festival live on {fest['world_name']}: {fest['title']} (Host: {fest['host_name']})!")
+            return True
+
+        if act == "cosmos_blueprint":
+            ore = self.get_open_reality()
+            bp = str(parsed.get("blueprint") or "sapphire_starlight_sanctuary").strip()
+            res = ore.deploy_shared_blueprint(blueprint_id=bp, body_id=self.active_body.body_id, citizen_id="rb_player_1")
+            if cms:
+                if res.get("ok"):
+                    cms.post_system_notice(f"Deployed blueprint '{res['blueprint_title']}' (+{res['built_count']} structures)!")
+                else:
+                    cms.post_system_notice(str(res.get("error") or "Blueprint not found."))
+            return True
+
+        if act == "cosmos_chat":
+            ore = self.get_open_reality()
+            tgt = str(parsed.get("target") or "zoe").strip()
+            msg = str(parsed.get("message") or "Hello!").strip()
+            res = ore.chat_with_blue_blood(tgt, msg, use_ollama=True)
+            self.sync_open_reality_citizens()
+            if cms:
+                if res.get("ok"):
+                    cms.post_system_notice(f"[{res['citizen']['name']} · Blue Blood] {res['reply']}")
+                else:
+                    cms.post_system_notice(str(res.get("error") or "Blue Blood not found."))
             return True
 
         if act == "mode" and str(parsed.get("mode") or "") == "hangout_walk":
@@ -2299,8 +2557,23 @@ class OpenWorldUniverseEngine:
         eva = st["eva"]
         ac_short = str(eva.get("aircraft_id") or "f35x").upper()
         cue = f"[E] BOARD {ac_short}" if eva.get("on_foot") else f"[E] DISEMBARK {ac_short}"
+        ore_info: dict[str, Any] = {}
+        if self.open_reality is not None:
+            try:
+                rs = self.open_reality.reality_summary()
+                ore_info = {
+                    "cosmos_title": "Cosmos",
+                    "blue_blood_count": rs.get("blue_blood_count", 0),
+                    "red_blood_count": rs.get("red_blood_count", 0),
+                    "all_women_cast": bool(rs.get("all_women_cast", True)),
+                    "wonder_count": rs.get("total_structures", 0),
+                    "active_festival": (rs.get("festivals") or [None])[-1],
+                }
+            except Exception:
+                ore_info = {"cosmos_title": "Cosmos"}
         return {
             "contract": VTG16_OPEN_WORLD_CONTRACT,
+            "cosmos_title": "Cosmos",
             "body_id": st["active_body"]["body_id"],
             "body_name": st["active_body"]["name"],
             "g_surf_m_s2": st["active_body"]["g_surf_m_s2"],
@@ -2322,6 +2595,7 @@ class OpenWorldUniverseEngine:
             "catalog_total": st["catalog_total"],
             "eva_cue": cue,
             "banner": st["banner"],
+            **ore_info,
         }
 
 

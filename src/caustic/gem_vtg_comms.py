@@ -339,6 +339,23 @@ def parse_comms_slash_command(raw_text: str) -> dict[str, Any] | None:
         return {"action": "openworld_colonies"}
     if cmd == "players":
         return {"action": "openworld_players"}
+    if cmd == "manifest":
+        return {"action": "cosmos_manifest", "name": raw_arg}
+    if cmd == "festival":
+        return {"action": "cosmos_festival", "theme": raw_arg}
+    if cmd in ("bloods", "citizens"):
+        return {"action": "cosmos_citizens"}
+    if cmd == "reality":
+        return {"action": "cosmos_status"}
+    if cmd == "wonder":
+        return {"action": "cosmos_build", "kind": arg or "crystal_palace"}
+    if cmd == "blueprint":
+        return {"action": "cosmos_blueprint", "blueprint": arg or "sapphire_starlight_sanctuary"}
+    if cmd == "ask":
+        sub = raw_arg.split(None, 1)
+        if len(sub) >= 2:
+            return {"action": "cosmos_chat", "target": sub[0], "message": sub[1]}
+        return {"action": "cosmos_chat", "target": sub[0] if sub else "zoe", "message": "Hello from Cosmos!"}
     if cmd in ("walk", "hangout", "foot", "promenade"):
         return {"action": "mode", "mode": "hangout_walk", "site": arg}
     if cmd in ("fly", "cockpit", "launch", "solar"):

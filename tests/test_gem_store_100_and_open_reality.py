@@ -236,3 +236,150 @@ def test_open_reality_studio_server_strict_csp_and_api(tmp_path: Path) -> None:
             assert b_data["structure"]["kind"] == "crystal_palace"
     finally:
         srv.stop()
+
+
+def test_unified_cosmos_merge_style_salon_chat_events_and_2x_png(tmp_path: Path) -> None:
+    from caustic.gem_multiplayer_engine import ALLOWED_BUILD_KINDS, SharedCosmosMultiplayerHub
+    from caustic.gem_open_reality import (
+        COUTURE_OUTFITS,
+        HAIRSTYLES,
+        TIARA_STYLES,
+        render_citizen_collector_card_png,
+    )
+    from caustic.gem_open_world_universe import OpenWorldUniverseEngine
+    from caustic.gem_vtg_comms import parse_comms_slash_command
+
+    # 1. Unified Cosmos engine merge with OpenWorldUniverseEngine & SharedCosmosMultiplayerHub
+    ow = OpenWorldUniverseEngine(colonies_path=tmp_path / "ow_col.json")
+    eng = OpenRealityEngine(open_world=ow, state_path=tmp_path / "cos_state.json")
+    hub = SharedCosmosMultiplayerHub(worlds_dir=tmp_path / "mp_worlds", enable_ai_friends=False)
+    hub.attach_open_world(ow)
+    hub.attach_open_reality(eng)
+    assert "crystal_palace" in ALLOWED_BUILD_KINDS and "aurora_amphitheater" in ALLOWED_BUILD_KINDS
+    assert hub.sync_open_reality_peers() >= 25
+
+    # Custom world manifests directly into 3D OpenWorld catalog + CRDT colony mirroring works
+    mw = eng.manifest_reality_world(name="Sapphire Rose Citadel", creator_id="rb_player_1")
+    assert mw["ok"] is True
+    wid = mw["world"]["body_id"]
+    assert ow.catalog.resolve(wid) is not None
+    b_res = eng.colonize_and_build(citizen_id="rb_player_1", body_id=wid, structure_kind="crystal_palace", x=5.5, z=-3.2)
+    assert b_res["ok"] is True
+    assert b_res["structure"]["x"] == 5.5 and b_res["structure"]["z"] == -3.2
+    assert len(ow.list_colonies(wid)) == 1
+    assert ow.cosmos_summary()["cosmos_title"] == "Cosmos"
+
+    # Slash commands parse cleanly for unified Cosmos
+    assert parse_comms_slash_command("/manifest Starlight Cove")["action"] == "cosmos_manifest"
+    assert parse_comms_slash_command("/festival Aurora Gala")["action"] == "cosmos_festival"
+    assert parse_comms_slash_command("/ask zoe Build a crystal palace")["action"] == "cosmos_chat"
+    assert parse_comms_slash_command("/wonder starlight_garden")["action"] == "cosmos_build"
+    assert parse_comms_slash_command("/blueprint rose_nebula_resort")["action"] == "cosmos_blueprint"
+
+    # 2. Style Salon, 1-Click Meet, Blue Blood Chat (with build + wingwoman + festival actions)
+    sty = eng.customize_citizen_style(
+        "rb_player_1",
+        name="Aurora Prime",
+        hairstyle=HAIRSTYLES[2],
+        outfit=COUTURE_OUTFITS[1],
+        tiara=TIARA_STYLES[2],
+        aircraft_id="valkyrie_x",
+    )
+    assert sty["ok"] is True and sty["citizen"]["name"] == "Aurora Prime"
+    assert "<ellipse" not in sty["portrait_svg"].lower()
+
+    meet = eng.meet_citizen("rb_player_1", "bb_seraphina")
+    assert meet["ok"] is True
+    assert meet["visitor"]["body_id"] == meet["target"]["body_id"]
+
+    c_build = eng.chat_with_blue_blood("bb_zoe", "Please build a Starlight Garden here!", use_ollama=False)
+    assert c_build["ok"] is True and c_build["executed_action"]["type"] == "build"
+    assert c_build["executed_action"]["structure"]["kind"] == "starlight_garden"
+
+    c_wing = eng.chat_with_blue_blood("bb_nova", "Fly as my wingwoman!", use_ollama=False)
+    assert c_wing["ok"] is True and c_wing["executed_action"]["type"] == "wingwoman"
+
+    c_fest = eng.chat_with_blue_blood("bb_lyra", "Host a Star-Festival right now!", use_ollama=False)
+    assert c_fest["ok"] is True and c_fest["executed_action"]["type"] == "festival"
+
+    bp_res = eng.deploy_shared_blueprint(blueprint_id="rose_nebula_resort", body_id=wid, citizen_id="rb_player_1")
+    assert bp_res["ok"] is True and bp_res["built_count"] == 4
+    evs = eng.list_events()
+    assert len(evs["festivals"]) >= 1 and len(evs["milestones"]) >= 2 and len(evs["blueprints"]) == 3
+
+    # 3. 2x Retina PNG Collector Card + all 7 hairstyles / 6 outfits / 4 tiaras SVG check
+    zoe = eng.citizens["bb_zoe"]
+    png_bytes = render_citizen_collector_card_png(zoe, world_name="TRAPPIST-1 e", scale=2)
+    assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n" and len(png_bytes) > 8000
+    for hs in HAIRSTYLES:
+        zoe.beauty.hairstyle = hs
+        s = render_citizen_portrait_svg(zoe)
+        assert "<ellipse" not in s.lower()
+
+    # 4. Server endpoints for /api/style, /api/meet, /api/chat, /api/events, /api/portrait/<id>.png
+    srv = OpenRealityStudioServer(eng, port=0)
+    srv.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/api/portrait/bb_zoe.png?t={srv.token}", timeout=4.0) as r_png:
+            assert r_png.status == 200 and r_png.headers.get("Content-Type") == "image/png"
+            assert r_png.read()[:8] == b"\x89PNG\r\n\x1a\n"
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/api/events?t={srv.token}", timeout=4.0) as r_ev:
+            ev_data = json.loads(r_ev.read().decode("utf-8"))
+            assert ev_data["ok"] is True and len(ev_data["blueprints"]) == 3
+    finally:
+        srv.stop()
+
+
+def test_store_workbenches_speedstart_bundles_and_smart_discovery(tmp_path: Path) -> None:
+    from caustic.gem_app_store_registry import CURATED_COLLECTIONS, fuzzy_search_score
+    from caustic.gem_store_workbenches import (
+        TOP_WORKBENCH_IDS,
+        GemStoreWorkbenchServer,
+        build_expansion_bundles,
+        execute_workbench_action,
+    )
+
+    # 1. All 10 flagship interactive workbenches execute cleanly
+    assert len(TOP_WORKBENCH_IDS) == 10
+    assert execute_workbench_action("kanban_rail", {"op": "add", "title": "Ship Cosmos"}, store_root=tmp_path)["ok"] is True
+    assert abs(execute_workbench_action("omnicalc_rpn", {"expr": "6 7 *"}, store_root=tmp_path)["result"] - 42.0) < 1e-9
+    assert execute_workbench_action("colorprism", {"fg": "#FFFFFF", "bg": "#03050A"}, store_root=tmp_path)["contrast"]["aaa_normal"] is True
+    assert execute_workbench_action("pipewire_patchbay", {}, store_root=tmp_path)["ok"] is True
+    assert execute_workbench_action("gpu_thermal_dyno", {}, store_root=tmp_path)["ok"] is True
+    assert execute_workbench_action("statsgate", {"b": 20, "c": 1}, store_root=tmp_path)["mcnemar"]["p_exact"] < 0.001
+    assert len(execute_workbench_action("nuclide_chart", {"query": "U-"}, store_root=tmp_path)["nuclides"]) == 2
+    assert "4E 75 63" in execute_workbench_action("hexlens", {"text": "Nuclide"}, store_root=tmp_path)["hex"]
+    assert execute_workbench_action("sqlite_studio_gem", {"sql": "SELECT COUNT(*) FROM gem_apps;"}, store_root=tmp_path)["rows"][0][0] == 101
+    assert "<h2>Cosmos</h2>" in execute_workbench_action("markdown_press", {"markdown": "# Cosmos"}, store_root=tmp_path)["html"]
+
+    # 2. Real SHA-384 .gemss.zip SpeedStart bundles build & pass cryptographic verification
+    bnd_rep = build_expansion_bundles(tmp_path / "bundles", app_ids=["kanban_rail", "omnicalc_rpn", "open_reality"])
+    assert bnd_rep["ok"] is True and bnd_rep["count"] == 3
+    for rec in bnd_rep["bundles"]:
+        assert rec["verified"] is True and len(rec["sha384"]) == 96 and Path(rec["bundle_path"]).is_file()
+
+    # 3. Workbench HTTP server enforces strict CSP and serves /api/apps + /api/run + /api/bundle
+    wsrv = GemStoreWorkbenchServer(store_root=tmp_path / "wb_store", port=0)
+    wurl = wsrv.start()
+    try:
+        with urllib.request.urlopen(wurl, timeout=4.0) as resp:
+            assert resp.status == 200
+            assert "default-src 'self'" in resp.headers.get("Content-Security-Policy", "")
+            assert "\u2014" not in resp.read().decode("utf-8")
+        with urllib.request.urlopen(f"http://127.0.0.1:{wsrv.port}/api/apps?t={wsrv.token}", timeout=4.0) as aresp:
+            adata = json.loads(aresp.read().decode("utf-8"))
+            assert adata["ok"] is True and len(adata["apps"]) == 101
+    finally:
+        wsrv.stop()
+
+    # 4. Smart fuzzy search, 5 Curated Collections & persistent Recents across all 176 apps
+    reg = GemAppStoreRegistry(store_root=tmp_path / "disc_store")
+    assert len(CURATED_COLLECTIONS) == 5 and len(reg.list_collections()) == 5
+    hits = reg.search_inventory("cosmos")
+    assert hits and hits[0]["app_id"] == "open_reality" and hits[0]["title"] == "Cosmos"
+    assert fuzzy_search_score("rpn calc", app_id="omnicalc_rpn", title="OmniCalc RPN", keywords=("calculator", "rpn")) > 30.0
+    col_hits = reg.search_inventory("", collection_id="zero_cloud_science")
+    assert any(h["app_id"] == "statsgate" for h in col_hits)
+    reg.record_app_launch("open_reality")
+    reg.record_app_launch("kanban_rail")
+    assert reg.get_recent_apps()[:2] == ["kanban_rail", "open_reality"]
