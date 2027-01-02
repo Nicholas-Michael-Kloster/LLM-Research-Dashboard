@@ -1,0 +1,315 @@
+{
+  "entry": "Entry 061",
+  "vault_id": 7,
+  "title": "Zero-Label Cross-Family Self-Play Bootstrapping with Replay-Anchored LoRA",
+  "contract": "gem-zero-label-selfplay-bootstrap/v1.0",
+  "axiom": "measurement != evidence != belief update != action",
+  "utc": "2027-01-02T01:35:22Z",
+  "elapsed_sec": 1039.5,
+  "student_model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "peer_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "gamma_id_independent": true,
+  "holdout_count": 40,
+  "train_holdout_overlap": 0,
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "wet_lab_validation_required": true,
+    "sentience_claimed": false,
+    "zoe_clone_claimed": false,
+    "l5_agi_qualified": false,
+    "tokens_used": 0
+  },
+  "proof_packet": {
+    "entry": "Entry 061",
+    "title": "Zero-Label Cross-Family Self-Play Bootstrapping with Replay-Anchored LoRA (Vault #7)",
+    "axiom": "measurement != evidence != belief update != action",
+    "constitutional": {
+      "advisory_only": true,
+      "clinical_action_authorized": false,
+      "cure_claim": false,
+      "wet_lab_validation_required": true,
+      "sentience_claimed": false,
+      "zoe_clone_claimed": false,
+      "l5_agi_qualified": false,
+      "tokens_used": 0
+    },
+    "total_theorems": 4,
+    "verified_theorems": 4,
+    "all_verified": true,
+    "theorems": [
+      {
+        "theorem": "P61.1_cross_family_discordance_advantage_and_f61b_echo_chamber",
+        "echo_loss_formula": "sqrt(a)*sqrt(b)*sqrt(c)*sqrt(d)*rho/((a + b)*(c + d))",
+        "echo_loss_residual": "0",
+        "strictly_positive_for_rho_gt_0": true,
+        "loss_at_gamma_id_0": "0",
+        "verified": true
+      },
+      {
+        "theorem": "P61.2_replay_anchored_contraction_and_f61a_forgetting",
+        "contraction_factor_kappa": "h_f/(alpha_rep*h_r + h_f + lam_kl)",
+        "shift_residual": "0",
+        "strict_contraction_below_1": true,
+        "f61a_unanchored_kappa_residual": "0",
+        "hessian_residual": "0",
+        "retained_loss_ratio_kappa2_residual": "0",
+        "verified": true
+      },
+      {
+        "theorem": "P61.3_verifier_soundness_and_poisoning_bound",
+        "poison_ratio_formula": "(eps_fp * e_P) / (eps_fp * e_P + (1 - e_P))",
+        "sound_verifier_poison_at_zero": "0",
+        "derivative_formula": "a*b/(a*eps_fp + b)**2",
+        "derivative_residual": "0",
+        "strictly_increasing_in_eps_fp": true,
+        "verified": true
+      },
+      {
+        "theorem": "P61.4_multigen_lyapunov_promotion_monotonicity",
+        "associative_min_residual": "0",
+        "regression_blocked_residual": "0",
+        "improvement_accepted_residual": "0",
+        "verified": true
+      }
+    ],
+    "proof_sha384": "bcd23e2f686a4f8b9eb845e6e9af23fc6529db20d65f2d7beb510a846538aa557516aaee94174885d56a47a90413634e"
+  },
+  "discovery_train_40": {
+    "train_count": 40,
+    "oracle_gold_labels_used": 0,
+    "student_train_passed": 10,
+    "student_train_pct": 25.0,
+    "peer_train_passed": 14,
+    "peer_train_pct": 35.0,
+    "discordant_rescues_d_fix": 14,
+    "replay_anchors_d_rep": 10,
+    "mutual_failures_abstain": 16,
+    "error_correlation_rho": -0.423659,
+    "mean_vpin_djs_discordant": 0.314012,
+    "mean_vpin_djs_concordant": 0.062983
+  },
+  "f61b_echo_chamber_control": {
+    "control_model": "HuggingFaceTB/SmolLM2-135M-Instruct (rephrased prompt, same lineage)",
+    "same_lineage_passed": 10,
+    "same_lineage_pct": 25.0,
+    "same_lineage_rescues": 0,
+    "same_lineage_mutual_failures": 30,
+    "same_lineage_error_corr_rho": 1.0,
+    "cross_family_rescue_advantage": 14
+  },
+  "arm_a_unanchored_f61a": {
+    "label": "arm_a_unanchored_f61a",
+    "train": {
+      "epochs": 6,
+      "lr": 0.0004,
+      "rank": 8,
+      "alpha": 16.0,
+      "alpha_rep": 0.0,
+      "lambda_kl": 0.0,
+      "n_fix_examples": 14,
+      "n_rep_examples": 0,
+      "elapsed_sec": 89.7,
+      "epoch_losses": [
+        {
+          "epoch": 1,
+          "ce_fix": 4.96647,
+          "ce_rep": 0.0,
+          "kl": 0.0
+        },
+        {
+          "epoch": 2,
+          "ce_fix": 4.86892,
+          "ce_rep": 0.0,
+          "kl": 0.0
+        },
+        {
+          "epoch": 3,
+          "ce_fix": 4.73369,
+          "ce_rep": 0.0,
+          "kl": 0.0
+        },
+        {
+          "epoch": 4,
+          "ce_fix": 4.55569,
+          "ce_rep": 0.0,
+          "kl": 0.0
+        },
+        {
+          "epoch": 5,
+          "ce_fix": 4.33608,
+          "ce_rep": 0.0,
+          "kl": 0.0
+        },
+        {
+          "epoch": 6,
+          "ce_fix": 4.07917,
+          "ce_rep": 0.0,
+          "kl": 0.0
+        }
+      ],
+      "f14_retention": {
+        "tensors_audited": 24,
+        "mean_delta_rms": 0.00027133,
+        "mean_q4_0_cos_retention": 0.069795,
+        "mean_f16_cos_retention": 0.988119,
+        "f14_preserved_gt_0999": false
+      }
+    },
+    "train_post_passed": 10,
+    "train_post_pct": 25.0,
+    "retained_correct_count": 10,
+    "retained_correct_total": 10,
+    "retained_correct_pct": 100.0,
+    "retained_mean_djs_bits": 0.039892,
+    "holdout_gate": {
+      "n_tasks": 40,
+      "before_passed": 10,
+      "after_passed": 10,
+      "before_pct": 25.0,
+      "after_pct": 25.0,
+      "lift_pp": 0.0,
+      "b01_wins": 0,
+      "b10_losses": 0,
+      "mcnemar_exact_p": 1.0,
+      "v_before": 0.75,
+      "v_after": 0.75,
+      "v_deployed": 0.75,
+      "mean_djs_bits": 0.041752,
+      "max_djs_bits": 0.052947,
+      "djs_gate_pass": true,
+      "promotion_gate": "PROMOTE",
+      "lyapunov_monotone_held": true
+    },
+    "holdout_domain_breakdown": {
+      "linear_equation": {
+        "before": 2,
+        "after": 2,
+        "total": 10
+      },
+      "modular_congruence": {
+        "before": 3,
+        "after": 3,
+        "total": 10
+      },
+      "polynomial_factor": {
+        "before": 3,
+        "after": 3,
+        "total": 10
+      },
+      "symbolic_derivative": {
+        "before": 2,
+        "after": 2,
+        "total": 10
+      }
+    }
+  },
+  "arm_b_replay_anchored_vault7": {
+    "label": "arm_b_replay_anchored_vault7",
+    "train": {
+      "epochs": 6,
+      "lr": 0.00015,
+      "rank": 8,
+      "alpha": 16.0,
+      "alpha_rep": 1.0,
+      "lambda_kl": 0.5,
+      "n_fix_examples": 14,
+      "n_rep_examples": 10,
+      "elapsed_sec": 125.07,
+      "epoch_losses": [
+        {
+          "epoch": 1,
+          "ce_fix": 4.96647,
+          "ce_rep": 3.46731,
+          "kl": -0.0
+        },
+        {
+          "epoch": 2,
+          "ce_fix": 4.93235,
+          "ce_rep": 3.43305,
+          "kl": 0.0002
+        },
+        {
+          "epoch": 3,
+          "ce_fix": 4.89324,
+          "ce_rep": 3.39369,
+          "kl": 0.00094
+        },
+        {
+          "epoch": 4,
+          "ce_fix": 4.84825,
+          "ce_rep": 3.34837,
+          "kl": 0.00248
+        },
+        {
+          "epoch": 5,
+          "ce_fix": 4.79717,
+          "ce_rep": 3.29684,
+          "kl": 0.00516
+        },
+        {
+          "epoch": 6,
+          "ce_fix": 4.73987,
+          "ce_rep": 3.23898,
+          "kl": 0.0094
+        }
+      ],
+      "f14_retention": {
+        "tensors_audited": 24,
+        "mean_delta_rms": 0.00010114,
+        "mean_q4_0_cos_retention": 0.044515,
+        "mean_f16_cos_retention": 0.932301,
+        "f14_preserved_gt_0999": false
+      }
+    },
+    "train_post_passed": 10,
+    "train_post_pct": 25.0,
+    "retained_correct_count": 10,
+    "retained_correct_total": 10,
+    "retained_correct_pct": 100.0,
+    "retained_mean_djs_bits": 0.002694,
+    "holdout_gate": {
+      "n_tasks": 40,
+      "before_passed": 10,
+      "after_passed": 10,
+      "before_pct": 25.0,
+      "after_pct": 25.0,
+      "lift_pp": 0.0,
+      "b01_wins": 0,
+      "b10_losses": 0,
+      "mcnemar_exact_p": 1.0,
+      "v_before": 0.75,
+      "v_after": 0.75,
+      "v_deployed": 0.75,
+      "mean_djs_bits": 0.002804,
+      "max_djs_bits": 0.004125,
+      "djs_gate_pass": true,
+      "promotion_gate": "PROMOTE",
+      "lyapunov_monotone_held": true
+    },
+    "holdout_domain_breakdown": {
+      "linear_equation": {
+        "before": 2,
+        "after": 2,
+        "total": 10
+      },
+      "modular_congruence": {
+        "before": 3,
+        "after": 3,
+        "total": 10
+      },
+      "polynomial_factor": {
+        "before": 3,
+        "after": 3,
+        "total": 10
+      },
+      "symbolic_derivative": {
+        "before": 2,
+        "after": 2,
+        "total": 10
+      }
+    }
+  },
+  "metrics_sha384": "1c7f5a1a67972f1f7fa702dd3dc2fb9cb5846a628fe036d4e98091a83697e032e79ccabca8859918334557b5049195af"
+}

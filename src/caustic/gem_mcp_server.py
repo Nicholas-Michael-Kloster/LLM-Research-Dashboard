@@ -1018,6 +1018,175 @@ def _tool_gem_embedded_braided_helix(args: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _tool_gem_bandpass_sampler(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_bandpass_live import BandpassSamplingConfig, apply_sampler_step
+
+    logits = [float(x) for x in (args.get("logits") or [])]
+    if len(logits) < 2:
+        return {"ok": False, "error": "Provide at least 2 numeric logits.", "constitutional": constitutional_metadata()}
+    cfg = BandpassSamplingConfig(
+        mode=str(args.get("mode") or "k_band_homotopy"),
+        tau_min=float(args.get("tau_min", 0.04)),
+        tau_max=float(args.get("tau_max", 0.25)),
+        alpha=float(args.get("alpha", 1.75)),
+        lam=float(args.get("lam", 0.35)),
+        temperature=float(args.get("temperature", 0.85)),
+    )
+    step = apply_sampler_step(
+        logits,
+        config=cfg,
+        step_index=int(args.get("step_index", 0)),
+        prev_a_tau=int(args.get("prev_a_tau", 1)),
+        prev_ema_gamma=float(args.get("prev_ema_gamma", 0.0)),
+    )
+    step["ok"] = True
+    step["constitutional"] = constitutional_metadata()
+    return step
+
+
+def _tool_gem_protein_seismograph(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_protein_seismograph import score_mutation_from_two_vendors, site_simplex_geometry
+
+    act = str(args.get("action") or "site_geometry").strip().lower()
+    tau = float(args.get("tau", 0.05))
+    if act == "site_geometry":
+        probs = [float(x) for x in (args.get("probs_v1") or [])]
+        if len(probs) != 20:
+            return {"ok": False, "error": "Provide 20 amino-acid probabilities in probs_v1.", "constitutional": constitutional_metadata()}
+        geom = site_simplex_geometry(probs, tau=tau)
+        return {"ok": True, "action": act, "geometry": geom, "constitutional": constitutional_metadata()}
+    if act == "score_mutation":
+        p1 = [float(x) for x in (args.get("probs_v1") or [])]
+        p2 = [float(x) for x in (args.get("probs_v2") or [])]
+        if len(p1) != 20 or len(p2) != 20:
+            return {"ok": False, "error": "Provide 20-element probs_v1 and probs_v2.", "constitutional": constitutional_metadata()}
+        wt = str(args.get("wt_aa") or "A").strip().upper()[:1]
+        mut = str(args.get("mut_aa") or "G").strip().upper()[:1]
+        res = score_mutation_from_two_vendors(p1, p2, wt_aa=wt, mut_aa=mut, tau=tau)
+        res["ok"] = True
+        res["constitutional"] = constitutional_metadata()
+        return res
+    return {"ok": False, "error": f"Unknown gem_protein_seismograph action: {act!r}", "constitutional": constitutional_metadata()}
+
+
+def _tool_gem_musical_bandpass(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_musical_bandpass import MusicalBandpassConfig, generate_musical_piece
+
+    cfg = MusicalBandpassConfig(
+        regime=str(args.get("regime") or "k_band_cadence"),
+        tau_min=float(args.get("tau_min", 0.10)),
+        tau_max=float(args.get("tau_max", 0.28)),
+    )
+    seed = int(args.get("seed", 59))
+    piece = generate_musical_piece(cfg, seed=seed)
+    return {
+        "ok": True,
+        "regime": cfg.regime,
+        "seed": seed,
+        "n_notes": int(piece.get("n_notes", 0)),
+        "mean_step_k_band": piece.get("mean_step_k_band"),
+        "mean_step_tail_leak": piece.get("mean_step_tail_leak"),
+        "diatonic_coherence": piece.get("diatonic_coherence"),
+        "cadence_resolution_rate": piece.get("cadence_resolution_rate"),
+        "distinct_3": piece.get("distinct_3"),
+        "abstain_widen_rate": piece.get("abstain_widen_rate"),
+        "constitutional": constitutional_metadata(),
+    }
+
+
+def _tool_gem_peel_onion(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_peel_onion import evaluate_regime_a_against_ground_truth, peel_onion_cyclic_knockout
+
+    act = str(args.get("action") or "regime_a_audit").strip().lower()
+    if act == "regime_a_audit":
+        logits = [float(x) for x in (args.get("logits") or [])]
+        if len(logits) < 3:
+            return {"ok": False, "error": "Provide at least 3 numeric logits.", "constitutional": constitutional_metadata()}
+        rep = evaluate_regime_a_against_ground_truth(
+            logits,
+            max_layers=max(2, min(int(args.get("max_layers", 6)), len(logits))),
+            bisection_bits=max(4, min(int(args.get("bisection_bits", 10)), 16)),
+            bisect_max_bias=float(args.get("bisect_max_bias", 20.0)),
+            tau=float(args.get("tau", 0.12)),
+            adaptive_stop_tau=(float(args["adaptive_stop_tau"]) if args.get("adaptive_stop_tau") is not None else None),
+        )
+        return {
+            "ok": True,
+            "action": act,
+            "reconstruction": {k: v for k, v in rep["reconstruction"].items() if k != "layers"},
+            "ground_truth_full": rep["ground_truth_full"],
+            "audit": rep["audit"],
+            "constitutional": constitutional_metadata(),
+        }
+    if act == "regime_b_synthetic":
+        opts = [str(o) for o in (args.get("options") or ["Alpha", "Beta", "Gamma", "Delta"])]
+        scores = [float(x) for x in (args.get("option_scores") or [3.0, 2.2, 1.4, 0.5])]
+        if len(opts) != len(scores) or len(opts) < 2:
+            return {"ok": False, "error": "options and option_scores must have matching length >= 2.", "constitutional": constitutional_metadata()}
+        score_map = dict(zip(opts, scores))
+        bias_vals = [float(x) for x in (args.get("slot_bias") or [0.4, 0.0, -0.2, -0.2])]
+
+        def _oracle(prompt: str, labels: Sequence[str]) -> str:
+            by_lbl = {}
+            for ln in prompt.splitlines():
+                for lbl in labels:
+                    if ln.startswith(f"{lbl}) "):
+                        by_lbl[lbl] = ln[3:].strip()
+            return max(
+                labels,
+                key=lambda lbl: score_map.get(by_lbl.get(lbl, ""), 0.0)
+                + (bias_vals[labels.index(lbl)] if labels.index(lbl) < len(bias_vals) else 0.0),
+            )
+
+        res = peel_onion_cyclic_knockout(str(args.get("question") or "Select the top option."), opts, _oracle)
+        return {
+            "ok": True,
+            "action": act,
+            "queries_used": res["queries_used"],
+            "peeled_ranking_texts": res["peeled_ranking_texts"],
+            "reconstructed_probs": res["reconstructed_probs"],
+            "metrics_reconstructed": res["metrics_reconstructed"],
+            "layer0_position_bias_instability": res["layer0_position_bias_instability"],
+            "constitutional": constitutional_metadata(),
+        }
+    return {"ok": False, "error": f"Unknown gem_peel_onion action: {act!r}", "constitutional": constitutional_metadata()}
+
+
+def _tool_gem_selfplay_bootstrap(args: Mapping[str, Any]) -> dict[str, Any]:
+    from .gem_selfplay_bootstrap import (
+        SELFPLAY_TASK_SUITE,
+        evaluate_lyapunov_promotion_gate,
+        verify_candidate_l4,
+        verify_disjoint_split,
+    )
+
+    act = str(args.get("action") or "split_audit").strip().lower()
+    if act == "split_audit":
+        sp_info = verify_disjoint_split(SELFPLAY_TASK_SUITE)
+        return {"ok": bool(sp_info["strictly_disjoint"]), "action": act, **sp_info, "constitutional": constitutional_metadata()}
+    if act == "verify_l4":
+        tid = str(args.get("task_id") or "").strip()
+        code = str(args.get("code") or "")
+        task = next((t for t in SELFPLAY_TASK_SUITE if t["id"] == tid), None)
+        if task is None:
+            return {"ok": False, "error": f"Unknown task_id: {tid!r}", "constitutional": constitutional_metadata()}
+        ver = verify_candidate_l4(code, task)
+        return {"ok": True, "action": act, "task_id": tid, **ver, "constitutional": constitutional_metadata()}
+    if act == "lyapunov_gate":
+        b_flags = [bool(x) for x in (args.get("before_flags") or [])]
+        a_flags = [bool(x) for x in (args.get("after_flags") or [])]
+        if not b_flags or len(b_flags) != len(a_flags):
+            return {"ok": False, "error": "Provide equal-length non-empty before_flags and after_flags.", "constitutional": constitutional_metadata()}
+        gate = evaluate_lyapunov_promotion_gate(
+            before_flags=b_flags,
+            after_flags=a_flags,
+            mean_djs_bits=float(args.get("mean_djs_bits", 0.05)),
+            max_djs_bits=float(args.get("max_djs_bits", 0.12)),
+        )
+        return {"ok": True, "action": act, **gate, "constitutional": constitutional_metadata()}
+    return {"ok": False, "error": f"Unknown gem_selfplay_bootstrap action: {act!r}", "constitutional": constitutional_metadata()}
+
+
 GEM_MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "gem_doctor",
@@ -1668,6 +1837,100 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "handler": _tool_gem_embedded_braided_helix,
+    },
+    {
+        "name": "gem_bandpass_sampler",
+        "description": "Evaluate OMR Entry 057 Live K_band Capped-Tsallis & F57b Logit-Margin Homotopy Sampler on a logit vector with exact full-vocab tail leak and K_band diagnostics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "logits": {"type": "array", "items": {"type": "number"}},
+                "mode": {"type": "string", "enum": ["k_band_homotopy", "k_band_annealed", "k_band_static", "top_p", "min_p", "greedy"], "default": "k_band_homotopy"},
+                "tau_min": {"type": "number", "default": 0.04},
+                "tau_max": {"type": "number", "default": 0.25},
+                "alpha": {"type": "number", "default": 1.75},
+                "lam": {"type": "number", "default": 0.35},
+                "temperature": {"type": "number", "default": 0.85},
+                "step_index": {"type": "integer", "default": 0},
+                "prev_a_tau": {"type": "integer", "default": 1},
+                "prev_ema_gamma": {"type": "number", "default": 0.0},
+            },
+            "required": ["logits"],
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_bandpass_sampler,
+    },
+    {
+        "name": "gem_protein_seismograph",
+        "description": "OMR Entry 058 Preclinical Protein Mutation Seismograph (advisory computational research only; wet-lab validation required): 20-AA simplex A_tau/Phi_4 geometry and Phi_4-weighted 2-vendor mutation scoring.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["site_geometry", "score_mutation"], "default": "site_geometry"},
+                "probs_v1": {"type": "array", "items": {"type": "number"}},
+                "probs_v2": {"type": "array", "items": {"type": "number"}},
+                "wt_aa": {"type": "string", "default": "A"},
+                "mut_aa": {"type": "string", "default": "G"},
+                "tau": {"type": "number", "default": 0.05},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_protein_seismograph,
+    },
+    {
+        "name": "gem_musical_bandpass",
+        "description": "OMR Entry 059 Musical Bandpass Resonance on 12-TET pitch classes with Capped-Tsallis K_band, R_tau, F59m cadence crystallization, and chromatic noise ABSTAIN_AND_WIDEN guard.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "regime": {"type": "string", "enum": ["k_band_cadence", "k_band_static", "top_p_nucleus", "cliche_monopoly", "chromatic_noise"], "default": "k_band_cadence"},
+                "seed": {"type": "integer", "default": 59},
+                "tau_min": {"type": "number", "default": 0.10},
+                "tau_max": {"type": "number", "default": 0.28},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_musical_bandpass,
+    },
+    {
+        "name": "gem_peel_onion",
+        "description": "OMR Entry 060 Black-Box Peel-the-Onion Softmax Reconstruction (Vault #1): zero-logprob logit-bias peel + Theorem P60.4 Zero-Miss A_tau certificate and cyclic permutation knockout.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["regime_a_audit", "regime_b_synthetic"], "default": "regime_a_audit"},
+                "logits": {"type": "array", "items": {"type": "number"}},
+                "max_layers": {"type": "integer", "default": 6},
+                "bisection_bits": {"type": "integer", "default": 10},
+                "bisect_max_bias": {"type": "number", "default": 20.0},
+                "tau": {"type": "number", "default": 0.12},
+                "adaptive_stop_tau": {"type": "number"},
+                "question": {"type": "string"},
+                "options": {"type": "array", "items": {"type": "string"}},
+                "option_scores": {"type": "array", "items": {"type": "number"}},
+                "slot_bias": {"type": "array", "items": {"type": "number"}},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_peel_onion,
+    },
+    {
+        "name": "gem_selfplay_bootstrap",
+        "description": "OMR Entry 061 Zero-Label Cross-Family Self-Play Bootstrapping (Vault #7): disjoint 48-task split audit, deterministic L4 Python/SymPy verifier, and Halbwachs Lyapunov promotion gate.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["split_audit", "verify_l4", "lyapunov_gate"], "default": "split_audit"},
+                "task_id": {"type": "string"},
+                "code": {"type": "string"},
+                "before_flags": {"type": "array", "items": {"type": "boolean"}},
+                "after_flags": {"type": "array", "items": {"type": "boolean"}},
+                "mean_djs_bits": {"type": "number", "default": 0.05},
+                "max_djs_bits": {"type": "number", "default": 0.12},
+            },
+            "additionalProperties": False,
+        },
+        "handler": _tool_gem_selfplay_bootstrap,
     },
 ]
 

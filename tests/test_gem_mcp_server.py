@@ -126,6 +126,31 @@ def test_mcp_optics_eval_and_direct_tool_calls(tmp_path: Path) -> None:
     ebh_59 = json.loads(r_ebh_59["content"][0]["text"])
     assert ebh_59["passed"] is True and ebh_59["virtual_braid_exponent_10"] == 59 and ebh_59["coordinate_parity_ok"] is True
 
+    # Frontier OMR Entries 057-061 MCP tools (#35-#39)
+    r_bp = call_mcp_tool("gem_bandpass_sampler", {"logits": [4.0, 3.8, 3.5, 2.2, 0.1, -2.0], "mode": "k_band_homotopy"})
+    assert r_bp["isError"] is False and json.loads(r_bp["content"][0]["text"])["ok"] is True
+
+    aa20 = [0.60] + [0.40 / 19.0] * 19
+    r_pr = call_mcp_tool("gem_protein_seismograph", {"action": "site_geometry", "probs_v1": aa20})
+    assert r_pr["isError"] is False
+    pr_d = json.loads(r_pr["content"][0]["text"])
+    assert pr_d["ok"] is True and pr_d["constitutional"]["wet_lab_validation_required"] is True
+
+    r_mb = call_mcp_tool("gem_musical_bandpass", {"regime": "k_band_cadence", "seed": 59})
+    assert r_mb["isError"] is False
+    mb_d = json.loads(r_mb["content"][0]["text"])
+    assert mb_d["ok"] is True and mb_d["n_notes"] == 64 and mb_d["mean_step_tail_leak"] == 0.0
+
+    r_po = call_mcp_tool("gem_peel_onion", {"action": "regime_a_audit", "logits": [5.0, 3.2, 1.5, -1.0, -4.0], "max_layers": 4})
+    assert r_po["isError"] is False
+    po_d = json.loads(r_po["content"][0]["text"])
+    assert po_d["ok"] is True and po_d["audit"]["exact_topk_rank_match"] is True
+
+    r_sp = call_mcp_tool("gem_selfplay_bootstrap", {"action": "split_audit"})
+    assert r_sp["isError"] is False
+    sp_d = json.loads(r_sp["content"][0]["text"])
+    assert sp_d["ok"] is True and sp_d["train_count"] == 24 and sp_d["holdout_count"] == 24
+
     # Unknown tool returns structured isError instead of crashing
     r_bad = call_mcp_tool("gem_does_not_exist", {})
     assert r_bad["isError"] is True
@@ -172,7 +197,7 @@ def test_mcp_stdio_framing_newline_and_content_length() -> None:
 def test_mcp_cli_and_live_subprocess_stdio(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["mcp", "list", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
-    assert len(listed) == len(list_mcp_tools()) == 34
+    assert len(listed) == len(list_mcp_tools()) == 39
 
     assert cli_main(["mcp", "print-config"]) == 0
     cfg = json.loads(capsys.readouterr().out)
